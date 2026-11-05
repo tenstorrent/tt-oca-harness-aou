@@ -127,6 +127,7 @@ class aou_t1_env extends uvm_env;
     rp_map.n_rp = cfg.n_rp;
     rp_map.peer_rp = cfg.l3_cfg.rp_count;
     for (int unsigned r = 0; r < cfg.n_rp && r < 4; r++) rp_map.rp_bytes[r] = cfg.rp_bytes[r];
+    foreach (rp_map.rem_bytes[r]) rp_map.rem_bytes[r] = cfg.remote_bytes_of(r);
     crd_chk = aou_t1_crd_flow_chk::type_id::create("crd_chk", this);
     crd_chk.cfg = cfg;
     crd_rr = aou_t1_crd_rr_chk::type_id::create("crd_rr", this);

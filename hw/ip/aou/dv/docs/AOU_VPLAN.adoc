@@ -114,6 +114,11 @@ handful of bench additions, and coverage closure.
   in every T1 test, an always-on checker of each request's route and IDs
   (FEAT-R29, FEAT-R30), coverage of routes and mappings, and scenarios against
   a remote die with fewer RPs (plan item 12.22).
+* The remote die drawn per seed in every T1 test: mostly matched to the DUT,
+  otherwise with fewer or more RPs, other widths, or both, so every RP-count
+  pairing of the multi-RP builds and remote RPs narrower and wider than the
+  ports that send to them meet the random traffic (`cg_rp_map_cfg`). The
+  throughput tests draw a matched remote die and permute ports of equal width.
 
 *Next.*
 
@@ -125,7 +130,6 @@ handful of bench additions, and coverage closure.
 | Requests in an ActivateAck's flit | Rerun `aou_act_flit_test` on the fix | The fix for #127
 | WLAST-generator assertions | Rerun the assertion builds | The owners' approach to #132
 | Outstanding counters | Scenarios that reach 1024 outstanding writes and reads, then rerun | The fix for #136
-| Dies with different RP counts | Scenarios for the mapping the pull request implements | Pull request #124
 | Asymmetric RP mapping, wide port on a narrower lane | Rerun the regression on the granule-based ReadData credit | #146
 | Asymmetric RP mapping, arbitration inside a merge group | Extend the QoS-order checker to the two-stage arbitration of MAS 3.10.4; today `aou_qos_order_test` keeps the mapping disabled | none
 |===
@@ -409,10 +413,16 @@ programs a random legal `ASYMMETRIC_RP_PROC_CON` before activation (about half
 enabled: identity, moved ports, merge groups, lanes below the remote die's RP
 count), and `aou_t1_rp_map_chk` checks in every test that each request leaves
 on its lane's DEST_RP with the source tag and ID rules of MAS 3.10.5. Ports on
-a merged lane issue no exclusives (MAS overview 2.2). The throughput tests and
-`aou_qos_order_test` keep the mapping disabled, as do the subordinate
-ID-mismatch injections, whose outcome on a merged lane the documents leave
-open. `cg_rp_map_req` and `cg_rp_map_cfg` cover the mapping; no group covers
+a merged lane issue no exclusives (MAS overview 2.2). Every T1 seed also
+draws the remote die: four in five face a matched one (as many RPs as the
+DUT, each as wide as the DUT port that sends to it), the rest a remote die
+with fewer or more RPs (1 to 4), other widths, or both; neither die issues on
+an RP the other lacks (MAS 3.10.1). The throughput tests draw only a matched
+remote die and a mapping that permutes ports of equal width, one port per
+lane, so their targets still describe ideal stimulus. `aou_qos_order_test`
+and the duplicate-DEST_RP test keep the mapping disabled and the remote die
+fixed, and the subordinate ID-mismatch injections keep the mapping disabled,
+since their outcome on a merged lane the documents leave open. `cg_rp_map_req` and `cg_rp_map_cfg` cover the mapping; no group covers
 arbitration outcomes or DEST_RP permutations (<<aou-fcov-not-covered>>).
 Lists: `matrix`, `features`, `stress`, and every other T1 list for the mapping.
 
@@ -423,8 +433,10 @@ include::gen/vplan_matrix.adoc[tag=rp]
 
 AoU v0.8 5.5 and MAS 3.6: every pairing of a 256-, 512- or 1024-bit DUT RP
 with a remote RP of any of those widths, both ways, at every request size; the
-splitter's burst limits and the aggregator. The remote model's width is chosen
-per test; the scoreboard checks the bytes through every conversion. Evidence
+splitter's burst limits and the aggregator. The remote model's widths are drawn
+per test and seed in every T1 test (mostly matched, a fifth of the seeds with
+other widths or RP counts), and the width tests set them explicitly; the
+scoreboard checks the bytes through every conversion. Evidence
 for the shapes: `width_cg`, `mwr_cg`; the DUT's splitter and aggregator have
 no group. Lists: `matrix` (group `width_pairs`), `features`.
 

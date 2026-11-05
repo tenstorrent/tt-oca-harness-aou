@@ -53,6 +53,7 @@ class aou_t1_rp_map_chk extends uvm_component;
   int unsigned   n_rp = 1;
   int unsigned   peer_rp = 1;      // the remote die's RP count
   int unsigned   rp_bytes[4] = '{default: 64};
+  int unsigned   rem_bytes[4] = '{default: 64};   // the remote die's, per remote RP
 
   typedef struct {
     bit [9:0]  id;
@@ -92,6 +93,7 @@ class aou_t1_rp_map_chk extends uvm_component;
   protected int cv_merge;
   protected int cv_width;
   protected int cv_wide;
+  protected int cv_remote;
   protected uvm_reg_data_t cov_map = '1;
   protected uvm_reg_data_t cov_dest = '1;
   protected int unsigned   cov_epoch = '1;
@@ -130,6 +132,9 @@ class aou_t1_rp_map_chk extends uvm_component;
     cp_wide: coverpoint cv_wide {
       `AOU_T1_RPMAP_FC_WIDE(AOU_FC_CG)
     }
+    cp_remote: coverpoint cv_remote {
+      `AOU_T1_RPMAP_FC_REMOTE(AOU_FC_CG)
+    }
     x_pair_merge: cross cp_pair, cp_merge;
   endgroup
   aou_fc_group fc_cfg;
@@ -160,6 +165,7 @@ class aou_t1_rp_map_chk extends uvm_component;
       p = fc_cfg.cp("cp_merge"); `AOU_T1_RPMAP_FC_MERGE(AOU_FC_REG)
       p = fc_cfg.cp("cp_width"); `AOU_T1_RPMAP_FC_WIDTH(AOU_FC_REG)
       p = fc_cfg.cp("cp_wide"); `AOU_T1_RPMAP_FC_WIDE(AOU_FC_REG)
+      p = fc_cfg.cp("cp_remote"); `AOU_T1_RPMAP_FC_REMOTE(AOU_FC_REG)
       void'(fc_cfg.add_cross("x_pair_merge", "cp_pair cp_merge"));
     end
   endfunction
@@ -465,6 +471,8 @@ class aou_t1_rp_map_chk extends uvm_component;
     int unsigned big = 0;
     bit moved = 1'b0;
     bit mixed = 1'b0;
+    bit narrow_rem = 1'b0;
+    bit wide_rem = 1'b0;
     cv_wide = 0;
     for (int unsigned l = 0; l < AOU_RP_MAX; l++) begin
       if (on_lane[l] > 1) groups++;
@@ -476,6 +484,15 @@ class aou_t1_rp_map_chk extends uvm_component;
       for (int unsigned y = 0; y < n_rp; y++)
         if (y != x && lane_q[y] == lane_q[x] && rp_bytes[y] != rp_bytes[x]) mixed = 1'b1;
     end
+    for (int unsigned l = 0; l < AOU_RP_MAX; l++) begin
+      int unsigned w = 0;
+      if (on_lane[l] == 0 || dest_q[l] >= peer_rp) continue;
+      for (int unsigned x = 0; x < n_rp; x++)
+        if (lane_q[x] == l && rp_bytes[x] > w) w = rp_bytes[x];
+      if (rem_bytes[dest_q[l]] < w) narrow_rem = 1'b1;
+      if (rem_bytes[dest_q[l]] > w) wide_rem = 1'b1;
+    end
+    cv_remote = 2 * int'(wide_rem) + int'(narrow_rem);
     if (!en) cv_shape = (map_raw[8:1] == 8'he4) ? 0 : 1;
     else if (groups == 2) cv_shape = 7;
     else if (groups == 1) cv_shape = 2 + big;
@@ -484,7 +501,7 @@ class aou_t1_rp_map_chk extends uvm_component;
     cv_merge = int'(groups != 0);
     cv_width = (groups == 0) ? 0 : mixed ? 2 : 1;
     cg_rp_map_cfg.sample();
-    fc_cfg.sample(cv_shape, cv_pair, cv_merge, cv_width, cv_wide);
+    fc_cfg.sample(cv_shape, cv_pair, cv_merge, cv_width, cv_wide, cv_remote);
   endfunction
 
   function void report_phase(uvm_phase phase);

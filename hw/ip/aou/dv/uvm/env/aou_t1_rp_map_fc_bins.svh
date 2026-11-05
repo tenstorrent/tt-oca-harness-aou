@@ -18,7 +18,10 @@
 //   ports, two groups of 2 (MAS 3.10.4);
 // - the DUT's RP count against the remote die's (r<DUT>p<remote>);
 // - whether a merge group mixes AXI data widths, and whether a port sends on a
-//   lane whose own port is narrower (MAS 3.10.4 "Data width").
+//   lane whose own port is narrower (MAS 3.10.4 "Data width");
+// - the remote die's width on the RPs the DUT's lanes in use send to, against
+//   the widest port on each lane: all as wide, some narrower, some wider, or
+//   both (every pairing is legal; the width converters handle it).
 `define AOU_T1_RPMAP_FC_SHAPE(B) \
   `B``_BIN(off_reset, 0, 0) `B``_BIN(off_sel, 1, 1) `B``_BIN(identity, 2, 2) \
   `B``_BIN(moved, 3, 3) `B``_BIN(pair, 4, 4) `B``_BIN(triple, 5, 5) `B``_BIN(quad, 6, 6) \
@@ -31,3 +34,6 @@
 `define AOU_T1_RPMAP_FC_WIDTH(B) \
   `B``_IGN(no_group, 0, 0) `B``_BIN(same_width, 1, 1) `B``_BIN(mixed_width, 2, 2)
 `define AOU_T1_RPMAP_FC_WIDE(B) `B``_IGN(no, 0, 0) `B``_BIN(wider_port_on_lane, 1, 1)
+`define AOU_T1_RPMAP_FC_REMOTE(B) \
+  `B``_BIN(remote_matched, 0, 0) `B``_BIN(remote_narrower, 1, 1) `B``_BIN(remote_wider, 2, 2) \
+  `B``_BIN(remote_both, 3, 3)
