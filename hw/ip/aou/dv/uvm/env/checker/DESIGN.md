@@ -655,7 +655,15 @@ before the die says so. The exception is a narrow FDI, where a flit takes severa
 beats: the receiving die can decode a request from the flit's first beats and
 its acknowledge can complete on the same edge as the request flit. So an
 acknowledge is also solicited by a believed request completing on the same edge
-in the other direction; one completing any later is still unsolicited.
+in the other direction. The receiving die can also act before the request flit
+completes at all: a 128 B first half that passes its cancel cycle is consumed
+(UCIe 3.0 10.2), and an Activation message sits at granule 0, wholly inside it.
+When the second half is then cancelled and resent, the request flit completes
+here only after the answer. So a believed request at granule 0 of a committed
+first half counts as received by its peer from that commit edge on, the edge
+itself included, while the request's own event still waits for its flit. An
+acknowledge with no request received by either of these routes is still
+unsolicited.
 The price is that a die acting on a state its peer has not reached -- a teardown
 begun within a receive pipeline of activation completing -- is invisible; that
 needs software to deactivate that fast, and an unsubstantiable report would be
