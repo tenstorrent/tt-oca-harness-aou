@@ -87,5 +87,6 @@ class aou_dw_down1024_test extends aou_dw_test;
     super.configure_test();
     for (int unsigned r = 0; r < cfg.n_rp; r++)
       cfg.rp_remote_bytes[r] = (cfg.rp_bytes[r] == 32) ? 128 : 64;
+    cfg.remote_width_draw = 1'b0;
   endfunction
 endclass

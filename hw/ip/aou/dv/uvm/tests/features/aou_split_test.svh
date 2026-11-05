@@ -78,6 +78,7 @@ class aou_split_test extends aou_dp_base_test;
     string rb;
     if ($value$plusargs("remote_bytes=%s", rb)) return;
     foreach (cfg.rp_remote_bytes[r]) cfg.rp_remote_bytes[r] = cfg.rp_bytes[r];
+    cfg.remote_width_draw = 1'b0;
   endfunction
 
   function void build_phase(uvm_phase phase);

@@ -38,8 +38,12 @@ class aou_qos_order_test extends aou_dp_base_test;
     if (cfg.n_rp < 2) `uvm_fatal(get_type_name(), "needs a multi-RP CONFIG (4x512-sp64)")
     // aou_qos_order_chk predicts the TX core's order between ports from their
     // wire RPs; ports merged onto one lane add an arbitration stage it does not
-    // model (MAS 3.10.4), so the asymmetric RP mapping stays disabled.
+    // model (MAS 3.10.4), so the asymmetric RP mapping stays disabled; and it
+    // needs every port's wire RP on the remote die, so the remote die keeps the
+    // DUT's RP count and the bench's default width.
     cfg.rp_map_pct = 0;
+    cfg.remote_count_draw = 1'b0;
+    cfg.remote_width_draw = 1'b0;
   endfunction
 
   function void build_phase(uvm_phase phase);

@@ -346,7 +346,19 @@ Traffic and remote-die knobs (run time, any T1 test):
   directed tests (`aou_dp_size_test`, `aou_small_size_test`, `aou_dw_test`). `+small_size_wt=w0,w1,w2,w3,w4` weights AxSIZE 0..4 (default
   2,4,45,45,4), and `+small_burst_pct=N` (default 10) makes N% of them 2-4 beats
   instead of one. They live in `aou_axi_rand_seq`, which `aou_dp_seq` extends.
-- `+remote_bytes=N` or `N0,N1,..`: the remote die's AXI data bytes.
+- The remote die's RP count and per-RP widths are drawn per test and seed
+  (`aou_t1_env_cfg::draw_remote()`) from a set of weights, mostly a matched
+  remote die: as many RPs as the DUT, each as wide as the DUT port that sends
+  to it. `+remote_wts=default|perf` picks a named weight set, and
+  `+remote_wts=<matched>,<width>,<fewer>,<more>,<mixed>[,<merge>]` gives the
+  weights of a matched die, other widths, fewer RPs, more RPs, both other count
+  and widths, and whether the asymmetric RP mapping may merge ports (default
+  `80,8,5,3,4,1`; `perf` is `100,0,0,0,0,0`). The run log's `remote die:` line
+  shows the draw.
+- `+remote_bytes=N` or `N0,N1,..`: the remote die's AXI data bytes (fixes the
+  widths instead of drawing them).
+- `+remote_rp_count=N`: the remote die's RP count, 1 to 4 (fixes it instead of
+  drawing it).
 - `+remote_wreq=awsize|upsize|dut_like`: how the remote die sizes its
   WriteReqs and WriteData; all three are legal.
 - `+remote_max_burst=2^n`: the remote splitter's longest burst (default 256).

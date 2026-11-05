@@ -9,8 +9,8 @@
 // `lat` cycles late (remote B latency with forked responses), so each write
 // lands and only its B waits. The flow:
 //  1. 3T + 100 cycles with WDT_EN set and nothing outstanding;
-//  2. hang: writes on each RP in `rps` (multi_rp: starts staggered by T/2 +
-//     50 cycles). near_miss first restarts the count with single writes whose
+//  2. hang: writes on each RP in `rps` whose requests reach the remote die
+//     (multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
 //     AW lands T-3..T idle cycles after the last handshake, the last ones in
 //     the cycle that would have expired;
 //  3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
@@ -70,7 +70,7 @@ class aou_wdt_vseq extends aou_dp_vseq;
     read_status();
     if (wdt_case == "masked")
       write_field(p_sequencer.regs.aou_interrupt_mask.int_early_wdt_mask, 0);
-    for (int unsigned r = 0; r < cfg.n_rp; r++) if (rps[r]) clear_status(r);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) if (hangs(r)) clear_status(r);
     wait_cycles(3 * thr + 200);
     read_status();
     device_reset();
@@ -105,19 +105,25 @@ class aou_wdt_vseq extends aou_dp_vseq;
     end
   endtask
 
+  // RP r is in `rps` and its writes reach the remote die (a remote die with
+  // fewer RPs answers none on a lane it lacks, MAS 3.10.1).
+  protected function bit hangs(int unsigned r);
+    return rps[r] && l2r_reach(r);
+  endfunction
+
   protected task hang(bit restarts);
     bit first = 1'b1;
     hang_id = (hang_id == 10'h150) ? 10'h2A0 : 10'h150;
     cfg.remote_cfg.timing.b_lat.set_fixed(lat);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      if (!rps[r]) continue;
+      if (!hangs(r)) continue;
       if (!first) wait_cycles(thr / 2 + 50);
       first = 1'b0;
       if (restarts) near_miss(r);
       else writes(r, n_wr);
     end
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      if (!rps[r]) continue;
+      if (!hangs(r)) continue;
       wait_for(r, "expiry", 2 * thr + 5000);
       if (!chk.expired(r))
         `uvm_error(get_type_name(), $sformatf(

@@ -118,7 +118,7 @@ class aou_err_base_vseq extends aou_link_base_vseq;
     write_field(rm.aou_con0.get_field_by_name($sformatf("rp%0d_error_info_access_en", rp)), 1);
     write_field(rpf("axi_error_info0", rp, "debug_upper_addr"), uvm_reg_data_t'(a[63:32]));
     write_field(rpf("axi_error_info1", rp, "debug_lower_addr"), uvm_reg_data_t'(a[31:7]));
-    env.sb.add_unchecked(a, a + 64'(cfg.remote_bytes) - 64'd1);
+    env.sb.add_unchecked(a, a + 64'(cfg.remote_bytes_of(rp)) - 64'd1);
   endtask
 
   // Runs one debug-window access. The window must answer it however the RP

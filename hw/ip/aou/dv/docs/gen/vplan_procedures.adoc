@@ -1271,8 +1271,8 @@ mask before activation. A hang is the remote die answering every write
 `lat` cycles late (remote B latency with forked responses), so each write
 lands and only its B waits. The flow:
 1. 3T + 100 cycles with WDT_EN set and nothing outstanding;
-2. hang: writes on each RP in `rps` (multi_rp: starts staggered by T/2 +
-50 cycles). near_miss first restarts the count with single writes whose
+2. hang: writes on each RP in `rps` whose requests reach the remote die
+(multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
 AW lands T-3..T idle cycles after the last handshake, the last ones in
 the cycle that would have expired;
 3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
@@ -3042,9 +3042,14 @@ are fixed, so every seed and simulator measures the same bench:
 
 default 0), +perf_w_before_aw=0|1 (default 1), +perf_resp_fork=0|1 (remote
 responder serves requests concurrently, default 0).
-The remote die's bus on each RP is as wide as the DUT's (+remote_bytes
-overrides), so neither side's bursts are resized on the way: a pairing of
-different widths is a correctness scenario, not a bandwidth one.
+The remote die is drawn with the "perf" weights (aou_t1_remote_wts): as many
+RPs as the DUT, each as wide as the DUT port that sends to it, so neither
+side's bursts are resized on the way: a pairing of different widths is a
+correctness scenario, not a bandwidth one. The asymmetric RP mapping is
+drawn as usual but only permutes ports of equal width, each port alone on
+its lane: a lane's remote RP then matches its port's width both ways, and
+the bandwidth model, which has one arbitration stage and one lane per port,
+still holds. +remote_bytes, +remote_rp_count and +remote_wts override.
 The remote die sends every full-strobe write beat as WriteDataFull
 (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
 WriteReq ahead of its WriteData (+wdata_first_pct=0 unless given): the

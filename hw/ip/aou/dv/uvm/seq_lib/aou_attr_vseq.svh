@@ -66,13 +66,13 @@ class aou_attr_vseq extends aou_dp_vseq;
           fork
             automatic int unsigned rr = r;
             begin
-              if (k.dir != AOU_T1_R2L) begin
+              if (k.dir != AOU_T1_R2L && l2r_reach(rr)) begin
                 if (is_user) user_rounds(1'b1, rr);
                 else excl_rounds(1'b1, rr);
               end
             end
             begin
-              if (k.dir != AOU_T1_L2R) begin
+              if (k.dir != AOU_T1_L2R && r2l_reach(rr)) begin
                 if (is_user) user_rounds(1'b0, rr);
                 else excl_rounds(1'b0, rr);
               end
@@ -140,8 +140,10 @@ class aou_attr_vseq extends aou_dp_vseq;
 
   task excl_rounds(bit l2r, int unsigned r);
     aou_axi_sequencer sqr = l2r ? p_sequencer.s_mgr_sqr[r] : p_sequencer.r_mgr_sqr[r];
-    int unsigned bus = (cfg.rp_bytes[r] < cfg.remote_bytes_of(r)) ? cfg.rp_bytes[r] :
-                                                                    cfg.remote_bytes_of(r);
+    // The remote die's bus is the one on the RP the port's lane sends to, or
+    // the remote plane r itself.
+    int unsigned rb = l2r ? far_bytes(r) : cfg.remote_bytes_of(r);
+    int unsigned bus = (cfg.rp_bytes[r] < rb) ? cfg.rp_bytes[r] : rb;
     // (AxSIZE, AxLEN) pairs; those wider than the bus are skipped.
     int unsigned shapes[8][2] = '{'{0, 0}, '{2, 3}, '{3, 7}, '{4, 3}, '{5, 1}, '{6, 0},
                                   '{3, 0}, '{5, 0}};

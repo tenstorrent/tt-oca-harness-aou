@@ -76,6 +76,38 @@ package aou_t1_env_pkg;
   // localparam): the remote die model is never wider than this.
   localparam int AOU_T1_PEER_MAX_BYTES = 128;
 
+  // Weights of the remote die's configuration draw (aou_t1_env_cfg::draw_remote()):
+  // how often each kind of remote die is drawn, relative to the others, and what an
+  // enabled asymmetric RP mapping may do. A matched remote die has as many RPs as
+  // the DUT, each as wide as the DUT port that sends to it (MAS 3.10.1); every
+  // other pairing is legal too and must work.
+  typedef struct {
+    int unsigned matched;   // matched RP count and widths
+    int unsigned width;     // the DUT's RP count, at least one RP of another width
+    int unsigned fewer;     // fewer RPs than the DUT, widths matched
+    int unsigned more;      // more RPs than the DUT, widths matched
+    int unsigned mixed;     // another RP count and at least one RP of another width
+    // An enabled mapping may merge ports onto one lane. Off: it only permutes
+    // ports of equal width, so every port is alone on its lane and the remote
+    // RP it reaches is as wide as the port in both directions.
+    bit          merge;
+  } aou_t1_remote_wts_t;
+  typedef enum {
+    AOU_T1_REMOTE_MATCHED, AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_FEWER, AOU_T1_REMOTE_MORE,
+    AOU_T1_REMOTE_MIXED
+  } aou_t1_remote_kind_e;
+
+  // The named weight sets. "default": mostly matched (80%), every other kind
+  // drawn too; "perf": always matched, one port per lane (performance is
+  // measured under ideal stimulus).
+  function automatic aou_t1_remote_wts_t aou_t1_remote_wts(string name);
+    case (name)
+      "default": return '{matched: 80, width: 8, fewer: 5, more: 3, mixed: 4, merge: 1'b1};
+      "perf":    return '{matched: 100, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0};
+      default:   return '{matched: 0, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0};
+    endcase
+  endfunction
+
   function automatic int unsigned aou_t1_rp_bytes(int unsigned r);
     case (r)
       0: return AOU_T1_RP0_BYTES;

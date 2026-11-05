@@ -483,6 +483,22 @@ class aou_base_test_seq extends ocah_sequence;
     end
   endfunction
 
+  // With a remote die of fewer RPs, a port whose lane sends to an RP that die
+  // lacks gets no credit (MAS 3.10.1), and the remote die originates nothing on
+  // a plane it lacks: stimulus issues only where these hold.
+  function bit l2r_reach(int unsigned x);
+    return env.rp_map.req_wire(x) < cfg.l3_cfg.rp_count;
+  endfunction
+
+  function bit r2l_reach(int unsigned r);
+    return r < cfg.l3_cfg.rp_count;
+  endfunction
+
+  // The remote die's AXI data bytes on the RP local port x's requests reach.
+  function int unsigned far_bytes(int unsigned x);
+    return cfg.remote_bytes_of(env.rp_map.req_wire(x));
+  endfunction
+
   // n transactions per RP (of p.rp_mask) and direction with profile p (null: "rand").
   task traffic(aou_t1_dir_e dir, int unsigned n, aou_t1_traffic_cfg p = null);
     if (p == null) p = aou_t1_traffic_cfg::named("rand");
@@ -498,15 +514,12 @@ class aou_base_test_seq extends ocah_sequence;
               if (!p.rp_mask[r]) continue;
               fork
                 automatic int unsigned rr = r;
-                // With a remote die of fewer RPs, a port whose lane sends to an
-                // RP that die lacks gets no credit (MAS 3.10.1), and the remote
-                // die originates nothing on a plane it lacks.
                 begin
-                  if (dir != AOU_T1_R2L && env.rp_map.req_wire(rr) < cfg.l3_cfg.rp_count)
+                  if (dir != AOU_T1_R2L && l2r_reach(rr))
                     run_seq(p_sequencer.s_mgr_sqr[rr], n, p, p.base + 64'(rr) * p.rp_stride);
                 end
                 begin
-                  if (dir != AOU_T1_L2R && rr < cfg.l3_cfg.rp_count)
+                  if (dir != AOU_T1_L2R && r2l_reach(rr))
                     run_seq(p_sequencer.r_mgr_sqr[rr], n, p, p.base + 64'(rr) * p.rp_stride);
                 end
               join_none

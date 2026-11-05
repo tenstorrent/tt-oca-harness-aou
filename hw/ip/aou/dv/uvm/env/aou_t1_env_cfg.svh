@@ -12,6 +12,18 @@ class aou_t1_env_cfg extends uvm_object;
   int unsigned   rp_bytes[];               // DUT AXI data bytes per RP
   int unsigned   remote_bytes = 64;        // remote die's AXI data width (WriteData DLENGTH)
   int unsigned   rp_remote_bytes[];        // per RP; 0 = remote_bytes
+  // The remote die's RP count and per-RP widths are drawn in finalize() from
+  // remote_wts (draw_remote()), per test and seed. A test that needs a fixed
+  // remote die clears remote_count_draw or remote_width_draw and sets the fields
+  // above itself; +remote_rp_count and +remote_bytes do the same from the command
+  // line, and +remote_wts=default|perf or +remote_wts=<matched>,<width>,<fewer>,
+  // <more>,<mixed>[,<merge>] replaces the weights.
+  aou_t1_remote_wts_t remote_wts;
+  bit            remote_count_draw = 1'b1;
+  bit            remote_width_draw = 1'b1;
+  // The fewest RPs the drawn remote die may have: a directed test that works on
+  // RP r of both dies sets r + 1 (a remote die with more RPs is still drawn).
+  int unsigned   remote_rp_min = 1;
   aou_t1_rwreq_e remote_wreq = AOU_RWREQ_AWSIZE;  // remote WriteReq sizing (remote_mgr_driver)
   int unsigned   remote_max_burst = 256;   // remote splitter's longest burst (2^n beats)
   bit            remote_max_burst_rand = 1'b0;  // re-pick it while the remote is idle
@@ -152,6 +164,7 @@ class aou_t1_env_cfg extends uvm_object;
     // reads also see the OKAY of a subordinate without exclusive support.
     local_mem.no_excl_pct = 10;
     remote_cfg.mem.no_excl_pct = 10;
+    remote_wts = aou_t1_remote_wts("default");
     set_rp_count(n_rp);
   endfunction
 
@@ -183,6 +196,7 @@ class aou_t1_env_cfg extends uvm_object;
   // Pushes the shared settings into the agent configs. The env calls it at
   // build, after the test has configured.
   function void finalize();
+    draw_remote();
     // The remote die is no wider than the widest AoU data message (1024 bits).
     if (remote_bytes > AOU_T1_PEER_MAX_BYTES) begin
       `uvm_info(get_type_name(), $sformatf("remote die %0d bytes wide, limited to the peer's %0d",
@@ -215,6 +229,119 @@ class aou_t1_env_cfg extends uvm_object;
     end
   endfunction
 
+  // The remote die and the mapping are drawn per test and seed. The
+  // regression's seeds are small and shared by every scenario, and every test
+  // reaches these draws at the same point of its random stream, so the draws
+  // also hash the test's name: each test and seed gets its own remote die and
+  // mapping, and a rerun of the same test and seed the same ones.
+  protected int unsigned draw_rng;
+  protected function void seed_draw();
+    string test = "";
+    void'($value$plusargs("UVM_TESTNAME=%s", test));
+    draw_rng = $urandom | 32'd1;
+    foreach (test[i]) draw_rng = (draw_rng * 32'd31 + int'(test[i])) | 32'd1;
+  endfunction
+
+  protected function int unsigned draw_rand(int unsigned n);
+    draw_rng ^= draw_rng << 13;
+    draw_rng ^= draw_rng >> 17;
+    draw_rng ^= draw_rng << 5;
+    return draw_rng % n;
+  endfunction
+
+  // The remote die and the asymmetric RP mapping for this test and seed, from
+  // remote_wts: the RP count first, which bounds the mapping's lanes; then the
+  // mapping (unless the test or +rp_map set it); the widths last, which follow
+  // the mapping's lanes. Fields the test fixed (remote_count_draw,
+  // remote_width_draw cleared) are left alone.
+  function void draw_remote();
+    aou_t1_remote_kind_e kind;
+    seed_draw();
+    kind = draw_remote_kind();
+    if (remote_count_draw) remote_rp_count = draw_remote_count(kind);
+    if (rp_map == -2) draw_rp_map();
+    if (remote_width_draw) draw_remote_widths(kind);
+    `uvm_info(get_type_name(), $sformatf(
+              "remote die: %s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s)", kind.name(),
+              remote_rp_count == 0 ? n_rp : remote_rp_count, remote_bytes_of(0), remote_bytes_of(1),
+              remote_bytes_of(2), remote_bytes_of(3), remote_count_draw ? "drawn" : "fixed",
+              remote_width_draw ? "drawn" : "fixed"), UVM_LOW)
+  endfunction
+
+  // The kind of remote die, from remote_wts. A kind the build or the test
+  // cannot have (fewer RPs than a 1-RP DUT or than remote_rp_min, more than 4)
+  // is never drawn; with no weight left the remote die is matched.
+  function aou_t1_remote_kind_e draw_remote_kind();
+    int unsigned w[5];
+    int unsigned sum = 0;
+    int unsigned d;
+    w = '{remote_wts.matched, remote_wts.width, (n_rp > remote_rp_min) ? remote_wts.fewer : 0,
+          (n_rp < AOU_RP_MAX) ? remote_wts.more : 0, remote_wts.mixed};
+    foreach (w[i]) sum += w[i];
+    if (sum == 0) return AOU_T1_REMOTE_MATCHED;
+    d = draw_rand(sum);
+    foreach (w[i]) begin
+      if (d < w[i]) return aou_t1_remote_kind_e'(i);
+      d -= w[i];
+    end
+    return AOU_T1_REMOTE_MATCHED;
+  endfunction
+
+  // remote_rp_count for kind k (0: the DUT's count). Any count from 1 to 4 the
+  // kind allows is equally likely.
+  function int unsigned draw_remote_count(aou_t1_remote_kind_e k);
+    int unsigned q[$];
+    for (int unsigned c = 1; c <= AOU_RP_MAX; c++) begin
+      if (c == n_rp || c < remote_rp_min) continue;
+      if (k == AOU_T1_REMOTE_FEWER && c > n_rp) continue;
+      if (k == AOU_T1_REMOTE_MORE && c < n_rp) continue;
+      q.push_back(c);
+    end
+    if (!(k inside {AOU_T1_REMOTE_FEWER, AOU_T1_REMOTE_MORE, AOU_T1_REMOTE_MIXED}) ||
+        q.size() == 0)
+      return 0;
+    return q[draw_rand(q.size())];
+  endfunction
+
+  // TX lane of port x under rp_map (its own index when the mapping is disabled).
+  function int unsigned lane_of(int unsigned x);
+    bit [8:0] v = 9'(rp_map);
+    return (rp_map >= 0 && v[0] && n_rp >= 2) ? int'(v[1 + 2 * x +: 2]) : x;
+  endfunction
+
+  // The matched width of the remote die's RP k: that of the DUT port whose lane
+  // sends to it (DEST_RP is the identity unless a test sets it), the widest of
+  // them when ports are merged onto the lane. A lane no port selects still
+  // carries the responses of its own M port, so its RP takes that port's width.
+  function int unsigned matched_bytes(int unsigned k);
+    int unsigned w = 0;
+    for (int unsigned x = 0; x < n_rp; x++)
+      if (lane_of(x) == k && rp_bytes[x] > w) w = rp_bytes[x];
+    if (w == 0) w = (k < n_rp) ? rp_bytes[k] : remote_bytes;
+    return w;
+  endfunction
+
+  // Every remote RP the DUT can reach gets its matched width, or for kinds
+  // WIDTH and MIXED a width of 256, 512 or 1024 bits drawn at random, with at
+  // least one RP that both dies use of another width than its matched one.
+  // Any pairing of widths is legal (the width converters handle it).
+  function void draw_remote_widths(aou_t1_remote_kind_e k);
+    int unsigned b[3] = '{32, 64, 128};
+    int unsigned eff = (remote_rp_count != 0 && remote_rp_count < n_rp) ? remote_rp_count : n_rp;
+    bit differs = 1'b0;
+    foreach (rp_remote_bytes[r]) begin
+      rp_remote_bytes[r] = matched_bytes(r);
+      if (!(k inside {AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_MIXED})) continue;
+      rp_remote_bytes[r] = b[draw_rand(3)];
+      if (r < eff && rp_remote_bytes[r] != matched_bytes(r)) differs = 1'b1;
+    end
+    if (k inside {AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_MIXED} && !differs) begin
+      int unsigned r = draw_rand(eff);
+      rp_remote_bytes[r] = b[(draw_rand(2) + 1 + (matched_bytes(r) == 32 ? 0 :
+                                                  matched_bytes(r) == 64 ? 1 : 2)) % 3];
+    end
+  endfunction
+
   // A legal mapping for this seed. Half of the seeds that leave it disabled
   // still write random lane selects, which the DUT must ignore (MAS 3.10.4).
   // An enabled mapping picks each port's lane below the RP count both dies
@@ -222,41 +349,38 @@ class aou_t1_env_cfg extends uvm_object;
   // remote die's RP n: every port of a 4-RP DUT facing a 1-RP die lands on
   // lane 0 (MAS 3.10.1). One seed in five enables the identity mapping. Every
   // partition of the ports is legal (one merge group on 2 or 3 RPs, at most
-  // two on 4). The selects of RPs the build lacks are left at reset or drawn
-  // at random: the RTL ignores them, the RDL and MAS 3.10.3 can be read as
-  // requiring them below RP_COUNT (taken from the RTL).
-  // The regression's seeds are small and shared by every scenario, and every
-  // test reaches this draw at the same point of its random stream, so the
-  // draw also hashes the test's name: each test and seed gets its own mapping,
-  // and a rerun of the same test and seed the same one.
-  protected int unsigned rp_map_rng;
-  protected function int unsigned rp_map_rand(int unsigned n);
-    rp_map_rng ^= rp_map_rng << 13;
-    rp_map_rng ^= rp_map_rng >> 17;
-    rp_map_rng ^= rp_map_rng << 5;
-    return rp_map_rng % n;
-  endfunction
-
+  // two on 4). Without remote_wts.merge, an enabled mapping only permutes
+  // ports of equal width among their lanes. The selects of RPs the build lacks
+  // are left at reset or drawn at random: the RTL ignores them, the RDL and MAS
+  // 3.10.3 can be read as requiring them below RP_COUNT (taken from the RTL).
   function void draw_rp_map();
     int unsigned eff = (remote_rp_count != 0 && remote_rp_count < n_rp) ? remote_rp_count : n_rp;
     bit [8:0] v = 9'h1C8;
-    string test = "";
     rp_map = -1;
     if (n_rp < 2) return;
-    void'($value$plusargs("UVM_TESTNAME=%s", test));
-    rp_map_rng = $urandom | 32'd1;
-    foreach (test[i]) rp_map_rng = (rp_map_rng * 32'd31 + int'(test[i])) | 32'd1;
-    if (rp_map_rand(100) >= rp_map_pct) begin
-      if (rp_map_rand(2) == 0) return;
-      for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(rp_map_rand(4));
+    if (draw_rand(100) >= rp_map_pct) begin
+      if (draw_rand(2) == 0) return;
+      for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(draw_rand(4));
       v[0] = 1'b0;
     end else begin
-      bit ident = rp_map_rand(5) == 0 && eff == n_rp;
+      bit ident = draw_rand(5) == 0 && eff == n_rp;
+      int unsigned lane[4] = '{0, 1, 2, 3};
       v[0] = 1'b1;
+      if (!remote_wts.merge) begin
+        // Fisher-Yates over the ports, swapping only ports of equal width.
+        for (int unsigned r = n_rp - 1; r > 0 && !ident; r--) begin
+          int unsigned s = draw_rand(r + 1);
+          if (rp_bytes[s] == rp_bytes[r]) begin
+            int unsigned t = lane[r];
+            lane[r] = lane[s];
+            lane[s] = t;
+          end
+        end
+      end
       for (int unsigned r = 0; r < n_rp; r++)
-        v[1 + 2 * r +: 2] = ident ? 2'(r) : 2'(rp_map_rand(eff));
-      if (rp_map_rand(2) == 0)
-        for (int unsigned r = n_rp; r < 4; r++) v[1 + 2 * r +: 2] = 2'(rp_map_rand(4));
+        v[1 + 2 * r +: 2] = (ident || !remote_wts.merge) ? 2'(lane[r]) : 2'(draw_rand(eff));
+      if (draw_rand(2) == 0)
+        for (int unsigned r = n_rp; r < 4; r++) v[1 + 2 * r +: 2] = 2'(draw_rand(4));
     end
     rp_map = int'(v);
   endfunction
@@ -291,6 +415,28 @@ class aou_t1_env_cfg extends uvm_object;
         `uvm_fatal(get_type_name(), $sformatf("remote bytes %0d not 32, 64 or 128 (%s)", q[i], s))
     if (q.size() == 1) remote_bytes = q[0];
     else foreach (rp_remote_bytes[r]) if (r < q.size()) rp_remote_bytes[r] = q[r];
+    remote_width_draw = 1'b0;
+  endfunction
+
+  // +remote_wts: a named weight set (aou_t1_remote_wts()) or the weights
+  // themselves, "<matched>,<width>,<fewer>,<more>,<mixed>[,<merge>]".
+  function void set_remote_wts(string s);
+    int unsigned q[$];
+    int start = 0;
+    if (!(s inside {"default", "perf"})) begin
+      for (int i = 0; i <= s.len(); i++) begin
+        if (i == s.len() || s[i] == ",") begin
+          if (i > start) q.push_back(s.substr(start, i - 1).atoi());
+          start = i + 1;
+        end
+      end
+      if (!(q.size() inside {5, 6}))
+        `uvm_fatal(get_type_name(), {"+remote_wts: default, perf or 5-6 numbers, not ", s})
+      remote_wts = '{matched: q[0], width: q[1], fewer: q[2], more: q[3], mixed: q[4],
+                     merge: (q.size() == 5) ? remote_wts.merge : (q[5] != 0)};
+      return;
+    end
+    remote_wts = aou_t1_remote_wts(s);
   endfunction
 
   // L1 corner knobs from the command line (stall and flit-cancel corners, plan

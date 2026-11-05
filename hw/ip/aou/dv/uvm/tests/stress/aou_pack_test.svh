@@ -99,7 +99,12 @@ class aou_pack_test extends aou_dp_base_test;
   function void configure_test();
     aou_packer_policy pol = cfg.l3_cfg.pol;
     case (pk)
-      "crossflit": pol.split_at = $urandom_range(7, 1);
+      "crossflit": begin
+        pol.split_at = $urandom_range(7, 1);
+        // The layouts it requires follow one remote width on every RP
+        // (+remote_bytes, else the bench's default).
+        cfg.remote_width_draw = 1'b0;
+      end
       "mixed": pol.set_sparse();
       "single": begin
         pol.set_min_density();

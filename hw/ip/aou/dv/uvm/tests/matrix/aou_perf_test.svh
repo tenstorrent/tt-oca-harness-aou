@@ -20,9 +20,14 @@
 // +perf_r_interleave=0|1 (local subordinates interleave R beats across IDs,
 // default 0), +perf_w_before_aw=0|1 (default 1), +perf_resp_fork=0|1 (remote
 // responder serves requests concurrently, default 0).
-// The remote die's bus on each RP is as wide as the DUT's (+remote_bytes
-// overrides), so neither side's bursts are resized on the way: a pairing of
-// different widths is a correctness scenario, not a bandwidth one.
+// The remote die is drawn with the "perf" weights (aou_t1_remote_wts): as many
+// RPs as the DUT, each as wide as the DUT port that sends to it, so neither
+// side's bursts are resized on the way: a pairing of different widths is a
+// correctness scenario, not a bandwidth one. The asymmetric RP mapping is
+// drawn as usual but only permutes ports of equal width, each port alone on
+// its lane: a lane's remote RP then matches its port's width both ways, and
+// the bandwidth model, which has one arbitration stage and one lane per port,
+// still holds. +remote_bytes, +remote_rp_count and +remote_wts override.
 // The remote die sends every full-strobe write beat as WriteDataFull
 // (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
 // WriteReq ahead of its WriteData (+wdata_first_pct=0 unless given): the
@@ -60,9 +65,7 @@ class aou_perf_test extends aou_dp_base_test;
       if (mode == "l2r") min_r2l = 0;
       if (mode == "r2l") min_l2r = 0;
     end
-    // The bandwidth model has one arbitration stage and one lane per port: no
-    // asymmetric RP mapping that merges ports.
-    cfg.rp_map_pct = 0;
+    cfg.remote_wts = aou_t1_remote_wts("perf");
     // Steady state only: no L1 cancels, bubbles or gaps on the flits to the DUT.
     cfg.l1_cancel_pct = 0;
     cfg.l1_bubble_pct = 0;
@@ -81,8 +84,6 @@ class aou_perf_test extends aou_dp_base_test;
       cfg.l3_cfg.pol.wreq_wdata_pair = 1'b1; // a WriteReq's WriteData shares its flit
       cfg.l3_cfg.pol.wdata_first_pct = 0;
     end
-    if (!$value$plusargs("remote_bytes=%s", mode))
-      foreach (cfg.rp_remote_bytes[r]) cfg.rp_remote_bytes[r] = cfg.rp_bytes[r];
     pin_knobs();
     outstanding();
     deep_credits();
@@ -161,6 +162,7 @@ class aou_perf_test extends aou_dp_base_test;
     mon.res_ap.connect(chk.imp);
     if (rx_lat != null) begin
       rx_lat.l3 = env.l3;
+      rx_lat.rp_map = env.rp_map;
       rx_lat.vif = env.lsm_vif;
       rx_lat.clk_ns = mon.clk_ns;
       env.l3.ap_tx_flit.connect(rx_lat.l3_flit_imp);
@@ -170,6 +172,7 @@ class aou_perf_test extends aou_dp_base_test;
     end
     if (tx_lat != null) begin
       tx_lat.clk_ns = mon.clk_ns;
+      tx_lat.rp_map = env.rp_map;
       env.fdi[cfg.lsm_cfg.active_phy].mon.ap_tx.connect(tx_lat.tx_flit_imp);
       env.l3.ap_rx_msg.connect(tx_lat.dut_msg_imp);
       foreach (env.m_sub[r]) env.m_sub[r].ap.connect(tx_lat.m_txn_imp);

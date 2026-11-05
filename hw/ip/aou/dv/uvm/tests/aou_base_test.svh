@@ -22,7 +22,9 @@
 // (default 256); +remote_max_burst_rand=1 re-picks it whenever the remote is idle;
 // +remote_wreq=awsize|upsize|dut_like how the remote die sizes its WriteReqs
 // (aou_t1_remote_mgr_driver; default awsize);
-// +remote_rp_count=N the remote die's RP count (default: the DUT's);
+// +remote_rp_count=N the remote die's RP count, +remote_bytes its widths, both
+// drawn per seed otherwise (+remote_wts=default|perf|<matched>,<width>,<fewer>,
+// <more>,<mixed>[,<merge>]: the weights of that draw; aou_t1_env_cfg::remote_wts);
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
 // (default 50), +rp_map=<hex> the ASYMMETRIC_RP_PROC_CON value to program
 // (aou_t1_env_cfg::rp_map);
@@ -95,7 +97,7 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("T1_TXN=%d", num_txns));
     void'($value$plusargs("T1_VSEQ=%s", vseq_type));
     void'($value$plusargs("sw_drain=%d", cfg.sw_drain_before_deact));
-    void'($value$plusargs("remote_rp_count=%d", cfg.remote_rp_count));
+    if ($value$plusargs("remote_rp_count=%d", cfg.remote_rp_count)) cfg.remote_count_draw = 1'b0;
     void'($value$plusargs("rp_map_pct=%d", cfg.rp_map_pct));
     void'($value$plusargs("rp_map=%h", cfg.rp_map));
     void'($value$plusargs("rx_fifo_slack=%d", cfg.rx_fifo_slack));
@@ -133,6 +135,8 @@ class aou_base_test extends ocah_test;
       void'($value$plusargs("active_phy=%d", cfg.lsm_cfg.active_phy));
     end
     configure();
+    // The remote die's weights; the plusarg wins over the test's configure().
+    if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
     // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
     // 5.2 / 11.1); the plusarg wins over the test's configure().
     if ($value$plusargs("user_mode=%s", rb) && !aou_axi_cfg::parse_user_mode(rb, cfg.user_mode))

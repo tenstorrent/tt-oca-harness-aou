@@ -228,9 +228,10 @@ activation messages, flit placement, over-grant) and through the memories (AXI
 error regions, exclusive failures), and declare what they cause with
 `expect_event()`. Back-pressure comes from `hold_tx()` (L1 holds `pl_trdy`)
 and `hold_remote_tx()` (L3 withholds credited messages, then packs the
-backlog densely). The remote die's width is a run-time choice
-(`+remote_bytes=N` or per RP), so one build covers every upsize, downsize and
-bypass pairing.
+backlog densely). The remote die's RP count and per-RP widths are drawn per
+test and seed, mostly matched to the DUT (`+remote_wts`, `+remote_rp_count`,
+`+remote_bytes=N` or per RP override the draw), so one build covers every
+upsize, downsize and bypass pairing and every RP-count pairing.
 
 Build-time variation is the target: ten `[targets.<name>]` in
 `aou_sim_cfg.toml` form a pairwise set over RP count (1 to 4), local width
@@ -426,7 +427,15 @@ else keeps the API's names.
 |===
 
 Per-RP remote widths: `cfg.rp_remote_bytes[r]` (0: `cfg.remote_bytes`), read
-through `cfg.remote_bytes_of(r)`. Traffic profiles carry `rp_mask` (default all
+through `cfg.remote_bytes_of(r)`. `cfg.finalize()` draws them and
+`cfg.remote_rp_count` from `cfg.remote_wts` (an `aou_t1_remote_wts_t` of named
+weights: matched, other widths, fewer RPs, more RPs, both, and whether the
+mapping may merge ports; `aou_t1_remote_wts("default"|"perf")`). A test that
+needs a fixed remote die clears `cfg.remote_count_draw` or
+`cfg.remote_width_draw` and sets the fields itself; a performance test selects
+the `perf` weights. The base vseq's `l2r_reach(x)` and `r2l_reach(r)` say
+whether a port's requests, or the remote die's plane r, reach the other die,
+and `far_bytes(x)` the remote width a port's requests meet. Traffic profiles carry `rp_mask` (default all
 RPs): `traffic()` runs only on the RPs it selects.
 
 Additions: `env.rmgr` (remote managers: one `aou_axi_sequencer` per RP whose
