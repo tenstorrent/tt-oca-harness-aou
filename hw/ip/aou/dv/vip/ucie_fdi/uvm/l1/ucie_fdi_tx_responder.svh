@@ -211,12 +211,14 @@ class ucie_fdi_tx_responder extends uvm_component;
   // withdrawn in step(), unless step() raised it on that same edge before L2
   // closed the gate (then it is one under way). A reset ends one where it
   // stands.
+  // stall_pct may change during the run (a bench may vary it in phases), so
+  // the loop runs even while it is 0.
   local task random_stalls();
-    if (cfg.stall_pct == 0) return;
     forever begin
       bit mid;
       int unsigned r;
       @(vif.drv_cb);
+      if (cfg.stall_pct == 0) continue;
       mid = cfg.bpf() > 1 && $urandom_range(99) < cfg.stall_mid_pct;
       // None while the TX is held (tx_hold): the handshake raises pl_trdy
       // (rule 7) and would let flits through the hold.

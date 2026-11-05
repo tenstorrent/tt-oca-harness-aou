@@ -51,6 +51,7 @@ class aou_t1_env extends uvm_env;
   aou_t1_expect        expects;   // "expect" is an SV keyword
   aou_t1_vseqr         vseqr;
   aou_t1_l1_pump_seq   pump;
+  aou_t1_stim_ctl      stim;      // the profile's log line, its coverage and stress phases
 
   virtual ucie_fdi_lsm_if lsm_vif;
   virtual aou_bringup_if  brg_vif;
@@ -308,7 +309,12 @@ class aou_t1_env extends uvm_env;
     pump.cancel_mix = cfg.l1_cancel_mix;
     pump.fdi = fdi[cfg.lsm_cfg.active_phy];
     status.pump = pump;
+    stim = aou_t1_stim_ctl::type_id::create("stim");
+    stim.cfg = cfg;
+    stim.pump = pump;
+    stim.lsm_vif = lsm_vif;
     fork
+      stim.run();
       pump.start(fdi[cfg.lsm_cfg.active_phy].sqr);
       forever begin
         rst.on_reset.wait_trigger();

@@ -153,7 +153,7 @@
 | `aou_wdt_test.wdt_case-multi_rp.4x512-sp64` | `aou_wdt_test` | `+wdt_case=multi_rp` | 1-2 | `4x512-sp64` | 16.18,16.22,16.23 | 
 | `aou_wdt_test.wdt_case-multi_rp.4xmix4211-sp128` | `aou_wdt_test` | `+wdt_case=multi_rp` | 1-2 | `4xmix4211-sp128` | 16.18,16.22,16.23 | 
 |===
-===== `testlists/stress.toml` (76 scenarios)
+===== `testlists/stress.toml` (78 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -199,6 +199,8 @@
 | `aou_stress_test.st_bp-b` | `aou_stress_test` | `+st_bp=b` | 1-2 |  | 7.16 | 
 | `aou_stress_test.st_bp-r` | `aou_stress_test` | `+st_bp=r` | 1-2 |  | 7.16 | 
 | `aou_stress_test.st_bp-all` | `aou_stress_test` | `+st_bp=all` | 1-2 |  | 7.16,10.15 | 
+| `aou_dp_random_test.dp_dir-both.profile-stress` | `aou_dp_random_test` | `+dp_dir=both +profile=stress +dp_n=1500` | 1-4 |  | 7.16 | 
+| `aou_stress_test.profile-stress` | `aou_stress_test` | `+profile=stress` | 1-2 |  | 7.16 | 
 | `aou_stress_test.st_bp-all.st_stall_max-1500.4x512-sp64` | `aou_stress_test` | `+st_bp=all +st_stall_max=1500` | 1-2 | `4x512-sp64` | 7.16 | 
 | `aou_stress_test.st_bp-fdi` | `aou_stress_test` | `+st_bp=fdi` | 1-2 |  | 7.16,10.15 | 
 | `aou_qos_order_test.arb_mode-0` | `aou_qos_order_test` | `+arb_mode=0` | 1-2 | `4x512-sp64` | 13.1,13.2 | 

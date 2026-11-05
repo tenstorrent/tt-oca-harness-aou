@@ -401,6 +401,30 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+st_bp=all"]
 
+# The stress profile (aou_t1_profile.svh): odd stimulus common on every knob
+# group, and phases of full rate, the seed's own draw and heavy backpressure
+# on one pressure point or all, alternating at random lengths through the test
+# (aou_t1_stim_ctl), so the DUT's queues fill and drain repeatedly. Random
+# traffic both ways, long enough for several transitions of each kind.
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress"
+module = { uvm = "aou_dp_random_test" }
+seed = 1
+reseed = 4
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+dp_n=1500"]
+
+# The stress test's full-rate channels with the stress profile's phases on top.
+[[tests]]
+name = "aou_stress_test.profile-stress"
+module = { uvm = "aou_stress_test" }
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress"]
+
 # Stalls of up to 1500 cycles on every AXI channel at both ends, with the
 # managers' B and R ready held low longest while their writes and reads are
 # outstanding.
@@ -755,7 +779,7 @@ args = ["+st_bp=all", "+small_size_pct=5"]
 
 [[groups]]
 name = "stress"
-expected_count = 76
+expected_count = 78
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -800,6 +824,8 @@ tests = [
   "aou_stress_test.st_bp-b",
   "aou_stress_test.st_bp-r",
   "aou_stress_test.st_bp-all",
+  "aou_dp_random_test.dp_dir-both.profile-stress",
+  "aou_stress_test.profile-stress",
   "aou_stress_test.st_bp-all.st_stall_max-1500.4x512-sp64",
   "aou_stress_test.st_bp-fdi",
   "aou_qos_order_test.arb_mode-0",
