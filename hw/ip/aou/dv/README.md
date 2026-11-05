@@ -338,6 +338,17 @@ per flit, at G0). The remote die's own flits follow the draft either way; the sh
 its Activation flits that carry the permitted company is `act_share_pct` (default 50).
 Further post-v0.7.1 DUT checks belong behind the same switch.
 
+Stimulus profiles (run time, any T1 test; `uvm/env/aou_t1_profile.svh`, docs/AOU_TB_ARCH.adoc
+"Stimulus profiles"): every random choice a test makes per seed belongs to a knob group (FDI
+timing, AXI port timing, the remote die's configuration, the remote die's responses, stress
+phases), and a profile gives every group its weights. `+profile=perf|default|stress` picks it
+over the test's own choice: `perf` is ideal stimulus (the throughput test's), `default` mostly
+the expected configuration with a small share of odd cases on every group (the odds of the
+knobs below), `stress` makes the odd cases common and alternates phases of full rate, the seed's
+own draw and heavy backpressure through the test. `+phases=0|1` turns the phases off or on. The
+test's own settings and every plusarg below still win; the run log's `stimulus:` line shows what
+each group drew, and `env.cg_stim_draw` / `env.cg_stim_phase` cover it.
+
 Traffic and remote-die knobs (run time, any T1 test):
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
   (AxSIZE below 5), both from the S ports and from the remote die. The default
@@ -349,12 +360,12 @@ Traffic and remote-die knobs (run time, any T1 test):
 - The remote die's RP count and per-RP widths are drawn per test and seed
   (`aou_t1_env_cfg::draw_remote()`) from a set of weights, mostly a matched
   remote die: as many RPs as the DUT, each as wide as the DUT port that sends
-  to it. `+remote_wts=default|perf` picks a named weight set, and
+  to it. `+remote_wts=default|perf|stress` picks a named weight set, and
   `+remote_wts=<matched>,<width>,<fewer>,<more>,<mixed>[,<merge>]` gives the
   weights of a matched die, other widths, fewer RPs, more RPs, both other count
   and widths, and whether the asymmetric RP mapping may merge ports (default
-  `80,8,5,3,4,1`; `perf` is `100,0,0,0,0,0`). The run log's `remote die:` line
-  shows the draw.
+  `80,8,5,3,4,1`; `perf` is `100,0,0,0,0,0`, `stress` `40,20,15,10,15,1`). The
+  profile picks the set; the run log's `remote die:` line shows the draw.
 - `+remote_bytes=N` or `N0,N1,..`: the remote die's AXI data bytes (fixes the
   widths instead of drawing them).
 - `+remote_rp_count=N`: the remote die's RP count, 1 to 4 (fixes it instead of
@@ -365,9 +376,9 @@ Traffic and remote-die knobs (run time, any T1 test):
   `+remote_max_burst_rand=1` re-picks it whenever the remote is idle.
 - `+wresp_batch=N` (16-48), `+wresp_batch_wait=C`: the remote die returns its
   WriteResps in batches, holding them until N are queued or C cycles have passed,
-  so they leave up to 48 in one flit. An eighth of the seeds do this by default
-  (`aou_t1_env_cfg::randomize_knobs`); `+wresp_batch=0` turns it off. The
-  performance, watchdog and back-to-back packing tests keep it off.
+  so they leave up to 48 in one flit. About an eighth of the seeds do this in the
+  default profile (`aou_t1_env_cfg::randomize_knobs`); `+wresp_batch=0` turns it
+  off. The perf profile, the watchdog and back-to-back packing tests keep it off.
 
 FDI corner knobs (run time, `testlists/fdi.toml`; without them a seed takes HOLES
 mostly, sometimes RANDOM or BURSTY, and sometimes random stalls, see

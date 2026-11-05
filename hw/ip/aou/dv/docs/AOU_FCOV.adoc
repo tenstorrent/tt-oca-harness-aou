@@ -287,8 +287,25 @@ limit, so the bin can't be reached there. The regression of 2026-11-04 reached
 the write limit and B stalls of every length on every M port, never both at
 once. It stays a target on the S ports.
 
+[[aou-fcov-stimulus]]
+==== 10. Stimulus Mix (the test's stimulus profile)
+
+Not DUT behaviour but the mix of stimulus the regression ran: what each test's
+stimulus profile drew (`AOU_TB_ARCH.adoc` "Stimulus profiles") and the stress
+phases. Hit counts in `fc_merged.json` show the distribution: under `default`
+most samples should sit on the common case (HOLES `pl_trdy`, no stalls, no
+fill hold, a matched remote die) while every odd case is still reached.
+Code: `uvm/env/aou_t1_stim_ctl.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_stim_draw` | What each test ran with, once per test (after the test's own settings) | profile {perf, default, stress}; the local agents' AXI timing profile {zero, random, stall, slow subordinate, slow manager}; `pl_trdy` {ideal, holes, odd}; FDI stalls, a fill hold on any port, WriteResp batches, each off/on; remote-die kind {matched, other width, fewer RPs, more RPs, mixed}; profile × timing, × `pl_trdy`, × remote kind (perf's non-ideal cells and default's and stress's ideal `pl_trdy` excluded: never drawn) | `env.cg_stim_draw`
+| `cg_stim_phase` | The stress phases, once per phase | kind {calm, base, heavy}; the pressure point of a heavy phase {local AXI, remote responses, DUT TX on the FDI, DUT RX on the FDI, all}; previous kind × kind, every transition | `env.cg_stim_phase`
+|===
+
 [[aou-fcov-not-covered]]
-==== 10. Not Covered by Functional Bins
+==== 11. Not Covered by Functional Bins
 
 These are verified by checks and directed tests and measured by code coverage,
 with no functional group: register fields and access (the register bench has

@@ -213,12 +213,55 @@ and order, AXI addresses, lengths, sizes, strobes, attributes and timing within
 the profile, the active PHY on two-PHY targets, the packer layout policy of the
 remote die (`aou_packer_policy`: DUT-like, sparse, minimum and maximum density,
 random), credit return policy and delays. A tenth of each
-memory's pages has no exclusive monitor (`aou_mem.no_excl_pct`). At a modest rate per seed
-(`aou_t1_env_cfg::randomize_knobs`) an S-port manager holds BREADY or RREADY
-low while its port fills to the outstanding limit (`aou_axi_timing`
+memory's pages has no exclusive monitor (`aou_mem.no_excl_pct`). The per-seed
+timing and configuration choices come from the test's stimulus profile (below):
+in the default profile, at a modest rate per seed, an S-port manager holds BREADY
+or RREADY low while its port fills to the outstanding limit (`aou_axi_timing`
 `b_fill_hold`, `r_fill_hold`), the Adapter's `pl_trdy` policy is RANDOM or
 BURSTY instead of HOLES, and stand-alone FDI stalls are added; a test that
-measures performance, or depends on the timing, sets its own.
+measures performance takes the `perf` profile, and one that depends on a
+timing sets it in `configure()`.
+
+==== Stimulus profiles
+
+Every random choice a T1 test makes per seed belongs to a knob group with a small
+weights struct (`uvm/env/aou_t1_profile.svh`):
+
+* FDI timing (`aou_t1_fdi_wts_t`): the common `pl_trdy` policy, the share of seeds
+  with RANDOM or BURSTY `pl_trdy` and with stand-alone stalls, and the remote die's
+  flit cancel, bubble and gap rates;
+* AXI port timing (`aou_t1_axi_wts_t`): weights of the agents' five timing profiles,
+  BREADY/RREADY fill holds, W before AW, R interleave;
+* remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share);
+* remote-die responses (`aou_t1_resp_wts_t`): latency bound, WriteResp batches, a
+  concurrent responder, WriteData ahead of the WriteReq;
+* stress phases (`aou_t1_phase_wts_t`).
+
+A profile (`aou_t1_profile_t`) is one weight set per group. A test names it in its
+constructor (`profile = "perf"`; the base test's default is `default`),
+`+profile=perf|default|stress` overrides it, and `aou_t1_env_cfg::randomize_knobs()`
+draws every group from it before the test's `configure()`, so the test's own
+settings and every individual plusarg still win. `perf` is ideal stimulus (full
+rate everywhere, a matched remote die, prompt responses); `default` is mostly the
+expected configuration with a small share of odd cases on every group; `stress`
+makes the odd cases common and runs phases. Traffic shape (lengths, sizes,
+strobes, outstanding count) stays with each test's `aou_dp_knobs` or traffic
+profile. The run log's `stimulus:` line gives what each group drew.
+
+With phases on (`stress`, or `+phases=1`) `aou_t1_stim_ctl` alternates phases of
+random length through the test: calm (zero AXI and remote delays, `pl_trdy` always
+high, no stalls, cancels, gaps or bubbles), base (as drawn and configured) and heavy
+(long AXI stalls, remote responses after up to 300 cycles, bursty `pl_trdy` with
+stalls on the DUT's TX, or gaps and bubbles in the flits to the DUT; one of them or
+all). Only knobs the models read per handshake, cycle or flit change: the agents'
+timing objects are swapped, so a delay already drawn finishes, and the `pl_trdy`
+policy, stall rate and L1 pump rates are rewritten. Each phase restores what the
+previous one changed. Static configuration (RP count, widths, mapping, credits)
+and the per-seed fill holds, W-before-AW, interleave and WriteResp batches never
+change. The checkers judge from pins and messages, and their time bounds already
+pause while the bench holds the DUT back, so they need nothing for a phase change.
+`env.cg_stim_draw` and `env.cg_stim_phase` (`AOU_FCOV.adoc`) cover the draw and
+the phases.
 
 Stimulus keeps in-flight transactions to disjoint addresses unless a test asks
 otherwise, so the golden model is unambiguous. Negative scenarios inject through
@@ -328,7 +371,7 @@ Differences from the pattern, and why:
   (or a family base such as `aou_dp_vseq`), composing the primitives; give it a
   header that says what it does and which rules it exercises.
 . Write the test class in `uvm/tests/<area>/`, thin: `aou_t1_env_cfg` settings,
-  `vseq_type`, plusargs in the header; include it from the area's
+  `vseq_type`, the stimulus `profile` when it is not `default`, plusargs in the header; include it from the area's
   `<area>_tests.svh`. Checkers a scenario needs go in `uvm/env/` (or
   `uvm/env/chk/`), never in the test.
 . Add a `[[tests]]` entry to `testlists/<area>.toml` (`name`,
@@ -430,10 +473,10 @@ Per-RP remote widths: `cfg.rp_remote_bytes[r]` (0: `cfg.remote_bytes`), read
 through `cfg.remote_bytes_of(r)`. `cfg.finalize()` draws them and
 `cfg.remote_rp_count` from `cfg.remote_wts` (an `aou_t1_remote_wts_t` of named
 weights: matched, other widths, fewer RPs, more RPs, both, and whether the
-mapping may merge ports; `aou_t1_remote_wts("default"|"perf")`). A test that
-needs a fixed remote die clears `cfg.remote_count_draw` or
-`cfg.remote_width_draw` and sets the fields itself; a performance test selects
-the `perf` weights. The base vseq's `l2r_reach(x)` and `r2l_reach(r)` say
+mapping may merge ports; `aou_t1_remote_wts("default"|"perf"|"stress")`, set by
+the profile). A test that needs a fixed remote die clears `cfg.remote_count_draw`
+or `cfg.remote_width_draw` and sets the fields itself; a performance test takes the
+`perf` profile. The base vseq's `l2r_reach(x)` and `r2l_reach(r)` say
 whether a port's requests, or the remote die's plane r, reach the other die,
 and `far_bytes(x)` the remote width a port's requests meet. Traffic profiles carry `rp_mask` (default all
 RPs): `traffic()` runs only on the RPs it selects.
