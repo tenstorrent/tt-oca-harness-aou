@@ -3033,15 +3033,13 @@ bandwidth window against the committed d2d_model targets (T1-P02..P04); the
 latency and drain windows are report only. The scoreboard still checks every
 byte. aou_perf_seq replaces the random traffic with each window's exact
 pattern. scripts/perf_report.py tabulates the runs.
-The env knobs a seed would otherwise pick and that change the traffic shape
-are fixed, so every seed and simulator measures the same bench:
-
-----
-+perf_r_interleave=0|1 (local subordinates interleave R beats across IDs,
-----
-
-default 0), +perf_w_before_aw=0|1 (default 1), +perf_resp_fork=0|1 (remote
-responder serves requests concurrently, default 0).
+The test takes the "perf" stimulus profile (aou_t1_profile.svh): ideal
+stimulus, the same on every seed and simulator. pl_trdy is always high, with
+no FDI stalls and no cancels, bubbles or gaps in the flits to the DUT; local
+subordinates do not interleave R beats (+perf_r_interleave=1 does), managers
+send W with or before AW (+perf_w_before_aw=0 waits for AW), the remote
+responder serves one request at a time (+perf_resp_fork=1 concurrently), and
+the remote die returns no WriteResp batches.
 The remote die is drawn with the "perf" weights (aou_t1_remote_wts): as many
 RPs as the DUT, each as wide as the DUT port that sends to it, so neither
 side's bursts are resized on the way: a pairing of different widths is a
@@ -3052,7 +3050,7 @@ the bandwidth model, which has one arbitration stage and one lane per port,
 still holds. +remote_bytes, +remote_rp_count and +remote_wts override.
 The remote die sends every full-strobe write beat as WriteDataFull
 (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
-WriteReq ahead of its WriteData (+wdata_first_pct=0 unless given): the
+WriteReq ahead of its WriteData (unless +wdata_first_pct is given): the
 windows measure the ordinary order, the same on every seed.
 Managers keep +perf_slots outstanding (default 32): with the drivers'
 default 16 the remote die's reads could not cover their round trip when

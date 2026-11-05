@@ -16,9 +16,10 @@ class aou_t1_env_cfg extends uvm_object;
   // remote_wts (draw_remote()), per test and seed. A test that needs a fixed
   // remote die clears remote_count_draw or remote_width_draw and sets the fields
   // above itself; +remote_rp_count and +remote_bytes do the same from the command
-  // line, and +remote_wts=default|perf or +remote_wts=<matched>,<width>,<fewer>,
-  // <more>,<mixed>[,<merge>] replaces the weights.
+  // line, and +remote_wts=default|perf|stress or +remote_wts=<matched>,<width>,
+  // <fewer>,<more>,<mixed>[,<merge>] replaces the weights.
   aou_t1_remote_wts_t remote_wts;
+  aou_t1_remote_kind_e remote_kind;        // the kind drawn (for the log and coverage)
   bit            remote_count_draw = 1'b1;
   bit            remote_width_draw = 1'b1;
   // The fewest RPs the drawn remote die may have: a directed test that works on
@@ -45,6 +46,12 @@ class aou_t1_env_cfg extends uvm_object;
   // checkers follow the register mirror, never this field.
   int            rp_map = -2;
   int unsigned   rp_map_pct = 50;
+
+  // The stimulus profile (aou_t1_profile.svh): the weights randomize_knobs()
+  // draws every knob group from, and the stress phases aou_t1_stim_ctl runs
+  // (phases_en; +phases=0|1 turns them off or on over the profile's choice).
+  aou_t1_profile_t prof;
+  bit              phases_en;
 
   // Agent configs
   ucie_fdi_cfg   fdi_cfg[AOU_T1_N_PHY];
@@ -164,8 +171,19 @@ class aou_t1_env_cfg extends uvm_object;
     // reads also see the OKAY of a subordinate without exclusive support.
     local_mem.no_excl_pct = 10;
     remote_cfg.mem.no_excl_pct = 10;
-    remote_wts = aou_t1_remote_wts("default");
+    set_profile("default");
     set_rp_count(n_rp);
+  endfunction
+
+  // Selects the profile randomize_knobs() draws from: its remote-die weights,
+  // mapping share and phases replace the current ones.
+  function void set_profile(string name);
+    if (!aou_t1_profile_known(name))
+      `uvm_fatal(get_type_name(), {"+profile: perf, default or stress, not ", name})
+    prof = aou_t1_profile(name);
+    remote_wts = prof.remote;
+    rp_map_pct = prof.rp_map_pct;
+    phases_en = (prof.phase.calm + prof.phase.base + prof.phase.heavy) != 0;
   endfunction
 
   // (Re)creates the per-RP configs for n RPs.
@@ -258,6 +276,7 @@ class aou_t1_env_cfg extends uvm_object;
     aou_t1_remote_kind_e kind;
     seed_draw();
     kind = draw_remote_kind();
+    remote_kind = kind;
     if (remote_count_draw) remote_rp_count = draw_remote_count(kind);
     if (rp_map == -2) draw_rp_map();
     if (remote_width_draw) draw_remote_widths(kind);
@@ -423,7 +442,7 @@ class aou_t1_env_cfg extends uvm_object;
   function void set_remote_wts(string s);
     int unsigned q[$];
     int start = 0;
-    if (!(s inside {"default", "perf"})) begin
+    if (!(s inside {"default", "perf", "stress"})) begin
       for (int i = 0; i <= s.len(); i++) begin
         if (i == s.len() || s[i] == ",") begin
           if (i > start) q.push_back(s.substr(start, i - 1).atoi());
@@ -431,7 +450,8 @@ class aou_t1_env_cfg extends uvm_object;
         end
       end
       if (!(q.size() inside {5, 6}))
-        `uvm_fatal(get_type_name(), {"+remote_wts: default, perf or 5-6 numbers, not ", s})
+        `uvm_fatal(get_type_name(),
+                   {"+remote_wts: default, perf, stress or 5-6 numbers, not ", s})
       remote_wts = '{matched: q[0], width: q[1], fewer: q[2], more: q[3], mixed: q[4],
                      merge: (q.size() == 5) ? remote_wts.merge : (q[5] != 0)};
       return;
@@ -475,30 +495,34 @@ class aou_t1_env_cfg extends uvm_object;
     if ($value$plusargs("l1_cancel_mix=%d", v)) l1_cancel_mix = v != 0;
   endfunction
 
-  // Random choices a test usually wants per seed. On a tenth of the S ports
-  // each, the local manager holds BREADY or RREADY low while the port fills
-  // to its outstanding limit (aou_axi_timing b_fill_hold, r_fill_hold), and
-  // may then keep as many requests in flight as the port accepts; applying a
-  // timing profile turns the holds off again.
+  // The random choices of every test, per seed, drawn from the profile
+  // (set_profile()). AXI port timing: one timing profile for every local agent;
+  // per S port and channel the manager may hold BREADY or RREADY low while the
+  // port fills to its outstanding limit (aou_axi_timing b_fill_hold,
+  // r_fill_hold) and may then keep as many requests in flight as the port
+  // accepts; applying a timing profile turns the holds off again. Remote-die
+  // response: its latency bound, a responder that serves requests concurrently,
+  // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
+  // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(). The remote
+  // die's configuration is drawn later, in finalize().
   function void randomize_knobs();
-    local_timing = aou_axi_timing_e'($urandom_range(4));
+    aou_t1_axi_wts_t  a = prof.axi;
+    aou_t1_resp_wts_t q = prof.resp;
+    local_timing = aou_axi_timing_e'(aou_t1_pick(a.timing));
     for (int unsigned r = 0; r < n_rp; r++) begin
       s_mgr_cfg[r].timing.apply(local_timing);
       m_sub_cfg[r].timing.apply(local_timing);
-      s_mgr_cfg[r].w_before_aw_en = 1'($urandom_range(1));
-      m_sub_cfg[r].r_interleave_en = 1'($urandom_range(1));
-      s_mgr_cfg[r].timing.b_fill_hold = ($urandom_range(9) == 0);
-      s_mgr_cfg[r].timing.r_fill_hold = ($urandom_range(9) == 0);
+      s_mgr_cfg[r].w_before_aw_en = $urandom_range(99) < a.w_before_aw_pct;
+      m_sub_cfg[r].r_interleave_en = $urandom_range(99) < a.interleave_pct;
+      s_mgr_cfg[r].timing.b_fill_hold = $urandom_range(99) < a.fill_hold_pct;
+      s_mgr_cfg[r].timing.r_fill_hold = $urandom_range(99) < a.fill_hold_pct;
       if (s_mgr_cfg[r].timing.b_fill_hold) s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT;
       if (s_mgr_cfg[r].timing.r_fill_hold) s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT;
     end
-    l3_cfg.resp_fork = 1'($urandom_range(1));
-    remote_lat_max = $urandom_range(30);
-    // An eighth of the seeds return the remote die's WriteResps in batches of
-    // 16 to 48 (aou_packer_policy::wresp_batch), so its densest WriteResp
-    // packing meets every test's traffic, not only the packing test's. A test
-    // that measures performance or depends on response timing turns it off.
-    if ($urandom_range(7) == 0) begin
+    l3_cfg.resp_fork = $urandom_range(99) < q.resp_fork_pct;
+    remote_lat_max = $urandom_range(q.lat_hi, q.lat_lo);
+    l3_cfg.pol.wdata_first_pct = q.wdata_first_pct;
+    if ($urandom_range(99) < q.wresp_batch_pct) begin
       l3_cfg.pol.wresp_batch = $urandom_range(48, 16);
       l3_cfg.pol.wresp_batch_wait = $urandom_range(400, 100);
     end
@@ -506,29 +530,56 @@ class aou_t1_env_cfg extends uvm_object;
   endfunction
 
   // The Adapter's pl_trdy policy and stand-alone stalls (UCIe r3.0 §10.3.2), per
-  // seed on every PHY. HOLES without stalls stays the common case; a fifth of
-  // the seeds take RANDOM or BURSTY pl_trdy (so pl_trdy can also be low at a
-  // flit boundary), and a fifth add stand-alone stalls at a boundary or
-  // mid-flit, with pl_trdy held high or left to its policy during the
-  // handshake. +fdi_trdy and the +fdi_stall_* plusargs override this; a test
-  // that measures performance or depends on the timing sets its own.
+  // seed on every PHY, and the remote die's flit cancels, bubbles and gaps, from
+  // the profile's FDI group. The common case is HOLES (ALWAYS in perf) without
+  // stalls; trdy_odd_pct of the seeds take RANDOM or BURSTY pl_trdy (so pl_trdy
+  // can also be low at a flit boundary), and stall_pct add stand-alone stalls
+  // at a boundary or mid-flit, with pl_trdy held high or left to its policy
+  // during the handshake. +fdi_trdy and the +fdi_stall_* plusargs override
+  // this.
   function void fdi_knobs();
-    ucie_fdi_trdy_e pol = UCIE_TRDY_HOLES;
-    bit            stalls = ($urandom_range(4) == 0);
+    aou_t1_fdi_wts_t f = prof.fdi;
+    ucie_fdi_trdy_e pol = f.trdy_ideal ? UCIE_TRDY_ALWAYS : UCIE_TRDY_HOLES;
+    bit            stalls = $urandom_range(99) < f.stall_pct;
     int unsigned   pct = $urandom_range(5, 1);
     int unsigned   mid = $urandom_range(90);
     bit            free = 1'($urandom_range(1));
     int unsigned   hmin = $urandom_range(1);
-    if ($urandom_range(4) == 0)
+    if ($urandom_range(99) < f.trdy_odd_pct)
       pol = ($urandom_range(1) == 0) ? UCIE_TRDY_RANDOM : UCIE_TRDY_BURSTY;
+    l1_cancel_pct = f.cancel_pct;
+    l1_bubble_pct = f.bubble_pct;
+    l1_gap_pct = f.gap_pct;
     foreach (fdi_cfg[p]) begin
       fdi_cfg[p].trdy_policy = pol;
+      fdi_cfg[p].stall_pct = 0;
       if (!stalls) continue;
       fdi_cfg[p].stall_pct = pct;
       fdi_cfg[p].stall_mid_pct = mid;
       fdi_cfg[p].stall_trdy_free = free;
       fdi_cfg[p].stall_hold_min = hmin;
     end
+  endfunction
+
+  // One line with the profile and what every knob group drew (after the
+  // test's configure() and the plusargs), for the run log.
+  function string stim_summary();
+    bit [3:0] bh = '0;
+    bit [3:0] rh = '0;
+    foreach (s_mgr_cfg[r]) begin
+      bh[r] = s_mgr_cfg[r].timing.b_fill_hold;
+      rh[r] = s_mgr_cfg[r].timing.r_fill_hold;
+    end
+    return $sformatf({"profile=%s phases=%0b | fdi: trdy=%s stall=%0d%% ",
+                      "cancel/bubble/gap=%0d/%0d/%0d%% ",
+                      "| axi: timing=%s fill_hold b/r=%4b/%4b w_before_aw=%0b ilv=%0b ",
+                      "| remote: %s rp_map=%0h | resp: lat<=%0d fork=%0b wdata_first=%0d%% ",
+                      "wresp_batch=%0d"}, prof.id.name(), phases_en,
+                     fdi_cfg[0].trdy_policy.name(), fdi_cfg[0].stall_pct, l1_cancel_pct,
+                     l1_bubble_pct, l1_gap_pct, local_timing.name(), bh, rh,
+                     s_mgr_cfg[0].w_before_aw_en, m_sub_cfg[0].r_interleave_en,
+                     remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
+                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch);
   endfunction
 
   function string convert2string();

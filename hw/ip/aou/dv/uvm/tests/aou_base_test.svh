@@ -12,7 +12,11 @@
 // hooks name env.vseqr as the scenario sequencer and hand the sequence the
 // env handle. ocah_test's report_phase prints the UVM TEST PASSED/FAILED
 // banner from the global error counts.
-// Plusargs: +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
+// Plusargs: +profile=perf|default|stress the stimulus profile every knob group
+// is drawn from (aou_t1_profile.svh; the test's profile otherwise), and
+// +phases=0|1 the stress phases off or on over the profile's choice
+// (aou_t1_stim_ctl); every other plusarg below still wins over the profile.
+// +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
 // the PHY the remote die uses in two-PHY builds (default: random per seed);
 // +trdy=always|random|bursty|holes, +trdy_pct=N, +hole_pct=N, +burst_max=N the
@@ -25,6 +29,7 @@
 // +remote_rp_count=N the remote die's RP count, +remote_bytes its widths, both
 // drawn per seed otherwise (+remote_wts=default|perf|<matched>,<width>,<fewer>,
 // <more>,<mixed>[,<merge>]: the weights of that draw; aou_t1_env_cfg::remote_wts);
+// over the profile's choice
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
 // (default 50), +rp_map=<hex> the ASYMMETRIC_RP_PROC_CON value to program
 // (aou_t1_env_cfg::rp_map);
@@ -60,6 +65,9 @@ class aou_base_test extends ocah_test;
   aou_t1_env     env;
   aou_t1_env_cfg cfg;
   string         vseq_type = "aou_base_test_seq";
+  // The stimulus profile (aou_t1_profile.svh) a test draws its knobs from; a
+  // test sets it in new(), +profile overrides it.
+  string         profile = "default";
   int unsigned   num_txns = 100;
   // Minimum checked transactions per direction; 0 skips the check.
   int unsigned   min_l2r = 1;
@@ -93,6 +101,8 @@ class aou_base_test extends ocah_test;
     string v0p9draft;
     super.build_phase(phase);
     cfg = aou_t1_env_cfg::type_id::create("cfg");
+    void'($value$plusargs("profile=%s", profile));
+    cfg.set_profile(profile);
     cfg.randomize_knobs();
     void'($value$plusargs("T1_TXN=%d", num_txns));
     void'($value$plusargs("T1_VSEQ=%s", vseq_type));
@@ -137,6 +147,7 @@ class aou_base_test extends ocah_test;
     configure();
     // The remote die's weights; the plusarg wins over the test's configure().
     if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
+    if ($value$plusargs("phases=%s", rb)) cfg.phases_en = (rb != "0");
     // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
     // 5.2 / 11.1); the plusarg wins over the test's configure().
     if ($value$plusargs("user_mode=%s", rb) && !aou_axi_cfg::parse_user_mode(rb, cfg.user_mode))
