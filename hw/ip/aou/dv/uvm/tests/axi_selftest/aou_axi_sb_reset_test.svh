@@ -6,6 +6,8 @@
 // whatever its response, and the bytes it addresses may then hold their old
 // value or the write's, until a checked write; a reset_outstanding read may
 // end with SLVERR beats (MAS 7.3.6 defines no response for it); anything else is still an error.
+// A write answered early (MAS 3.7.1) that had not landed at the remote die when
+// the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
 // Each step expects an exact set of errors.
 class aou_axi_sb_reset_test extends uvm_test;
   `uvm_component_utils(aou_axi_sb_reset_test)
@@ -74,6 +76,8 @@ class aou_axi_sb_reset_test extends uvm_test;
     bit [7:0] old_b;
     bit [7:0] new_b;
     bit [7:0] third;
+    aou_axi_txn w2;
+    aou_axi_txn l;
     phase.raise_objection(this);
 
     // Outstanding at the request, ended with SLVERR: aborted, bytes unknown.
@@ -150,6 +154,43 @@ class aou_axi_sb_reset_test extends uvm_test;
     rmem.write_txn(w);
     expect_rules("OKAY write outstanding at the request", 1, 0, 2, 3, 0);
 
+    // Answered early, then lost by a core reset before reaching the remote
+    // die: two overlapping writes (the remote memory has neither, so each B
+    // finds it differing: AXI-S02) and one beside them seen landing.
+    sb.track_landing = 1'b1;
+    old_b = rmem.read_byte(BASE + 64'h600);
+    w = mk(AOU_AXI_WR, BASE + 64'h600);
+    w.bresp = AOU_AXI_OKAY;
+    sb.write_local_mgr(w);
+    w2 = mk(AOU_AXI_WR, BASE + 64'h600);
+    w2.bresp = AOU_AXI_OKAY;
+    sb.write_local_mgr(w2);
+    l = mk(AOU_AXI_WR, BASE + 64'h640);
+    l.bresp = AOU_AXI_OKAY;
+    rmem.write_txn(l);
+    sb.write_local_mgr(l);
+    sb.landed(l);
+    expect_rules("writes answered early", 1, 2, 2, 3, 0);
+    sb.reset_flush();
+    sb.track_landing = 1'b0;
+    // The lost writes' bytes may hold the old value or either write's.
+    sb.write_local_mgr(mk(AOU_AXI_RD, BASE + 64'h600));
+    rmem.write_txn(w);
+    sb.write_local_mgr(mk(AOU_AXI_RD, BASE + 64'h600));
+    rmem.write_txn(w2);
+    sb.write_local_mgr(mk(AOU_AXI_RD, BASE + 64'h600));
+    expect_rules("bytes of writes lost by the reset", 1, 2, 2, 3, 0);
+    third = 8'(old_b + 1);
+    while (third == w.data[0][7:0] || third == w2.data[0][7:0] || third == old_b) third++;
+    rmem.write_byte(BASE + 64'h600, third);
+    sb.write_local_mgr(mk(AOU_AXI_RD, BASE + 64'h600));
+    rmem.write_byte(BASE + 64'h600, old_b);
+    // The landed write's bytes are still checked.
+    rmem.write_byte(BASE + 64'h640, 8'(l.data[0][7:0] + 1));
+    sb.write_local_mgr(mk(AOU_AXI_RD, BASE + 64'h640));
+    rmem.write_byte(BASE + 64'h640, l.data[0][7:0]);
+    expect_rules("third value, and a landed write after the reset", 1, 2, 2, 5, 0);
+
     // End of test: one unknown byte holds a third value (AXI-S05 per byte and
     // a summary); its neighbour holds the new value.
     w = mk(AOU_AXI_WR, BASE + 64'h400);
@@ -171,10 +212,10 @@ class aou_axi_sb_reset_test extends uvm_test;
   endtask
 
   function void report_phase(uvm_phase phase);
-    expect_rules("end of test", 1, 0, 2, 3, 2);
-    if (sb.n_reset_err != 6 || sb.n_aborted != 1)
+    expect_rules("end of test", 1, 2, 2, 5, 2);
+    if (sb.n_reset_err != 6 || sb.n_aborted != 1 || sb.n_unlanded != 2)
       `uvm_error(get_type_name(), $sformatf(
-          "%0d on the bus at AOU_SW_RESET, %0d aborted; expected 6, 1", sb.n_reset_err,
-          sb.n_aborted))
+          "%0d on the bus at AOU_SW_RESET, %0d aborted, %0d not landed; expected 6, 1, 2",
+          sb.n_reset_err, sb.n_aborted, sb.n_unlanded))
   endfunction
 endclass

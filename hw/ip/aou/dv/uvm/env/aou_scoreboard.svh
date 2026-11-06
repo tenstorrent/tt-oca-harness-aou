@@ -23,7 +23,14 @@
 // whatever its response: the reset loses every write queued in AOU_CORE
 // (MAS 7.3.6), including one already acknowledged early (7.2.5), so the write
 // may have landed or not. The bytes such a write addresses may hold their old
-// value or the write's value until a checked write defines them again. A
+// value or the write's value until a checked write defines them again. The
+// same holds for a write whose early response (MAS 3.7.1) came before the
+// reset request but whose data had not reached the remote die when the core
+// reset (I_RESETN or AOU_SW_RESET, MAS 7.3.6): while track_landing is set, the
+// scoreboard keeps each applied local write, with the values its bytes could
+// hold before it, until landed() reports its completion at the remote die;
+// reset_flush() makes the bytes of every write still kept unknown (the value
+// before it, or its own; overlapping kept writes chain). A
 // reset_outstanding read's SLVERR beats are not checked (MAS 7.3.6 loses the read
 // and defines no response; the SLVERR is taken from the RTL); its
 // OKAY beats, every other response and every later transaction are checked as
@@ -48,6 +55,11 @@ class aou_scoreboard extends uvm_scoreboard;
   int unsigned n_aborted;     // ended by a reset before their response (abort())
   int unsigned n_reset_err;   // reset_outstanding: writes (lost or landed), reads with SLVERR
   int unsigned n_unchecked;   // in an add_unchecked() window
+  int unsigned n_unlanded;    // answered but not landed at a core reset (reset_flush())
+
+  // Set by the env when a checker reports remote completions through landed()
+  // (the early response checker; only built when early response may be on).
+  bit track_landing = 1'b0;
 
   // Windows that are not memory (the DUT's error-information debug address):
   // a transaction starting in one is counted only, never compared or applied.
@@ -58,6 +70,14 @@ class aou_scoreboard extends uvm_scoreboard;
   // may hold (bit v set: v is allowed), until a later write defines them again.
   protected bit [255:0] unknown_remote[bit [63:0]];
   protected bit [255:0] unknown_local[bit [63:0]];
+
+  // Applied local writes not yet seen landing at the remote die (only while
+  // track_landing is set), oldest first, and per kept write the values each
+  // strobed byte could hold before it (bit v set: v is allowed).
+  protected aou_axi_txn  kept_wr[$];
+  protected int unsigned kept_key[$];
+  protected bit [255:0]  kept_old[int unsigned][bit [63:0]];
+  protected int unsigned kept_next;
 
   protected aou_mem golden_remote;
   protected aou_mem golden_local;
@@ -120,6 +140,50 @@ class aou_scoreboard extends uvm_scoreboard;
     n_aborted++;
     if (t.dir != AOU_AXI_WR) return;
     make_unknown(t.local_side ? golden_remote : golden_local, t);
+  endfunction
+
+  // The local write t completed at the remote die: it is no longer at risk
+  // from a reset.
+  function void landed(aou_axi_txn t);
+    foreach (kept_wr[i]) begin
+      if (kept_wr[i] != t) continue;
+      kept_old.delete(kept_key[i]);
+      kept_wr.delete(i);
+      kept_key.delete(i);
+      return;
+    end
+  endfunction
+
+  // Reset contract: the core reset (I_RESETN or AOU_SW_RESET) loses every
+  // local write answered but not yet completed at the remote die (MAS 7.3.6),
+  // so each strobed byte of such a write may hold the value before it or its
+  // own, until a checked write defines it again.
+  function void reset_flush();
+    bit [7:0] b[bit [63:0]];
+    bit [255:0] ok;
+    foreach (kept_wr[i]) begin
+      n_unlanded++;
+      kept_wr[i].to_bytes(b);
+      foreach (b[a]) begin
+        ok = unknown_remote.exists(a) ? unknown_remote[a] : 256'd1 << golden_remote.read_byte(a);
+        ok |= kept_old[kept_key[i]][a];
+        ok[b[a]] = 1'b1;
+        unknown_remote[a] = ok;
+      end
+    end
+    kept_wr.delete();
+    kept_key.delete();
+    kept_old.delete();
+  endfunction
+
+  // Keeps local write t, about to be applied to golden, until it lands.
+  protected function void keep(aou_axi_txn t, const ref bit [7:0] b[bit [63:0]]);
+    foreach (b[a])
+      kept_old[kept_next][a] = unknown_remote.exists(a) ? unknown_remote[a] :
+                               256'd1 << golden_remote.read_byte(a);
+    kept_wr.push_back(t);
+    kept_key.push_back(kept_next);
+    kept_next++;
   endfunction
 
   // Each strobed byte of write t may keep its value or take t's.
@@ -207,10 +271,11 @@ class aou_scoreboard extends uvm_scoreboard;
       fail("AXI-S01", $sformatf("BRESP %0d, expected OKAY", t.bresp), t, path);
     end
     if (!apply) return;
+    t.to_bytes(b);
+    if (track_landing && gold == golden_remote) keep(t, b);
     gold.write_txn(t);
     forget_unknown(gold, t);
     if (actual == null) return;
-    t.to_bytes(b);
     foreach (b[a]) begin
       if (actual.read_byte(a) != gold.read_byte(a)) begin
         if (bad == 0) first_bad = a;
@@ -305,8 +370,9 @@ class aou_scoreboard extends uvm_scoreboard;
   function void report_phase(uvm_phase phase);
     `uvm_info(get_type_name(), $sformatf({"local->remote %0d writes %0d reads; remote->local %0d ",
         "writes %0d reads; %0d at M ports; %0d error responses; %0d mismatches; ",
-        "%0d aborted by reset; %0d on the bus at AOU_SW_RESET; %0d unchecked"},
+        "%0d aborted by reset; %0d on the bus at AOU_SW_RESET; %0d answered but not landed ",
+        "at a reset; %0d unchecked"},
         n_l2r_wr, n_l2r_rd, n_r2l_wr, n_r2l_rd, n_local_sub, n_err_resp, n_mismatch,
-        n_aborted, n_reset_err, n_unchecked), UVM_LOW)
+        n_aborted, n_reset_err, n_unlanded, n_unchecked), UVM_LOW)
   endfunction
 endclass

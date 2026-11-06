@@ -22,6 +22,8 @@
 // change, and a write is judged by its RP's setting when its AW was accepted
 // (software changes it only with no write pending, WRITE_RESP_DONE = 1, MAS
 // 3.7.8).
+// Each pairing also tells the scoreboard the write landed at the remote die,
+// so a later core reset no longer counts it as possibly lost (MAS 7.3.6).
 class aou_early_bresp_chk extends uvm_component;
   `uvm_component_utils(aou_early_bresp_chk)
 
@@ -34,6 +36,7 @@ class aou_early_bresp_chk extends uvm_component;
   // only reported, since some of them may have been lost before matching.
   bit          had_reset;
   aou_t1_rp_map_chk rp_map;   // wire ID -> the S port's own ID; null: the same
+  aou_scoreboard sb;          // told of each landing; null: none
 
   int unsigned n_early;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
@@ -150,6 +153,7 @@ class aou_early_bresp_chk extends uvm_component;
   endfunction
 
   function void judge(aou_axi_txn s, aou_axi_txn r);
+    if (sb != null) sb.landed(s);
     pair_s.push_back(s);
     pair_r.push_back(r);
   endfunction
@@ -188,7 +192,9 @@ class aou_early_bresp_chk extends uvm_component;
   endfunction
 
   // Reset contract: the pairs found so far are judged, and writes still in
-  // flight are dropped with the core (the B order restarts).
+  // flight are dropped with the core (the B order restarts). Called before
+  // rp_map's reset_flush, so remote completions still queued here translate
+  // their IDs with the mapping they were sent under.
   function void reset_flush();
     aou_axi_txn t;
     had_reset = 1'b1;

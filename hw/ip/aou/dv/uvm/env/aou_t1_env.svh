@@ -304,6 +304,10 @@ class aou_t1_env extends uvm_env;
       remote.ap.connect(early.remote_fifo.analysis_export);
       early.rp_map = rp_map;
       early.rm = regs.model;
+      // Writes answered early may be lost by a core reset (MAS 7.3.6): the
+      // checker's pairings tell the scoreboard which have landed.
+      early.sb = sb;
+      sb.track_landing = 1'b1;
     end
     if (fdi_chk != null) fdi_chk.l3_cfg = cfg.l3_cfg;
     lsm.mon.add_observer(axi4pc);
@@ -479,6 +483,7 @@ class aou_t1_env extends uvm_env;
     force_chk.reset_flush();
     dbg_chk.reset_flush();
     crd_chk.reset_flush();
+    if (early != null) early.reset_flush();
     rp_map.reset_flush();
     crd_blk.reset_flush();
     wr_order.reset_flush();
@@ -486,7 +491,7 @@ class aou_t1_env extends uvm_env;
     mshape.reset_flush();
     dest_chk.reset_flush();
     mrp.reset_flush();
-    if (early != null) early.reset_flush();
+    sb.reset_flush();
     rx_gran.reset_flush();
     tr_chk.reset_flush();
     foreach (s_mgr[r]) begin
