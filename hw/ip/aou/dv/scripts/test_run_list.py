@@ -465,6 +465,38 @@ class Verdict(unittest.TestCase):
         self.assertEqual(run_list.verdict(""), "FAIL")
 
 
+class FreshSeeds(unittest.TestCase):
+    """--fresh-seeds keeps the number of runs, draws new seeds and redraws them from the key."""
+
+    def dry_run(self, *opts):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.toml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('schema_version = 1\n[[tests]]\nname = "t_a"\nseed = 1\nreseed = 3\n\n'
+                         '[[tests]]\nname = "t_b"\nseed = 5\nreseed = 2\n')
+            p = subprocess.run([sys.executable, os.path.join(SCRIPTS, "run_list.py"), "--dry-run", *opts, path],
+                               capture_output=True, text=True, check=True)
+        seeds = [ln.split("seed=")[1].split()[0] for ln in p.stdout.splitlines() if ln.startswith("run ")]
+        return seeds, p.stdout
+
+    def test_fixed_seeds_by_default(self):
+        self.assertEqual(self.dry_run()[0], ["1", "2", "3", "5", "6"])
+        self.assertEqual(self.dry_run("--reseed", "1")[0], ["1", "5"])
+
+    def test_fresh_seeds(self):
+        seeds, text = self.dry_run("--fresh-seeds", "--reseed", "2")
+        self.assertEqual(len(seeds), 4)
+        self.assertTrue(all(1 <= int(s) < 2**31 for s in seeds))
+        key = text.split("fresh seeds: key ")[1].split()[0]
+        self.assertEqual(self.dry_run("--fresh-seeds", "--seed-key", key, "--reseed", "2")[0], seeds)
+        self.assertNotEqual(self.dry_run("--fresh-seeds", "--seed-key", key + "0", "--reseed", "2")[0], seeds)
+
+    def test_lists_after_the_flag(self):
+        # The flag takes no value, so a testlist right after it is still a testlist.
+        seeds, text = self.dry_run("--fresh-seeds")
+        self.assertEqual(len(seeds), 5)
+
+
 class StaleBuild(unittest.TestCase):
 
     def setUp(self):

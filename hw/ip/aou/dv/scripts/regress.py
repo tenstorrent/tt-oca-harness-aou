@@ -269,6 +269,8 @@ def run_cmd(args, u):
         cmd += ["--rtl-patch", args.rtl_patch]
     if args.reseed:
         cmd += ["--reseed", str(args.reseed)]
+    if args.fresh_seeds:
+        cmd += ["--fresh-seeds"]
     # The lists go before --items, which takes every word after it.
     cmd += [os.path.join(UVM_ROOT, lst) for lst in u.lists]
     return cmd + (["--items", *u.items] if u.items else [])
@@ -626,6 +628,9 @@ def main(argv=None):
     ap.add_argument("--rerun-failed", default="", metavar="RID",
                     help="run only the scenarios that had a FAIL or XPASS run in that earlier RID")
     ap.add_argument("--reseed", type=int, default=0, help="run_list.py --reseed N")
+    ap.add_argument("--fresh-seeds", action="store_true",
+                    help="run_list.py --fresh-seeds: new random seeds instead of the testlists' "
+                         "(each run_list.py prints the key that drew them)")
     ap.add_argument("-j", "--jobs", type=int, default=0,
                     help="runs in flight per run_list.py (default 8 under LSF, else the CPU count)")
     ap.add_argument("--steps", default="", help=f"comma separated, of {','.join(STEPS)} (default: "
