@@ -1024,8 +1024,8 @@ more, so each RP sees both short and long limits). Remote-originated bursts of
 +dp_len lengths, 32 bytes per beat up to the bus width (+dp_full_size=1 for
 ----
 
-the bus width only); aou_split_chk checks the M-port bursts against each RP's
-limit, counting the beats after the downsizer on RPs narrower than 512 bits
+the bus width only); the env's aou_t1_mshape_chk checks the M-port bursts
+against each RP's limit, counting the beats after the downsizer on RPs narrower than 512 bits
 (15.17), and the scoreboard the reassembled data, RLAST and merged BRESP at
 the remote side.
 
@@ -1073,13 +1073,10 @@ RPn_AXI_AGGREGATOR_EN before activation; per_rp (17.13) enables it on a
 random half of the RPs (at least one on and one off), each RP checked
 against its own setting. Remote-originated narrow bursts
 (and single beats and full-width bursts, which are never aggregated) with
-random strobes, each read back; aou_agg_chk checks the M-port shapes and the
-scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST regeneration).
-
-----
-+agg_need=<beat bytes>:<RP bytes> makes the checker require that promotion
-----
-
+random strobes, each read back; the env's aou_t1_mshape_chk checks the M-port
+shapes and the scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST
+regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
+that promotion
 (17.3: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
@@ -1113,8 +1110,9 @@ Class `aou_early_bresp_test` extends `aou_dp_base_test` (`uvm/tests/features/aou
 
 (per_rp: a random setting per RP, at least one on and one off, 16.15); local writes are
 bufferable with +dp_buf_pct probability; +dp_ids=same interleaves bufferable
-and non-bufferable writes on one ID. aou_early_bresp_chk checks that only
-bufferable writes with the feature on get B before the remote completion.
+and non-bufferable writes on one ID. The env's aou_early_bresp_chk checks
+that only bufferable writes with the feature on get B before the remote
+completion.
 
 ----
 +early_err=1 adds two rounds of a bufferable write the remote die answers
@@ -1225,7 +1223,7 @@ Class `aou_dest_rp_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_des
 
 *Purpose.* RP remapping (plan 12.10, 12.11). DEST_RP is a random permutation of the
 local RPs, programmed before activation, and the remote die's map is its
-inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP;
+inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP; the env's
 aou_dest_rp_chk checks the RP field of every AXI message the DUT sends and
 the CrdtGrant slots, the scoreboard and remote manager that each response
 returns to its own plane. With one RP the permutation is identity.

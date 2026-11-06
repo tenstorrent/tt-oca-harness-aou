@@ -11,10 +11,14 @@
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
 | `cg_mo` | `env.cg_mo` | `aou_t1_mo_chk` | `uvm/env/aou_t1_mo_chk.svh` | `cp_dir`, `cp_occ` | `x_mo`
+| `cg_split` | `env.cg_split` | `aou_t1_mshape_chk` | `uvm/env/aou_t1_mshape_chk.svh` | `cp_dir`, `cp_limit`, `cp_subs`, `cp_start`, `cp_agg` | `x_split`, `x_start`, `x_agg`, `x_agg_subs`
 | `cg_rp_map_req` | `env.cg_rp_map_req` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_dir`, `cp_port`, `cp_lane`, `cp_route` | `x_target`, `x_route_dir`
 | `cg_rp_map_cfg` | `env.cg_rp_map_cfg` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_shape`, `cp_pair`, `cp_merge`, `cp_width`, `cp_wide`, `cp_remote` | `x_pair_merge`
+| `cg_crdtgrant` | `env.cg_crdtgrant` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_grant` | -
+| `cg_quiet` | `env.cg_quiet` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_tov`, `cp_quiet` | `x_tov_quiet`
 | `cg_stray_dack` | `env.cg_stray_dack` | `aou_t1_status` | `uvm/env/aou_t1_status.svh` | `cp_outcome` | -
 | `cg_stim_draw` | `env.cg_stim_draw` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_profile`, `cp_timing`, `cp_trdy`, `cp_stall`, `cp_fill`, `cp_batch`, `cp_remote` | `x_prof_timing`, `x_prof_trdy`, `x_prof_remote`
+| `cg_feat` | `env.cg_feat` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_event`, `cp_agg`, `cp_split`, `cp_remote`, `cp_early`, `cp_qos`, `cp_map`, `cp_lp` | `x_agg_split_remote`, `x_early_event`, `x_qos_map`, `x_lp_event`
 | `cg_stim_phase` | `env.cg_stim_phase` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_kind`, `cp_prev`, `cp_point` | `x_trans`
 | `cg_wdt` | `env.cg_wdt` | `aou_t1_wdt_chk` | `uvm/env/aou_t1_wdt_chk.svh` | `cp_ev` | -
 | `attr_cg` | `xfer.attr_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_path`, `cp_dir`, `cp_qos`, `cp_prot`, `cp_cache` | `x_qos`, `x_prot`, `x_cache`
@@ -23,6 +27,7 @@
 | `width_cg` | `xfer.width_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_path`, `cp_dir`, `cp_dut`, `cp_rem`, `cp_size`, `cp_req` | `x_pair`, `x_pair_dir`, `x_pair_req`, `x_pair_size`
 | `small_cg` | `xfer.small_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_path`, `cp_dir`, `cp_small` | `x_small`
 | `mwr_cg` | `xfer.mwr_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_dut`, `cp_rem`, `cp_beats` | `x_mwr`
+| `wprog_cg` | `xfer.wprog_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_port`, `cp_agg`, `cp_split`, `cp_aw2w`, `cp_gap`, `cp_open` | `x_aw2w`, `x_gap`, `x_open`, `x_m_aw2w`, `x_m_gap`, `x_m_open`
 | `split_cg` | `xfer.split_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_max`, `cp_split` | `x_max_split`
 | `txn_cg` | `axi.txn_cg` | `aou_axi_monitor` | `uvm/env/axi/aou_axi_monitor.svh` | `cp_dir`, `cp_size`, `cp_len`, `cp_align` | `x_txn`
 | `zero_cg` | `axi.zero_cg` | `aou_axi_monitor` | `uvm/env/axi/aou_axi_monitor.svh` | `cp_dir`, `cp_zero` | `x_zero`

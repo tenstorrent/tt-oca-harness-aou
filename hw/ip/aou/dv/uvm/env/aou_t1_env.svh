@@ -377,6 +377,8 @@ class aou_t1_env extends uvm_env;
     status.pump = pump;
     stim = aou_t1_stim_ctl::type_id::create("stim");
     stim.cfg = cfg;
+    stim.rm = regs.model;
+    stim.sb = sb;
     stim.pump = pump;
     stim.lsm_vif = lsm_vif;
     fork

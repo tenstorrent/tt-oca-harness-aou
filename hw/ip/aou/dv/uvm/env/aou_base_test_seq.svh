@@ -214,7 +214,10 @@ class aou_base_test_seq extends ocah_sequence;
                                             env.l3.model.lnk.state.name()))
     if (!env.status.act_ok)
       `uvm_error(get_type_name(), "T1-V03: DUT not ENABLED (activate_state_enabled)")
-    if (l3_ok && env.status.act_ok) `uvm_info(get_type_name(), "activation complete", UVM_LOW)
+    if (l3_ok && env.status.act_ok) begin
+      `uvm_info(get_type_name(), "activation complete", UVM_LOW)
+      env.stim.sample_features(1'b1);
+    end
   endtask
 
   // The seed's asymmetric RP mapping (cfg.rp_map), written while the DUT is
@@ -245,6 +248,7 @@ class aou_base_test_seq extends ocah_sequence;
     who = pick_who(who);
     `uvm_info(get_type_name(), $sformatf("deactivate: %s forced=%0b", who.name(), forced),
               UVM_LOW)
+    env.stim.sample_features(1'b0);
     // The remote request goes first: an APB access takes long enough for the
     // whole handshake to finish, and a request made in DISABLED would linger
     // until the next activation.

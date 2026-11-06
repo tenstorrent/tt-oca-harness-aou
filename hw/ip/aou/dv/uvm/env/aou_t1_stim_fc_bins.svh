@@ -34,3 +34,29 @@
 `define AOU_T1_STIM_FC_POINT(B) \
   `B``_BIN(axi, 0, 0) `B``_BIN(remote, 1, 1) `B``_BIN(fdi_tx, 2, 2) `B``_BIN(fdi_rx, 3, 3) \
   `B``_BIN(all, 4, 4) `B``_IGN(none, 5, 5)
+// cg_feat, at every completed activation and every deactivation the bench
+// starts (aou_t1_stim_ctl::sample_features()), from the register mirror: the
+// DUT features in effect, whatever set them (the seed's draw or the test).
+//   cp_event   an activation, or a deactivation by the traffic since the
+//              activation: none, local to remote only, remote to local only,
+//              both
+//   cp_agg     aggregator on no RP, some RPs or every RP
+//   cp_split   shortest split length over the RPs and directions: under 16
+//              beats, 16 (reset), over 16
+//   cp_remote  the kind of remote die (as in cg_stim_draw)
+//   cp_early   early response off on every RP, on (bufferable writes) on some,
+//              or EARLY_ALWAYS_EN on some
+//   cp_qos     ARB_MODE: round-robin, port QoS, AXI QoS, reserved 3
+//   cp_map     asymmetric RP mapping off, a permutation, ports merged
+//   cp_lp      TX_LP_MODE off, on with threshold 0, 1 to 4, or more
+`define AOU_T1_STIM_FC_EVENT(B) \
+  `B``_BIN(activate, 0, 0) `B``_BIN(deact_idle, 1, 1) `B``_BIN(deact_l2r, 2, 2) \
+  `B``_BIN(deact_r2l, 3, 3) `B``_BIN(deact_both, 4, 4)
+`define AOU_T1_STIM_FC_NSOME(B) `B``_BIN(none, 0, 0) `B``_BIN(some, 1, 1) `B``_BIN(all, 2, 2)
+`define AOU_T1_STIM_FC_SPLIT(B) `B``_BIN(short, 0, 0) `B``_BIN(b16, 1, 1) `B``_BIN(long, 2, 2)
+`define AOU_T1_STIM_FC_EARLY(B) `B``_BIN(off, 0, 0) `B``_BIN(on, 1, 1) `B``_BIN(always_en, 2, 2)
+`define AOU_T1_STIM_FC_QOS(B) \
+  `B``_BIN(rr, 0, 0) `B``_BIN(port, 1, 1) `B``_BIN(axi, 2, 2) `B``_BIN(rsvd, 3, 3)
+`define AOU_T1_STIM_FC_MAP(B) `B``_BIN(off, 0, 0) `B``_BIN(permute, 1, 1) `B``_BIN(merged, 2, 2)
+`define AOU_T1_STIM_FC_LP(B) \
+  `B``_BIN(off, 0, 0) `B``_BIN(thr0, 1, 1) `B``_BIN(short, 2, 2) `B``_BIN(long, 3, 3)

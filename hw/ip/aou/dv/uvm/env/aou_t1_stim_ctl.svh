@@ -29,6 +29,8 @@ class aou_t1_stim_ctl extends uvm_object;
   typedef enum {P_AXI, P_REMOTE, P_FDI_TX, P_FDI_RX, P_ALL, P_NONE} point_e;
 
   aou_t1_env_cfg          cfg;
+  aou_core                rm;    // the features in effect (cg_feat)
+  aou_scoreboard          sb;    // traffic since the activation (cg_feat)
   aou_t1_l1_pump_seq      pump;
   virtual ucie_fdi_lsm_if lsm_vif;
 
@@ -58,6 +60,8 @@ class aou_t1_stim_ctl extends uvm_object;
   protected int cv_kind;
   protected int cv_prev;
   protected int cv_point;
+  protected int fv[8];   // cg_feat: event, agg, split, remote, early, qos, map, lp
+  protected int unsigned sb_at_act[2];   // scoreboard l2r/r2l counts at the last activation
 
   covergroup cg_stim_draw;
     cp_profile: coverpoint cv_profile {
@@ -87,6 +91,38 @@ class aou_t1_stim_ctl extends uvm_object;
   endgroup
   aou_fc_group fc_draw;
 
+  covergroup cg_feat;
+    cp_event: coverpoint fv[0] {
+      `AOU_T1_STIM_FC_EVENT(AOU_FC_CG)
+    }
+    cp_agg: coverpoint fv[1] {
+      `AOU_T1_STIM_FC_NSOME(AOU_FC_CG)
+    }
+    cp_split: coverpoint fv[2] {
+      `AOU_T1_STIM_FC_SPLIT(AOU_FC_CG)
+    }
+    cp_remote: coverpoint fv[3] {
+      `AOU_T1_STIM_FC_REMOTE(AOU_FC_CG)
+    }
+    cp_early: coverpoint fv[4] {
+      `AOU_T1_STIM_FC_EARLY(AOU_FC_CG)
+    }
+    cp_qos: coverpoint fv[5] {
+      `AOU_T1_STIM_FC_QOS(AOU_FC_CG)
+    }
+    cp_map: coverpoint fv[6] {
+      `AOU_T1_STIM_FC_MAP(AOU_FC_CG)
+    }
+    cp_lp: coverpoint fv[7] {
+      `AOU_T1_STIM_FC_LP(AOU_FC_CG)
+    }
+    x_agg_split_remote: cross cp_agg, cp_split, cp_remote;
+    x_early_event: cross cp_early, cp_event;
+    x_qos_map: cross cp_qos, cp_map;
+    x_lp_event: cross cp_lp, cp_event;
+  endgroup
+  aou_fc_group fc_feat;
+
   covergroup cg_stim_phase;
     cp_kind: coverpoint cv_kind {
       `AOU_T1_STIM_FC_KIND(AOU_FC_CG)
@@ -108,6 +144,7 @@ class aou_t1_stim_ctl extends uvm_object;
     super.new(name);
     cg_stim_draw = new();
     cg_stim_phase = new();
+    cg_feat = new();
     db = aou_fc_db::get();
     fc_draw = db.group("env.cg_stim_draw", fresh);
     if (fresh) begin
@@ -125,6 +162,32 @@ class aou_t1_stim_ctl extends uvm_object;
       p = fc_draw.add_cross("x_prof_remote", "cp_profile cp_remote");
       `AOU_T1_STIM_FC_X_REMOTE(AOU_FC_REG)
     end
+    fc_feat = db.group("env.cg_feat", fresh);
+    if (fresh) begin
+      p = fc_feat.cp("cp_event"); `AOU_T1_STIM_FC_EVENT(AOU_FC_REG)
+      p = fc_feat.cp("cp_agg"); `AOU_T1_STIM_FC_NSOME(AOU_FC_REG)
+      p = fc_feat.cp("cp_split"); `AOU_T1_STIM_FC_SPLIT(AOU_FC_REG)
+      p = fc_feat.cp("cp_remote"); `AOU_T1_STIM_FC_REMOTE(AOU_FC_REG)
+      p = fc_feat.cp("cp_early"); `AOU_T1_STIM_FC_EARLY(AOU_FC_REG)
+      p = fc_feat.cp("cp_qos"); `AOU_T1_STIM_FC_QOS(AOU_FC_REG)
+      p = fc_feat.cp("cp_map"); `AOU_T1_STIM_FC_MAP(AOU_FC_REG)
+      p = fc_feat.cp("cp_lp"); `AOU_T1_STIM_FC_LP(AOU_FC_REG)
+      void'(fc_feat.add_cross("x_agg_split_remote", "cp_agg cp_split cp_remote"));
+      void'(fc_feat.add_cross("x_early_event", "cp_early cp_event"));
+      void'(fc_feat.add_cross("x_qos_map", "cp_qos cp_map"));
+      void'(fc_feat.add_cross("x_lp_event", "cp_lp cp_event"));
+      fc_feat.plan("17.1 17.13", "cp_agg");
+      fc_feat.plan("17.2", "x_agg_split_remote", "some|all,short,*");
+      fc_feat.plan("15.16", "cp_split");
+      fc_feat.plan("16.1", "cp_early", "on|always_en");
+      fc_feat.plan("2.13", "x_early_event", "on|always_en,deact_l2r|deact_both");
+      fc_feat.plan("13.1", "cp_qos", "rr");
+      fc_feat.plan("13.4", "cp_qos", "port");
+      fc_feat.plan("13.11", "cp_qos", "axi");
+      fc_feat.plan("13.19", "cp_qos", "rsvd");
+      fc_feat.plan("12.22", "x_qos_map", "port|axi,permute|merged");
+      fc_feat.plan("21.7", "x_lp_event", "thr0|short|long,*");
+    end
     fc_phase = db.group("env.cg_stim_phase", fresh);
     if (fresh) begin
       p = fc_phase.cp("cp_kind"); `AOU_T1_STIM_FC_KIND(AOU_FC_REG)
@@ -132,6 +195,58 @@ class aou_t1_stim_ctl extends uvm_object;
       p = fc_phase.cp("cp_point"); `AOU_T1_STIM_FC_POINT(AOU_FC_REG)
       void'(fc_phase.add_cross("x_trans", "cp_prev cp_kind"));
     end
+  endfunction
+
+  protected function int unsigned fld(string rg, string f);
+    uvm_reg r = rm.get_reg_by_name(rg);
+    return (r == null) ? 0 : int'(r.get_field_by_name(f).get_mirrored_value());
+  endfunction
+
+  // cg_feat at a completed activation (act = 1) or at the start of a
+  // deactivation (act = 0), from the register mirror.
+  function void sample_features(bit act);
+    int unsigned n_agg = 0;
+    int unsigned min_split = 256;
+    int unsigned n_early = 0;
+    int unsigned n_always = 0;
+    int unsigned m;
+    int unsigned l2r;
+    int unsigned r2l;
+    if (rm == null) return;
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      string sp = $sformatf("axi_split_tr_rp%0d", r);
+      string er = $sformatf("write_early_response_rp%0d", r);
+      int unsigned aw = fld(sp, "max_awburstlen") + 1;
+      int unsigned ar = fld(sp, "max_arburstlen") + 1;
+      n_agg += fld("aou_con0", $sformatf("rp%0d_axi_aggregator_en", r));
+      if (aw < min_split) min_split = aw;
+      if (ar < min_split) min_split = ar;
+      if (fld(er, "early_bresp_en") != 0) begin
+        n_early++;
+        if (fld(er, "early_always_en") != 0) n_always++;
+      end
+    end
+    m = fld("asymmetric_rp_proc_con", "asymmetric_rp_en");
+    l2r = (sb == null) ? 0 : sb.n_l2r_wr + sb.n_l2r_rd;
+    r2l = (sb == null) ? 0 : sb.n_r2l_wr + sb.n_r2l_rd;
+    fv[0] = act ? 0 : 1 + ((l2r != sb_at_act[0]) ? 1 : 0) + ((r2l != sb_at_act[1]) ? 2 : 0);
+    if (act) sb_at_act = '{l2r, r2l};
+    fv[1] = (n_agg == 0) ? 0 : (n_agg == cfg.n_rp) ? 2 : 1;
+    fv[2] = (min_split < 16) ? 0 : (min_split == 16) ? 1 : 2;
+    fv[3] = int'(cfg.remote_kind);
+    fv[4] = (n_always != 0) ? 2 : (n_early != 0) ? 1 : 0;
+    fv[5] = int'(fld("prior_rp_axi", "arb_mode"));
+    fv[6] = 0;
+    if (m != 0 && cfg.n_rp >= 2) begin
+      fv[6] = 1;
+      for (int unsigned x = 0; x < cfg.n_rp; x++)
+        if (cfg.rp_map_merged(x)) fv[6] = 2;
+    end
+    fv[7] = (fld("aou_con0", "tx_lp_mode") == 0) ? 0 :
+            (fld("aou_con0", "tx_lp_mode_threshold") == 0) ? 1 :
+            (fld("aou_con0", "tx_lp_mode_threshold") <= 4) ? 2 : 3;
+    cg_feat.sample();
+    fc_feat.sample(fv[0], fv[1], fv[2], fv[3], fv[4], fv[5], fv[6], fv[7]);
   endfunction
 
   task run();
