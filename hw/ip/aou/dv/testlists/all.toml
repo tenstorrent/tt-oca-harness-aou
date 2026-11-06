@@ -133,7 +133,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 262
+expected_count = 264
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -193,6 +193,8 @@ tests = [
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100",
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0",
   "aou_attr_test",
@@ -402,7 +404,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 520
+expected_count = 540
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -472,6 +474,8 @@ tests = [
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100",
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0",
   "aou_attr_test",
@@ -529,6 +533,11 @@ tests = [
   "aou_pack_test.pk-full",
   "aou_pack_test.pk-wresp48",
   "aou_pack_test.pk-rp",
+  "aou_pack_test.pk-rp.2xmix-tp64_128",
+  "aou_pack_test.pk-rp.2xmix41-sp128",
+  "aou_pack_test.pk-rp.4xmix4211-sp128",
+  "aou_pack_test.pk-rp.4xmix2144-sp64",
+  "aou_pack_test.pk-rp.4xmix-sp256",
   "aou_pack_test.pk-act",
   "aou_pack_test.pk-crdt",
   "aou_pack_test.pk-b2b",
@@ -581,6 +590,16 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-3.4x512-sp64",
+  "aou_qos_order_test.arb_mode-3.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-0.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-3.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-0.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-3.4xmix-sp256",
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
   "aou_link_act_deact_test.who-remote.deact_who-remote.busy-1",
@@ -806,6 +825,9 @@ tests = [
   "aou_perf_test.perf_mode-drain.2x512-tp32_64",
   "aou_mrp_test.mrp_scn-crd_rr.4x512-sp64",
   "aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128",
+  "aou_mrp_test.mrp_scn-crd_rr.2x512-tp32_64",
+  "aou_mrp_test.mrp_scn-crd_rr.2xmix41-sp128",
+  "aou_mrp_test.mrp_scn-crd_rr.3x512-sp64",
   "aou_sanity_test.1x512-sp64-nxt",
   "aou_dp_random_test.dp_dir-both.1x512-sp64-nxt",
   "aou_pack_test.pk-crossflit.1x512-sp64-nxt",

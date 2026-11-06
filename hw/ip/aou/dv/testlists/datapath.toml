@@ -226,6 +226,26 @@ tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_mfull=600", "+dp_wr_pct=100"]
 
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=0"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=100"]
+
 # 8.1: the S-port managers keep each port's outstanding limit (S_WR_MO_CNT,
 # S_RD_MO_CNT) in flight and hold BREADY or RREADY low until it is, sometimes
 # for over 1000 cycles, so every S port reaches its limit with its responses
@@ -346,7 +366,7 @@ args = ["+dp_dir=both", "+small_size_pct=5"]
 
 [[groups]]
 name = "datapath"
-expected_count = 33
+expected_count = 35
 tests = [
   "aou_small_size_test",
   "aou_small_size_test.remote_bytes-32_128_64_128",
@@ -373,6 +393,8 @@ tests = [
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100",
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0",
   "aou_attr_test",
