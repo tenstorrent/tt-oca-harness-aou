@@ -364,9 +364,13 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     int unsigned n_rd = 0;
     if (take_wflood != 0) begin
       aou_txn_list_seq fl = aou_txn_list_seq::type_id::create("take_wflood");
+      // The writes run concurrently with different IDs, so each gets its own
+      // bytes: one remote beat (up to 128 bytes) per write, at least 64 bytes
+      // apart. Sixteen of them stay inside one 4 KB page of OKAY memory.
+      int unsigned stride = (cfg.remote_bytes_of(rp) > 64) ? cfg.remote_bytes_of(rp) : 64;
       for (int unsigned i = 0; i < take_wflood; i++)
         fl.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h340 + 10'(i),
-                              err_base(1'b0, rp) + 64'h4_0000 + 64'(i) * 64'h40));
+                              err_base(1'b0, rp) + 64'h4_0000 + 64'(i) * 64'(stride)));
       fork
         run(fl, 1'b1, rp);
       join_none
@@ -467,8 +471,9 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     aou_txn_list_seq rd = aou_txn_list_seq::type_id::create("err_rd");
     // The writes run concurrently with different IDs, so they must not share
     // writable bytes: four 128-byte beats from b+100 would reach the OKAY
-    // bytes the next write puts at b+200.
-    int unsigned dec_len = ((remote ? cfg.remote_bytes : cfg.rp_bytes[rp]) > 64) ? 1 : 3;
+    // bytes the next write puts at b+200. The beat is the one mk uses: the
+    // remote die's width on this RP, or the RP's own width locally.
+    int unsigned dec_len = ((remote ? cfg.remote_bytes_of(rp) : cfg.rp_bytes[rp]) > 64) ? 1 : 3;
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h031, b + 64'h00));          // SLVERR
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h032, b + 64'h100, dec_len)); // DECERR
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h033, b + 64'h1C0, 3));      // DEC, OKAY
