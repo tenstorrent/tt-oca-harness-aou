@@ -30,6 +30,8 @@
 // drawn per seed otherwise (+remote_wts=default|perf|<matched>,<width>,<fewer>,
 // <more>,<mixed>[,<merge>]: the weights of that draw; aou_t1_env_cfg::remote_wts);
 // over the profile's choice
+// +feat_draw=0 leaves every DUT feature at its reset value instead of drawing
+// it from the profile (aou_t1_env_cfg::draw_features());
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
 // (default 50), +rp_map=<hex> the ASYMMETRIC_RP_PROC_CON value to program
 // (aou_t1_env_cfg::rp_map);
@@ -109,6 +111,7 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("sw_drain=%d", cfg.sw_drain_before_deact));
     if ($value$plusargs("remote_rp_count=%d", cfg.remote_rp_count)) cfg.remote_count_draw = 1'b0;
     void'($value$plusargs("rp_map_pct=%d", cfg.rp_map_pct));
+    void'($value$plusargs("feat_draw=%d", cfg.feat_draw));
     void'($value$plusargs("rp_map=%h", cfg.rp_map));
     void'($value$plusargs("rx_fifo_slack=%d", cfg.rx_fifo_slack));
     void'($value$plusargs("sysrst_on_linkdown=%d", cfg.sysrst_on_linkdown));

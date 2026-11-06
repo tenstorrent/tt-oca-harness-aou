@@ -30,6 +30,8 @@ class aou_dp_base_test extends aou_base_test;
   endfunction
 
   function void configure();
+    // The features the test sets leave the seed's draw (aou_t1_env_cfg::pin()).
+    cfg.pin(k.feat);
     if (k.dir == AOU_T1_L2R) min_r2l = 0;
     if (k.dir == AOU_T1_R2L) min_l2r = 0;
     configure_test();

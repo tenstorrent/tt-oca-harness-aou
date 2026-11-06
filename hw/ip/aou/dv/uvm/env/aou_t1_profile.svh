@@ -79,6 +79,31 @@ typedef struct {
   int unsigned max_cycles;
 } aou_t1_phase_wts_t;
 
+// DUT features and the shape of random traffic (aou_t1_env_cfg::draw_features()),
+// programmed while the DUT is DISABLED before the first activation and again
+// after a core reset. Per RP: the splitter's MAX_AWBURSTLEN and MAX_ARBURSTLEN,
+// each drawn from split_wt (weights of 0, 1, 3, 7, 15, 31, 63, 127 and 255: every
+// value the register accepts, MAS 7.1), the aggregator, early response and, on
+// an RP with early response, EARLY_ALWAYS_EN. Per seed: QoS arbitration, a
+// DEST_RP permutation, low-power mode, the LinkReset and deactivation
+// time-out values, exclusive accesses in random traffic, random bursts up to
+// 256 beats (64 otherwise) and a share of requests narrower than 32 bytes.
+// Each *_pct is the share of seeds (or RPs) that draw the feature away from
+// its reset value.
+typedef struct {
+  int unsigned split_wt[9];
+  int unsigned agg_pct;
+  int unsigned early_pct;
+  int unsigned always_pct;
+  int unsigned qos_pct;
+  int unsigned dest_pct;
+  int unsigned lp_pct;
+  int unsigned tmo_pct;
+  int unsigned excl_pct;
+  int unsigned long_pct;
+  int unsigned narrow_pct;
+} aou_t1_feat_wts_t;
+
 typedef enum {AOU_T1_PROF_PERF, AOU_T1_PROF_DEFAULT, AOU_T1_PROF_STRESS} aou_t1_prof_e;
 
 typedef struct {
@@ -89,6 +114,7 @@ typedef struct {
   int unsigned        rp_map_pct;   // seeds that enable the asymmetric RP mapping
   aou_t1_resp_wts_t   resp;
   aou_t1_phase_wts_t  phase;
+  aou_t1_feat_wts_t   feat;
 } aou_t1_profile_t;
 
 // The remote die's named weight sets. "default": mostly matched (80%), every
@@ -122,6 +148,12 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.rp_map_pct = 50;
       p.resp = '{lat_lo: 0, lat_hi: 0, wresp_batch_pct: 0, resp_fork_pct: 0, wdata_first_pct: 0};
       p.phase = '{calm: 0, base: 0, heavy: 0, min_cycles: 0, max_cycles: 0};
+      // Throughput is measured with splits of 16 beats or more (the reset
+      // value and longer, which never cut a burst shorter), every other
+      // feature at its reset value.
+      p.feat = '{split_wt: '{0, 0, 0, 0, 4, 1, 1, 1, 1}, agg_pct: 0, early_pct: 0,
+                 always_pct: 0, qos_pct: 0, dest_pct: 0, lp_pct: 0, tmo_pct: 0, excl_pct: 0,
+                 long_pct: 0, narrow_pct: 0};
     end
     "stress": begin
       p.id = AOU_T1_PROF_STRESS;
@@ -133,6 +165,9 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.resp = '{lat_lo: 0, lat_hi: 60, wresp_batch_pct: 40, resp_fork_pct: 50,
                  wdata_first_pct: 15};
       p.phase = '{calm: 3, base: 3, heavy: 4, min_cycles: 100, max_cycles: 1500};
+      p.feat = '{split_wt: '{2, 2, 2, 2, 4, 2, 2, 1, 1}, agg_pct: 40, early_pct: 40,
+                 always_pct: 50, qos_pct: 50, dest_pct: 40, lp_pct: 30, tmo_pct: 50,
+                 excl_pct: 50, long_pct: 50, narrow_pct: 40};
     end
     default: begin
       p.id = AOU_T1_PROF_DEFAULT;
@@ -144,6 +179,11 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.resp = '{lat_lo: 0, lat_hi: 30, wresp_batch_pct: 12, resp_fork_pct: 50,
                  wdata_first_pct: 5};
       p.phase = '{calm: 0, base: 0, heavy: 0, min_cycles: 0, max_cycles: 0};
+      // Half of the RPs keep the reset split of 16 beats; every other feature
+      // stays at reset on most seeds.
+      p.feat = '{split_wt: '{1, 1, 1, 1, 9, 1, 1, 1, 1}, agg_pct: 15, early_pct: 15,
+                 always_pct: 30, qos_pct: 20, dest_pct: 15, lp_pct: 10, tmo_pct: 20,
+                 excl_pct: 20, long_pct: 25, narrow_pct: 20};
     end
   endcase
   p.remote = aou_t1_remote_wts(name);
@@ -163,4 +203,18 @@ function automatic int unsigned aou_t1_pick(int unsigned w[5], int unsigned rnd)
     d -= w[i];
   end
   return 0;
+endfunction
+
+// The same for nine weights (the legal split lengths).
+function automatic int unsigned aou_t1_pick9(int unsigned w[9], int unsigned rnd);
+  int unsigned sum = 0;
+  int unsigned d;
+  foreach (w[i]) sum += w[i];
+  if (sum == 0) return 4;
+  d = rnd % sum;
+  foreach (w[i]) begin
+    if (d < w[i]) return i;
+    d -= w[i];
+  end
+  return 4;
 endfunction

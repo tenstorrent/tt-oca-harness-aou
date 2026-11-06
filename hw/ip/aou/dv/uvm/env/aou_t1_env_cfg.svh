@@ -53,6 +53,23 @@ class aou_t1_env_cfg extends uvm_object;
   aou_t1_profile_t prof;
   bit              phases_en;
 
+  // DUT features drawn per test and seed from the profile's feature group
+  // (draw_features()); aou_base_test_seq::program_features() writes them while
+  // the DUT is DISABLED, before the first activation and again after every
+  // core reset (which returns them to their reset values). -1 leaves a field at
+  // its reset value. A field a test sets itself (pin(): its dp knobs at build,
+  // any program_cfg() later) is left out of the draw, so the test's value wins;
+  // +feat_draw=0 turns the draw off.
+  aou_t1_feature_cfg feat;
+  aou_t1_feature_cfg pinned;
+  bit                feat_draw = 1'b1;
+  // Shape of the random traffic of the "rand" traffic profile, from the same
+  // group: the longest burst (AxLEN), the share of exclusive accesses and of
+  // requests narrower than 32 bytes (aou_axi_rand_seq small_size_pct).
+  int unsigned       rand_max_len = 63;
+  int unsigned       rand_lock_pct = 0;
+  int unsigned       rand_small_pct = 0;
+
   // Agent configs
   ucie_fdi_cfg   fdi_cfg[AOU_T1_N_PHY];
   ucie_lsm_cfg   lsm_cfg;
@@ -167,6 +184,8 @@ class aou_t1_env_cfg extends uvm_object;
     // reads also see the OKAY of a subordinate without exclusive support.
     local_mem.no_excl_pct = 10;
     remote_cfg.mem.no_excl_pct = 10;
+    feat = aou_t1_feature_cfg::type_id::create("feat");
+    pinned = aou_t1_feature_cfg::type_id::create("pinned");
     set_profile("default");
     set_rp_count(n_rp);
   endfunction
@@ -222,6 +241,7 @@ class aou_t1_env_cfg extends uvm_object;
     l3_cfg.spec_rev = spec_rev;
     l3_cfg.error_state_en = error_state_en;
     if (rp_map == -2) draw_rp_map();
+    draw_features();
     // MAS overview 2.2: exclusive accesses are not issued on a merged route (its read
     // and write may reach the remote die under different IDs, 3.10.5).
     for (int unsigned r = 0; r < n_rp; r++) s_mgr_cfg[r].lock_en = !rp_map_merged(r);
@@ -287,6 +307,7 @@ class aou_t1_env_cfg extends uvm_object;
     remote_kind = kind;
     if (remote_count_draw) remote_rp_count = draw_remote_count(kind);
     if (rp_map == -2) draw_rp_map();
+    draw_dest_rp();
     if (remote_width_draw) draw_remote_widths(kind);
     `uvm_info(get_type_name(), $sformatf(
               "remote die: %s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s)", kind.name(),
@@ -343,7 +364,7 @@ class aou_t1_env_cfg extends uvm_object;
   function int unsigned matched_bytes(int unsigned k);
     int unsigned w = 0;
     for (int unsigned x = 0; x < n_rp; x++)
-      if (lane_of(x) == k && rp_bytes[x] > w) w = rp_bytes[x];
+      if (dest_of(lane_of(x)) == k && rp_bytes[x] > w) w = rp_bytes[x];
     if (w == 0) w = (k < n_rp) ? rp_bytes[k] : remote_bytes;
     return w;
   endfunction
@@ -410,6 +431,201 @@ class aou_t1_env_cfg extends uvm_object;
         for (int unsigned r = n_rp; r < 4; r++) v[1 + 2 * r +: 2] = 2'(draw_rand(4));
     end
     rp_map = int'(v);
+  endfunction
+
+  // The remote RP lane l sends to: the drawn DEST_RP (identity otherwise).
+  function int unsigned dest_of(int unsigned l);
+    return (l < 4 && feat.dest_rp[l] >= 0) ? int'(feat.dest_rp[l]) : l;
+  endfunction
+
+  // DEST_RP (MAS 3.10.1): a permutation of the DUT's RPs, on dest_pct of the
+  // seeds whose remote die has at least as many RPs (the lanes in use need
+  // unique remote RPs both dies have), unless the test set DEST_RP or the
+  // remote die's map itself. The remote die's map is the inverse, so each
+  // die's responses find their requests (MAS 3.10.1: symmetric).
+  function void draw_dest_rp();
+    int unsigned perm[4] = '{0, 1, 2, 3};
+    bit pin = 1'b0;
+    foreach (pinned.dest_rp[r]) if (pinned.dest_rp[r] >= 0) pin = 1'b1;
+    foreach (l3_cfg.dest_rp[r]) if (l3_cfg.dest_rp[r] != 2'(r)) pin = 1'b1;
+    feat.dest_rp = '{-1, -1, -1, -1};
+    if (!feat_draw || pin || n_rp < 2 || (remote_rp_count != 0 && remote_rp_count < n_rp) ||
+        draw_rand(100) >= prof.feat.dest_pct)
+      return;
+    for (int unsigned r = n_rp - 1; r > 0; r--) begin
+      int unsigned s = draw_rand(r + 1);
+      int unsigned t = perm[r];
+      perm[r] = perm[s];
+      perm[s] = t;
+    end
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      feat.dest_rp[r] = int'(perm[r]);
+      l3_cfg.dest_rp[perm[r]] = 2'(r);
+    end
+  endfunction
+
+  // A test sets these features itself: they leave the draw (and, if already
+  // drawn, are dropped from it). Setting any QoS, low-power or time-out field
+  // takes its whole group out. A split longer than 16 beats turns the drawn
+  // aggregator of that RP off, and an aggregator the test enables keeps the
+  // drawn split within 16 beats (draw_features()).
+  function void pin(aou_t1_feature_cfg f);
+    if (f == null) return;
+    for (int unsigned r = 0; r < 4; r++) begin
+      pin1(f.split_aw[r], pinned.split_aw[r], feat.split_aw[r]);
+      pin1(f.split_ar[r], pinned.split_ar[r], feat.split_ar[r]);
+      pin1(f.aggregator[r], pinned.aggregator[r], feat.aggregator[r]);
+      pin1(f.early_resp[r], pinned.early_resp[r], feat.early_resp[r]);
+      pin1(f.early_always[r], pinned.early_always[r], feat.early_always[r]);
+      pin1(f.dest_rp[r], pinned.dest_rp[r], feat.dest_rp[r]);
+      pin1(f.rp_prior[r], pinned.rp_prior[r], feat.rp_prior[r]);
+      if (f.split_aw[r] > 15 && pinned.aggregator[r] < 0) feat.aggregator[r] = -1;
+      if (f.early_resp[r] >= 0 && pinned.early_always[r] < 0) feat.early_always[r] = -1;
+    end
+    pin1(f.arb_mode, pinned.arb_mode, feat.arb_mode);
+    pin1(f.qos_to_hp, pinned.qos_to_hp, feat.qos_to_hp);
+    pin1(f.qos_to_np, pinned.qos_to_np, feat.qos_to_np);
+    pin1(f.timer_threshold, pinned.timer_threshold, feat.timer_threshold);
+    pin1(f.timer_resolution, pinned.timer_resolution, feat.timer_resolution);
+    pin1(f.lp_mode, pinned.lp_mode, feat.lp_mode);
+    pin1(f.lp_threshold, pinned.lp_threshold, feat.lp_threshold);
+    pin1(f.ack_timeout, pinned.ack_timeout, feat.ack_timeout);
+    pin1(f.msgcredit_timeout, pinned.msgcredit_timeout, feat.msgcredit_timeout);
+    pin1(f.deactivate_timeout, pinned.deactivate_timeout, feat.deactivate_timeout);
+    if (f.any_qos()) begin
+      feat.arb_mode = -1;
+      feat.rp_prior = '{-1, -1, -1, -1};
+      feat.qos_to_hp = -1;
+      feat.qos_to_np = -1;
+      feat.timer_threshold = -1;
+      feat.timer_resolution = -1;
+    end
+    if (f.lp_mode >= 0 || f.lp_threshold >= 0) begin
+      feat.lp_mode = -1;
+      feat.lp_threshold = -1;
+    end
+    if (f.any_timeout()) begin
+      feat.ack_timeout = -1;
+      feat.msgcredit_timeout = -1;
+      feat.deactivate_timeout = -1;
+    end
+  endfunction
+
+  protected static function void pin1(int v, ref int p, ref int d);
+    if (v < 0) return;
+    p = v;
+    d = -1;
+  endfunction
+
+  // The setting in effect for a field: the test's, else the draw's, else the
+  // reset value rst.
+  static function int eff(int pin_v, int draw_v, int rst);
+    return (pin_v >= 0) ? pin_v : (draw_v >= 0) ? draw_v : rst;
+  endfunction
+
+  // The feature group of the profile (aou_t1_feat_wts_t), for this test and
+  // seed, after draw_remote() (DEST_RP is drawn there, before the widths). Per
+  // RP: MAX_AWBURSTLEN and MAX_ARBURSTLEN from split_wt; the aggregator; early
+  // response and, with it, EARLY_ALWAYS_EN. With the aggregator on, the write
+  // split is capped at 16 beats (MAX_AWBURSTLEN 15) so an aggregated burst fits
+  // the aggregator's 16-entry W FIFO (MAS 3.8.2; integration guide
+  // AGG_WCH_FIFO_DEPTH): an interim default until the owners say whether a
+  // longer one is legal. Short splits stay drawn with it, so sub-bursts pass
+  // the aggregator back to back. Per seed: QoS (mode 0-3, priorities, the
+  // AXI QoS boundaries at the ends of their range or next to each other, and
+  // starvation timers that promote within 240 cycles, the reset values' order,
+  // so the per-RP progress bound T1-C43 still holds), low-power mode with a
+  // short threshold most of the time, the time-out values (any; the shortest
+  // LinkReset time-out is 2^18 cycles, MAS 7.1), and the random traffic's shape.
+  // Exclusive accesses are kept off the remote managers whose RP splits bursts
+  // shorter than 16 beats: an exclusive burst is at most 16 beats (AXI4
+  // A7.2.4), and whether the DUT may split one is an open owner question.
+  function void draw_features();
+    aou_t1_feat_wts_t w = prof.feat;
+    int lgl[9] = '{0, 1, 3, 7, 15, 31, 63, 127, 255};
+    int thr_q[8] = '{0, 1, 2, 3, 4, 4, 8, 255};
+    int bnd[6] = '{0, 1, 7, 8, 14, 15};
+    int tres[5] = '{0, 1, 3, 7, 15};
+    int tthr[5] = '{0, 1, 2, 8, 15};
+    bit qos_pin = pinned.any_qos();
+    bit lp_pin = pinned.lp_mode >= 0 || pinned.lp_threshold >= 0;
+    bit tmo_pin = pinned.any_timeout();
+    rand_max_len = 63;
+    rand_lock_pct = 0;
+    rand_small_pct = 0;
+    if (!feat_draw) return;
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      int aw = lgl[aou_t1_pick9(w.split_wt, draw_rand(32'hFFFF_FFFF))];
+      int ar = lgl[aou_t1_pick9(w.split_wt, draw_rand(32'hFFFF_FFFF))];
+      bit agg = draw_rand(100) < w.agg_pct;
+      bit early = draw_rand(100) < w.early_pct;
+      bit alw = draw_rand(100) < w.always_pct;
+      if (pinned.aggregator[r] < 0) begin
+        if (eff(pinned.split_aw[r], -1, 15) > 15) agg = 1'b0;
+        feat.aggregator[r] = agg ? 1 : -1;
+      end
+      if (eff(pinned.aggregator[r], feat.aggregator[r], 0) == 1 && aw > 15) aw = 15;
+      if (pinned.split_aw[r] < 0 && aw != 15) feat.split_aw[r] = aw;
+      if (pinned.split_ar[r] < 0 && ar != 15) feat.split_ar[r] = ar;
+      if (pinned.early_resp[r] < 0 && early) begin
+        feat.early_resp[r] = 1;
+        if (pinned.early_always[r] < 0 && alw) feat.early_always[r] = 1;
+      end
+    end
+    if (!qos_pin && draw_rand(100) < w.qos_pct) begin
+      feat.arb_mode = int'(draw_rand(4));
+      for (int unsigned r = 0; r < n_rp; r++) feat.rp_prior[r] = int'(draw_rand(4));
+      feat.qos_to_hp = bnd[draw_rand(6)];
+      feat.qos_to_np = (draw_rand(2) == 0) ? bnd[draw_rand(6)] :
+                       (feat.qos_to_hp == 0) ? 0 : feat.qos_to_hp - 1;
+      feat.timer_resolution = tres[draw_rand(5)];
+      feat.timer_threshold = tthr[draw_rand(5)];
+    end
+    if (!lp_pin && draw_rand(100) < w.lp_pct) begin
+      feat.lp_mode = 1;
+      feat.lp_threshold = thr_q[draw_rand(8)];
+    end
+    if (!tmo_pin && draw_rand(100) < w.tmo_pct) begin
+      feat.ack_timeout = int'(draw_rand(8));
+      feat.msgcredit_timeout = int'(draw_rand(8));
+      feat.deactivate_timeout = int'(draw_rand(8));
+    end
+    if (draw_rand(100) < w.long_pct) rand_max_len = 255;
+    if (draw_rand(100) < w.excl_pct) rand_lock_pct = 3;
+    if (draw_rand(100) < w.narrow_pct) rand_small_pct = 15;
+    for (int unsigned p = 0; p < n_rp; p++) begin
+      int unsigned x = 32'(l3_cfg.dest_rp[p]);
+      if (x < n_rp && (eff(pinned.split_aw[x], feat.split_aw[x], 15) < 15 ||
+                       eff(pinned.split_ar[x], feat.split_ar[x], 15) < 15))
+        r_mgr_cfg[p].lock_en = 1'b0;
+    end
+  endfunction
+
+  // Early response is on for some RP (drawn or set by the test at build), or
+  // the test programs it itself: the env then builds aou_early_bresp_chk.
+  function bit early_used();
+    for (int unsigned r = 0; r < n_rp; r++)
+      if (pinned.early_resp[r] >= 0 || feat.early_resp[r] > 0) return 1'b1;
+    return 1'b0;
+  endfunction
+
+  // One line with the features in effect (pinned or drawn), for the log.
+  function string feat_summary();
+    string s = "";
+    for (int unsigned r = 0; r < n_rp; r++)
+      s = {s, $sformatf("rp%0d split aw/ar %0d/%0d agg %0d early %0d/%0d; ", r,
+                        eff(pinned.split_aw[r], feat.split_aw[r], 15),
+                        eff(pinned.split_ar[r], feat.split_ar[r], 15),
+                        eff(pinned.aggregator[r], feat.aggregator[r], 0),
+                        eff(pinned.early_resp[r], feat.early_resp[r], 0),
+                        eff(pinned.early_always[r], feat.early_always[r], 0))};
+    return $sformatf({"%sdest %0d%0d%0d%0d qos mode %0d prior %p hp/np %0d/%0d timer %0d/%0d ",
+                      "lp %0d/%0d tmo ack/crd/deact %0d/%0d/%0d | traffic len<=%0d excl %0d%% ",
+                      "small %0d%%"}, s, dest_of(0), dest_of(1), dest_of(2), dest_of(3),
+                     feat.arb_mode, feat.rp_prior, feat.qos_to_hp, feat.qos_to_np,
+                     feat.timer_resolution, feat.timer_threshold, feat.lp_mode, feat.lp_threshold,
+                     feat.ack_timeout, feat.msgcredit_timeout, feat.deactivate_timeout,
+                     rand_max_len + 1, rand_lock_pct, rand_small_pct);
   endfunction
 
   // Port r shares its lane with another port under the drawn mapping.

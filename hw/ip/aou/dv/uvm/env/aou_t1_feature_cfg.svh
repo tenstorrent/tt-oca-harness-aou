@@ -12,6 +12,7 @@ class aou_t1_feature_cfg extends uvm_object;
   int split_aw[4]   = '{-1, -1, -1, -1};   // MAX_AWBURSTLEN
   int aggregator[4] = '{-1, -1, -1, -1};   // RPn_AXI_AGGREGATOR_EN
   int early_resp[4] = '{-1, -1, -1, -1};   // EARLY_BRESP_EN
+  int early_always[4] = '{-1, -1, -1, -1}; // EARLY_ALWAYS_EN
   int dest_rp[4]    = '{-1, -1, -1, -1};   // DEST_RP.RPn_DEST
   int wdt_en[4]     = '{-1, -1, -1, -1};   // WRITE_EARLY_RESPONSE_RPn.WDT_EN
   // Write-transaction watchdog threshold (WRITE_EARLY_RESPONSE_WDT_CTL, all RPs)

@@ -10,4 +10,13 @@ class aou_before_enable_test extends aou_base_test;
     vseq_type = "aou_before_enable_vseq";
     num_txns = 10;
   endfunction
+
+  // Requests before activation must not complete; an early write response
+  // (MAS 3.7.1) would answer a write at once, so the seed's feature draw
+  // leaves early response off.
+  function void configure();
+    aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("f");
+    foreach (f.early_resp[r]) f.early_resp[r] = 0;
+    cfg.pin(f);
+  endfunction
 endclass

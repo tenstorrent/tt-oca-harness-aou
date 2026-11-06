@@ -55,6 +55,7 @@ class aou_t1_env extends uvm_env;
 
   virtual ucie_fdi_lsm_if lsm_vif;
   virtual aou_bringup_if  brg_vif;
+  int unsigned            n_core_resets;   // reset_flush() calls that reset the core
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -300,6 +301,18 @@ class aou_t1_env extends uvm_env;
     foreach (s_mgr[r]) sw_isr.mgr[r] = s_mgr[r].drv;
   endfunction
 
+  // Bench gap the early-response tests already allow for: the scoreboard
+  // compares the remote memory when a write's B arrives, which an early B
+  // precedes (AXI-S02); the end-of-test memory comparison still applies.
+  function void end_of_elaboration_phase(uvm_phase phase);
+    super.end_of_elaboration_phase(phase);
+    for (int unsigned r = 0; r < cfg.n_rp; r++)
+      if (aou_t1_env_cfg::eff(cfg.pinned.early_resp[r], cfg.feat.early_resp[r], 0) == 1) begin
+        expects.add("AXI-S02", 0, 100000);
+        break;
+      end
+  endfunction
+
   task run_phase(uvm_phase phase);
     pump = aou_t1_l1_pump_seq::type_id::create("pump");
     pump.l3 = l3;
@@ -384,6 +397,7 @@ class aou_t1_env extends uvm_env;
                                          which.name(), bus_reset), UVM_LOW)
     sw_isr.cancel();
     if (which == AOU_T1_RST_APB) return;
+    if (bus_reset) n_core_resets++;
     sw_isr.hold_requests(1'b0);
     mo_chk.clear();
     status.reset_flush();

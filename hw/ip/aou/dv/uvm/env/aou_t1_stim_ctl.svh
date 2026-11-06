@@ -136,6 +136,7 @@ class aou_t1_stim_ctl extends uvm_object;
 
   task run();
     `uvm_info(get_type_name(), {"stimulus: ", cfg.stim_summary()}, UVM_LOW)
+    `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
     sample_draw();
     if (cfg.phases_en) phases();
   endtask

@@ -29,6 +29,7 @@ class aou_base_test_seq extends ocah_sequence;
   int unsigned           n_sysrst;    // system resets on an FDI link-down (sys_reset())
   bit                    sysrst_done; // the last relink() reset both dies
   protected aou_t1_feature_cfg last_prog; // the last program_cfg(), reapplied after a reset
+  protected int                feat_epoch = -1; // env.n_core_resets when the draw was programmed
   // INT_FDI_LINK_DOWN bookkeeping (expect_link_down()).
   bit                    link_down_masked;  // the test set INT_FDI_LINK_DOWN_MASK
   protected int unsigned n_ld_min;          // link-downs that found AoU in use
@@ -128,6 +129,7 @@ class aou_base_test_seq extends ocah_sequence;
     if (!link_ok) `uvm_error(get_type_name(), "T1-V01: FDI link not Active after bringup")
     else `uvm_info(get_type_name(), "FDI link Active", UVM_LOW)
     program_rp_map();
+    program_features();
   endtask
 
   // ---------------------------------------------------------------------
@@ -167,6 +169,7 @@ class aou_base_test_seq extends ocah_sequence;
     order = pick_order(order);
     env.sw_isr.wait_idle();
     program_rp_map();
+    program_features();
     if (!link_is_up()) begin
       // A link an earlier event left down (a deactivation never takes it
       // down): the Adapter (L2) resets and brings it up again.
@@ -288,7 +291,71 @@ class aou_base_test_seq extends ocah_sequence;
   // through the register sequences
   // ---------------------------------------------------------------------
   task program_cfg(aou_t1_feature_cfg f);
+    aou_t1_feature_cfg undo = undo_draw(f);
+    cfg.pin(f);
     last_prog = f;
+    if (undo != null) write_cfg(undo);
+    write_cfg(f);
+    agg_split_fit(f);
+  endtask
+
+  // A test that sets part of the QoS, low-power or time-out group takes the
+  // whole group from the draw (aou_t1_env_cfg::pin()): the drawn fields it
+  // leaves alone return to their reset values (RDL), if the draw wrote them.
+  protected function aou_t1_feature_cfg undo_draw(aou_t1_feature_cfg f);
+    aou_t1_feature_cfg d = cfg.feat;
+    aou_t1_feature_cfg u;
+    if (feat_epoch != int'(env.n_core_resets)) return null;
+    u = aou_t1_feature_cfg::type_id::create("u");
+    if (f.any_qos()) begin
+      if (d.arb_mode >= 0 && f.arb_mode < 0) u.arb_mode = 0;
+      foreach (d.rp_prior[r]) if (d.rp_prior[r] >= 0 && f.rp_prior[r] < 0) u.rp_prior[r] = r;
+      if (d.qos_to_hp >= 0 && f.qos_to_hp < 0) u.qos_to_hp = 10;
+      if (d.qos_to_np >= 0 && f.qos_to_np < 0) u.qos_to_np = 5;
+      if (d.timer_threshold >= 0 && f.timer_threshold < 0) u.timer_threshold = 15;
+      if (d.timer_resolution >= 0 && f.timer_resolution < 0) u.timer_resolution = 15;
+    end
+    if ((f.lp_mode >= 0 || f.lp_threshold >= 0) && env.status.disabled) begin
+      if (d.lp_mode >= 0 && f.lp_mode < 0) u.lp_mode = 0;
+      if (d.lp_threshold >= 0 && f.lp_threshold < 0) u.lp_threshold = 4;
+    end
+    if (f.any_timeout()) begin
+      if (d.ack_timeout >= 0 && f.ack_timeout < 0) u.ack_timeout = 4;
+      if (d.msgcredit_timeout >= 0 && f.msgcredit_timeout < 0) u.msgcredit_timeout = 4;
+      if (d.deactivate_timeout >= 0 && f.deactivate_timeout < 0) u.deactivate_timeout = 0;
+    end
+    return u;
+  endfunction
+
+  // The seed's drawn features (cfg.feat, aou_t1_env_cfg::draw_features()), once
+  // after bring-up and once after every core reset, which returned them to
+  // their reset values: while the DUT is DISABLED with no S-port transaction
+  // outstanding (static configuration, MAS 7.1), before the activation that
+  // follows. Fields a test set itself are not in cfg.feat.
+  task program_features();
+    if (!cfg.feat_draw || feat_epoch == int'(env.n_core_resets) || !env.status.disabled) return;
+    foreach (env.s_mgr[r]) if (env.s_mgr[r].drv.outstanding() != 0) return;
+    feat_epoch = int'(env.n_core_resets);
+    `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
+    write_cfg(cfg.feat);
+  endtask
+
+  // A test that sets a split longer than 16 beats on an RP whose aggregator
+  // the draw turned on turns it off; one that turns the aggregator on keeps a
+  // drawn split within 16 beats (aou_t1_env_cfg::draw_features()).
+  protected task agg_split_fit(aou_t1_feature_cfg f);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      uvm_reg_field agg = p_sequencer.regs.aou_con0.get_field_by_name(
+          $sformatf("rp%0d_axi_aggregator_en", r));
+      uvm_reg_field aw = p_sequencer.regs.get_reg_by_name($sformatf("axi_split_tr_rp%0d", r))
+                             .get_field_by_name("max_awburstlen");
+      if (agg.get_mirrored_value() != 1 || aw.get_mirrored_value() <= 15) continue;
+      if (f.split_aw[r] > 15 && cfg.pinned.aggregator[r] < 0) write_field(agg, 0);
+      else if (f.aggregator[r] == 1 && cfg.pinned.split_aw[r] < 0) write_field(aw, 15);
+    end
+  endtask
+
+  protected task write_cfg(aou_t1_feature_cfg f);
     // The threshold first, so a watchdog enabled below counts against it.
     if (f.wdt_threshold >= 0)
       write_field(p_sequencer.regs.write_early_response_wdt_ctl.wdt_threshold,
@@ -309,12 +376,13 @@ class aou_base_test_seq extends ocah_sequence;
         s.enable = f.aggregator[r];
         s.start(null);
       end
-      if (f.early_resp[r] >= 0 || f.wdt_en[r] >= 0) begin
+      if (f.early_resp[r] >= 0 || f.wdt_en[r] >= 0 || f.early_always[r] >= 0) begin
         aou_reg_early_resp_seq s = aou_reg_early_resp_seq::type_id::create("early");
         prep_reg(s);
         s.rp = r;
         s.enable = f.early_resp[r];
         s.wdt_en = f.wdt_en[r];
+        s.always_en = f.early_always[r];
         s.start(null);
       end
       if (f.dest_rp[r] >= 0) begin
@@ -464,6 +532,7 @@ class aou_base_test_seq extends ocah_sequence;
         s.max_len = p.max_len;
         s.min_len = p.min_len;
         s.strb_mode = p.strb_mode;
+        if (p.small_pct != 0) s.small_size_pct = p.small_pct;
         s.start(sqr);
       end
     endcase
@@ -502,6 +571,11 @@ class aou_base_test_seq extends ocah_sequence;
   // n transactions per RP (of p.rp_mask) and direction with profile p (null: "rand").
   task traffic(aou_t1_dir_e dir, int unsigned n, aou_t1_traffic_cfg p = null);
     if (p == null) p = aou_t1_traffic_cfg::named("rand");
+    if (p.shape_draw) begin
+      p.max_len = 8'(cfg.rand_max_len);
+      p.lock_pct = cfg.rand_lock_pct;
+      p.small_pct = cfg.rand_small_pct;
+    end
     `uvm_info(get_type_name(), $sformatf("traffic %s n=%0d: %s", dir.name(), n,
                                          p.convert2string()), UVM_LOW)
     if (!p.keep_timing) apply_timing(p.timing, p.timing == AOU_AXI_TIMING_ZERO ? 0 : 20);
