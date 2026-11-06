@@ -37,6 +37,7 @@ class aou_dw_chk extends uvm_component;
   bit          req_r2l = 1'b1;
   bit          req_l2r = 1'b1;
   bit          upsize = 1'b0;     // the remote die sends bus-size WriteReqs
+  bit          aim_en = 1'b0;     // report the targets not reached (aou_dw_test)
 
   int unsigned n_rem_wdata[4][3];   // remote WriteData per DLENGTH
   int unsigned n_rem_rreq[4][3];    // remote ReadReq per ReadData DLENGTH (ARSIZE)
@@ -137,7 +138,12 @@ class aou_dw_chk extends uvm_component;
     flush();
   endfunction
 
+  // Reset contract: nothing is held across a reset but counts.
+  function void reset_flush();
+  endfunction
+
   function void report_phase(uvm_phase phase);
+    if (!aim_en) return;
     for (int unsigned r = 0; r < n_rp; r++) begin
       int unsigned d = dl_idx(remote_bytes[r]);
       if (req_r2l) begin

@@ -5,8 +5,9 @@
 // +early_en=0|1|per_rp programs EARLY_BRESP_EN on every RP before activation
 // (per_rp: a random setting per RP, at least one on and one off, 16.15); local writes are
 // bufferable with +dp_buf_pct probability; +dp_ids=same interleaves bufferable
-// and non-bufferable writes on one ID. aou_early_bresp_chk checks that only
-// bufferable writes with the feature on get B before the remote completion.
+// and non-bufferable writes on one ID. The env's aou_early_bresp_chk checks
+// that only bufferable writes with the feature on get B before the remote
+// completion.
 // +early_err=1 adds two rounds of a bufferable write the remote die answers
 // with SLVERR, then DECERR: the early OKAY stands, INT_EARLY_RESP_ERR rises and
 // WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7).
@@ -26,7 +27,6 @@
 class aou_early_bresp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_early_bresp_test)
 
-  aou_early_bresp_chk chk;
   bit                 early_en[4] = '{1, 1, 1, 1};
   int unsigned        err_rounds;
   int                 early_full;
@@ -102,19 +102,8 @@ class aou_early_bresp_test extends aou_dp_base_test;
       end
   endfunction
 
-  function void build_phase(uvm_phase phase);
-    super.build_phase(phase);
-    chk = aou_early_bresp_chk::type_id::create("chk", this);
-    chk.early_en = early_en;
-    chk.n_rp = AOU_T1_RP_COUNT;
-    uvm_config_db#(aou_early_bresp_chk)::set(null, "*", "early_chk", chk);
-  endfunction
-
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
-    foreach (env.s_mgr[r]) env.s_mgr[r].ap.connect(chk.s_fifo.analysis_export);
-    env.remote.ap.connect(chk.remote_fifo.analysis_export);
-    chk.rp_map = env.rp_map;
     env.early_tbl.over_chk = (early_over != 0);
   endfunction
 

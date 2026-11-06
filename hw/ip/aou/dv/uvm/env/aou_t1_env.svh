@@ -41,6 +41,11 @@ class aou_t1_env extends uvm_env;
   aou_t1_crd_block_chk crd_blk;
   aou_t1_wr_order_chk  wr_order;
   aou_t1_early_tbl_chk early_tbl;
+  aou_t1_mshape_chk    mshape;    // splitter and aggregator shapes at the M ports
+  aou_dest_rp_chk      dest_chk;
+  aou_mrp_chk          mrp;       // per-RP accounting; windows for aou_mrp_vseq
+  aou_dw_chk           dw;        // narrow ReadData replication
+  aou_early_bresp_chk  early;     // only when some RP's early response is on or set by the test
   aou_t1_wdt_chk       wdt_chk;
   aou_t1_attr_chk      attr_chk;
   aou_t1_xfer_cov      xfer_cov;
@@ -144,6 +149,27 @@ class aou_t1_env extends uvm_env;
     early_tbl.cfg = cfg;
     wdt_chk = aou_t1_wdt_chk::type_id::create("wdt_chk", this);
     wdt_chk.n_rp = cfg.n_rp;
+    // The feature checkers judge every test that reaches the feature; each
+    // reads the register mirror for the RP's setting.
+    mshape = aou_t1_mshape_chk::type_id::create("mshape", this);
+    mshape.n_rp = cfg.n_rp;
+    for (int unsigned r = 0; r < cfg.n_rp && r < 4; r++) mshape.rp_bytes[r] = cfg.rp_bytes[r];
+    dest_chk = aou_dest_rp_chk::type_id::create("dest_chk", this);
+    dest_chk.local_rp_count = cfg.n_rp;
+    mrp = aou_mrp_chk::type_id::create("mrp", this);
+    dw = aou_dw_chk::type_id::create("dw", this);
+    dw.n_rp = cfg.n_rp;
+    for (int unsigned r = 0; r < cfg.n_rp && r < 4; r++) begin
+      dw.rp_bytes[r] = cfg.rp_bytes[r];
+      dw.remote_bytes[r] = cfg.remote_bytes_of(r);
+    end
+    // The early-response checker pairs each write with the remote model's
+    // execution of it, so not while the remote model splits bursts
+    // (+remote_max_burst below 256): its pieces would not pair.
+    if (cfg.early_used() && cfg.remote_max_burst == 256 && !cfg.remote_max_burst_rand) begin
+      early = aou_early_bresp_chk::type_id::create("early", this);
+      early.n_rp = cfg.n_rp;
+    end
     xfer_cov = aou_t1_xfer_cov::type_id::create("xfer_cov", this);
     if (cfg.attr_chk_en) begin
       attr_chk = aou_t1_attr_chk::type_id::create("attr_chk", this);
@@ -235,6 +261,27 @@ class aou_t1_env extends uvm_env;
     early_tbl.vif = new[cfg.n_rp];
     foreach (s_mgr[r]) early_tbl.vif[r] = s_mgr[r].cfg.vif;
     crd_chk.early = early_tbl;
+    l3.ap_tx_msg.connect(mshape.rem_msg_imp);
+    foreach (m_sub[r]) m_sub[r].ap.connect(mshape.mport_imp);
+    mshape.rm = regs.model;
+    mshape.dbg = dbg_chk;
+    l3.ap_rx_msg.connect(dest_chk.dut_fifo.analysis_export);
+    l3.ap_tx_msg.connect(dest_chk.tb_fifo.analysis_export);
+    dest_chk.rp_map = rp_map;
+    foreach (s_mgr[r]) s_mgr[r].ap.connect(mrp.loc_fifo.analysis_export);
+    rmgr.ap.connect(mrp.rem_fifo.analysis_export);
+    l3.ap_rx_msg.connect(mrp.dut_fifo.analysis_export);
+    mrp.rp_map = rp_map;
+    foreach (s_mgr[r]) s_mgr[r].ap.connect(dw.loc_fifo.analysis_export);
+    foreach (m_sub[r]) m_sub[r].ap.connect(dw.sub_fifo.analysis_export);
+    l3.ap_rx_msg.connect(dw.dut_fifo.analysis_export);
+    l3.ap_tx_msg.connect(dw.tb_fifo.analysis_export);
+    if (early != null) begin
+      foreach (s_mgr[r]) s_mgr[r].ap.connect(early.s_fifo.analysis_export);
+      remote.ap.connect(early.remote_fifo.analysis_export);
+      early.rp_map = rp_map;
+      early.rm = regs.model;
+    end
     if (fdi_chk != null) fdi_chk.l3_cfg = cfg.l3_cfg;
     lsm.mon.add_observer(axi4pc);
     axi4pc.m_drv = new[cfg.n_rp];
@@ -409,6 +456,10 @@ class aou_t1_env extends uvm_env;
     crd_blk.reset_flush();
     wr_order.reset_flush();
     early_tbl.reset_flush();
+    mshape.reset_flush();
+    dest_chk.reset_flush();
+    mrp.reset_flush();
+    if (early != null) early.reset_flush();
     rx_gran.reset_flush();
     foreach (s_mgr[r]) begin
       s_mgr[r].drv.reset_flush(aborted, bus_reset);
@@ -452,6 +503,7 @@ class aou_t1_env extends uvm_env;
     end
     rmgr.reset_flush(aborted);
     foreach (aborted[i]) sb.abort(aborted[i]);
+    mrp.acct_ok = 1'b0;
     `uvm_info(get_type_name(), $sformatf("traffic stopped: %0d transactions aborted",
                                          aborted.size()), UVM_LOW)
   endfunction

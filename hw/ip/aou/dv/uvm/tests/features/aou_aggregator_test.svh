@@ -6,14 +6,14 @@
 // random half of the RPs (at least one on and one off), each RP checked
 // against its own setting. Remote-originated narrow bursts
 // (and single beats and full-width bursts, which are never aggregated) with
-// random strobes, each read back; aou_agg_chk checks the M-port shapes and the
-// scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST regeneration).
-// +agg_need=<beat bytes>:<RP bytes> makes the checker require that promotion
+// random strobes, each read back; the env's aou_t1_mshape_chk checks the M-port
+// shapes and the scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST
+// regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
+// that promotion
 // (17.3: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
 class aou_aggregator_test extends aou_dp_base_test;
   `uvm_component_utils(aou_aggregator_test)
 
-  aou_agg_chk chk;
   bit         agg_en[4] = '{1, 1, 1, 1};
 
   function new(string name, uvm_component parent);
@@ -47,25 +47,16 @@ class aou_aggregator_test extends aou_dp_base_test;
     k.n = 42;
   endfunction
 
-  function void build_phase(uvm_phase phase);
+  function void connect_phase(uvm_phase phase);
     string need;
-    super.build_phase(phase);
-    chk = aou_agg_chk::type_id::create("chk", this);
-    chk.agg_en = agg_en;
+    super.connect_phase(phase);
     if ($value$plusargs("agg_need=%s", need)) begin
       int unsigned q[$];
       foreach (need[i]) if (need[i] == ":") need[i] = ",";
       if (aou_dp_knobs::parse_list(need, q) != 2)
         `uvm_fatal(get_type_name(), {"bad +agg_need=", need})
-      chk.need_from = q[0];
-      chk.need_to = q[1];
+      env.mshape.need_from = q[0];
+      env.mshape.need_to = q[1];
     end
-  endfunction
-
-  function void connect_phase(uvm_phase phase);
-    super.connect_phase(phase);
-    chk.rp_bytes = cfg.rp_bytes;
-    env.rmgr.ap.connect(chk.orig_fifo.analysis_export);
-    foreach (env.m_sub[r]) env.m_sub[r].ap.connect(chk.mport_fifo.analysis_export);
   endfunction
 endclass

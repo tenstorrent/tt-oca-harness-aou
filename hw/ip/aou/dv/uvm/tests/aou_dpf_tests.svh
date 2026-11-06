@@ -3,8 +3,6 @@
 
 // Data-path and feature tests (stream F): tests, included by aou_tests.sv (tb_top.sv) after aou_seq_lib_pkg.
 `include "datapath/aou_msg_stats.svh"
-`include "features/aou_agg_chk.svh"
-`include "features/aou_dest_rp_chk.svh"
 `include "datapath/aou_dp_base_test.svh"
 `include "datapath/aou_dp_size_test.svh"
 `include "datapath/aou_small_size_test.svh"

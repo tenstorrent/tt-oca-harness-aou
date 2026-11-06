@@ -235,7 +235,12 @@ weights struct (`uvm/env/aou_t1_profile.svh`):
 * remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share);
 * remote-die responses (`aou_t1_resp_wts_t`): latency bound, WriteResp batches, a
   concurrent responder, WriteData ahead of the WriteReq;
-* stress phases (`aou_t1_phase_wts_t`).
+* stress phases (`aou_t1_phase_wts_t`);
+* DUT features and random traffic shape (`aou_t1_feat_wts_t`): per RP the split
+  length (`MAX_AxBURSTLEN`, every legal value, in every profile), the aggregator,
+  early response with `EARLY_ALWAYS_EN`; per seed QoS arbitration, a `DEST_RP`
+  permutation, low-power mode, the time-out values, and for the plain random
+  traffic profile bursts up to 256 beats, an exclusive share and a narrow share.
 
 A profile (`aou_t1_profile_t`) is one weight set per group. A test names it in its
 constructor (`profile = "perf"`; the base test's default is `default`),
@@ -246,7 +251,22 @@ rate everywhere, a matched remote die, prompt responses); `default` is mostly th
 expected configuration with a small share of odd cases on every group; `stress`
 makes the odd cases common and runs phases. Traffic shape (lengths, sizes,
 strobes, outstanding count) stays with each test's `aou_dp_knobs` or traffic
-profile. The run log's `stimulus:` line gives what each group drew.
+profile, except the plain random profile's longest burst, exclusive and narrow
+shares. The run log's `stimulus:` and `features:` lines give what each group drew.
+
+The drawn features (`aou_t1_env_cfg::draw_features()`) are static
+configuration: the base sequence writes them while the DUT is DISABLED, at
+bring-up and again after each core reset (`program_features()`). A test that sets
+a feature itself (its `aou_dp_knobs.feat`, or any `program_cfg()`) takes it out of
+the draw (`pin()`; a QoS, low-power or time-out field takes its whole group), and
+`+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
+within 16 beats, the aggregator's W FIFO; exclusives stay off the remote die's
+managers whose RP splits below 16 beats. The feature checkers are built by the env
+and read the register mirror: `aou_t1_mshape_chk` (splitter and aggregator shapes,
+per burst), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
+`aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
+when early response is on or set by the test, `aou_early_bresp_chk`.
+`env.cg_feat` covers the features in effect at each activation and deactivation.
 
 With phases on (`stress`, or `+phases=1`) `aou_t1_stim_ctl` alternates phases of
 random length through the test: calm (zero AXI and remote delays, `pl_trdy` always

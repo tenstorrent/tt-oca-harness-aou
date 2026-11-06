@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// MAS 3.7 early write response, for local writes (DUT S port -> remote model).
-// FEAT-R05: with EARLY_BRESP_EN=1 a bufferable write (AWCACHE[0]=1) that is
-// not exclusive gets its B at the S port before the remote die has completed
-// it, unless an older write with the same ID was still waiting for its B when
+// MAS 3.7 early write response, for local writes (DUT S port -> remote model),
+// built by the env in every test whose seed or test turns early response on
+// for some RP (aou_t1_env).
+// FEAT-R05: with EARLY_BRESP_EN=1 a bufferable write (AWCACHE[0]=1, or any
+// write with EARLY_ALWAYS_EN=1, MAS 3.7.1) that is not exclusive gets its B at
+// the S port before the remote die has completed it, unless an older write with the same ID was still waiting for its B when
 // it was issued (MAS 3.7.7: the early B then waits for that write). FEAT-R06:
 // any other write, exclusive ones included (MAS 3.7.1), gets its B only after
 // the remote die completed it. B time is its BVALID rise on the S
@@ -15,18 +17,22 @@
 // among in-flight writes. A remote completion carries the wire ID, which on a
 // lane the asymmetric RP mapping merges is a remapped one (MAS 3.10.5): it is
 // translated back to the S port's own ID (aou_t1_rp_map_chk).
-// The enable is per RP and may change between traffic phases (plan 16.14,
-// 16.15): set_en() records each change, and a write is judged by its RP's
-// setting when its AW was accepted (the vseq changes it only with no write
-// pending, WRITE_RESP_DONE = 1, MAS 3.7.8).
+// The enables are per RP and may change between traffic phases (plan 16.14,
+// 16.15): the checker follows the register mirror each cycle and records each
+// change, and a write is judged by its RP's setting when its AW was accepted
+// (software changes it only with no write pending, WRITE_RESP_DONE = 1, MAS
+// 3.7.8).
 class aou_early_bresp_chk extends uvm_component;
   `uvm_component_utils(aou_early_bresp_chk)
 
   uvm_tlm_analysis_fifo #(aou_axi_txn) s_fifo;       // local manager monitor (S port)
   uvm_tlm_analysis_fifo #(aou_axi_txn) remote_fifo;  // remote model responses
 
-  bit          early_en[4] = '{0, 0, 0, 0};
   int unsigned n_rp = 1;
+  aou_core     rm;
+  // A reset loses writes in flight on either side: unmatched writes are then
+  // only reported, since some of them may have been lost before matching.
+  bit          had_reset;
   aou_t1_rp_map_chk rp_map;   // wire ID -> the S port's own ID; null: the same
 
   int unsigned n_early;
@@ -43,8 +49,10 @@ class aou_early_bresp_chk extends uvm_component;
   protected bit          b_queued[4][$];
   protected aou_axi_txn  s_ord[4][$];
   protected aou_axi_vif_t vif[4];
-  protected time         en_t[4][$];   // set_en() times and values, per RP
-  protected bit          en_v[4][$];
+  protected time         en_t[4][$];   // mirror changes: times and {always, enable}, per RP
+  protected bit [1:0]    en_v[4][$];
+  protected uvm_reg_field f_en[4];
+  protected uvm_reg_field f_alw[4];
 
   protected aou_axi_txn s_q[string][$];
   protected aou_axi_txn r_q[string][$];
@@ -63,16 +71,30 @@ class aou_early_bresp_chk extends uvm_component;
         `uvm_fatal(get_type_name(), $sformatf("no s_axi%0d interface", r))
   endfunction
 
-  // RP r's EARLY_BRESP_EN is v for writes accepted from now on.
-  function void set_en(int unsigned r, bit v);
-    en_t[r].push_back($time);
-    en_v[r].push_back(v);
+  // The enables' mirror fields (the env sets rm in its connect_phase, which
+  // runs after this component's).
+  function void start_of_simulation_phase(uvm_phase phase);
+    super.start_of_simulation_phase(phase);
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      uvm_reg g = rm.get_reg_by_name($sformatf("write_early_response_rp%0d", r));
+      f_en[r] = g.get_field_by_name("early_bresp_en");
+      f_alw[r] = g.get_field_by_name("early_always_en");
+    end
   endfunction
 
-  function bit en_at(int unsigned r, time t);
-    bit v = early_en[r];
+  // {EARLY_ALWAYS_EN, EARLY_BRESP_EN} of RP r for writes accepted at t.
+  function bit [1:0] en_at(int unsigned r, time t);
+    bit [1:0] v = '0;
     foreach (en_t[r][i]) if (en_t[r][i] <= t) v = en_v[r][i];
     return v;
+  endfunction
+
+  // Records a change of RP r's enables in the mirror.
+  protected function void follow(int unsigned r);
+    bit [1:0] v = {f_alw[r].get_mirrored_value() != 0, f_en[r].get_mirrored_value() != 0};
+    if (en_v[r].size() != 0 && en_v[r][$] == v) return;
+    en_t[r].push_back($time);
+    en_v[r].push_back(v);
   endfunction
 
   task watch_b(int unsigned r);
@@ -82,6 +104,7 @@ class aou_early_bresp_chk extends uvm_component;
     bit  queued = 1'b0;
     forever begin
       @(vif[r].mon_cb);
+      follow(r);
       if (vif[r].mon_cb.bvalid === 1'b1 && !in_b) begin
         in_b = 1'b1;
         t0 = $time;
@@ -122,7 +145,8 @@ class aou_early_bresp_chk extends uvm_component;
   endfunction
 
   function bit expect_early(aou_axi_txn s);
-    return en_at(s.rp, s.t_addr) && s.cache[0] && !s.lock;
+    bit [1:0] v = en_at(s.rp, s.t_addr);
+    return v[0] && (s.cache[0] || v[1]) && !s.lock;
   endfunction
 
   function void judge(aou_axi_txn s, aou_axi_txn r);
@@ -163,9 +187,29 @@ class aou_early_bresp_chk extends uvm_component;
     end
   endfunction
 
+  // Reset contract: the pairs found so far are judged, and writes still in
+  // flight are dropped with the core (the B order restarts).
+  function void reset_flush();
+    aou_axi_txn t;
+    had_reset = 1'b1;
+    while (s_fifo.try_get(t)) take(t, 1'b1);
+    while (remote_fifo.try_get(t)) take(t, 1'b0);
+    foreach (pair_s[i]) evaluate(pair_s[i], pair_r[i]);
+    pair_s.delete();
+    pair_r.delete();
+    s_all.delete();
+    s_q.delete();
+    r_q.delete();
+    foreach (s_ord[r]) begin
+      s_ord[r].delete();
+      b_rise[r].delete();
+      b_queued[r].delete();
+    end
+  endfunction
+
   function void take(aou_axi_txn t, bit is_s);
     string k;
-    if (t.dir != AOU_AXI_WR) return;
+    if (t.dir != AOU_AXI_WR || t.aborted) return;
     k = key(t, is_s);
     if (is_s) begin
       s_all.push_back(t);
@@ -200,14 +244,17 @@ class aou_early_bresp_chk extends uvm_component;
     foreach (pair_s[i]) evaluate(pair_s[i], pair_r[i]);
     foreach (s_q[k]) left += s_q[k].size();
     foreach (r_q[k]) left += r_q[k].size();
-    if (left != 0)
+    if (left != 0 && !had_reset)
       `uvm_error(get_type_name(), $sformatf(
           "FEAT-R06: %0d writes have no matching S-port B or remote completion", left))
+    else if (left != 0)
+      `uvm_info(get_type_name(), $sformatf(
+          "%0d writes unmatched after a reset (not judged)", left), UVM_LOW)
   endfunction
 
   function void report_phase(uvm_phase phase);
     `uvm_info(get_type_name(), $sformatf(
-        "early_en=%p: %0d early, %0d early not timed (same-ID or B queue), %0d normal B",
-        early_en, n_early, n_early_held, n_normal), UVM_LOW)
+        "%0d early, %0d early not timed (same-ID or B queue), %0d normal B",
+        n_early, n_early_held, n_normal), UVM_LOW)
   endfunction
 endclass

@@ -9,8 +9,6 @@
 class aou_mrp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_mrp_test)
 
-  aou_mrp_chk chk;
-
   function new(string name, uvm_component parent);
     super.new(name, parent);
     vseq_type = "aou_mrp_vseq";
@@ -26,19 +24,5 @@ class aou_mrp_test extends aou_dp_base_test;
   function void configure_test();
     string scn;
     if ($value$plusargs("mrp_scn=%s", scn) && scn == "crd_rr") min_l2r = 0;
-  endfunction
-
-  function void build_phase(uvm_phase phase);
-    super.build_phase(phase);
-    chk = aou_mrp_chk::type_id::create("chk", this);
-    uvm_config_db#(aou_mrp_chk)::set(null, "*", "mrp_chk", chk);
-  endfunction
-
-  function void connect_phase(uvm_phase phase);
-    super.connect_phase(phase);
-    foreach (env.s_mgr[r]) env.s_mgr[r].ap.connect(chk.loc_fifo.analysis_export);
-    env.rmgr.ap.connect(chk.rem_fifo.analysis_export);
-    env.l3.ap_rx_msg.connect(chk.dut_fifo.analysis_export);
-    chk.rp_map = env.rp_map;
   endfunction
 endclass

@@ -29,8 +29,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
   task pre_body();
     string s;
     super.pre_body();
-    if (!uvm_config_db#(aou_mrp_chk)::get(null, "*", "mrp_chk", chk))
-      `uvm_fatal(get_type_name(), "no mrp_chk in config_db")
+    chk = env.mrp;
     void'($value$plusargs("mrp_scn=%s", scn));
     if ($value$plusargs("mrp_rps=%s", s)) void'(aou_dp_knobs::parse_list(s, rps));
     if (rps.size() == 0) for (int unsigned r = 0; r < cfg.n_rp; r++) rps.push_back(r);

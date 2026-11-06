@@ -12,8 +12,6 @@
 class aou_dw_test extends aou_dp_base_test;
   `uvm_component_utils(aou_dw_test)
 
-  aou_dw_chk chk;
-
   function new(string name, uvm_component parent);
     super.new(name, parent);
   endfunction
@@ -30,25 +28,13 @@ class aou_dw_test extends aou_dp_base_test;
     k.n = 64;
   endfunction
 
-  function void build_phase(uvm_phase phase);
-    super.build_phase(phase);
-    chk = aou_dw_chk::type_id::create("chk", this);
-    chk.n_rp = cfg.n_rp;
-    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      chk.rp_bytes[r] = cfg.rp_bytes[r];
-      chk.remote_bytes[r] = cfg.remote_bytes_of(r);
-    end
-    chk.req_r2l = (k.dir != AOU_T1_L2R);
-    chk.req_l2r = (k.dir != AOU_T1_R2L);
-    chk.upsize = (cfg.remote_wreq == AOU_RWREQ_UPSIZE);
-  endfunction
-
+  // The env's checker reports the conversions this run never produced.
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
-    foreach (env.s_mgr[r]) env.s_mgr[r].ap.connect(chk.loc_fifo.analysis_export);
-    foreach (env.m_sub[r]) env.m_sub[r].ap.connect(chk.sub_fifo.analysis_export);
-    env.l3.ap_rx_msg.connect(chk.dut_fifo.analysis_export);
-    env.l3.ap_tx_msg.connect(chk.tb_fifo.analysis_export);
+    env.dw.aim_en = 1'b1;
+    env.dw.req_r2l = (k.dir != AOU_T1_L2R);
+    env.dw.req_l2r = (k.dir != AOU_T1_R2L);
+    env.dw.upsize = (cfg.remote_wreq == AOU_RWREQ_UPSIZE);
   endfunction
 
   // The remote model's own width conversions (aou_t1_l4a_adapter).
