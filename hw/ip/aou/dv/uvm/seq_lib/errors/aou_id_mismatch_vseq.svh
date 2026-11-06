@@ -235,6 +235,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       env.l3.send(m);
     end
     env.l3.model.kick();
+    wait_wresps_sent();
     wait_cycles(300);
     check_and_clear(what,
         rpf("axi_slv_id_mismatch_err", rp,

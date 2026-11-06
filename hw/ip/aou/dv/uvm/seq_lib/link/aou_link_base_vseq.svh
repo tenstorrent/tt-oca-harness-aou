@@ -126,6 +126,18 @@ class aou_link_base_vseq extends aou_base_test_seq;
     return env.l3.model.lnk.state;
   endfunction
 
+  // Waits until the remote die has sent every WriteResp it has queued. It
+  // may hold them back to return them in a batch (aou_packer_policy::
+  // wresp_batch), which AXI allows, so a check of what an injected WriteResp
+  // provokes waits for it to leave first. The hold lasts at most
+  // wresp_batch_wait cycles; the bound only keeps a stuck link from hanging.
+  task wait_wresps_sent();
+    int unsigned n = 0;
+    while (env.l3.model.pk.queued_wresps() != 0 &&
+           n++ < cfg.l3_cfg.pol.wresp_batch_wait + 1000)
+      wait_cycles(1);
+  endtask
+
   // Interrupt rises seen by the status watcher so far.
   function int unsigned irq_rises(string name);
     return env.status.rises.exists(name) ? env.status.rises[name] : 0;

@@ -84,6 +84,7 @@ class aou_slv_id_mismatch_vseq extends aou_link_base_vseq;
       m.dlength = 2'd0;
       env.l3.send(m);
     end
+    wait_wresps_sent();
     wait_cycles(SETTLE);
     for (int unsigned q = 0; q < cfg.n_rp; q++) begin
       raw_rd(32'(slv_reg(q).get_address()), v);
