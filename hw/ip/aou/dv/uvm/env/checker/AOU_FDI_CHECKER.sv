@@ -1381,7 +1381,13 @@ end
 // credited message for that plane and class, and one comparison against what
 // was available decides the underflow. Nothing walks the granules in sequence.
 // -----------------------------------------------------------------------------
-localparam int SPENT_WD       = $clog2(GRANULE_CNT + 1);
+// A message is charged in full where it starts, so the messages that start in
+// one flit can add up to more than the flit holds: up to GRANULE_CNT - 1
+// granules of them before a longest message starting in the last granule.
+localparam int SPENT_MAX      = (GRANULE_CNT - 1) + MAX_MSG_G;
+localparam int SPENT_WD       = $clog2(SPENT_MAX + 1);
+// CRD_SUM_WD, which the spend is compared against, is far wider: it covers a
+// full counter plus one flit's largest advertisement.
 localparam int SPENT_TREE_LVL = $clog2(GRANULE_CNT);
 
 // Granule g starts a believed credited message for die d's local plane p and

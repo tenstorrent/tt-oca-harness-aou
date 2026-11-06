@@ -3482,6 +3482,43 @@ VIOL_CRD_UNDERFLOW).
 | `aou_l3_late_adv_test` |  | 1-3 |  | 
 |===
 
+[[aou-proc-aou_l3_spend_test]]
+===== 79. `aou_l3_spend_test`
+Class `aou_l3_spend_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_spend_test.svh`).
+
+*Purpose.* A flit whose credited messages for one plane and class add up to more
+granules than the flit holds. A message is charged in full where it starts
+(AoU v0.8 6.1) and may run into the next flit (4.4), so 256-bit WriteData
+(8 granules) at G2, 1024-bit WriteData (30) at G10, 256-bit WriteDataFull
+(7) at G40 and 1024-bit WriteData (30) at G47 spend 75 granules of one
+plane's WriteData credit in one flit. Mixed data widths on one plane come
+from a remote RP width that differs from the DUT's.
+
+After the usual traffic, each die in turn (B on PL, then A on LP) sends
+`spend_rounds` such flits as four single-beat writes, the WriteData ahead of
+their WriteReqs. AOU_FDI_CHECKER must count every granule: had it lost part
+of a flit's spend, its credit counter would creep up by that much per flit
+and pass its capacity within the rounds (VIOL_CRD_OVERFLOW, AOU-R21).
+With +L3_SPEND_OVER=1 one such flit goes each way with only 60 granules of
+the plane's WriteData credit left (196 of the receiver's 256 hold WriteData
+whose WriteReqs are kept back) and regardless of credit: it overspends by
+15, and the checker must report the underflow (AOU-R16) in each direction.
+
+*Procedure.* The class's own `run_phase` (see the file).
+
+*Rules named.* `AOU-R16`, `AOU-R21`
+
+*Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
+
+*Scenarios.*
+
+[cols="3,2,1,1,3",options="header"]
+|===
+| Scenario | Arguments | Seeds | Target | Plan items
+| `aou_l3_spend_test` |  | 1 |  | 
+| `aou_l3_spend_test.L3_SPEND_OVER-1` | `+L3_SPEND_OVER=1` | 1 |  | 
+|===
+
 [[aou-proc-aou_l3_link_test]]
 ===== 80. `aou_l3_link_test`
 Class `aou_l3_link_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_link_test.svh`).

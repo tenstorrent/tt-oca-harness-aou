@@ -867,6 +867,22 @@ advertisement crossing the other way in the same cycle; what is left is
 `min(CRD_CAPACITY, available - spent)`, clipped after netting so that returned
 credit is not discarded when same-cycle spending made room.
 
+**How large a flit's spend can be.** A message consumes all its credits at its
+start (6.1) and may run into the next flit (4.4), so the lengths of the messages
+that start in one flit are not bounded by the flit's forty-eight granules: up to
+forty-seven granules of messages can precede a longest message (a 1024-bit
+WriteData, thirty granules) starting at G47, seventy-seven in all. Two 256-bit
+and two 1024-bit WriteData at G0, G8, G38 and G46 already make seventy-six.
+The spend and its tree are therefore sized from `(GRANULE_CNT - 1) + MAX_MSG_G`,
+seven bits, not from the granule count. An earlier revision sized them for
+forty-eight; a flit whose messages for one plane and class added up to sixty-four
+or more wrapped, so the counter was charged sixty-four granules too few and crept
+up until it reported `VIOL_CRD_OVERFLOW`, and an overspend in such a flit could
+go unreported. It took mixed message sizes on one plane, which a remote RP width
+different from the DUT's produces; with matched widths at most two thirty-granule
+messages start in a flit. `aou_l3_spend_test` packs such flits both ways, legal
+and overspent.
+
 An earlier revision walked the forty-eight granules per counter, subtracting
 and comparing as it went, to name the granule at which the count crossed zero:
 forty-eight dependent compare-subtract stages per counter and linear
