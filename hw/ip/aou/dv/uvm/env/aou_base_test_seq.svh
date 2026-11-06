@@ -232,7 +232,7 @@ class aou_base_test_seq extends ocah_sequence;
     uvm_reg_data_t     v = uvm_reg_data_t'(cfg.rp_map);
     if (cfg.rp_map < 0 || cfg.n_rp < 2 || !env.status.disabled) return;
     if (p_sequencer.regs.asymmetric_rp_proc_con.get_mirrored_value() == v) return;
-    foreach (env.s_mgr[r]) if (env.s_mgr[r].drv.outstanding() != 0) return;
+    if (s_port_busy()) return;
     s = aou_reg_rp_map_seq::type_id::create("s");
     prep_reg(s);
     s.value = 9'(cfg.rp_map);
@@ -240,6 +240,15 @@ class aou_base_test_seq extends ocah_sequence;
                                          cfg.rp_map), UVM_LOW)
     s.start(null);
   endtask
+
+  // An S-port transaction is outstanding: one on the bus, or, unless software
+  // holds the local managers (they cannot issue it), one queued for it.
+  protected function bit s_port_busy();
+    foreach (env.s_mgr[r])
+      if ((env.sw_isr.held ? env.s_mgr[r].drv.issued() : env.s_mgr[r].drv.outstanding()) != 0)
+        return 1'b1;
+    return 1'b0;
+  endfunction
 
   // Orderly (or, by APB, forced) deactivation from the DUT, the remote side
   // or both; waits for DISABLED on both sides. New local requests are held
@@ -338,7 +347,7 @@ class aou_base_test_seq extends ocah_sequence;
   // follows. Fields a test set itself are not in cfg.feat.
   task program_features();
     if (!cfg.feat_draw || feat_epoch == int'(env.n_core_resets) || !env.status.disabled) return;
-    foreach (env.s_mgr[r]) if (env.s_mgr[r].drv.outstanding() != 0) return;
+    if (s_port_busy()) return;
     feat_epoch = int'(env.n_core_resets);
     `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
     write_cfg(cfg.feat);
@@ -753,7 +762,7 @@ class aou_base_test_seq extends ocah_sequence;
       check_link_down_status();
       sys_reset();
       link_event(LSM_EV_BRINGUP);
-      if (last_prog != null) program_cfg(last_prog);
+      reprogram_after_reset(last_prog);
       activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
       return;
     end
@@ -792,7 +801,7 @@ class aou_base_test_seq extends ocah_sequence;
     end
     sys_reset();
     link_event(LSM_EV_BRINGUP);
-    if (last_prog != null) program_cfg(last_prog);
+    reprogram_after_reset(last_prog);
     sysrst_done = 1'b1;
   endtask
 
@@ -834,6 +843,13 @@ class aou_base_test_seq extends ocah_sequence;
   // reset is a bus reset (bus_reset = 1): every transaction in flight or queued
   // is lost, as the MAS says (7.3.6), and the agents restart idle with the core.
   // A core reset that never comes is T1-L31.
+  // The reset returns the static configuration (DEST_RP, ASYMMETRIC_RP_PROC_CON,
+  // the features) to its reset values, and software rewrites it before it lets
+  // the DUT activate (MAS 7.3.6: AOU_SW_RESET, restart the link, reprogram, then
+  // ACTIVATE_START). So from the flush on, the local managers issue nothing and
+  // software leaves INT_ACTIVATE_START alone until reprogram_after_reset():
+  // otherwise a request raises it, software sets ACTIVATE_START and the DUT
+  // activates with the reset values while the remote die uses the programmed ones.
   task sw_reset_core();
     env.sw_reset_window(1'b1);
     fork
@@ -846,10 +862,25 @@ class aou_base_test_seq extends ocah_sequence;
                       "cycles; flushing anyway"}, SW_RESET_WAIT_CYCLES))
         env.sw_reset_window(1'b0);
         env.reset_flush(AOU_T1_RST_BOTH, 1'b1);
+        env.sw_isr.hold_requests(1'b1);
+        env.sw_isr.hold_act = 1'b1;
       end
     join
     wait_cycles(20);
     p_sequencer.regs.reset();
+  endtask
+
+  // Software's reprogramming after sw_reset_core(), with the link back up and
+  // the DUT DISABLED with nothing outstanding (MAS 7.1: static configuration):
+  // the seed's RP mapping and drawn features, then the test's own (f, if any),
+  // as at bring-up. Then the local managers issue again and software services
+  // INT_ACTIVATE_START again.
+  task reprogram_after_reset(aou_t1_feature_cfg f);
+    program_rp_map();
+    program_features();
+    if (f != null) program_cfg(f);
+    env.sw_isr.hold_act = 1'b0;
+    env.sw_isr.hold_requests(1'b0);
   endtask
 
   // L3 error injection. kind: bad_type (arg: kind of bad granule), rsvd
@@ -927,9 +958,10 @@ class aou_base_test_seq extends ocah_sequence;
   // before the flush went to the old core and is lost or, for a write acknowledged
   // early, lost or landed (reset_outstanding; the scoreboard allows either), and
   // every one after it goes to the new core and is tracked normally. The local
-  // managers issue until the reset and resume once it is over, so requests do
-  // arrive right up to the reset. The APB write can complete after the core reset
-  // has ended, so it is not the boundary.
+  // managers issue until the reset and resume once software has reprogrammed
+  // (reprogram_after_reset()), so requests do arrive right up to the reset. The
+  // APB write can complete after the core reset has ended, so it is not the
+  // boundary.
   task sw_reset(aou_t1_feature_cfg reprogram = null, bit reactivate = 1'b1);
     bit rebringup = cfg.lsm_cfg.rebringup_after_down;
     cfg.lsm_cfg.rebringup_after_down = 1'b0;
@@ -945,7 +977,7 @@ class aou_base_test_seq extends ocah_sequence;
     env.sw_isr.wait_idle();
     sw_reset_core();
     link_event(LSM_EV_BRINGUP);
-    if (reprogram != null) program_cfg(reprogram);
+    reprogram_after_reset(reprogram);
     if (reactivate) activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
 
