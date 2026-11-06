@@ -120,8 +120,9 @@ make test SIM=verilator  # the same on Verilator
 ```
 
 The GitHub check-in workflow (`.github/workflows/uvm-smoke.yml`) builds the
-testbench on Verilator and runs its `ci` group (the smoke gate, the short lists
-and the datapath area's AXI traffic); the full regression runs on VCS.
+testbench on Verilator and runs one seed of each scenario of its `ci` group (one
+cheap scenario for each behaviour, from every area) on the default build and on two
+multi-RP builds; the full regression runs on VCS.
 
 ## Integration
 
