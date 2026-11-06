@@ -172,6 +172,7 @@ package aou_t1_env_pkg;
   `uvm_analysis_imp_decl(_dbg_mport)
   `uvm_analysis_imp_decl(_dbg_remote)
   `uvm_analysis_imp_decl(_dbg_remote_req)
+  `uvm_analysis_imp_decl(_trd_dut)
 
   `include "aou_t1_profile.svh"
   `include "aou_t1_traffic_cfg.svh"
@@ -206,6 +207,8 @@ package aou_t1_env_pkg;
   `include "aou_t1_wr_order_chk.svh"
   `include "aou_t1_early_tbl_chk.svh"
   `include "aou_t1_wdt_chk.svh"
+  `include "aou_t1_irq_chk.svh"
+  `include "aou_t1_tr_done_chk.svh"
   `include "aou_t1_xfer_cov.svh"
   `include "aou_t1_attr_chk.svh"
   `include "aou_t1_link_obs_fc_bins.svh"

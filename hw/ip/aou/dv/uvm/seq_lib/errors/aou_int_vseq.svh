@@ -23,10 +23,11 @@
 //         is recovered. (An M-port ID mismatch cannot join: the unrequested
 //         response it needs is illegal AXI, and a DUT that never takes it ends
 //         the scenario with a hard reset; aou_id_mismatch_vseq covers it.)
-//   race  a write-1-to-clear of WRITE_RESP_ERR swept across the cycle a new
-//         early-response error sets it: the new error must never be lost
-//         (interim expectation: no document says whether a set or a clear in
-//         the same cycle wins; the bench requires the set to win).
+//   race  on every RP, a write-1-to-clear swept across the cycle a new error
+//         sets the bit, for the early-response error and the subordinate BID
+//         and RID mismatches: the new error must never be lost (interim
+//         expectation: no document says whether a set or a clear in the same
+//         cycle wins; the bench requires the set to win).
 // Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>.
 class aou_int_vseq extends aou_err_base_vseq;
   `uvm_object_utils(aou_int_vseq)
@@ -67,7 +68,7 @@ class aou_int_vseq extends aou_err_base_vseq;
     // Every early OKAY replaces the error the scoreboard expects.
     if (mode != "w1c") expect_event("AXI-S01", 1, 0);
     if (mode inside {"all", "early", "multi", "race"}) expect_event("INT_EARLY_RESP_ERR", 1, 0);
-    if (mode inside {"all", "multi"}) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
+    if (mode inside {"all", "multi", "race"}) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
     if (mode inside {"all", "w1c", "multi"}) begin
       expect_event("INT_REQ_LINKRESET", 1, mode == "all" ? 2 : 1);
       expect_event("AOU-R40", 0, 0);
@@ -78,7 +79,7 @@ class aou_int_vseq extends aou_err_base_vseq;
     if (mode inside {"all", "w1c"}) w1c_part();
     // MAS 7.2.2: AXI_SLV_ID_MISMATCH_EN is programmed while DISABLED, before
     // any AXI traffic.
-    if (mode inside {"all", "multi"}) enable_slv_id_check();
+    if (mode inside {"all", "multi", "race"}) enable_slv_id_check();
     sw_activate();
     check_traffic(num_txns);
     // Early response only around the parts that need it: the scoreboard
@@ -335,69 +336,161 @@ class aou_int_vseq extends aou_err_base_vseq;
   endtask
 
   // ---------------------------------------------------------------------
-  // Trial 0 measures when the interrupt rises after the write starts (L) and
-  // how long a register write takes (W); trial k starts the write-1-to-clear
-  // at L - W + k, k in [-span, span], so its clearing cycle crosses the
-  // setting cycle.
+  // Race of a write-1-to-clear with a new error, for every RP the build has
+  // and every W1C source the bench can provoke on demand: the early-response
+  // error (WRITE_RESP_ERR) and the subordinate BID and RID mismatches
+  // (AXI_SLV_ID_MISMATCH_ERR_RPn, a WriteResp or ReadData from the remote die
+  // that answers nothing). Not swept: the M-port ID mismatch (it needs an
+  // unrequested response on the M port, illegal AXI), the write watchdog
+  // (it expires once per core reset; aou_t1_wdt_chk judges a clear in the
+  // cycle of an expiry wherever it happens), and the LinkReset causes and the
+  // activation interrupts (each trial would need a time-out or a link
+  // recovery). Expectation (T1-E08, interim: no document orders a set and a
+  // clear in the same cycle; the RDL and MAS interrupts-errors 4 define only
+  // the W1C itself): the new error is never lost.
+  localparam int RACE_EARLY = 0;
+  localparam int RACE_SLV_B = 1;
+  localparam int RACE_SLV_R = 2;
+
+  static function string race_name(int kind);
+    case (kind)
+      RACE_EARLY: return "early-response error";
+      RACE_SLV_B: return "subordinate BID mismatch";
+      default:    return "subordinate RID mismatch";
+    endcase
+  endfunction
+
+  static function string race_irq(int kind);
+    return kind == RACE_EARLY ? "INT_EARLY_RESP_ERR" : "INT_SI0_ID_MISMATCH";
+  endfunction
+
+  function uvm_reg_field race_field(int kind, int unsigned rp, bit info);
+    case (kind)
+      RACE_EARLY:
+        return rpf("write_early_response", rp, info ? "write_resp_err_id_info" : "write_resp_err");
+      RACE_SLV_B:
+        return rpf("axi_slv_id_mismatch_err", rp,
+                   info ? "axi_slv_bid_mismatch_info" : "axi_slv_bid_mismatch_err");
+      default:
+        return rpf("axi_slv_id_mismatch_err", rp,
+                   info ? "axi_slv_rid_mismatch_info" : "axi_slv_rid_mismatch_err");
+    endcase
+  endfunction
+
+  // Provokes one error of the kind on RP rp with ID id; rise_cyc: cycles to
+  // the interrupt when watch is non-zero (0 if it did not rise).
+  task provoke(int kind, int unsigned rp, int unsigned k, bit [9:0] id, int unsigned watch = 0);
+    if (kind == RACE_EARLY) begin
+      early_err(rp, k, id, watch);
+      return;
+    end
+    rise_cyc = 0;
+    if (kind == RACE_SLV_B) begin
+      aou_msg_wresp m = aou_msg_wresp::type_id::create("race_b");
+      m.rp = 2'(cfg.l3_cfg.dest_rp[rp]);
+      m.id = id;
+      m.resp = AOU_AXI_OKAY;
+      env.l3.send(m);
+    end else begin
+      aou_msg_rdata m = aou_msg_rdata::type_id::create("race_r");
+      m.rp = 2'(cfg.l3_cfg.dest_rp[rp]);
+      m.id = id;
+      m.last = 1'b1;
+      m.dlength = 2'd0;
+      env.l3.send(m);
+    end
+    env.l3.model.kick();
+    if (watch != 0) begin
+      int unsigned n = 0;
+      while (n < watch && !pin(race_irq(kind))) begin
+        wait_cycles(1);
+        n++;
+      end
+      if (n < watch) rise_cyc = n;
+    end
+  endtask
+
   task race_part();
     aou_core rm = p_sequencer.regs;
-    uvm_reg_field f = rpf("write_early_response", 0, "write_resp_err");
+    drain();
+    if (masked) wr(rm.aou_interrupt_mask.int_early_resp_mask, 0);
+    // Fixed latencies make the sweep land where it aims.
+    apply_timing(AOU_AXI_TIMING_ZERO, 0);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) race_one(RACE_EARLY, r);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      race_one(RACE_SLV_B, r);
+      race_one(RACE_SLV_R, r);
+    end
+    apply_timing(cfg.local_timing, cfg.remote_lat_max);
+    // An unrequested response is outside the protocol: the documents define
+    // its error report (MAS 7.2.2) and nothing after it, so software recovers
+    // as from any undefined state, with AOU_SW_RESET (MAS 7.3.6), and
+    // activates again.
+    drain();
+    sw_reset();
+  endtask
+
+  // Trial 0 measures when the interrupt rises after the error is provoked (L)
+  // and how long a register write takes (W); trial k starts the
+  // write-1-to-clear L - W + k cycles after the error, k in [-span, span]
+  // (before it when that is negative), so its clearing cycle crosses the
+  // setting cycle.
+  task race_one(int kind, int unsigned rp);
+    uvm_reg_field f = race_field(kind, rp, 1'b0);
+    string irq = race_irq(kind);
+    string what = $sformatf("race RP%0d %s", rp, race_name(kind));
     int unsigned span = arg_int("race_span", 24);
     int unsigned lat;
     int unsigned wlen;
     int unsigned lost = 0;
     int unsigned n_cleared = 0;
     time t0;
-    drain();
-    if (masked) wr(rm.aou_interrupt_mask.int_early_resp_mask, 0);
-    // Fixed latencies make the sweep land where it aims.
-    apply_timing(AOU_AXI_TIMING_ZERO, 0);
-    early_err(0, 40, 10'h155, 4000);
+    provoke(kind, rp, 40, 10'h155, 4000);
     lat = rise_cyc;
-    wait_early_status(0);
+    if (kind == RACE_EARLY) wait_early_status(rp);
+    wait_cycles(200);
     t0 = $time;
     wr(f, 1);
     wlen = int'(($time - t0) / 1ns);
-    check_pin("INT_EARLY_RESP_ERR", 1'b0, "T1-E10", "race: cleared before the sweep");
+    check_pin(irq, 1'b0, "T1-E10", {what, ": cleared before the sweep"});
     if (lat == 0) begin
-      `uvm_error(get_type_name(), "T1-E08: race: INT_EARLY_RESP_ERR did not rise in calibration")
+      `uvm_error(get_type_name(), {"T1-E08: ", what, ": ", irq, " did not rise in calibration"})
       return;
     end
-    `uvm_info(get_type_name(), $sformatf(
-              "race: interrupt %0d cycles after the write; W1C takes %0d",
-                                         lat, wlen), UVM_LOW)
+    `uvm_info(get_type_name(), $sformatf("%s: interrupt %0d cycles after the error; W1C takes %0d",
+                                         what, lat, wlen), UVM_LOW)
     for (int k = -int'(span); k <= int'(span); k++) begin
+      // A write slower than the error starts first: the error waits instead.
       int start = int'(lat) - int'(wlen) + k;
-      int unsigned rises0 = irq_rises("INT_EARLY_RESP_ERR");
+      int unsigned rises0 = irq_rises(irq);
       bit [9:0] id = 10'(k + 512);
-      if (start < 0) start = 0;
       fork
-        early_err(0, 41 + (k + span) % 20, id);
         begin
-          wait_cycles(start);
+          if (start < 0) wait_cycles(-start);
+          provoke(kind, rp, 41 + (k + span) % 20, id);
+        end
+        begin
+          if (start > 0) wait_cycles(start);
           wr(f, 1);
         end
       join
       wait_cycles(400);
-      if (irq_rises("INT_EARLY_RESP_ERR") == rises0) begin
+      if (irq_rises(irq) == rises0) begin
         lost++;
-        `uvm_error(get_type_name(), $sformatf({"T1-E08: race offset %0d: the early-response error ",
-                   "never raised INT_EARLY_RESP_ERR; the W1C cleared it"}, k))
+        `uvm_error(get_type_name(), $sformatf({"T1-E08: %s offset %0d: the error never raised ",
+                   "%s; the W1C cleared it"}, what, k, irq))
       end
-      if (pin("INT_EARLY_RESP_ERR")) begin
-        check_field(rpf("write_early_response", 0, "write_resp_err_id_info"),
-                    uvm_reg_data_t'(id), "T1-E11",
-                    $sformatf("race offset %0d: the late error's ID", k));
+      if (pin(irq)) begin
+        check_field(race_field(kind, rp, 1'b1), uvm_reg_data_t'(id), "T1-E11",
+                    $sformatf("%s offset %0d: the late error's ID", what, k));
         wr(f, 1);
       end else begin
         n_cleared++;
       end
-      check_pin("INT_EARLY_RESP_ERR", 1'b0, "T1-E10", $sformatf("race offset %0d: cleared", k));
+      check_pin(irq, 1'b0, "T1-E10", $sformatf("%s offset %0d: cleared", what, k));
     end
-    apply_timing(cfg.local_timing, cfg.remote_lat_max);
-    `uvm_info(get_type_name(), $sformatf({"race: %0d trials, %0d cleared after the set, ",
-              "%0d still set at the end, %0d lost"}, 2 * span + 1, n_cleared,
-              2 * span + 1 - n_cleared, lost),
-              UVM_LOW)
+    `uvm_info(get_type_name(), $sformatf({"%s: %0d trials, %0d cleared after the set, ",
+              "%0d still set at the end, %0d lost"}, what, 2 * span + 1, n_cleared,
+              2 * span + 1 - n_cleared, lost), UVM_LOW)
   endtask
 endclass

@@ -409,6 +409,10 @@ module tb_top;
                        `AOU_WDT_SFR.r_write_early_response_rp1_wdt_trans_timeout_err,
                        `AOU_WDT_SFR.r_write_early_response_rp0_wdt_trans_timeout_err};
   assign wdt.pin     = status.int_early_wdt_err;
+  assign wdt.ints    = {status.int_early_wdt_err, status.int_fdi_link_down,
+                        status.int_deactivate_start, status.int_activate_start,
+                        status.int_early_resp_err, status.int_mi0_id_mismatch,
+                        status.int_si0_id_mismatch, status.req_linkreset};
   assign wdt.psel    = `AOU_WDT_SFR.I_PSEL;
   assign wdt.penable = `AOU_WDT_SFR.I_PENABLE;
   assign wdt.pwrite  = `AOU_WDT_SFR.I_PWRITE;

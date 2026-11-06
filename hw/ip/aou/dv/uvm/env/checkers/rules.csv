@@ -20,10 +20,22 @@ REG-R04,aou_reg_base_seq,,DUT,a W1C field clears on 1 and ignores 0,csr/aou-core
 REG-R05,aou_reg_access_seq,,DUT,the write-only DEACTIVATE_FORCE reads 0,csr/aou-core.rdl
 REG-R06,aou_reg_base_seq,,DUT,reserved bits read 0 after writes of 1,csr/aou-core.rdl
 REG-R07,aou_reg_reserved_seq,,DUT,writes to unmapped offsets change no register,csr/aou-core.rdl address map
-REG-R08,aou_reg_alias_seq,,DUT,a write at offset + k*64KiB updates the register at offset,assumed 16-bit decode (not documented)
-REG-R09,aou_reg_alias_seq,,DUT,a read at offset + k*64KiB returns the register at offset,assumed 16-bit decode (not documented)
+REG-R08,aou_reg_alias_seq,,DUT,a write at offset + k*64KiB updates the register at offset,MAS software-operation 7.1; integration guide 3.2 (PADDR[15:0] decoded)
+REG-R09,aou_reg_alias_seq,,DUT,a read at offset + k*64KiB returns the register at offset,MAS software-operation 7.1; integration guide 3.2 (PADDR[15:0] decoded)
 REG-R10,aou_reg_base_seq,,DUT,accesses to mapped registers complete without PSLVERR,AMBA APB; csr/aou-core.rdl
 REG-R11,aou_reg_access_seq,,DUT,a write of 1 to the write-only AOU_SW_RESET reads back 0 and returns every register to its reset value,csr/aou-core.rdl; MAS software-operation 7.3.6
+REG-R12,aou_t1_irq_chk,,DUT,"A read of a register holding interrupt status bits that shows one set with its mask clear finds that interrupt high in the cycle the SFR sampled the register (same-cycle timing taken from the RTL; no document gives a delay)","MAS interrupts-errors 4, software-operation 7.2.1, 7.2.3; RDL AOU_INTERRUPT_MASK"
+REG-R13,aou_t1_irq_chk,,DUT,"An interrupt whose mask bits in AOU_INTERRUPT_MASK are all set is low, every cycle out of reset (the mask gates the pin)","MAS software-operation 7.2.1, 7.2.3; interrupts-errors 4; RDL AOU_INTERRUPT_MASK"
+REG-R14,aou_t1_irq_chk,,DUT,"An interrupt falls only in the cycle after a write to one of its status registers or to AOU_INTERRUPT_MASK, or with a core reset (its status bits are sticky, write-1-to-clear)","MAS interrupts-errors 4; RDL W1C status fields"
+REG-R15,aou_t1_irq_chk,,DUT,"An interrupt held high has a cause: once reads of every register holding its status bits, made while it stayed high with no write to them or to the mask since it rose, show none set and unmasked, it is an error","MAS interrupts-errors 4, software-operation 7.2.1; RDL W1C status fields"
+REG-R16,aou_t1_tr_done_chk,,DUT,"AOU_INIT.SLV_TR_COMPLETE reads 0 while a WriteReq or ReadReq the DUT sent (decoded more than +tr_done_slack cycles before the read) outnumbers the WriteResps and last ReadData the remote die has sent","MAS software-operation 7.3.4, 7.1"
+REG-R17,aou_t1_tr_done_chk,,DUT,"AOU_INIT.SLV_TR_COMPLETE reads 1 after +tr_done_idle cycles with every subordinate-port AW/AR answered at the pins, no write outstanding behind an early response and every request the DUT sent answered","MAS software-operation 7.3.4, 7.1"
+REG-R18,aou_t1_tr_done_chk,,DUT,"AOU_INIT.MST_TR_COMPLETE reads 0 while a manager port has an AW or AR without its B or last R","MAS software-operation 7.3.4"
+REG-R19,aou_t1_tr_done_chk,,DUT,"AOU_INIT.MST_TR_COMPLETE reads 0 while a remote WriteReq or ReadReq delivered to the DUT more than +tr_done_slack cycles before has no WriteResp or last ReadData from the DUT within +tr_done_late more cycles in which the DUT could send a response","MAS software-operation 7.3.4"
+REG-R20,aou_t1_tr_done_chk,,DUT,"AOU_INIT.MST_TR_COMPLETE reads 1 after +tr_done_idle cycles with the manager ports idle, every remote request answered and the remote managers waiting for nothing","MAS software-operation 7.3.4"
+REG-R21,aou_apb_decode_chk,,DUT,"PSLVERR is 0 on every APB transfer, to a mapped offset or not",MAS software-operation 7.1; integration guide 3.2
+REG-R22,aou_apb_decode_chk,,DUT,"A read whose PADDR[15:0] is no register offset (a non-word-aligned address included) returns 0",MAS software-operation 7.1; integration guide 3.2
+REG-R23,aou_reg_status_reset_seq,,DUT,"After reset with no traffic, each field the RDL gives no reset value reads the MAS value: MST/SLV_TR_COMPLETE and ACTIVATE_STATE_DISABLED 1; ACTIVATE_STATE_ENABLED, INT_DEACTIVATE_PROPERTY and every *_INFO capture 0; WRITE_RESP_DONE 1 on an RP the build has, 0 on one it lacks","MAS software-operation 7.1 Table 7 and the text below it"
 AXI-R01,aou_axi_monitor,,DUT,AWVALID stays high and the AW payload stays stable until AWREADY,AXI4 A3.2.1
 AXI-R02,aou_axi_monitor,,DUT,WVALID stays high and the W payload stays stable until WREADY,AXI4 A3.2.1
 AXI-R03,aou_axi_monitor,,DUT,BVALID stays high and the B payload stays stable until BREADY,AXI4 A3.2.1
@@ -231,7 +243,7 @@ T1-E20,aou_t1_crd_block_chk,,DUT,"While an M-port ID mismatch is reported (INT_M
 T1-E04,aou_id_mismatch_vseq,,DUT,An ID mismatch sets its per-RP error bit and captures the ID; INFO clears with the error,MAS software-operation 7.2.2; interrupts-errors 4
 T1-E06,aou_id_mismatch_vseq / aou_int_vseq,,DUT,An interrupt is high exactly while its status bit is set and unmasked,MAS software-operation 7.2.1
 T1-E07,aou_id_mismatch_vseq / aou_int_vseq,,DUT,Clearing a mask with the status pending raises the interrupt (the mask gates the pin, not the status bit),MAS software-operation 7.2.1 and 7.2.2; interrupts-errors 4
-T1-E08,aou_int_vseq,,DUT,A write-1-to-clear in the cycle a new error sets the bit never loses the error,"interim expectation: no document orders a set and a W1C in the same cycle; MAS interrupts-errors 4 (W1C)"
+T1-E08,aou_int_vseq,,DUT,"A write-1-to-clear in the cycle a new error sets the bit never loses the error (early-response and subordinate BID/RID mismatch errors, every RP)","interim expectation: no document orders a set and a W1C in the same cycle; MAS interrupts-errors 4 (W1C)"
 T1-E09,aou_int_vseq,,DUT,Every provoked early-response error got an early OKAY,MAS architecture 3.7.3
 T1-E10,aou_int_vseq,,DUT,Reading or writing 0 leaves a W1C status bit and its interrupt set; writing 1 clears both,MAS interrupts-errors 4; csr/aou-core.rdl
 T1-E11,aou_int_vseq,,DUT,WRITE_EARLY_RESPONSE_RPn captures the failing ID and type and clears them with WRITE_RESP_ERR,MAS architecture 3.7.3/3.7.9

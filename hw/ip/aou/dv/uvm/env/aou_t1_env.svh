@@ -48,6 +48,8 @@ class aou_t1_env extends uvm_env;
   aou_dw_chk           dw;        // narrow ReadData replication
   aou_early_bresp_chk  early;     // only when some RP's early response is on or set by the test
   aou_t1_wdt_chk       wdt_chk;
+  aou_t1_irq_chk       irq_chk;
+  aou_t1_tr_done_chk   tr_chk;
   aou_t1_attr_chk      attr_chk;
   aou_t1_xfer_cov      xfer_cov;
   aou_t1_rx_fifo_chk   rx_fifo_chk;
@@ -172,6 +174,10 @@ class aou_t1_env extends uvm_env;
       early = aou_early_bresp_chk::type_id::create("early", this);
       early.n_rp = cfg.n_rp;
     end
+    irq_chk = aou_t1_irq_chk::type_id::create("irq_chk", this);
+    irq_chk.n_rp = cfg.n_rp;
+    tr_chk = aou_t1_tr_done_chk::type_id::create("tr_chk", this);
+    tr_chk.n_rp = cfg.n_rp;
     xfer_cov = aou_t1_xfer_cov::type_id::create("xfer_cov", this);
     if (cfg.attr_chk_en) begin
       attr_chk = aou_t1_attr_chk::type_id::create("attr_chk", this);
@@ -260,6 +266,18 @@ class aou_t1_env extends uvm_env;
     early_tbl.rm = regs.model;
     if (attr_chk != null) attr_chk.early = early_tbl;
     wdt_chk.rm = regs.model;
+    irq_chk.rm = regs.model;
+    tr_chk.rm = regs.model;
+    tr_chk.wdt = wdt_chk;
+    tr_chk.crd = crd_chk;
+    tr_chk.rmgr = rmgr;
+    tr_chk.model = l3.model;
+    tr_chk.s_vif = new[cfg.n_rp];
+    tr_chk.m_vif = new[cfg.n_rp];
+    foreach (s_mgr[r]) tr_chk.s_vif[r] = s_mgr[r].cfg.vif;
+    foreach (m_sub[r]) tr_chk.m_vif[r] = m_sub[r].cfg.vif;
+    l3.ap_tx_msg.connect(tr_chk.rem_msg_imp);
+    l3.ap_rx_msg.connect(tr_chk.dut_msg_imp);
     early_tbl.vif = new[cfg.n_rp];
     foreach (s_mgr[r]) early_tbl.vif[r] = s_mgr[r].cfg.vif;
     crd_chk.early = early_tbl;
@@ -375,6 +393,7 @@ class aou_t1_env extends uvm_env;
     pump.cancel_mix = cfg.l1_cancel_mix;
     pump.fdi = fdi[cfg.lsm_cfg.active_phy];
     status.pump = pump;
+    tr_chk.pump = pump;
     stim = aou_t1_stim_ctl::type_id::create("stim");
     stim.cfg = cfg;
     stim.rm = regs.model;
@@ -469,6 +488,7 @@ class aou_t1_env extends uvm_env;
     mrp.reset_flush();
     if (early != null) early.reset_flush();
     rx_gran.reset_flush();
+    tr_chk.reset_flush();
     foreach (s_mgr[r]) begin
       s_mgr[r].drv.reset_flush(aborted, bus_reset);
       if (s_mgr[r].mon != null) s_mgr[r].mon.reset_flush(bus_reset);

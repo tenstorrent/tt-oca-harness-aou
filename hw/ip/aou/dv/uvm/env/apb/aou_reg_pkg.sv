@@ -19,12 +19,14 @@ package aou_reg_pkg;
 
   `include "aou_reg_burstlen_cb.svh"
   `include "aou_reg_policy.svh"
+  `include "aou_apb_decode_chk.svh"
   `include "aou_reg_env.svh"
   `include "aou_reg_base_seq.svh"
   // Register checks
   `include "aou_reg_access_seq.svh"
   `include "aou_reg_reserved_seq.svh"
   `include "aou_reg_alias_seq.svh"
+  `include "aou_reg_status_reset_seq.svh"
   // Feature programming
   `include "aou_reg_activation_seq.svh"
   `include "aou_reg_split_seq.svh"

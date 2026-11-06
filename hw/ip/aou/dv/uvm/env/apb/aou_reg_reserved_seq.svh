@@ -6,6 +6,8 @@
 //           changes no other field.
 //  REG-R07: writes to unmapped offsets in the decoded window (inside the map and
 //           above it) change no register.
+// aou_apb_decode_chk judges each of these accesses on its own: no PSLVERR
+// (REG-R21) and a read of 0 at an unmapped offset (REG-R22).
 class aou_reg_reserved_seq extends aou_reg_base_seq;
   `uvm_object_utils(aou_reg_reserved_seq)
 

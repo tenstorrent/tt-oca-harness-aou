@@ -10,6 +10,8 @@
 | `cg_crd` | `env.cg_crd` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_cls`, `cp_ev` | `x_cls_ev`
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
+| `cg_irq` | `env.cg_irq` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_state` | `x_state`
+| `cg_irq_w1c` | `env.cg_irq_w1c` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_w1c` | `x_w1c`
 | `cg_mo` | `env.cg_mo` | `aou_t1_mo_chk` | `uvm/env/aou_t1_mo_chk.svh` | `cp_dir`, `cp_occ` | `x_mo`
 | `cg_split` | `env.cg_split` | `aou_t1_mshape_chk` | `uvm/env/aou_t1_mshape_chk.svh` | `cp_dir`, `cp_limit`, `cp_subs`, `cp_start`, `cp_agg` | `x_split`, `x_start`, `x_agg`, `x_agg_subs`
 | `cg_rp_map_req` | `env.cg_rp_map_req` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_dir`, `cp_port`, `cp_lane`, `cp_route` | `x_target`, `x_route_dir`

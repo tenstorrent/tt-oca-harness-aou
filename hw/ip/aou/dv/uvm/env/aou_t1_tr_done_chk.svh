@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
+
+// AOU_INIT.SLV_TR_COMPLETE (bit 9) and MST_TR_COMPLETE (bit 10) at every read,
+// in every test (MAS software-operation 7.3.4 "bus cleany"; 7.1):
+//   SLV_TR_COMPLETE: the local die has received the responses to every request
+//     it sent to the remote die; a write answered early counts until its
+//     actual B arrives (WRITE_RESP_DONE = 1 on every RP).
+//   MST_TR_COMPLETE: the remote die has received the responses to every
+//     request it sent to the local die.
+// Each read is judged in the cycle the SFR samples the register (the setup
+// cycle on its core-clock APB port, aou_wdt_if, the tap aou_t1_wdt_chk judges
+// its reads on).
+//   REG-R16: SLV_TR_COMPLETE reads 0 while a request the DUT sent has no
+//            response. Counted by pigeonhole: the DUT's WriteReq/ReadReq as L3
+//            decodes them (after the DUT has counted them), one taken off per
+//            WriteResp or last ReadData the remote die puts in a flit (before
+//            the DUT can receive it). A request left over and older than
+//            +tr_done_slack cycles (8) is one the DUT has not had answered.
+//   REG-R17: SLV_TR_COMPLETE reads 1 once every RP's subordinate port has had
+//            the B or last R of every AW/AR it accepted (pins), no RP has a
+//            write outstanding behind an early response (aou_t1_wdt_chk's
+//            model of WRITE_RESP_DONE), and no request the DUT sent is
+//            unanswered, for +tr_done_idle cycles (100).
+//   REG-R18: MST_TR_COMPLETE reads 0 while a manager port has an AW or AR out
+//            that has not had its B or last R (pins): that burst serves a
+//            remote request whose response has not even left the DUT.
+//   REG-R19: MST_TR_COMPLETE reads 0 while a remote request has no response,
+//            judged late: the remote die's WriteReq/ReadReq count from the
+//            cycle L1 finished driving their flit to the DUT; one taken off
+//            per WriteResp or last ReadData of the DUT (L3 decode). A read of 1
+//            at T is wrong when a request delivered before T - +tr_done_slack
+//            is still unanswered after +tr_done_late more cycles (512) in which
+//            the DUT could send a response on every RP (link ENABLED, the
+//            Adapter taking beats, response credit): the DUT may count a
+//            response as delivered once its TX path holds it.
+//   REG-R20: MST_TR_COMPLETE reads 1 once every manager port is idle, every
+//            remote request has its response and the remote managers wait for
+//            nothing, for +tr_done_idle cycles.
+// State is core state: a core reset (I_RESETN or AOU_SW_RESET) clears it, an
+// FDI link loss does not, as it leaves the DUT's own counts alone. When the
+// remote die returns to DISABLED with requests of its own unanswered (a link
+// loss or an error), those can no longer be told apart from lost ones: R19
+// forgets them and R20 stands down until the next core reset. A remote request
+// the remote die corrupts on purpose does the same. A response the remote die
+// sends with no request of the DUT's left to answer (an injected ID mismatch,
+// MAS 7.2.2) is stimulus outside the protocol: the documents define only its
+// error report, not the counts behind SLV_TR_COMPLETE afterwards, so R17
+// stands down until the next core reset.
+// Cost: per cycle a few comparisons; queues bounded by the requests in flight.
+class aou_t1_tr_done_chk extends uvm_component;
+  `uvm_component_utils(aou_t1_tr_done_chk)
+
+  uvm_analysis_imp #(aou_msg, aou_t1_tr_done_chk)       rem_msg_imp;  // L3 ap_tx_msg
+  uvm_analysis_imp_trd_dut #(aou_msg, aou_t1_tr_done_chk) dut_msg_imp;  // L3 ap_rx_msg
+
+  aou_core            rm;
+  aou_axi_vif_t       s_vif[];
+  aou_axi_vif_t       m_vif[];
+  aou_t1_wdt_chk      wdt;
+  aou_t1_crd_flow_chk crd;
+  aou_t1_remote_mgr   rmgr;
+  aou_t1_l1_pump_seq  pump;    // set by the env at run time
+  aou_l3_model        model;
+  aou_l3_cfg          l3_cfg;
+  int unsigned        n_rp = AOU_T1_RP_COUNT;
+  longint unsigned    slack = 8;
+  longint unsigned    late = 512;
+  int unsigned        idle = 100;
+
+  protected virtual aou_wdt_if vif;
+  protected bit [15:0] init_addr;
+
+  protected longint unsigned cyc;
+  protected bit              in_rst = 1'b1;
+  // SLV: decode cycles of the DUT's requests not yet matched by a response.
+  protected longint unsigned slv_q[$];
+  // MST: the remote die's requests not yet matched: the flit that carries
+  // each and the cycle L1 finished driving it (0: not yet).
+  protected int unsigned     mst_k[$];
+  protected longint unsigned mst_t[$];
+  protected int unsigned     mst_deliv;        // entries of mst_* already delivered
+  protected longint unsigned mst_popped;
+  protected bit              mst_off;          // R19/R20 stand down until a core reset
+  protected bit              slv_off;          // R17 stands down until a core reset
+  protected int unsigned     epoch;
+  // R19 reads awaiting their deadline: need = responses that must have come.
+  protected longint unsigned jd_need[$];
+  protected longint unsigned jd_left[$];       // counted cycles until the deadline
+  protected longint unsigned jd_t[$];
+  // Pin counts per RP: AW+AR handshakes minus B and last-R handshakes.
+  protected int unsigned     s_out[];
+  protected int unsigned     m_out[];
+  protected int unsigned     m_prev[];         // m_out before its last change
+  protected time             m_when[];         // when m_out last changed
+  protected int unsigned     slv_idle;
+  protected int unsigned     mst_idle;
+  // A read of AOU_INIT set up in one cycle, judged when its data returns.
+  protected bit              rd_pend;
+  protected longint unsigned rd_cyc;
+  protected bit              rd_slv_bad;
+  protected bit              rd_slv_zero;
+  protected bit              rd_mst_busy;
+  protected bit              rd_mst_zero;
+  protected longint unsigned rd_mst_need;      // 0: nothing to wait for
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+    rem_msg_imp = new("rem_msg_imp", this);
+    dut_msg_imp = new("dut_msg_imp", this);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    if (!uvm_config_db #(virtual aou_wdt_if)::get(this, "", "wdt", vif))
+      `uvm_fatal(get_type_name(), "no aou_wdt_if under config_db key wdt")
+    void'($value$plusargs("tr_done_slack=%d", slack));
+    void'($value$plusargs("tr_done_late=%d", late));
+    void'($value$plusargs("tr_done_idle=%d", idle));
+  endfunction
+
+  function void end_of_elaboration_phase(uvm_phase phase);
+    super.end_of_elaboration_phase(phase);
+    if (rm == null || wdt == null || model == null)
+      `uvm_fatal(get_type_name(), "rm, wdt or model not set")
+    init_addr = 16'(rm.get_reg_by_name("aou_init").get_offset());
+    s_out = new[s_vif.size()];
+    m_out = new[m_vif.size()];
+    m_prev = new[m_vif.size()];
+    m_when = new[m_vif.size()];
+  endfunction
+
+  function void reset_flush();
+    slv_q.delete();
+    mst_k.delete();
+    mst_t.delete();
+    mst_deliv = 0;
+    mst_off = 1'b0;
+    slv_off = 1'b0;
+    epoch = model.lnk.epoch;
+    jd_need.delete();
+    jd_left.delete();
+    jd_t.delete();
+    rd_pend = 1'b0;
+    slv_idle = 0;
+    mst_idle = 0;
+  endfunction
+
+  protected static function bit is_req(aou_msg m);
+    return m.msg_type inside {AOU_MT_WREQ, AOU_MT_RREQ};
+  endfunction
+
+  protected static function bit is_resp(aou_msg m);
+    aou_msg_rdata rd;
+    if (m.msg_type == AOU_MT_WRESP) return 1'b1;
+    return m.msg_type == AOU_MT_RDATA && $cast(rd, m) && rd.last;
+  endfunction
+
+  // A message the remote die put in a flit.
+  function void write(aou_msg m);
+    if (in_rst) return;
+    if (is_resp(m) && slv_q.size() != 0) void'(slv_q.pop_front());
+    else if (is_resp(m)) slv_off = 1'b1;
+    if (!is_req(m)) return;
+    if (m.raw_g.size() != 0 || m.len_adj != 0 || m.flip_mask != 0) begin
+      forget_mst();
+      return;
+    end
+    if (mst_off || pump == null) return;
+    mst_k.push_back(pump.n_flits + 1);
+    mst_t.push_back(0);
+  endfunction
+
+  // A message of the DUT, decoded.
+  function void write_trd_dut(aou_msg m);
+    if (in_rst) return;
+    if (is_req(m)) slv_q.push_back(cyc);
+    if (is_resp(m) && mst_k.size() != 0) begin
+      void'(mst_k.pop_front());
+      void'(mst_t.pop_front());
+      if (mst_deliv > 0) mst_deliv--;
+      mst_popped++;
+    end
+  endfunction
+
+  protected function void forget_mst();
+    mst_k.delete();
+    mst_t.delete();
+    mst_deliv = 0;
+    jd_need.delete();
+    jd_left.delete();
+    jd_t.delete();
+    mst_off = 1'b1;
+  endfunction
+
+  task watch(int unsigned r, bit is_m);
+    aou_axi_vif_t v = is_m ? m_vif[r] : s_vif[r];
+    forever begin
+      int unsigned n;
+      @(v.mon_cb);
+      n = is_m ? m_out[r] : s_out[r];
+      if (v.mon_cb.resetn !== 1'b1) begin
+        n = 0;
+      end else begin
+        if (v.mon_cb.awvalid === 1'b1 && v.mon_cb.awready === 1'b1) n++;
+        if (v.mon_cb.arvalid === 1'b1 && v.mon_cb.arready === 1'b1) n++;
+        if (v.mon_cb.bvalid === 1'b1 && v.mon_cb.bready === 1'b1 && n > 0) n--;
+        if (v.mon_cb.rvalid === 1'b1 && v.mon_cb.rready === 1'b1 && v.mon_cb.rlast === 1'b1 &&
+            n > 0)
+          n--;
+      end
+      if (!is_m) begin
+        s_out[r] = n;
+      end else if (n != m_out[r]) begin
+        m_prev[r] = m_out[r];
+        m_when[r] = $time;
+        m_out[r] = n;
+      end
+    end
+  endtask
+
+  // A manager port had a burst out after every handshake sampled before this
+  // cycle (one sampled in this time step may or may not have been counted).
+  protected function bit m_busy();
+    foreach (m_out[r]) begin
+      int unsigned n = (m_when[r] == $time) ? m_prev[r] : m_out[r];
+      if (n != 0) return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
+  protected function bit s_idle_now();
+    if (slv_off) return 1'b0;
+    foreach (s_out[r]) if (s_out[r] != 0) return 1'b0;
+    for (int unsigned r = 0; r < n_rp && r < 4; r++) if (wdt.outstanding(r) != 0) return 1'b0;
+    return slv_q.size() == 0;
+  endfunction
+
+  protected function bit m_idle_now();
+    foreach (m_out[r]) if (m_out[r] != 0) return 1'b0;
+    return !mst_off && mst_k.size() == 0 && (rmgr == null || rmgr.outstanding() == 0);
+  endfunction
+
+  // The DUT could send a response on every RP in this cycle.
+  protected function bit resp_ready();
+    if (crd == null) return 1'b1;
+    for (int unsigned x = 0; x < n_rp; x++)
+      if (!crd.can_send(x, AOU_CC_WRESP) || !crd.can_send(x, AOU_CC_RDATA)) return 1'b0;
+    return 1'b1;
+  endfunction
+
+  protected function void step();
+    bit rr;
+    // The remote die back in DISABLED with requests unanswered.
+    if (model.lnk.epoch != epoch) begin
+      epoch = model.lnk.epoch;
+      if (mst_k.size() != 0) forget_mst();
+    end
+    while (pump != null && mst_deliv < mst_k.size() && mst_k[mst_deliv] <= pump.n_flits) begin
+      mst_t[mst_deliv] = cyc;
+      mst_deliv++;
+    end
+    rr = resp_ready();
+    while (jd_need.size() != 0) begin
+      if (mst_popped >= jd_need[0]) begin
+        void'(jd_need.pop_front());
+        void'(jd_left.pop_front());
+        void'(jd_t.pop_front());
+        continue;
+      end
+      if (jd_left[0] != 0) break;
+      aou_rule_log::fire("REG-R19", get_type_name());
+      `uvm_error(get_type_name(), $sformatf(
+          {"REG-R19: MST_TR_COMPLETE read 1 at cycle %0d with %0d remote request(s) delivered ",
+           "at least %0d cycles before still unanswered %0d response-ready cycles later"},
+          jd_t[0], jd_need[0] - mst_popped, slack, late))
+      void'(jd_need.pop_front());
+      void'(jd_left.pop_front());
+      void'(jd_t.pop_front());
+    end
+    if (rr) foreach (jd_left[i]) if (jd_left[i] != 0) jd_left[i]--;
+    slv_idle = s_idle_now() ? slv_idle + 1 : 0;
+    mst_idle = m_idle_now() ? mst_idle + 1 : 0;
+  endfunction
+
+  // The responses that must come for the reads of 1 now to be right: those of
+  // every request delivered at least slack cycles ago (0: none).
+  protected function longint unsigned mst_need();
+    int unsigned n = 0;
+    if (mst_off) return 0;
+    while (n < mst_deliv && mst_t[n] + slack <= cyc) n++;
+    return n == 0 ? 0 : mst_popped + longint'(n);
+  endfunction
+
+  protected function void judge(bit [31:0] d);
+    aou_rule_log::check("REG-R16", get_type_name());
+    if (d[9] && rd_slv_bad) begin
+      aou_rule_log::fire("REG-R16", get_type_name());
+      `uvm_error(get_type_name(), $sformatf(
+          {"REG-R16: SLV_TR_COMPLETE read 1 (AOU_INIT 0x%08h) with %0d request(s) the DUT sent ",
+           "unanswered, the oldest decoded %0d cycles before"}, d, slv_q.size(),
+          slv_q.size() != 0 ? rd_cyc - slv_q[0] : 0))
+    end
+    if (rd_slv_zero) begin
+      aou_rule_log::check("REG-R17", get_type_name());
+      if (!d[9]) begin
+        aou_rule_log::fire("REG-R17", get_type_name());
+        `uvm_error(get_type_name(), $sformatf(
+            {"REG-R17: SLV_TR_COMPLETE read 0 (AOU_INIT 0x%08h) after %0d cycles with every ",
+             "request the DUT sent answered"}, d, idle))
+      end
+    end
+    aou_rule_log::check("REG-R18", get_type_name());
+    if (d[10] && rd_mst_busy) begin
+      aou_rule_log::fire("REG-R18", get_type_name());
+      `uvm_error(get_type_name(), $sformatf(
+          "REG-R18: MST_TR_COMPLETE read 1 (AOU_INIT 0x%08h) with a manager-port burst outstanding",
+          d))
+    end
+    if (d[10] && rd_mst_need != 0) begin
+      aou_rule_log::check("REG-R19", get_type_name());
+      if (jd_need.size() < 64) begin
+        jd_need.push_back(rd_mst_need);
+        jd_left.push_back(late);
+        jd_t.push_back(rd_cyc);
+      end
+    end
+    if (rd_mst_zero) begin
+      aou_rule_log::check("REG-R20", get_type_name());
+      if (!d[10]) begin
+        aou_rule_log::fire("REG-R20", get_type_name());
+        `uvm_error(get_type_name(), $sformatf(
+            {"REG-R20: MST_TR_COMPLETE read 0 (AOU_INIT 0x%08h) after %0d cycles with every ",
+             "remote request answered and the manager ports idle"}, d, idle))
+      end
+    end
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    foreach (s_vif[r]) begin
+      fork
+        automatic int unsigned rr = r;
+        watch(rr, 1'b0);
+      join_none
+    end
+    foreach (m_vif[r]) begin
+      fork
+        automatic int unsigned rr = r;
+        watch(rr, 1'b1);
+      join_none
+    end
+    forever begin
+      @(vif.mon_cb);
+      cyc++;
+      if (vif.mon_cb.core_rst_n !== 1'b1) begin
+        if (!in_rst) reset_flush();
+        in_rst = 1'b1;
+        continue;
+      end
+      if (in_rst) begin
+        reset_flush();
+        in_rst = 1'b0;
+      end
+      step();
+      if (rd_pend && vif.mon_cb.psel === 1'b1 && vif.mon_cb.penable === 1'b1 &&
+          vif.mon_cb.pready === 1'b1) begin
+        rd_pend = 1'b0;
+        judge(vif.mon_cb.prdata);
+      end
+      if (vif.mon_cb.psel === 1'b1 && vif.mon_cb.penable === 1'b0 &&
+          vif.mon_cb.pwrite === 1'b0 && vif.mon_cb.paddr === init_addr) begin
+        rd_pend = 1'b1;
+        rd_cyc = cyc;
+        rd_slv_bad = slv_q.size() != 0 && slv_q[0] + slack <= cyc;
+        rd_slv_zero = slv_idle >= idle;
+        rd_mst_busy = m_busy();
+        rd_mst_zero = mst_idle >= idle;
+        rd_mst_need = mst_need();
+      end
+    end
+  endtask
+endclass

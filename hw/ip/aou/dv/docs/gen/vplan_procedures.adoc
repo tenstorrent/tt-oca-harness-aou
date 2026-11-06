@@ -2651,10 +2651,11 @@ status bit are set; clearing one source leaves the others; the link
 is recovered. (An M-port ID mismatch cannot join: the unrequested
 response it needs is illegal AXI, and a DUT that never takes it ends
 the scenario with a hard reset; aou_id_mismatch_vseq covers it.)
-race  a write-1-to-clear of WRITE_RESP_ERR swept across the cycle a new
-early-response error sets it: the new error must never be lost
-(interim expectation: no document says whether a set or a clear in
-the same cycle wins; the bench requires the set to win).
+race  on every RP, a write-1-to-clear swept across the cycle a new error
+sets the bit, for the early-response error and the subordinate BID
+and RID mismatches: the new error must never be lost (interim
+expectation: no document says whether a set or a clear in the same
+cycle wins; the bench requires the set to win).
 Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>.
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
@@ -3193,7 +3194,8 @@ simulator seed; +T1_TXN=<n> sets the transaction count (default 8).
 ===== 68. `aou_reg_hw_reset_test`
 Class `aou_reg_hw_reset_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_hw_reset_test.svh`).
 
-*Purpose.* Reset values of every register against the RDL (uvm_reg_hw_reset_seq).
+*Purpose.* Reset values of every register against the RDL (uvm_reg_hw_reset_seq), then
+of the fields the RDL gives none against MAS Table 7 (aou_reg_status_reset_seq).
 
 *Procedure.* The class's own `run_phase` (see the file).
 

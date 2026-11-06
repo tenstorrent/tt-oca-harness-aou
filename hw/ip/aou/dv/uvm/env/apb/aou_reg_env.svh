@@ -11,6 +11,7 @@ class aou_reg_env extends uvm_env;
   aou_apb_agent                     apb;
   aou_core                          regmodel;
   uvm_reg_predictor #(aou_apb_item) predictor;
+  aou_apb_decode_chk                decode;
   // 1 while nothing but APB accesses can change register state.
   bit                               quiet = 1'b1;
 
@@ -28,6 +29,7 @@ class aou_reg_env extends uvm_env;
       regmodel = create_model();
     aou_reg_policy::apply(regmodel, quiet);
     predictor = uvm_reg_predictor#(aou_apb_item)::type_id::create("predictor", this);
+    decode = aou_apb_decode_chk::type_id::create("decode", this);
   endfunction
 
   // Builds and locks the generated model. PeakRDL-uvm creates the map with
@@ -46,5 +48,7 @@ class aou_reg_env extends uvm_env;
     super.connect_phase(phase);
     apb.connect_reg_map(regmodel.default_map);
     apb.connect_predictor(predictor, regmodel.default_map);
+    decode.map = regmodel.default_map;
+    apb.mon.ap.connect(decode.analysis_export);
   endfunction
 endclass

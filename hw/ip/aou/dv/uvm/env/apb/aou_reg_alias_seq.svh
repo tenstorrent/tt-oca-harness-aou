@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// Address decode above the register window. The documents give a 32-bit APB
-// address but no decode width or behaviour for addresses above the map; this
-// sequence takes the window as decode_bits wide (16: offsets repeat every
-// 64 KiB) and checks it.
+// Address decode above the register window: the SFR decodes PADDR[15:0]
+// only, so the offsets repeat every 64 KiB (MAS software-operation 7.1;
+// integration guide 3.2). This sequence takes the window as decode_bits wide
+// (16) and checks it.
 //  REG-R08: a write to offset + k * 2^decode_bits updates the register at offset.
 //  REG-R09: a read from offset + k * 2^decode_bits returns that register.
 class aou_reg_alias_seq extends aou_reg_base_seq;
