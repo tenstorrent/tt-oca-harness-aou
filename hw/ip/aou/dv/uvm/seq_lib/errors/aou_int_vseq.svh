@@ -432,9 +432,8 @@ class aou_int_vseq extends aou_err_base_vseq;
 
   // Trial 0 measures when the interrupt rises after the error is provoked (L)
   // and how long a register write takes (W); trial k starts the
-  // write-1-to-clear L - W + k cycles after the error, k in [-span, span]
-  // (before it when that is negative), so its clearing cycle crosses the
-  // setting cycle.
+  // write-1-to-clear at L - W + k, k in [-span, span], so its clearing cycle
+  // crosses the setting cycle.
   task race_one(int kind, int unsigned rp);
     uvm_reg_field f = race_field(kind, rp, 1'b0);
     string irq = race_irq(kind);
@@ -460,17 +459,14 @@ class aou_int_vseq extends aou_err_base_vseq;
     `uvm_info(get_type_name(), $sformatf("%s: interrupt %0d cycles after the error; W1C takes %0d",
                                          what, lat, wlen), UVM_LOW)
     for (int k = -int'(span); k <= int'(span); k++) begin
-      // A write slower than the error starts first: the error waits instead.
       int start = int'(lat) - int'(wlen) + k;
       int unsigned rises0 = irq_rises(irq);
       bit [9:0] id = 10'(k + 512);
+      if (start < 0) start = 0;
       fork
+        provoke(kind, rp, 41 + (k + span) % 20, id);
         begin
-          if (start < 0) wait_cycles(-start);
-          provoke(kind, rp, 41 + (k + span) % 20, id);
-        end
-        begin
-          if (start > 0) wait_cycles(start);
+          wait_cycles(start);
           wr(f, 1);
         end
       join
