@@ -21,6 +21,7 @@ import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_run  # noqa: E402
+import check_testlists  # noqa: E402
 import gen_plan_items  # noqa: E402
 import listyaml  # noqa: E402
 import plan_status  # noqa: E402
@@ -368,6 +369,49 @@ class PlanStatus(unittest.TestCase):
         self.assertIn("- 8.8 (coverage bins)", out)
         out, _ = self.run_ps()
         self.assertNotIn("Coverage behind", out)
+
+    def test_merged_own_evidence(self):
+        # A merged item reports "<status> via <survivor>" with the evidence of its own
+        # case: the scenarios that list its ID, and with --fc the bins that name it.
+        with open(self.items, "a") as fh:
+            fh.write("- id: '1.7'\n  section: '2.1'\n  section_title: Link\n  title: bare duplicate\n"
+                     "  priority: P2\n  merged_into: '1.1'\n")
+        out, err = self.run_ps()
+        row = next(line for line in out.splitlines() if line.startswith("| 1.5 "))
+        self.assertIn("| merged | covered via 1.1; own evidence: 1 PASS: t_pass", row)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.7 "))
+        self.assertIn("| merged | covered via 1.1; no evidence of its own |", row)
+        self.assertIn("2 merged items report through their surviving ID, 1 of them with evidence of their own", out)
+        self.assertIn("## Merged items with no evidence of their own\n\nNo passing scenario lists them: 1.7.", out)
+        self.assertIn("(2 merged, 1 with evidence of their own; 1 dropped)", err)
+        self.assertEqual(self.statuses()["1.1"], "covered")    # the merged ID still counts for 1.1
+        f = os.path.join(self.tmp.name, "f.json")
+        bins = {"a": {"hits": 2, "spec": "", "plan_ids": ["1.1", "1.7"]},
+                "b": {"hits": 0, "spec": "", "plan_ids": ["1.1", "1.7"]}}
+        with open(f, "w") as fh:
+            json.dump({"groups": {"l3.cg_x": {"points": {"cp": {"bins": bins}}}}}, fh)
+        out, _ = self.run_ps("--fc", f)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.7 | 2.1 Link"))
+        self.assertIn("covered via 1.1; own evidence: bins 1/2 hit (holes: l3.cg_x.cp b)", row)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.7 | bare"))
+        self.assertIn("| merged | 1/2 |", row)
+        bins["a"]["hits"] = 0
+        with open(f, "w") as fh:
+            json.dump({"groups": {"l3.cg_x": {"points": {"cp": {"bins": bins}}}}}, fh)
+        out, _ = self.run_ps("--fc", f)
+        self.assertIn("No passing scenario lists them and no hit bin names them: 1.7.", out)
+
+
+class CheckTestlistPlanIds(unittest.TestCase):
+    def test_merged_accepted_unknown_and_dropped_not(self):
+        with tempfile.TemporaryDirectory() as t:
+            items = os.path.join(t, "items.yaml")
+            with open(items, "w") as fh:
+                fh.write(ITEMS)
+            problems = []
+            check_testlists.check_plan_ids({"plan_ids": {"a": "1.1,1.5", "b": "1.6,9.9"}}, problems, items)
+            self.assertEqual(problems, ["plan_ids.yaml: b: plan ID 1.6 is dropped (not in this RTL)",
+                                        "plan_ids.yaml: b: plan ID 9.9 is not an item of the plan"])
 
 
 class BuildKey(unittest.TestCase):

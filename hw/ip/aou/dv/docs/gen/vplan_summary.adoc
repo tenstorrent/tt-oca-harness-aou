@@ -65,8 +65,8 @@
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
-| `aou_dp_size_test.dp_size-0_1_2_3_4_5_6` | `aou_dp_size_test` | `+dp_size=0,1,2,3,4,5,6` | 1-3 |  | 4.1,4.2,4.3,4.4,4.5,4.6,4.7,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.18,5.20,7.1,7.2,7.10,11.13,14.8 | 
-| `aou_dp_size_test.dp_size-7.remote_bytes-128.dp_dir-r2l` | `aou_dp_size_test` | `+dp_size=7 +remote_bytes=128 +dp_dir=r2l` | 1-2 |  | 4.8,5.8,7.3,14.6 | 
+| `aou_dp_size_test.dp_size-0_1_2_3_4_5_6` | `aou_dp_size_test` | `+dp_size=0,1,2,3,4,5,6` | 1-3 |  | 4.1,4.2,4.3,4.4,4.5,4.6,4.7,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.18,5.20,7.1,7.2,7.10,11.13,14.8,12.16 | 
+| `aou_dp_size_test.dp_size-7.remote_bytes-128.dp_dir-r2l` | `aou_dp_size_test` | `+dp_size=7 +remote_bytes=128 +dp_dir=r2l` | 1-2 |  | 4.8,11.8,5.8,7.3,14.6 | 
 | `aou_dp_burst_test.dp_len-1_3_7_15` | `aou_dp_burst_test` | `+dp_len=1,3,7,15` | 1-3 |  | 4.9,4.10,4.11,4.12,5.9,5.10,5.11,5.12,5.19 | 
 | `aou_dp_burst_test.dp_len-31_63_255` | `aou_dp_burst_test` | `+dp_len=31,63,255` | 1-2 |  | 4.13,4.14,4.15,5.13,5.14,5.15 | 
 | `aou_dp_burst_test.dp_len-31_63_255.wdata_first_pct-100.wdata_first_beats-256` | `aou_dp_burst_test` | `+dp_len=31,63,255 +wdata_first_pct=100 +wdata_first_beats=256` | 1-2 |  | 4.13,4.14,4.15,4.32 | 
@@ -162,7 +162,7 @@
 | `aou_pack_test.pk-single` | `aou_pack_test` | `+pk=single` | 1-2 |  | 6.1,6.14 | 
 | `aou_pack_test.pk-full` | `aou_pack_test` | `+pk=full` | 1-2 |  | 6.18 | 
 | `aou_pack_test.pk-wresp48` | `aou_pack_test` | `+pk=wresp48` | 1-2 | `4x512-sp64` | 6.2,6.18,11.9 | 
-| `aou_pack_test.pk-rp` | `aou_pack_test` | `+pk=rp` | 1-2 | `4x512-sp64` | 6.19 | 
+| `aou_pack_test.pk-rp` | `aou_pack_test` | `+pk=rp` | 1-2 | `4x512-sp64` | 6.19,12.9 | 
 | `aou_pack_test.pk-act` | `aou_pack_test` | `+pk=act` | 1-2 |  | 6.20,6.21 | 
 | `aou_pack_test.pk-crdt` | `aou_pack_test` | `+pk=crdt` | 1-2 |  | 11.5 | 
 | `aou_pack_test.pk-b2b` | `aou_pack_test` | `+pk=b2b` | 1-2 |  | 11.1,11.2 | 
@@ -241,12 +241,12 @@
 | `aou_zero_credit_test.credit-wdata` | `aou_zero_credit_test` | `+credit=wdata` | 1-2 |  | 3.10,3.13,3.16 | 
 | `aou_zero_credit_test.credit-rdata` | `aou_zero_credit_test` | `+credit=rdata` | 1-2 |  | 3.11,3.16 | 
 | `aou_zero_credit_test.credit-wresp` | `aou_zero_credit_test` | `+credit=wresp` | 1-2 |  | 3.12,3.16 | 
-| `aou_zero_credit_test.credit-wreq.starve_rp-0` | `aou_zero_credit_test` | `+credit=wreq +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15 | 
+| `aou_zero_credit_test.credit-wreq.starve_rp-0` | `aou_zero_credit_test` | `+credit=wreq +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15,12.14 | 
 | `aou_zero_credit_test.credit-rreq.starve_rp-1` | `aou_zero_credit_test` | `+credit=rreq +starve_rp=1` | 1-3 | `4x512-sp64` | 3.15 | 
 | `aou_zero_credit_test.credit-wdata.starve_rp-2` | `aou_zero_credit_test` | `+credit=wdata +starve_rp=2` | 1-3 | `4x512-sp64` | 3.15 | 
 | `aou_zero_credit_test.credit-rdata.starve_rp-3` | `aou_zero_credit_test` | `+credit=rdata +starve_rp=3` | 1-3 | `4x512-sp64` | 3.15 | 
-| `aou_zero_credit_test.credit-wresp.starve_rp-0` | `aou_zero_credit_test` | `+credit=wresp +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15 | 
-| `aou_zero_credit_test.credit-wdata.starve_rp-0` | `aou_zero_credit_test` | `+credit=wdata +starve_rp=0` | 1-3 | `4xmix4211-sp128` | 3.15 | 
+| `aou_zero_credit_test.credit-wresp.starve_rp-0` | `aou_zero_credit_test` | `+credit=wresp +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15,12.14 | 
+| `aou_zero_credit_test.credit-wdata.starve_rp-0` | `aou_zero_credit_test` | `+credit=wdata +starve_rp=0` | 1-3 | `4xmix4211-sp128` | 3.15,12.14 | 
 | `aou_zero_credit_test.credit-rdata.starve_rp-1` | `aou_zero_credit_test` | `+credit=rdata +starve_rp=1` | 1-3 | `4xmix4211-sp128` | 3.15 | 
 | `aou_zero_credit_test.credit-wreq.limit-4` | `aou_zero_credit_test` | `+credit=wreq +limit=4` | 1-3 |  | 8.3 | 
 | `aou_zero_credit_test.credit-wreq.limit-12` | `aou_zero_credit_test` | `+credit=wreq +limit=12` | 1-2 |  | 8.3 | 
@@ -325,15 +325,15 @@
 | `aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64` | `aou_axi_err_resp_test` | `+part=fifo +pop_lead=16 +wresp_crd=1 +crd_delay=256` | 1-2 | `4x512-sp64` | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32` | `aou_axi_err_resp_test` | `+part=fifo +err_off=32` | 1-2 | `1x256-sp32` | 9.13,9.14 | 
 | `aou_before_enable_test` | `aou_before_enable_test` |  | 1-2 |  | 9.6,1.12 | 
-| `aou_id_mismatch_test.side-mgr.kind-b` | `aou_id_mismatch_test` | `+side=mgr +kind=b` | 1 |  | 9.9 | 
-| `aou_id_mismatch_test.side-mgr.kind-r` | `aou_id_mismatch_test` | `+side=mgr +kind=r` | 1 |  | 9.10 | 
+| `aou_id_mismatch_test.side-mgr.kind-b` | `aou_id_mismatch_test` | `+side=mgr +kind=b` | 1 |  | 9.9,15.14,19.4 | 
+| `aou_id_mismatch_test.side-mgr.kind-r` | `aou_id_mismatch_test` | `+side=mgr +kind=r` | 1 |  | 9.10,15.15,19.4 | 
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +mask=1` | 1 |  | 19.8 | 
-| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9 | 
-| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,15.14,19.4 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,15.15,19.4 | 
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8 | 
-| `aou_id_mismatch_test.side-sub.kind-b` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1-2 |  | 9.11,20.13 | 
-| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11 | 
-| `aou_id_mismatch_test.side-sub.kind-r` | `aou_id_mismatch_test` | `+side=sub +kind=r` | 1 |  | 9.12 | 
+| `aou_id_mismatch_test.side-sub.kind-b` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13 | 
+| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3 | 
+| `aou_id_mismatch_test.side-sub.kind-r` | `aou_id_mismatch_test` | `+side=sub +kind=r` | 1 |  | 9.12,19.3 | 
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `aou_id_mismatch_test` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7 | 
 | `aou_int_test.mode-w1c` | `aou_int_test` | `+mode=w1c` | 1-2 |  | 19.1,19.2,19.11 | 
 | `aou_int_test.mode-early` | `aou_int_test` | `+mode=early` | 1-2 |  | 19.5,19.11 | 
@@ -413,28 +413,28 @@
 | `aou_mrp_test.mrp_scn-indep.4xmix2144-sp64` | `aou_mrp_test` | `+mrp_scn=indep` | 1-3 | `4xmix2144-sp64` | 12.8,12.18,12.19 | 
 | `aou_mrp_test.mrp_scn-indep.2xmix-tp64_128` | `aou_mrp_test` | `+mrp_scn=indep` | 1-2 | `2xmix-tp64_128` | 12.6,12.18,12.19 | 
 | `aou_dest_rp_dup_test` | `aou_dest_rp_dup_test` |  | 1-3 | `4x512-sp64` | 12.12 | 
-| `aou_dw_test.remote_bytes-32.4xmix4211-sp128` | `aou_dw_test` | `+remote_bytes=32` | 1-3 | `4xmix4211-sp128` | 14.1,14.2,14.7,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-64.4xmix4211-sp128` | `aou_dw_test` | `+remote_bytes=64` | 1-3 | `4xmix4211-sp128` | 14.3,14.4,14.8,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.3 | 
-| `aou_dw_test.remote_bytes-128_128_64_64` | `aou_dw_test` | `+remote_bytes=128,128,64,64` | 1-3 | `4xmix4211-sp128` | 14.4,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-32_128_64_32` | `aou_dw_test` | `+remote_bytes=32,128,64,32` | 1-2 | `4xmix4211-sp128` | 14.2,14.4,14.6,14.7,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix4211-sp128` | `aou_dw_test` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix4211-sp128` | 14.5,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32.4xmix4211-sp128` | `aou_dw_test` | `+remote_bytes=32` | 1-3 | `4xmix4211-sp128` | 14.1,14.2,14.7,12.15,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-64.4xmix4211-sp128` | `aou_dw_test` | `+remote_bytes=64` | 1-3 | `4xmix4211-sp128` | 14.3,14.4,14.8,12.16,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.3 | 
+| `aou_dw_test.remote_bytes-128_128_64_64` | `aou_dw_test` | `+remote_bytes=128,128,64,64` | 1-3 | `4xmix4211-sp128` | 14.4,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32_128_64_32` | `aou_dw_test` | `+remote_bytes=32,128,64,32` | 1-2 | `4xmix4211-sp128` | 14.2,14.4,14.6,14.7,12.15,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix4211-sp128` | `aou_dw_test` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix4211-sp128` | 14.5,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dw_down1024_test.4xmix4211-sp128` | `aou_dw_down1024_test` |  | 1-3 | `4xmix4211-sp128` | 14.5,14.12,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-32.4xmix2144-sp64` | `aou_dw_test` | `+remote_bytes=32` | 1-3 | `4xmix2144-sp64` | 14.1,14.2,14.7,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-64.4xmix2144-sp64` | `aou_dw_test` | `+remote_bytes=64` | 1-3 | `4xmix2144-sp64` | 14.3,14.4,14.8,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-128_64_128_128` | `aou_dw_test` | `+remote_bytes=128,64,128,128` | 1-3 | `4xmix2144-sp64` | 14.4,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-128_32_32_64` | `aou_dw_test` | `+remote_bytes=128,32,32,64` | 1-2 | `4xmix2144-sp64` | 14.2,14.3,14.6,14.7,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix2144-sp64` | `aou_dw_test` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix2144-sp64` | 14.5,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32.4xmix2144-sp64` | `aou_dw_test` | `+remote_bytes=32` | 1-3 | `4xmix2144-sp64` | 14.1,14.2,14.7,12.15,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-64.4xmix2144-sp64` | `aou_dw_test` | `+remote_bytes=64` | 1-3 | `4xmix2144-sp64` | 14.3,14.4,14.8,12.16,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-128_64_128_128` | `aou_dw_test` | `+remote_bytes=128,64,128,128` | 1-3 | `4xmix2144-sp64` | 14.4,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-128_32_32_64` | `aou_dw_test` | `+remote_bytes=128,32,32,64` | 1-2 | `4xmix2144-sp64` | 14.2,14.3,14.6,14.7,12.15,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix2144-sp64` | `aou_dw_test` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix2144-sp64` | 14.5,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dw_down1024_test.4xmix2144-sp64` | `aou_dw_down1024_test` |  | 1-3 | `4xmix2144-sp64` | 14.5,14.12,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-32.1x256-sp32` | `aou_dw_test` | `+remote_bytes=32` | 1-2 | `1x256-sp32` | 14.7,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32.1x256-sp32` | `aou_dw_test` | `+remote_bytes=32` | 1-2 | `1x256-sp32` | 14.7,12.15,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dw_test.remote_bytes-64.1x256-sp32` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `1x256-sp32` | 14.4,14.12,14.10,14.11,14.14,14.15,14.16,18.1 | 
 | `aou_dw_down1024_test.1x256-sp32` | `aou_dw_down1024_test` |  | 1-2 | `1x256-sp32` | 14.5,14.12,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dw_test.remote_bytes-32.2xmix-tp64_128` | `aou_dw_test` | `+remote_bytes=32` | 1-2 | `2xmix-tp64_128` | 14.1,14.2,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-64.2xmix-tp64_128` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `2xmix-tp64_128` | 14.3,14.8,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.5 | 
-| `aou_dw_test.remote_bytes-128.2xmix-tp64_128` | `aou_dw_test` | `+remote_bytes=128` | 1-2 | `2xmix-tp64_128` | 14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-64.2xmix-tp64_128` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `2xmix-tp64_128` | 14.3,14.8,12.16,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.5 | 
+| `aou_dw_test.remote_bytes-128.2xmix-tp64_128` | `aou_dw_test` | `+remote_bytes=128` | 1-2 | `2xmix-tp64_128` | 14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dw_test.remote_bytes-32.1x512-sp64` | `aou_dw_test` | `+remote_bytes=32` | 1-2 | `1x512-sp64` | 14.1,14.13,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-64.1x512-sp64` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `1x512-sp64` | 14.8,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-64.1x512-sp64` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `1x512-sp64` | 14.8,12.16,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dw_test.remote_bytes-128.1x512-sp64` | `aou_dw_test` | `+remote_bytes=128` | 1-2 | `1x512-sp64` | 14.6,14.12,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-32_64_128_64` | `aou_dw_test` | `+remote_bytes=32,64,128,64` | 1 | `4x512-sp64` | 14.1,14.6,14.8,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32_64_128_64` | `aou_dw_test` | `+remote_bytes=32,64,128,64` | 1 | `4x512-sp64` | 14.1,14.6,14.8,12.16,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_perf_test.perf_mode-lat.1x512-sp64` | `aou_perf_test` | `+perf_mode=lat +aou_config=1x512-sp64` | 1 | `1x512-sp64` | 10.4,10.5,10.9 | 
 | `aou_perf_test.perf_mode-drain.1x512-sp64` | `aou_perf_test` | `+perf_mode=drain +aou_config=1x512-sp64` | 1 | `1x512-sp64` | 10.7 | 
 | `aou_perf_test.perf_mode-rxlat.1x512-sp64` | `aou_perf_test` | `+perf_mode=rxlat +aou_config=1x512-sp64` | 1 | `1x512-sp64` | 10.4,10.5,10.6,10.14 | 
@@ -454,14 +454,14 @@
 | `aou_mrp_test.mrp_scn-seq.3x512-sp64` | `aou_mrp_test` | `+mrp_scn=seq` | 1-2 | `3x512-sp64` | 12.7,12.19 | 
 | `aou_mrp_test.mrp_scn-interleave.3x512-sp64` | `aou_mrp_test` | `+mrp_scn=interleave` | 1-3 | `3x512-sp64` | 12.8,12.19 | 
 | `aou_mrp_test.mrp_scn-indep.3x512-sp64` | `aou_mrp_test` | `+mrp_scn=indep` | 1-3 | `3x512-sp64` | 12.8,12.19 | 
-| `aou_dw_test.remote_bytes-32_64_128` | `aou_dw_test` | `+remote_bytes=32,64,128` | 1-2 | `3x512-sp64` | 14.1,14.6,14.8,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32_64_128` | `aou_dw_test` | `+remote_bytes=32,64,128` | 1-2 | `3x512-sp64` | 14.1,14.6,14.8,12.16,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_perf_test.perf_mode-lat.3x512-sp64` | `aou_perf_test` | `+perf_mode=lat +aou_config=3x512-sp64` | 1 | `3x512-sp64` | 10.4,10.5,10.9 | 
 | `aou_perf_test.perf_mode-drain.3x512-sp64` | `aou_perf_test` | `+perf_mode=drain +aou_config=3x512-sp64` | 1 | `3x512-sp64` | 10.7 | 
 | `aou_mrp_test.mrp_scn-seq.mrp_rps-0_1.2x512-tp32_64` | `aou_mrp_test` | `+mrp_scn=seq +mrp_rps=0,1` | 1-2 | `2x512-tp32_64` | 12.5,12.19 | 
 | `aou_mrp_test.mrp_scn-interleave.mrp_rps-0_1.2x512-tp32_64` | `aou_mrp_test` | `+mrp_scn=interleave +mrp_rps=0,1` | 1-3 | `2x512-tp32_64` | 12.6,12.19 | 
 | `aou_mrp_test.mrp_scn-indep.2x512-tp32_64` | `aou_mrp_test` | `+mrp_scn=indep` | 1-2 | `2x512-tp32_64` | 12.6,12.19 | 
 | `aou_dw_test.remote_bytes-32.2x512-tp32_64` | `aou_dw_test` | `+remote_bytes=32` | 1-2 | `2x512-tp32_64` | 14.1,14.13,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-64.2x512-tp32_64` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `2x512-tp32_64` | 14.8,14.10,14.11,14.14,14.15,14.16,18.4 | 
+| `aou_dw_test.remote_bytes-64.2x512-tp32_64` | `aou_dw_test` | `+remote_bytes=64` | 1-2 | `2x512-tp32_64` | 14.8,12.16,14.10,14.11,14.14,14.15,14.16,18.4 | 
 | `aou_dw_test.remote_bytes-128.2x512-tp32_64` | `aou_dw_test` | `+remote_bytes=128` | 1-2 | `2x512-tp32_64` | 14.6,14.12,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_perf_test.perf_mode-lat.2x512-tp32_64` | `aou_perf_test` | `+perf_mode=lat +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.4,10.5,10.9 | 
 | `aou_perf_test.perf_mode-drain.2x512-tp32_64` | `aou_perf_test` | `+perf_mode=drain +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.7 | 
@@ -494,8 +494,8 @@
 | `aou_mrp_test.mrp_scn-interleave.4xmix-sp256` | `aou_mrp_test` | `+mrp_scn=interleave` | 1-2 | `4xmix-sp256` | 12.6,12.19 | 
 | `aou_mrp_test.mrp_scn-crd_rr.4xmix-sp256` | `aou_mrp_test` | `+mrp_scn=crd_rr` | 1-2 | `4xmix-sp256` | 3.19 | 
 | `aou_perf_test.perf_mode-rxlat.4xmix-sp256` | `aou_perf_test` | `+perf_mode=rxlat +aou_config=4xmix-sp256` | 1 | `4xmix-sp256` | 10.4,10.5,10.6,10.14 | 
-| `aou_dw_test.remote_bytes-32_64_128_32.4xmix-sp256` | `aou_dw_test` | `+remote_bytes=32,64,128,32` | 1-2 | `4xmix-sp256` | 14.2,14.4,14.6,14.7,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
-| `aou_dw_test.remote_bytes-128_128_64_64.4xmix-sp256` | `aou_dw_test` | `+remote_bytes=128,128,64,64` | 1-2 | `4xmix-sp256` | 14.4,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-32_64_128_32.4xmix-sp256` | `aou_dw_test` | `+remote_bytes=32,64,128,32` | 1-2 | `4xmix-sp256` | 14.2,14.4,14.6,14.7,12.15,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16 | 
+| `aou_dw_test.remote_bytes-128_128_64_64.4xmix-sp256` | `aou_dw_test` | `+remote_bytes=128,128,64,64` | 1-2 | `4xmix-sp256` | 14.4,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16 | 
 | `aou_dp_random_test.dp_dir-both.4xmix-sp256-rxf` | `aou_dp_random_test` | `+dp_dir=both` | 1-2 | `4xmix-sp256-rxf` | 7.16,8.9,8.10 | 
 | `aou_stress_test.st_bp-all.4xmix-sp256-rxf` | `aou_stress_test` | `+st_bp=all` | 1-2 | `4xmix-sp256-rxf` | 7.16,10.15 | 
 | `aou_mrp_test.mrp_scn-interleave.mrp_rps-0_1.remote_rp_count-2` | `aou_mrp_test` | `+mrp_scn=interleave +mrp_rps=0,1 +remote_rp_count=2` | 1-2 | `4x512-sp64` | 12.20 | 

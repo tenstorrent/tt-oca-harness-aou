@@ -25,8 +25,14 @@ The report counts items per feature area of the plan (docs/plan_areas.yaml).
 --rid takes only one regression's runs. Only PASS counts, as for coverage. A run's verdict is the PASS/XFAIL/FAIL line
 of its verdict.txt (scripts/check_run.py). Runs without one are unjudged and
 ignored unless --judge, which judges their sim.log with check_run.py's rules
-(read-only); a run whose sim.log is still being written is skipped. Merged items
-report through their surviving ID; dropped items are listed but not counted.
+(read-only); a run whose sim.log is still being written is skipped. Dropped items
+are listed but not counted.
+
+A merged item (merged_into in the plan) reports through its surviving ID: the
+scenarios and bins that name it count for that item. It is not counted in the
+totals either, but its row reports "<status> via N.M" with the evidence of its
+own case: the scenarios that list the merged ID itself and, with --fc, the bins
+that name it. A merged item with neither shows "no evidence of its own".
 
 --fc takes the functional coverage (fc_merged.json from scripts/fc_report.py, e.g.
 out/<build>/merged/fc/ or a regression's union/fc/; repeatable, unioned). Each bin
@@ -118,16 +124,18 @@ def load_entries(paths, aliases, known, plan_ids=None):
             if not e["test"]:
                 continue
             tb = e["tb"]
-            ids = []
+            ids, own = [], []
             for pid in testlist.ids(e["plan_ids"]):
                 if pid not in known:
                     unknown[pid].add(e["list"] + ".toml")
                 ids.append(aliases.get(pid, pid))
+                if pid in aliases:
+                    own.append(pid)
             entries.append({
                 "test": e["test"], "name": e["name"], "tb": tb,
                 "config": e["target"] or ("*" if tb in ("t1", "reg") else ""),
                 "seeds": set(e["seeds"]), "seeds_run": set(),
-                "plusargs": norm_plusargs(e["plusargs"]), "plan_ids": ids,
+                "plusargs": norm_plusargs(e["plusargs"]), "plan_ids": ids, "merged_ids": own,
                 "blocked": e["blocked"], "list": e["list"] + ".toml",
                 "verdicts": Counter(), "bugs": set(), "xfail_cfgs": set(), "fail_cfgs": set(),
             })
@@ -256,8 +264,14 @@ def evaluate(args):
     runs, unmatched = scan_runs(args.out_dir, entries, args)
     by_item = defaultdict(list)
     for e in entries:
-        for pid in dict.fromkeys(e["plan_ids"]):
+        for pid in dict.fromkeys(e["plan_ids"] + e["merged_ids"]):
             by_item[pid].append(e)
+    fc = None
+    if args.fc:
+        fc = fc_by_item(load_fc(args.fc), aliases)
+        for pid in fc:
+            if pid not in known:
+                unknown[pid].add("coverage bins")
     try:
         area_of = plan_areas.assign(items)
         titles = {a["key"]: a["title"] for a in plan_areas.areas()}
@@ -269,21 +283,33 @@ def evaluate(args):
         order = list(dict.fromkeys(it["section"] for it in items))
     rows = []
     for it in items:
+        own = None
         if it.get("merged_into"):
-            status, ev = "merged", f"reports as {it['merged_into']}"
+            status = "merged"
+            via, _ = item_status(by_item.get(it["merged_into"], []))
+            own = own_evidence(by_item.get(it["id"], []), (fc or {}).get(it["id"], []))
+            ev = f"{via} via {it['merged_into']}; " + (f"own evidence: {own}" if own else "no evidence of its own")
         elif it.get("dropped"):
             status, ev = "dropped", it["dropped"]
         else:
             status, ev = item_status(by_item.get(it["id"], []))
-        rows.append({**it, "status": status, "evidence": ev,
+        rows.append({**it, "status": status, "evidence": ev, "own": bool(own),
                      "area": titles[area_of[it["id"]]], "area_rank": order.index(area_of[it["id"]])})
-    fc = None
-    if args.fc:
-        fc = fc_by_item(load_fc(args.fc), aliases)
-        for pid in fc:
-            if pid not in known:
-                unknown[pid].add("coverage bins")
     return rows, runs, unmatched, unknown, paths, fc
+
+
+def own_evidence(entries, bins):
+    """A merged item's own evidence: the passing runs of the scenarios that list its ID
+    and the hit bins that name it ("" when there is neither)."""
+    parts = []
+    hit = [b for b in bins if b[3]["hits"] and not fc_report.is_apart(b[3]["spec"])]
+    if hit:
+        total, _, holes = fc_cells(bins)
+        parts.append(f"bins {total} hit" + (f" (holes: {holes})" if holes else ""))
+    if any(e["verdicts"]["PASS"] for e in entries):
+        status, ev = item_status(entries)
+        parts.append(ev if status == "covered" else f"{status}: {ev}")
+    return "; ".join(parts)
 
 
 def load_fc(paths):
@@ -307,12 +333,17 @@ AXI4_PORT = re.compile(r"^axi4\.[^.]+\.")
 
 
 def fc_by_item(bins, aliases):
-    """{item: [(group, point, bin, b)]} for the counted bins (not illegal) that name it."""
+    """{item: [(group, point, bin, b)]} for the counted bins (not illegal) that name it.
+    A bin naming a merged item counts for its surviving item and is listed under the
+    merged ID as well (its own evidence)."""
     out = defaultdict(list)
     for (g, pn, bn), b in sorted(bins.items()):
         if b["illegal"]:
             continue
-        for pid in dict.fromkeys(aliases.get(i, i) for i in b["plan_ids"]):
+        ids = []
+        for i in b["plan_ids"]:
+            ids += [aliases.get(i, i)] + ([i] if i in aliases else [])
+        for pid in dict.fromkeys(ids):
             out[pid].append((g, pn, bn, b))
     return out
 
@@ -365,8 +396,9 @@ def render_md(rows, runs, unmatched, unknown, paths, args, fc=None):
         w(f"| {s} | {c[s]} | {pc['P0']} | {pc['P1']} | {pc['P2']} |\n")
     pc = Counter(r["priority"] for r in active)
     w(f"| **total** | **{len(active)}** | {pc['P0']} | {pc['P1']} | {pc['P2']} |\n\n")
-    w(f"{c['merged']} duplicate items report through their surviving ID and {c['dropped']} are dropped; "
-      f"neither is counted above.\n\n")
+    merged = [r for r in rows if r["status"] == "merged"]
+    w(f"{c['merged']} merged items report through their surviving ID, {sum(r['own'] for r in merged)} of them "
+      f"with evidence of their own, and {c['dropped']} are dropped; neither is counted above.\n\n")
     w("## Per area\n\n| Area | Items | Covered | With known failures | With failures | XFAIL only | "
       "Failing | Blocked | Not covered | Merged | Dropped |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
     secs = {}
@@ -392,6 +424,10 @@ def render_md(rows, runs, unmatched, unknown, paths, args, fc=None):
                 title = r["title"] if len(r["title"]) <= 60 else r["title"][:57] + "..."
                 w(f"| {r['id']} | {md_escape(title)} | {r['status']} | {total} | {md_escape(pts)} | "
                   f"{md_escape(holes) or '-'} |\n")
+    bare = [r["id"] for r in merged if not r["own"]]
+    if bare:
+        w("\n## Merged items with no evidence of their own\n\nNo passing scenario lists them"
+          f"{' and no hit bin names them' if fc is not None else ''}: {', '.join(bare)}.\n")
     if unknown:
         w("\n## Plan IDs not in the plan\n\n")
         for pid, lists in sorted(unknown.items()):
@@ -445,7 +481,8 @@ def main(argv=None):
         sys.stdout.write(text)
     c = counts(rows)
     print("plan status: " + ", ".join(f"{c[s]} {s}" for s in STATUSES) +
-          f" ({c['merged']} merged, {c['dropped']} dropped)" + (f" -> {args.output}" if args.output else ""),
+          f" ({c['merged']} merged, {sum(r['own'] for r in rows if r['status'] == 'merged')} with evidence of "
+          f"their own; {c['dropped']} dropped)" + (f" -> {args.output}" if args.output else ""),
           file=sys.stderr)
     return 0
 

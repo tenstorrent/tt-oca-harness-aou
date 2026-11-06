@@ -20,6 +20,10 @@ class aou_l3_cov extends uvm_object;
   localparam int EV_DUT_ZERO_STALL = 7;
   localparam int EV_DUT_SATURATE   = 8;
   localparam int EV_INJ_OVERFLOW   = 9;
+  // x_start_size bins of a message that ends exactly at granule 47 (start 48 - size;
+  // the 4-granule ActivateReq starts at G0 only).
+  localparam string G47_END[9] = '{"g[47],g1", "g[46],g2", "g[45],g3", "g[41],g7", "g[40],g8",
+                                   "g[34],g14", "g[33],g15", "g[21],g27", "g[18],g30"};
   // We advertised credit with both our DeactivateReq and DeactivateAck sent
   // and the DUT's DeactivateAck not yet received: it may reach a DUT that is
   // already DISABLED (late_adv).
@@ -312,6 +316,16 @@ class aou_l3_cov extends uvm_object;
       fc_msg.plan("12.2", "x_kind_rp_dir", "*,rp[1],*");
       fc_msg.plan("12.3", "x_kind_rp_dir", "*,rp[2],*");
       fc_msg.plan("12.4", "x_kind_rp_dir", "*,rp[3],*");
+      // Merged items, beside the item they are merged into: one message size
+      // each (4.6-4.8, 5.6-5.8, 11.7, 11.8) and the one-granule WriteResp (11.4).
+      fc_msg.plan("4.1 4.6 11.7", "cp_kind", "w256|wf256");
+      fc_msg.plan("4.1 4.7", "cp_kind", "w512|wf512");
+      fc_msg.plan("4.1 4.8 11.8", "cp_kind", "w1024|wf1024");
+      fc_msg.plan("5.1 5.6", "cp_kind", "r256");
+      fc_msg.plan("5.1 5.7", "cp_kind", "r512");
+      fc_msg.plan("5.1 5.8", "cp_kind", "r1024");
+      fc_msg.plan("6.2 11.4", "cp_kind", "wresp");
+      fc_msg.plan("6.2 11.4", "x_kind_rp_dir", "wresp,*,*");
     end
     fc_flit_layout = db.group("l3.cg_flit_layout", fresh);
     if (fresh) begin
@@ -329,6 +343,15 @@ class aou_l3_cov extends uvm_object;
       fc_flit_layout.plan("11.6", "cp_size", "g3");
       fc_flit_layout.plan("6.4", "cp_span", "multi_flit");
       fc_flit_layout.plan("6.4", "x_size_span", "*,multi_flit");
+      // Merged items: each quarter of the flit (6.11-6.13) and a message that
+      // ends exactly at granule 47 (11.3), whatever its size.
+      fc_flit_layout.plan("6.10 6.11", "cp_start",
+          "g[12]|g[13]|g[14]|g[15]|g[16]|g[17]|g[18]|g[19]|g[20]|g[21]|g[22]|g[23]");
+      fc_flit_layout.plan("6.10 6.12", "cp_start",
+          "g[24]|g[25]|g[26]|g[27]|g[28]|g[29]|g[30]|g[31]|g[32]|g[33]|g[34]|g[35]");
+      fc_flit_layout.plan("6.10 6.13", "cp_start",
+          "g[36]|g[37]|g[38]|g[39]|g[40]|g[41]|g[42]|g[43]|g[44]|g[45]|g[46]|g[47]");
+      foreach (G47_END[i]) fc_flit_layout.plan("6.18 11.3", "x_start_size", G47_END[i]);
     end
     fc_span = db.group("l3.cg_span", fresh);
     if (fresh) begin
@@ -337,6 +360,15 @@ class aou_l3_cov extends uvm_object;
       void'(fc_span.add_cross("x_kind_dir", "cp_kind cp_dir"));
       fc_span.plan("6.4", "cp_kind", "w256|w512|w1024|wf256|wf512|wf1024|r256|r512|r1024");
       fc_span.plan("6.4", "x_kind_dir", "w256|w512|w1024|wf256|wf512|wf1024|r256|r512|r1024,*");
+      // Merged items: one message type each (6.5-6.8).
+      fc_span.plan("6.4 6.5", "cp_kind", "w512|wf512");
+      fc_span.plan("6.4 6.6", "cp_kind", "w1024|wf1024");
+      fc_span.plan("6.4 6.7", "cp_kind", "r512");
+      fc_span.plan("6.4 6.8", "cp_kind", "r1024");
+      fc_span.plan("6.4 6.5", "x_kind_dir", "w512|wf512,*");
+      fc_span.plan("6.4 6.6", "x_kind_dir", "w1024|wf1024,*");
+      fc_span.plan("6.4 6.7", "x_kind_dir", "r512,*");
+      fc_span.plan("6.4 6.8", "x_kind_dir", "r1024,*");
     end
     fc_flit_occ = db.group("l3.cg_flit_occ", fresh);
     if (fresh) begin
@@ -383,18 +415,25 @@ class aou_l3_cov extends uvm_object;
       p = fc_credit.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
       p = fc_credit.add_cross("x_ev_cls_dir", "cp_ev cp_cls cp_dir");
       `AOU_L3_FC_X_CREDIT(AOU_FC_REG)
-      fc_credit.plan("3.2", "cp_ev", "hdr_grant");
+      fc_credit.plan("3.2 6.17", "cp_ev", "hdr_grant");
       fc_credit.plan("3.1", "cp_ev", "crdt_grant");
       fc_credit.plan("3.21", "cp_ev", "both");
-      fc_credit.plan("3.8", "cp_ev", "dut_zero_stall");
+      fc_credit.plan("3.8 3.13 3.14", "cp_ev", "dut_zero_stall");
       fc_credit.plan("3.22", "cp_ev", "dut_saturate");
       fc_credit.plan("2.11", "cp_ev", "late_adv");
-      fc_credit.plan("3.2", "x_ev_cls_dir", "hdr_grant,*,*");
+      fc_credit.plan("3.2 6.17", "x_ev_cls_dir", "hdr_grant,*,*");
       fc_credit.plan("3.1", "x_ev_cls_dir", "crdt_grant,*,*");
       fc_credit.plan("3.21", "x_ev_cls_dir", "both,*,*");
-      fc_credit.plan("3.8", "x_ev_cls_dir", "dut_zero_stall,*,*");
+      fc_credit.plan("3.8 3.13 3.14", "x_ev_cls_dir", "dut_zero_stall,*,*");
       fc_credit.plan("3.22", "x_ev_cls_dir", "dut_saturate,*,*");
       fc_credit.plan("2.11", "x_ev_cls_dir", "late_adv,*,*");
+      // Merged items name their own case beside the item they are merged into:
+      // the header MsgCredit field (6.17), the DUT draining what it queued once a
+      // grant ends its zero credit (3.14), and that wait per class (3.9-3.12).
+      fc_credit.plan("3.8 3.9", "x_ev_cls_dir", "dut_zero_stall,c[1],*");
+      fc_credit.plan("3.8 3.10", "x_ev_cls_dir", "dut_zero_stall,c[2],*");
+      fc_credit.plan("3.8 3.11", "x_ev_cls_dir", "dut_zero_stall,c[3],*");
+      fc_credit.plan("3.8 3.12", "x_ev_cls_dir", "dut_zero_stall,c[4],*");
     end
     fc_wr_order = db.group("l3.cg_wr_order", fresh);
     if (fresh) begin

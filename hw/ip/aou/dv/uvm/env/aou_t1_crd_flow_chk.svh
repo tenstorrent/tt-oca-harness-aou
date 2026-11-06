@@ -200,6 +200,9 @@ class aou_t1_crd_flow_chk extends uvm_component;
       p = fc_crd.cp("cp_ev"); `AOU_T1_CRD_FC_EV(AOU_FC_REG)
       void'(fc_crd.add_cross("x_cls_ev", "cp_cls cp_ev"));
       fc_crd.plan("3.15");
+      // Merged 12.14: one RP's class flows while another RP is starved.
+      fc_crd.plan("3.15 12.14", "cp_ev", "eligible_beside_starved");
+      fc_crd.plan("3.15 12.14", "x_cls_ev", "*,eligible_beside_starved");
     end
   endfunction
 

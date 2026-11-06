@@ -704,8 +704,8 @@ scoreboard checks bytes, OKAY responses and RLAST on every transfer (4.22,
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_dp_size_test.dp_size-0_1_2_3_4_5_6` | `+dp_size=0,1,2,3,4,5,6` | 1-3 |  | 4.1,4.2,4.3,4.4,4.5,4.6,4.7,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.18,5.20,7.1,7.2,7.10,11.13,14.8
-| `aou_dp_size_test.dp_size-7.remote_bytes-128.dp_dir-r2l` | `+dp_size=7 +remote_bytes=128 +dp_dir=r2l` | 1-2 |  | 4.8,5.8,7.3,14.6
+| `aou_dp_size_test.dp_size-0_1_2_3_4_5_6` | `+dp_size=0,1,2,3,4,5,6` | 1-3 |  | 4.1,4.2,4.3,4.4,4.5,4.6,4.7,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.18,5.20,7.1,7.2,7.10,11.13,14.8,12.16
+| `aou_dp_size_test.dp_size-7.remote_bytes-128.dp_dir-r2l` | `+dp_size=7 +remote_bytes=128 +dp_dir=r2l` | 1-2 |  | 4.8,11.8,5.8,7.3,14.6
 |===
 
 [[aou-proc-aou_dp_burst_test]]
@@ -1363,7 +1363,7 @@ release sends a backlog of requests: up to 8 WriteReq starts per half flit.
 | `aou_pack_test.pk-single` | `+pk=single` | 1-2 |  | 6.1,6.14
 | `aou_pack_test.pk-full` | `+pk=full` | 1-2 |  | 6.18
 | `aou_pack_test.pk-wresp48` | `+pk=wresp48` | 1-2 | `4x512-sp64` | 6.2,6.18,11.9
-| `aou_pack_test.pk-rp` | `+pk=rp` | 1-2 | `4x512-sp64` | 6.19
+| `aou_pack_test.pk-rp` | `+pk=rp` | 1-2 | `4x512-sp64` | 6.19,12.9
 | `aou_pack_test.pk-act` | `+pk=act` | 1-2 |  | 6.20,6.21
 | `aou_pack_test.pk-crdt` | `+pk=crdt` | 1-2 |  | 11.5
 | `aou_pack_test.pk-b2b` | `+pk=b2b` | 1-2 |  | 11.1,11.2
@@ -1799,12 +1799,12 @@ every transaction completes (scoreboard).
 | `aou_zero_credit_test.credit-wdata` | `+credit=wdata` | 1-2 |  | 3.10,3.13,3.16
 | `aou_zero_credit_test.credit-rdata` | `+credit=rdata` | 1-2 |  | 3.11,3.16
 | `aou_zero_credit_test.credit-wresp` | `+credit=wresp` | 1-2 |  | 3.12,3.16
-| `aou_zero_credit_test.credit-wreq.starve_rp-0` | `+credit=wreq +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15
+| `aou_zero_credit_test.credit-wreq.starve_rp-0` | `+credit=wreq +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15,12.14
 | `aou_zero_credit_test.credit-rreq.starve_rp-1` | `+credit=rreq +starve_rp=1` | 1-3 | `4x512-sp64` | 3.15
 | `aou_zero_credit_test.credit-wdata.starve_rp-2` | `+credit=wdata +starve_rp=2` | 1-3 | `4x512-sp64` | 3.15
 | `aou_zero_credit_test.credit-rdata.starve_rp-3` | `+credit=rdata +starve_rp=3` | 1-3 | `4x512-sp64` | 3.15
-| `aou_zero_credit_test.credit-wresp.starve_rp-0` | `+credit=wresp +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15
-| `aou_zero_credit_test.credit-wdata.starve_rp-0` | `+credit=wdata +starve_rp=0` | 1-3 | `4xmix4211-sp128` | 3.15
+| `aou_zero_credit_test.credit-wresp.starve_rp-0` | `+credit=wresp +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15,12.14
+| `aou_zero_credit_test.credit-wdata.starve_rp-0` | `+credit=wdata +starve_rp=0` | 1-3 | `4xmix4211-sp128` | 3.15,12.14
 | `aou_zero_credit_test.credit-rdata.starve_rp-1` | `+credit=rdata +starve_rp=1` | 1-3 | `4xmix4211-sp128` | 3.15
 | `aou_zero_credit_test.credit-wreq.limit-4` | `+credit=wreq +limit=4` | 1-3 |  | 8.3
 | `aou_zero_credit_test.credit-wreq.limit-12` | `+credit=wreq +limit=12` | 1-2 |  | 8.3
@@ -2545,15 +2545,15 @@ Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_id_mismatch_test.side-mgr.kind-b` | `+side=mgr +kind=b` | 1 |  | 9.9
-| `aou_id_mismatch_test.side-mgr.kind-r` | `+side=mgr +kind=r` | 1 |  | 9.10
+| `aou_id_mismatch_test.side-mgr.kind-b` | `+side=mgr +kind=b` | 1 |  | 9.9,15.14,19.4
+| `aou_id_mismatch_test.side-mgr.kind-r` | `+side=mgr +kind=r` | 1 |  | 9.10,15.15,19.4
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1` | `+side=mgr +kind=b +mask=1` | 1 |  | 19.8
-| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9
-| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10
+| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,15.14,19.4
+| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,15.15,19.4
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8
-| `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,20.13
-| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11
-| `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12
+| `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13
+| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3
+| `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7
 |===
 
@@ -2874,31 +2874,31 @@ any targeted conversion the run never produced (coverage, not an error).
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_dw_test.remote_bytes-32.4xmix4211-sp128` | `+remote_bytes=32` | 1-3 | `4xmix4211-sp128` | 14.1,14.2,14.7,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-64.4xmix4211-sp128` | `+remote_bytes=64` | 1-3 | `4xmix4211-sp128` | 14.3,14.4,14.8,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.3
-| `aou_dw_test.remote_bytes-128_128_64_64` | `+remote_bytes=128,128,64,64` | 1-3 | `4xmix4211-sp128` | 14.4,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-32_128_64_32` | `+remote_bytes=32,128,64,32` | 1-2 | `4xmix4211-sp128` | 14.2,14.4,14.6,14.7,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix4211-sp128` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix4211-sp128` | 14.5,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-32.4xmix2144-sp64` | `+remote_bytes=32` | 1-3 | `4xmix2144-sp64` | 14.1,14.2,14.7,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-64.4xmix2144-sp64` | `+remote_bytes=64` | 1-3 | `4xmix2144-sp64` | 14.3,14.4,14.8,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-128_64_128_128` | `+remote_bytes=128,64,128,128` | 1-3 | `4xmix2144-sp64` | 14.4,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-128_32_32_64` | `+remote_bytes=128,32,32,64` | 1-2 | `4xmix2144-sp64` | 14.2,14.3,14.6,14.7,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix2144-sp64` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix2144-sp64` | 14.5,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-32.1x256-sp32` | `+remote_bytes=32` | 1-2 | `1x256-sp32` | 14.7,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32.4xmix4211-sp128` | `+remote_bytes=32` | 1-3 | `4xmix4211-sp128` | 14.1,14.2,14.7,12.15,14.13,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-64.4xmix4211-sp128` | `+remote_bytes=64` | 1-3 | `4xmix4211-sp128` | 14.3,14.4,14.8,12.16,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.3
+| `aou_dw_test.remote_bytes-128_128_64_64` | `+remote_bytes=128,128,64,64` | 1-3 | `4xmix4211-sp128` | 14.4,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32_128_64_32` | `+remote_bytes=32,128,64,32` | 1-2 | `4xmix4211-sp128` | 14.2,14.4,14.6,14.7,12.15,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix4211-sp128` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix4211-sp128` | 14.5,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32.4xmix2144-sp64` | `+remote_bytes=32` | 1-3 | `4xmix2144-sp64` | 14.1,14.2,14.7,12.15,14.13,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-64.4xmix2144-sp64` | `+remote_bytes=64` | 1-3 | `4xmix2144-sp64` | 14.3,14.4,14.8,12.16,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-128_64_128_128` | `+remote_bytes=128,64,128,128` | 1-3 | `4xmix2144-sp64` | 14.4,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-128_32_32_64` | `+remote_bytes=128,32,32,64` | 1-2 | `4xmix2144-sp64` | 14.2,14.3,14.6,14.7,12.15,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-128.dp_align-aligned.4xmix2144-sp64` | `+remote_bytes=128 +dp_align=aligned` | 1-3 | `4xmix2144-sp64` | 14.5,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32.1x256-sp32` | `+remote_bytes=32` | 1-2 | `1x256-sp32` | 14.7,12.15,14.10,14.11,14.14,14.15,14.16
 | `aou_dw_test.remote_bytes-64.1x256-sp32` | `+remote_bytes=64` | 1-2 | `1x256-sp32` | 14.4,14.12,14.10,14.11,14.14,14.15,14.16,18.1
 | `aou_dw_test.remote_bytes-32.2xmix-tp64_128` | `+remote_bytes=32` | 1-2 | `2xmix-tp64_128` | 14.1,14.2,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-64.2xmix-tp64_128` | `+remote_bytes=64` | 1-2 | `2xmix-tp64_128` | 14.3,14.8,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.5
-| `aou_dw_test.remote_bytes-128.2xmix-tp64_128` | `+remote_bytes=128` | 1-2 | `2xmix-tp64_128` | 14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-64.2xmix-tp64_128` | `+remote_bytes=64` | 1-2 | `2xmix-tp64_128` | 14.3,14.8,12.16,14.13,12.18,14.10,14.11,14.14,14.15,14.16,18.5
+| `aou_dw_test.remote_bytes-128.2xmix-tp64_128` | `+remote_bytes=128` | 1-2 | `2xmix-tp64_128` | 14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16
 | `aou_dw_test.remote_bytes-32.1x512-sp64` | `+remote_bytes=32` | 1-2 | `1x512-sp64` | 14.1,14.13,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-64.1x512-sp64` | `+remote_bytes=64` | 1-2 | `1x512-sp64` | 14.8,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-64.1x512-sp64` | `+remote_bytes=64` | 1-2 | `1x512-sp64` | 14.8,12.16,14.10,14.11,14.14,14.15,14.16
 | `aou_dw_test.remote_bytes-128.1x512-sp64` | `+remote_bytes=128` | 1-2 | `1x512-sp64` | 14.6,14.12,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-32_64_128_64` | `+remote_bytes=32,64,128,64` | 1 | `4x512-sp64` | 14.1,14.6,14.8,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-32_64_128` | `+remote_bytes=32,64,128` | 1-2 | `3x512-sp64` | 14.1,14.6,14.8,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32_64_128_64` | `+remote_bytes=32,64,128,64` | 1 | `4x512-sp64` | 14.1,14.6,14.8,12.16,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32_64_128` | `+remote_bytes=32,64,128` | 1-2 | `3x512-sp64` | 14.1,14.6,14.8,12.16,14.10,14.11,14.14,14.15,14.16
 | `aou_dw_test.remote_bytes-32.2x512-tp32_64` | `+remote_bytes=32` | 1-2 | `2x512-tp32_64` | 14.1,14.13,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-64.2x512-tp32_64` | `+remote_bytes=64` | 1-2 | `2x512-tp32_64` | 14.8,14.10,14.11,14.14,14.15,14.16,18.4
+| `aou_dw_test.remote_bytes-64.2x512-tp32_64` | `+remote_bytes=64` | 1-2 | `2x512-tp32_64` | 14.8,12.16,14.10,14.11,14.14,14.15,14.16,18.4
 | `aou_dw_test.remote_bytes-128.2x512-tp32_64` | `+remote_bytes=128` | 1-2 | `2x512-tp32_64` | 14.6,14.12,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-32_64_128_32.4xmix-sp256` | `+remote_bytes=32,64,128,32` | 1-2 | `4xmix-sp256` | 14.2,14.4,14.6,14.7,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
-| `aou_dw_test.remote_bytes-128_128_64_64.4xmix-sp256` | `+remote_bytes=128,128,64,64` | 1-2 | `4xmix-sp256` | 14.4,14.6,14.9,14.12,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-32_64_128_32.4xmix-sp256` | `+remote_bytes=32,64,128,32` | 1-2 | `4xmix-sp256` | 14.2,14.4,14.6,14.7,12.15,14.12,14.13,12.18,14.10,14.11,14.14,14.15,14.16
+| `aou_dw_test.remote_bytes-128_128_64_64.4xmix-sp256` | `+remote_bytes=128,128,64,64` | 1-2 | `4xmix-sp256` | 14.4,14.6,14.9,12.17,14.12,12.18,14.10,14.11,14.14,14.15,14.16
 | `aou_dw_test.remote_bytes-128.remote_max_burst-4.4xmix4211-sp128` | `+remote_bytes=128 +dp_align=aligned +remote_max_burst=4` | 1-2 | `4xmix4211-sp128` | 14.10,14.11
 | `aou_dw_test.remote_bytes-128.remote_wreq-upsize.4xmix4211-sp128` | `+remote_bytes=128 +remote_wreq=upsize` | 1-2 | `4xmix4211-sp128` | 14.10,14.11
 | `aou_dw_test.remote_bytes-32_128_64_32.remote_wreq-upsize` | `+remote_bytes=32,128,64,32 +remote_wreq=upsize` | 1-2 | `4xmix4211-sp128` | 14.10,14.11

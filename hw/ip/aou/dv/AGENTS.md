@@ -72,8 +72,10 @@ so nothing may be added that works only through it.
   `args`, `seed`/`reseed`, `target`, `tags`, `run_modes`, `expect_fail`); the
   bench's aggregate `all.toml` includes every area and defines the groups. The
   test-plan items a scenario covers are listed under its name in
-  `testlists/plan_ids.yaml` (IDs from `docs/test_plan_items.yaml`; prefer the
-  surviving ID of a merged item; IDs are text, so write `4.10`, never `4.1`).
+  `testlists/plan_ids.yaml` (IDs from `docs/test_plan_items.yaml`; a merged item
+  is listed, beside the item it is merged into, on the scenarios that reach its own
+  case, and coverage bins name it the same way; IDs are text, so write `4.10`,
+  never `4.1`).
   A scenario without `target` runs on every target; `reseed = N` means seeds
   `seed`..`seed+N-1`. A scenario that can't run yet gets the `blocked` tag, stays
   out of every group and has its reason under `blocked:` in `plan_ids.yaml`.
