@@ -8,7 +8,6 @@ class aou_link_base_vseq extends aou_base_test_seq;
   `uvm_object_utils(aou_link_base_vseq)
 
   int unsigned poll_max = 400;
-  bit          poll_ok;     // result of poll()
 
   function new(string name = "aou_link_base_vseq");
     super.new(name);
@@ -106,14 +105,15 @@ class aou_link_base_vseq extends aou_base_test_seq;
                                             why == "" ? "" : {" (", why, ")"}))
   endtask
 
-  // Polls f until it reads exp; poll_ok = 0 after poll_max reads.
-  task poll(uvm_reg_field f, uvm_reg_data_t exp);
+  // Polls f until it reads exp; ok = 0 after poll_max reads. The result is
+  // per call, so polls may run in parallel forks.
+  task poll(uvm_reg_field f, uvm_reg_data_t exp, output bit ok);
     uvm_reg_data_t v;
-    poll_ok = 1'b0;
+    ok = 1'b0;
     repeat (poll_max) begin
       rd(f, v);
       if (v == exp) begin
-        poll_ok = 1'b1;
+        ok = 1'b1;
         return;
       end
     end
@@ -175,13 +175,14 @@ class aou_link_base_vseq extends aou_base_test_seq;
   task check_linkreset_status(string err, int info = -1);
     aou_core rm = p_sequencer.regs;
     uvm_reg_field bits[string];
+    bit ok;
     bits["act_ack_err"] = rm.lp_linkreset.act_ack_err;
     bits["deact_ack_err"] = rm.lp_linkreset.deact_ack_err;
     bits["invalid_actmsg_err"] = rm.lp_linkreset.invalid_actmsg_err;
     bits["msgcredit_err"] = rm.lp_linkreset.msgcredit_err;
     if (!bits.exists(err)) `uvm_fatal(get_type_name(), {"unknown LinkReset source ", err})
-    poll(bits[err], 1);
-    if (!poll_ok)
+    poll(bits[err], 1, ok);
+    if (!ok)
       `uvm_error(get_type_name(), $sformatf("T1-L01: LP_LINKRESET.%s not set after %0d reads",
                                             err, poll_max))
     foreach (bits[k])

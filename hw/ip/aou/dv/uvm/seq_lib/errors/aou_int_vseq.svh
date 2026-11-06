@@ -126,10 +126,11 @@ class aou_int_vseq extends aou_err_base_vseq;
   // MAS 3.7.8: change EARLY_BRESP_EN only with no write pending
   // (WRITE_RESP_DONE = 1).
   task set_early(bit en);
+    bit ok;
     drain();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      poll(rpf("write_early_response", r, "write_resp_done"), 1);
-      if (!poll_ok)
+      poll(rpf("write_early_response", r, "write_resp_done"), 1, ok);
+      if (!ok)
         `uvm_error(get_type_name(), $sformatf("T1-E11: RP%0d WRITE_RESP_DONE not 1 when idle", r))
       wr(rpf("write_early_response", r, "early_bresp_en"), int'(en));
     end
@@ -218,8 +219,9 @@ class aou_int_vseq extends aou_err_base_vseq;
 
   // Polls rp's WRITE_RESP_ERR until set.
   task wait_early_status(int unsigned rp);
-    poll(rpf("write_early_response", rp, "write_resp_err"), 1);
-    if (!poll_ok)
+    bit ok;
+    poll(rpf("write_early_response", rp, "write_resp_err"), 1, ok);
+    if (!ok)
       `uvm_error(get_type_name(), $sformatf("T1-E11: RP%0d WRITE_RESP_ERR not set", rp))
   endtask
 

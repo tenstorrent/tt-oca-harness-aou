@@ -92,6 +92,9 @@ class aou_early_bresp_test extends aou_dp_base_test;
     aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named(k.profile);
     // Remote write latency only fills the table if the responses overlap.
     if (early_full != 0) cfg.l3_cfg.resp_fork = 1'b1;
+    // The error rounds expect an error on every RP, so the remote die must have
+    // them all: it grants no credit on an RP it lacks (MAS 3.10.1).
+    if (err_rounds > 0) cfg.remote_rp_min = cfg.n_rp;
     for (int unsigned i = 0; i < err_rounds; i++)
       for (int unsigned r = 0; r < cfg.n_rp; r++) begin
         bit [63:0] lo = aou_early_bresp_vseq::ERR_BASE + 64'(i) * 64'h1000 + 64'(r) * p.rp_stride;
