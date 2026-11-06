@@ -41,8 +41,8 @@
 // (another RP's bit), and a set, unmasked bit with the pin low never is; both
 // are no target. Write-1-to-clear cases: a clear with nothing pending (pin low,
 // unmasked), a clear of a bit a read showed set, and a clear racing a new
-// error (the pin rises within two cycles of it, or stays high after clearing
-// the only set bit of a one-register interrupt).
+// error set on the same edge (the pin rises in the cycle after it, or stays
+// high after clearing the only set bit of a one-register interrupt).
 `define AOU_T1_IRQ_FC_SRC(B) \
   `B``_BIN(linkreset, 0, 0) `B``_BIN(si0_id, 1, 1) `B``_BIN(mi0_id, 2, 2) \
   `B``_BIN(early_resp, 3, 3) `B``_BIN(act_start, 4, 4) `B``_BIN(deact_start, 5, 5) \

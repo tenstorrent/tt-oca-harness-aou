@@ -2655,8 +2655,14 @@ race  on every RP, a write-1-to-clear swept across the cycle a new error
 sets the bit, for the early-response error and the subordinate BID
 and RID mismatches: the new error must never be lost (interim
 expectation: no document says whether a set or a clear in the same
-cycle wins; the bench requires the set to win).
-Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>.
+cycle wins; the bench requires the set to win). Each trial measures
+where the clear and the set landed, and each sweep reports how many
+trials landed at each clear-minus-set offset.
+Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
+
+----
++race_extra=<trials>.
+----
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 

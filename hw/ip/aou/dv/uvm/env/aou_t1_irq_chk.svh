@@ -108,8 +108,8 @@ class aou_t1_irq_chk extends uvm_component;
   protected bit [N_IRQ-1:0] rd_pins;
   protected bit [31:0]   rd_mask;
   protected int unsigned rd_run[N_IRQ];
-  // Race coverage: cycles left to watch after a write-1-to-clear, the pin then.
-  protected int unsigned race_w[N_IRQ];
+  // Race coverage: a write-1-to-clear acted on the last edge; the pin then.
+  protected bit          race_w[N_IRQ];
   protected bit          race_pin[N_IRQ];
   protected bit          race_only[N_IRQ];     // it cleared the only bit a read showed set
 
@@ -231,7 +231,7 @@ class aou_t1_irq_chk extends uvm_component;
       run_open[i] = 1'b0;
       run_rep[i] = 1'b0;
       mask_rep[i] = 1'b0;
-      race_w[i] = 0;
+      race_w[i] = 1'b0;
     end
     for (int s = 0; s < MAX_SLOT; s++) known_set[s] = '0;
   endfunction
@@ -325,21 +325,21 @@ class aou_t1_irq_chk extends uvm_component;
         race_only[i] = 1'b0;
         if (!pins[i] && (irq_masks[i] & mask) == 0) sample_w1c(i, 0);
       end
-      race_w[i] = 2;
+      race_w[i] = 1'b1;
       race_pin[i] = pins[i];
       known_set[s] &= ~w;
     end
     if (a == mask_addr) mask = d;
   endfunction
 
+  // A clear racing a new error: in the cycle after the clear acted, the pin is
+  // high although it was low (or its only set bit was cleared), so a status
+  // bit was set on the same edge the clear acted on.
   protected function void watch_race(bit [N_IRQ-1:0] pins);
     for (int i = 0; i < N_IRQ; i++) begin
-      if (race_w[i] == 0) continue;
-      race_w[i]--;
-      if (pins[i] && (!race_pin[i] || race_only[i])) begin
-        sample_w1c(i, 2);
-        race_w[i] = 0;
-      end
+      if (!race_w[i]) continue;
+      race_w[i] = 1'b0;
+      if (pins[i] && (!race_pin[i] || race_only[i])) sample_w1c(i, 2);
     end
   endfunction
 

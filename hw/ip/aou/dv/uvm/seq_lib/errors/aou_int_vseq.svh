@@ -27,8 +27,11 @@
 //         sets the bit, for the early-response error and the subordinate BID
 //         and RID mismatches: the new error must never be lost (interim
 //         expectation: no document says whether a set or a clear in the same
-//         cycle wins; the bench requires the set to win).
-// Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>.
+//         cycle wins; the bench requires the set to win). Each trial measures
+//         where the clear and the set landed, and each sweep reports how many
+//         trials landed at each clear-minus-set offset.
+// Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
+//        +race_extra=<trials>.
 class aou_int_vseq extends aou_err_base_vseq;
   `uvm_object_utils(aou_int_vseq)
 
@@ -36,7 +39,6 @@ class aou_int_vseq extends aou_err_base_vseq;
 
   bit          masked;
   int unsigned n_early;     // early-response errors provoked (scoreboard AXI-S01)
-  int unsigned rise_cyc;    // result of early_err(): cycles to the interrupt, 0 if none
 
   function new(string name = "aou_int_vseq");
     super.new(name);
@@ -199,23 +201,11 @@ class aou_int_vseq extends aou_err_base_vseq;
 
   // ---------------------------------------------------------------------
   // A bufferable write from RP rp's local manager into the k-th remote error
-  // block: early OKAY, then the remote error. rise_cyc: cycles from the start
-  // to INT_EARLY_RESP_ERR (0 if it did not rise, or was already high).
-  task early_err(int unsigned rp, int unsigned k, bit [9:0] id, int unsigned watch = 0);
+  // block: early OKAY, then the remote error.
+  task early_err(int unsigned rp, int unsigned k, bit [9:0] id);
     aou_axi_txn t = mk(1'b0, rp, AOU_AXI_WR, id, early_addr(rp, k), 0, 4'b0011);
     n_early++;
-    rise_cyc = 0;
-    fork
-      run_one(1'b0, rp, t);
-      begin
-        int unsigned n = 0;
-        while (watch != 0 && n < watch && !pin("INT_EARLY_RESP_ERR")) begin
-          wait_cycles(1);
-          n++;
-        end
-        if (watch != 0 && n < watch) rise_cyc = n;
-      end
-    join
+    run_one(1'b0, rp, t);
   endtask
 
   // Polls rp's WRITE_RESP_ERR until set.
@@ -377,14 +367,12 @@ class aou_int_vseq extends aou_err_base_vseq;
     endcase
   endfunction
 
-  // Provokes one error of the kind on RP rp with ID id; rise_cyc: cycles to
-  // the interrupt when watch is non-zero (0 if it did not rise).
-  task provoke(int kind, int unsigned rp, int unsigned k, bit [9:0] id, int unsigned watch = 0);
+  // Provokes one error of the kind on RP rp with ID id.
+  task provoke(int kind, int unsigned rp, int unsigned k, bit [9:0] id);
     if (kind == RACE_EARLY) begin
-      early_err(rp, k, id, watch);
+      early_err(rp, k, id);
       return;
     end
-    rise_cyc = 0;
     if (kind == RACE_SLV_B) begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("race_b");
       m.rp = 2'(cfg.l3_cfg.dest_rp[rp]);
@@ -400,14 +388,6 @@ class aou_int_vseq extends aou_err_base_vseq;
       env.l3.send(m);
     end
     env.l3.model.kick();
-    if (watch != 0) begin
-      int unsigned n = 0;
-      while (n < watch && !pin(race_irq(kind))) begin
-        wait_cycles(1);
-        n++;
-      end
-      if (n < watch) rise_cyc = n;
-    end
   endtask
 
   task race_part();
@@ -430,63 +410,159 @@ class aou_int_vseq extends aou_err_base_vseq;
     sw_reset();
   endtask
 
-  // Trial 0 measures when the interrupt rises after the error is provoked (L)
-  // and how long a register write takes (W); trial k starts the
-  // write-1-to-clear at L - W + k, k in [-span, span], so its clearing cycle
-  // crosses the setting cycle.
-  task race_one(int kind, int unsigned rp);
+  // The sweep aims each trial at a clear-minus-set offset t (core cycles) and
+  // measures where the clear and the set actually landed. Two latencies
+  // jitter and cannot be predicted per trial: the error's own (about ten
+  // cycles for the early-response error) and the write's, which reaches the
+  // core only on a PCLK edge. So each trial starts on a PCLK edge, the write
+  // a fixed lead after it (the clear then lands in the same PCLK phase every
+  // time), and the error t cycles off the gap measured most often: only the
+  // error's start moves, one core cycle per step. (The most frequent gap, not
+  // the mean: the latencies have a tail, and a mean biased by it aims one
+  // cycle off every time.) Where the error would have to start before the
+  // trial, the lead grows instead (never clamped). The sweep covers t in
+  // [-race_span, race_span]; then up to race_extra more trials aim at any
+  // offset in [-2, 2] not yet reached. Each sweep reports how many trials
+  // landed at each offset; reaching an offset is stimulus quality, so a miss
+  // is reported, not an error (aou_t1_irq_chk's clear_race bin covers the
+  // same-edge case).
+  protected virtual aou_wdt_if race_vif;
+  protected int unsigned race_irq_i;     // the interrupt's bit in aou_wdt_if.ints
+  protected int unsigned race_n;         // trials so far (the error's ID and region)
+  protected int unsigned race_lost;
+  protected int unsigned race_cleared;
+  protected int unsigned race_unseen;    // trials whose clear or set was not seen
+  protected int          race_hist[int]; // trials per measured offset
+  protected int          race_lead;      // core cycles from the trial's start to the write
+  protected int          race_gcnt[int]; // trials per measured gap at this lead
+  protected int          race_g;         // the gap to aim with: the most frequent
+
+  // Watches the core clock for n cycles from the trial's start, or until both
+  // are seen: clr, the cycle the SFR's APB port is in the setup cycle of a
+  // write to addr, which is the edge the write-1-to-clear acts on; set, the
+  // edge the status bit was set on, one before the interrupt is first seen
+  // high (the pin is low when a trial starts, and follows the status bit;
+  // aou_t1_irq_chk judges pins and writes on the same port). The write is
+  // only visible in PCLK steps on the bench's APB side and crosses a clock
+  // bridge after it, so the core-side port is the only place its clearing
+  // edge can be seen. -1: not seen.
+  protected task race_watch(bit [15:0] addr, int n, output int clr, output int set);
+    clr = -1;
+    set = -1;
+    for (int c = 1; c <= n && (clr < 0 || set < 0); c++) begin
+      @(race_vif.mon_cb);
+      if (clr < 0 && race_vif.mon_cb.psel === 1'b1 && race_vif.mon_cb.penable === 1'b0 &&
+          race_vif.mon_cb.pwrite === 1'b1 && race_vif.mon_cb.paddr == addr)
+        clr = c;
+      if (set < 0 && race_vif.mon_cb.ints[race_irq_i] === 1'b1) set = c - 1;
+    end
+  endtask
+
+  // One trial aimed at offset t (no aim when calibrating), with the outcome
+  // checks: the new error is never lost, its ID reads back while it stays
+  // set, and the interrupt is clear at the end.
+  task race_trial(int kind, int unsigned rp, int t, bit calibrate = 1'b0);
     uvm_reg_field f = race_field(kind, rp, 1'b0);
     string irq = race_irq(kind);
     string what = $sformatf("race RP%0d %s", rp, race_name(kind));
-    int unsigned span = arg_int("race_span", 24);
-    int unsigned lat;
-    int unsigned wlen;
-    int unsigned lost = 0;
-    int unsigned n_cleared = 0;
-    time t0;
-    provoke(kind, rp, 40, 10'h155, 4000);
-    lat = rise_cyc;
-    if (kind == RACE_EARLY) wait_early_status(rp);
-    wait_cycles(200);
-    t0 = $time;
-    wr(f, 1);
-    wlen = int'(($time - t0) / 1ns);
-    check_pin(irq, 1'b0, "T1-E10", {what, ": cleared before the sweep"});
-    if (lat == 0) begin
-      `uvm_error(get_type_name(), {"T1-E08: ", what, ": ", irq, " did not rise in calibration"})
-      return;
+    int unsigned rises0 = irq_rises(irq);
+    bit [9:0] id = 10'(512 + race_n);
+    int unsigned region = 41 + race_n % 20;
+    int e = calibrate ? race_lead : race_lead + race_g - t;
+    int clr;
+    int set;
+    if (e < 0) begin
+      // The error would have to start before the trial: move the write
+      // later. Its PCLK phase changes with the lead, so the gap is
+      // measured afresh.
+      race_lead += 8 - e;
+      race_gcnt.delete();
+      e = 8;
     end
-    `uvm_info(get_type_name(), $sformatf("%s: interrupt %0d cycles after the error; W1C takes %0d",
-                                         what, lat, wlen), UVM_LOW)
-    for (int k = -int'(span); k <= int'(span); k++) begin
-      int start = int'(lat) - int'(wlen) + k;
-      int unsigned rises0 = irq_rises(irq);
-      bit [9:0] id = 10'(k + 512);
-      if (start < 0) start = 0;
-      fork
-        provoke(kind, rp, 41 + (k + span) % 20, id);
-        begin
-          wait_cycles(start);
-          wr(f, 1);
-        end
-      join
-      wait_cycles(400);
-      if (irq_rises(irq) == rises0) begin
-        lost++;
-        `uvm_error(get_type_name(), $sformatf({"T1-E08: %s offset %0d: the error never raised ",
-                   "%s; the W1C cleared it"}, what, k, irq))
+    race_n++;
+    @(env.apb.cfg.vif.mon_cb);
+    @(race_vif.mon_cb);
+    fork
+      begin
+        repeat (e) @(race_vif.mon_cb);
+        provoke(kind, rp, region, id);
       end
-      if (pin(irq)) begin
-        check_field(race_field(kind, rp, 1'b1), uvm_reg_data_t'(id), "T1-E11",
-                    $sformatf("%s offset %0d: the late error's ID", what, k));
+      begin
+        repeat (race_lead) @(race_vif.mon_cb);
         wr(f, 1);
-      end else begin
-        n_cleared++;
       end
-      check_pin(irq, 1'b0, "T1-E10", $sformatf("%s offset %0d: cleared", what, k));
+      race_watch(16'(f.get_parent().get_offset()), race_lead + e + 1000, clr, set);
+    join
+    `uvm_info(get_type_name(), $sformatf({"%s trial %0d aimed at %0d: error after %0d, write ",
+              "after %0d cycles; clear on cycle %0d, set on cycle %0d"}, what, race_n, t, e,
+              race_lead, clr, set), UVM_HIGH)
+    if (clr >= 0 && set >= 0) begin
+      int d = clr - set;
+      int g = d - race_lead + e;
+      race_hist[d] = race_hist.exists(d) ? race_hist[d] + 1 : 1;
+      race_gcnt[g] = race_gcnt.exists(g) ? race_gcnt[g] + 1 : 1;
+      if (!race_gcnt.exists(race_g) || race_gcnt[g] > race_gcnt[race_g]) race_g = g;
+    end else begin
+      race_unseen++;
     end
+    wait_cycles(400);
+    if (irq_rises(irq) == rises0) begin
+      race_lost++;
+      `uvm_error(get_type_name(), $sformatf({"T1-E08: %s aimed at offset %0d: the error never ",
+                 "raised %s; the W1C cleared it"}, what, t, irq))
+    end
+    if (pin(irq)) begin
+      check_field(race_field(kind, rp, 1'b1), uvm_reg_data_t'(id), "T1-E11",
+                  $sformatf("%s aimed at offset %0d: the late error's ID", what, t));
+      wr(f, 1);
+    end else begin
+      race_cleared++;
+    end
+    check_pin(irq, 1'b0, "T1-E10", $sformatf("%s aimed at offset %0d: cleared", what, t));
+  endtask
+
+  task race_one(int kind, int unsigned rp);
+    string what = $sformatf("race RP%0d %s", rp, race_name(kind));
+    int span = int'(arg_int("race_span", 24));
+    int unsigned extra = arg_int("race_extra", 60);
+    string missed = "";
+    int below = 0;
+    int above = 0;
+    if (race_vif == null &&
+        !uvm_config_db #(virtual aou_wdt_if)::get(null, get_full_name(), "wdt", race_vif))
+      `uvm_fatal(get_type_name(), "no aou_wdt_if under config_db key wdt")
+    for (int unsigned i = 0; i < aou_t1_status::N_INT; i++)
+      if (aou_t1_status::int_name(i) == race_irq(kind)) race_irq_i = i;
+    race_n = 0;
+    race_lost = 0;
+    race_cleared = 0;
+    race_unseen = 0;
+    race_hist.delete();
+    race_lead = span + 16;
+    race_gcnt.delete();
+    race_g = 0;
+    // Calibration: the error and the write start together.
+    race_trial(kind, rp, 0, 1'b1);
+    for (int t = -span; t <= span; t++) race_trial(kind, rp, t);
+    // Top-up, taking the offsets still missing in turn.
+    for (int unsigned x = 0; x < extra; x++) begin
+      int miss[$];
+      for (int o = -2; o <= 2; o++) if (!race_hist.exists(o)) miss.push_back(o);
+      if (miss.size() == 0) break;
+      race_trial(kind, rp, miss[x % miss.size()]);
+    end
+    foreach (race_hist[d]) begin
+      if (d < -2) below += race_hist[d];
+      if (d > 2) above += race_hist[d];
+    end
+    for (int o = -2; o <= 2; o++) if (!race_hist.exists(o)) missed = $sformatf("%s %0d", missed, o);
     `uvm_info(get_type_name(), $sformatf({"%s: %0d trials, %0d cleared after the set, ",
-              "%0d still set at the end, %0d lost"}, what, 2 * span + 1, n_cleared,
-              2 * span + 1 - n_cleared, lost), UVM_LOW)
+              "%0d still set at the end, %0d lost; clear minus set in core cycles: %0d below -2, ",
+              "-2:%0d -1:%0d 0:%0d +1:%0d +2:%0d, %0d above +2, %0d not seen; write lead %0d%s"},
+              what, race_n, race_cleared, race_n - race_cleared, race_lost, below,
+              race_hist.exists(-2) ? race_hist[-2] : 0, race_hist.exists(-1) ? race_hist[-1] : 0,
+              race_hist.exists(0) ? race_hist[0] : 0, race_hist.exists(1) ? race_hist[1] : 0,
+              race_hist.exists(2) ? race_hist[2] : 0, above, race_unseen, race_lead,
+              missed == "" ? "" : {"; not reached:", missed}), UVM_LOW)
   endtask
 endclass
