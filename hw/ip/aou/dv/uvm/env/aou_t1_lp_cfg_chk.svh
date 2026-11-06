@@ -12,7 +12,15 @@
 // and reports a write that changes either while the DUT is not DISABLED. A
 // write that leaves both fields alone (another AOU_CON0 field, or the same
 // value again) is not a change. A core reset returns the fields to their reset
-// values; reset_flush() resets the record the same way.
+// values; reset_flush() resets the record the same way. A write that sets
+// AOU_SW_RESET is the software reset request, not a configuration change: the
+// reset returns every SFR, the LP fields included, to its reset value (MAS
+// 7.3.6), so whatever LP values the write carries (the mirror's) never land and
+// the record goes back to the reset values. The DUT's activation state is
+// judged from its status outputs as last sampled, not from aou_t1_status's
+// view, which reset_flush() clears until its next sample: a reset request
+// write can complete in the core cycle right after the flush, while the DUT
+// still reports DISABLED.
 class aou_t1_lp_cfg_chk extends uvm_component;
   `uvm_component_utils(aou_t1_lp_cfg_chk)
 
@@ -44,6 +52,10 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     uvm_reg_data_t mode, thr;
     if (rm == null || status == null || it.dir != AOU_APB_WRITE) return;
     if (uvm_reg_addr_t'(it.addr) != rm.aou_con0.get_address()) return;
+    if (field_of(rm.aou_con0.aou_sw_reset, uvm_reg_data_t'(it.data)) != 0) begin
+      have_last = 1'b0;
+      return;
+    end
     mode = field_of(rm.aou_con0.tx_lp_mode, uvm_reg_data_t'(it.data));
     thr  = field_of(rm.aou_con0.tx_lp_mode_threshold, uvm_reg_data_t'(it.data));
     if (!have_last) begin
@@ -54,10 +66,11 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     end
     if (mode != last_mode || thr != last_thr) begin
       aou_rule_log::check("T1-LP03", get_type_name());
-      if (status.disabled) begin
+      if (status.vif.mon_cb.act_st_disabled === 1'b1) begin
         n_changes++;
       end else begin
-        string st = status.enabled ? "ENABLED" : "activating or deactivating";
+        string st = status.vif.mon_cb.act_st_enabled === 1'b1 ? "ENABLED" :
+                                                                 "activating or deactivating";
         reports++;
         aou_rule_log::fire("T1-LP03", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
