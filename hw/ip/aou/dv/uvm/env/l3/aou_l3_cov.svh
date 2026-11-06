@@ -414,6 +414,7 @@ class aou_l3_cov extends uvm_object;
       p = fc_flex.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
       p = fc_flex.add_cross("x_flex_kind_dir", "cp_flex cp_kind cp_dir");
       `AOU_L3_FC_X_FLEX(AOU_FC_REG)
+      fc_flex.plan("4.30");
     end
     fc_act_profile = db.group("l3.cg_act_profile", fresh);
     if (fresh) begin
@@ -426,6 +427,7 @@ class aou_l3_cov extends uvm_object;
       p = fc_act_profile.add_cross("x_profile", "cp_rp cp_id cp_rev cp_opt cp_present");
       `AOU_L3_FC_X_PROFILE(AOU_FC_REG)
       void'(fc_act_profile.add_cross("x_dir_present", "cp_dir cp_present"));
+      fc_act_profile.plan("1.14 11.14");
     end
   endfunction
 

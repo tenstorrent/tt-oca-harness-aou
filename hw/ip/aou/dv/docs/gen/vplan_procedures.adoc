@@ -53,7 +53,7 @@ for n_rounds rounds.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_t1_deact_test` |  | 1-4 |  | 1.1,1.2,1.6,1.7,2.1,2.4,3.1,3.2,7.16,19.1,19.2,22.1
+| `aou_t1_deact_test` |  | 1-4 |  | 1.1,1.2,1.6,1.10,1.7,2.1,2.4,3.1,3.2,7.16,19.1,19.2,22.1
 |===
 
 [[aou-proc-aou_t1_remote_act_test]]
@@ -162,7 +162,7 @@ must raise and hold lp_linkerror as in Active.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_fdi_t1_linkerror_spec_test` |  | 1 |  | 22.1,22.4
+| `aou_fdi_t1_linkerror_spec_test` |  | 1 |  | 22.1,22.4,18.14
 |===
 
 [[aou-proc-aou_fdi_t1_linkdown_spec_test]]
@@ -211,7 +211,7 @@ The bringup model checks the DUT side throughout.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_fdi_t1_linkdown_spec_test` |  | 1 |  | 22.1,22.4,22.7,18.18
+| `aou_fdi_t1_linkdown_spec_test` |  | 1 |  | 22.1,22.4,22.7,18.18,18.14
 |===
 
 [[aou-proc-aou_fdi_t1_abort_test]]
@@ -410,13 +410,13 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25
 | `aou_dp_random_test.dp_dir-r2l` | `+dp_dir=r2l` | 1-5 |  | 6.10,6.11,6.12,6.13,6.15,7.16,8.9,8.10,12.1,12.16,18.2
 | `aou_dp_random_test.dp_dir-r2l.wdata_first_pct-100` | `+dp_dir=r2l +wdata_first_pct=100` | 1-3 |  | 4.32
-| `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 10.3,7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.8
+| `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.8
 | `aou_dp_random_test.dp_dir-both.dp_profile-stall` | `+dp_dir=both +dp_profile=stall` | 1-3 |  | 7.16
 | `aou_dp_random_test.dp_dir-both.small_size_pct-5` | `+dp_dir=both +small_size_pct=5` | 1-3 |  | 4.1,5.1,14.10,14.11
-| `aou_dp_random_test.dp_dir-both.1x512-sp64-nxt` | `+dp_dir=both` | 1-3 | `1x512-sp64-nxt` | 10.3,7.16,8.9,8.10
+| `aou_dp_random_test.dp_dir-both.1x512-sp64-nxt` | `+dp_dir=both` | 1-3 | `1x512-sp64-nxt` | 7.16,8.9,8.10
 | `aou_dp_random_test.dp_dir-both.1x1024-sp256-nxt` | `+dp_dir=both` | 1-3 | `1x1024-sp256-nxt` | 10.3,7.16,8.9,8.10
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.1x1024-sp256` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-3 | `1x1024-sp256` | 18.24
-| `aou_dp_random_test.dp_dir-both.4xmix-sp256-rxf` | `+dp_dir=both` | 1-2 | `4xmix-sp256-rxf` | 10.3,7.16,8.9,8.10
+| `aou_dp_random_test.dp_dir-both.4xmix-sp256-rxf` | `+dp_dir=both` | 1-2 | `4xmix-sp256-rxf` | 7.16,8.9,8.10
 | `aou_dp_random_test.small_size_pct-5.remote_bytes-32_128_64_32` | `+dp_dir=both +small_size_pct=5 +remote_bytes=32,128,64,32` | 1-2 | `4xmix4211-sp128` | 4.1,5.1,14.10,14.11
 | `aou_dp_random_test.small_size_pct-5.remote_bytes-128_64_32_128` | `+dp_dir=both +small_size_pct=5 +remote_bytes=128,64,32,128` | 1-2 | `4xmix2144-sp64` | 4.1,5.1,14.10,14.11
 | `aou_dp_random_test.small_size_pct-5.remote_bytes-64_32_128_64` | `+dp_dir=both +small_size_pct=5 +remote_bytes=64,32,128,64` | 1-2 | `4xmix4211-sp128` | 4.1,5.1,14.10,14.11
@@ -842,10 +842,10 @@ responses backed up; the DUT must neither lose nor reorder a response.
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high` | `+dp_batch=16 +dp_ids=high` | 1-2 |  | 8.15
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `1x512-sp64` | 9.20
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1,8.3
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1,8.6
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1,8.3
 | `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `+dp_sfull=1 +dp_wr_pct=100` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `+dp_sfull=1 +dp_wr_pct=0` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-same.rtl_asserts-1` | `+dp_batch=16 +dp_ids=same +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
@@ -1089,7 +1089,7 @@ scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST regeneration).
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_aggregator_test.agg_en-0` | `+agg_en=0` | 1-2 |  | 17.1
 | `aou_aggregator_test.agg_en-1` | `+agg_en=1` | 1-3 |  | 17.2,17.4,17.5,17.6,17.7,17.8,17.9,17.10,17.11,17.12,17.14
-| `aou_aggregator_test.agg_en-1.dp_n-1` | `+agg_en=1 +dp_n=1` | 1-2 |  | 17.14
+| `aou_aggregator_test.agg_en-1.dp_n-1` | `+agg_en=1 +dp_n=1` | 1-2 |  | 17.14,17.2
 | `aou_aggregator_test.agg_en-1.dp_size-5.agg_need-32_128` | `+agg_en=1 +dp_size=5 +agg_need=32:128` | 1-3 | `4xmix4211-sp128` | 17.3
 | `aou_aggregator_test.agg_en-per_rp.4x512-sp64` | `+agg_en=per_rp` | 1-3 | `4x512-sp64` | 17.13
 | `aou_aggregator_test.agg_en-per_rp.4xmix4211-sp128` | `+agg_en=per_rp` | 1-3 | `4xmix4211-sp128` | 17.13
@@ -1167,14 +1167,14 @@ inverted (MAS 3.7.8); the checker judges the second phase by the new value.
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_early_bresp_test.early_en-0.dp_buf_pct-50` | `+early_en=0 +dp_buf_pct=50` | 1-2 |  | 16.1
-| `aou_early_bresp_test.early_en-1.dp_buf_pct-50` | `+early_en=1 +dp_buf_pct=50` | 1-3 |  | 16.2,16.3,16.13
+| `aou_early_bresp_test.early_en-1.dp_buf_pct-50` | `+early_en=1 +dp_buf_pct=50` | 1-3 |  | 16.2,16.3
 | `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same` | `+early_en=1 +dp_buf_pct=50 +dp_ids=same` | 1-2 |  | 16.8,16.9,16.10
-| `aou_early_bresp_test.early_en-1.early_err-1` | `+early_en=1 +early_err=1` | 1-2 |  | 16.4,16.5,16.6,16.7
-| `aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64` | `+early_en=1 +early_full=1` | 1-3 | `1x512-sp64` | 16.11,16.12
-| `aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64` | `+early_en=1 +early_full=1` | 1-2 | `4x512-sp64` | 16.11,16.12
-| `aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50` | `+early_en=1 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14
-| `aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50` | `+early_en=0 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14
-| `aou_early_bresp_test.early_en-per_rp.early_toggle-1.dp_buf_pct-50` | `+early_en=per_rp +early_toggle=1 +dp_buf_pct=50` | 1-2 | `4x512-sp64` | 16.14,16.15
+| `aou_early_bresp_test.early_en-1.early_err-1` | `+early_en=1 +early_err=1` | 1-2 |  | 16.4,16.5,16.6,16.7,16.13
+| `aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64` | `+early_en=1 +early_full=1` | 1-3 | `1x512-sp64` | 16.11,16.12,16.13
+| `aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64` | `+early_en=1 +early_full=1` | 1-2 | `4x512-sp64` | 16.11,16.12,16.13
+| `aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50` | `+early_en=1 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14,16.13
+| `aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50` | `+early_en=0 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14,16.13
+| `aou_early_bresp_test.early_en-per_rp.early_toggle-1.dp_buf_pct-50` | `+early_en=per_rp +early_toggle=1 +dp_buf_pct=50` | 1-2 | `4x512-sp64` | 16.14,16.15,16.13
 | `aou_early_bresp_test.early_en-per_rp.dp_buf_pct-50` | `+early_en=per_rp +dp_buf_pct=50` | 1-3 | `4x512-sp64` | 16.15
 | `aou_early_bresp_test.early_en-1.early_full-1.early_over-1` | `+early_en=1 +early_full=1 +early_over=1` | 1-2 | `1x512-sp64` | 16.17
 | `aou_early_bresp_test.early_en-1.early_full-1.rtl_asserts-1` | `+early_en=1 +early_full=1 +rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
@@ -1208,10 +1208,10 @@ aou_qos_order_test, which builds a backlog behind hold_tx().
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_qos_test.arb_mode-0` | `+arb_mode=0` | 1-2 |  | 13.1
-| `aou_qos_test.arb_mode-1` | `+arb_mode=1` | 1-2 |  | 13.4
-| `aou_qos_test.arb_mode-2.qos_bounds-1` | `+arb_mode=2 +qos_bounds=1` | 1-3 |  | 13.11,13.12,13.13,13.14
-| `aou_qos_test.arb_mode-3` | `+arb_mode=3` | 1-2 |  | 13.1,13.19
+| `aou_qos_test.arb_mode-0` | `+arb_mode=0` | 1-2 |  | 
+| `aou_qos_test.arb_mode-1` | `+arb_mode=1` | 1-2 |  | 
+| `aou_qos_test.arb_mode-2.qos_bounds-1` | `+arb_mode=2 +qos_bounds=1` | 1-3 |  | 13.12,13.13
+| `aou_qos_test.arb_mode-3` | `+arb_mode=3` | 1-2 |  | 13.19
 | `aou_qos_test.arb_mode-1.4x512-sp64` | `+arb_mode=1` | 1-3 | `4x512-sp64` | 13.2,13.3,13.4,13.5,13.6,13.7
 |===
 
@@ -1296,7 +1296,7 @@ no rule ID; it polls the checker's model once per cycle for a bounded time.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_wdt_test` |  | 1-2 |  | 16.18,16.22
+| `aou_wdt_test` |  | 1-2 |  | 16.18,16.22,16.13
 | `aou_wdt_test.wdt_case-near_miss.wdt_thr-64` | `+wdt_case=near_miss +wdt_thr=64` | 1-2 | `1x512-sp64` | 16.18,16.19,16.22
 | `aou_wdt_test.wdt_thr-0.wdt_reset-sw` | `+wdt_thr=0 +wdt_reset=sw` | 1-2 | `1x512-sp64` | 16.18,16.20,16.22
 | `aou_wdt_test.wdt_case-masked` | `+wdt_case=masked` | 1-2 | `1x512-sp64` | 16.18,16.21,16.22
@@ -1367,7 +1367,7 @@ release sends a backlog of requests: up to 8 WriteReq starts per half flit.
 | `aou_pack_test.pk-act` | `+pk=act` | 1-2 |  | 6.20,6.21
 | `aou_pack_test.pk-crdt` | `+pk=crdt` | 1-2 |  | 11.5
 | `aou_pack_test.pk-b2b` | `+pk=b2b` | 1-2 |  | 11.1,11.2
-| `aou_pack_test.pk-prof` | `+pk=prof` | 1-2 |  | 11.14
+| `aou_pack_test.pk-prof` | `+pk=prof` | 1-2 |  | 4.30
 | `aou_pack_test.pk-edge.pk_start-23` | `+pk=edge +pk_start=23` | 1-2 |  | 6.9,6.4,6.5,6.6,6.7,6.8,11.3
 | `aou_pack_test.pk-edge.pk_start-47` | `+pk=edge +pk_start=47` | 1-2 |  | 6.9,6.4,6.5,6.6,6.7,6.8
 | `aou_pack_test.pk-wreq8` | `+pk=wreq8` | 1-2 |  | 6.18,11.6
@@ -1561,7 +1561,7 @@ keeps the Adapter from bringing the link up after reset.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_link_act_deact_test` |  | 1-4 |  | 1.1,1.2,1.6,1.7,2.1,2.2,2.3,2.4,2.9,3.1,3.2,18.10,19.1,19.2,2.11
+| `aou_link_act_deact_test` |  | 1-4 |  | 1.1,1.2,1.6,1.10,1.7,2.1,2.2,2.3,2.4,2.9,3.1,3.2,18.10,19.1,19.2,2.11
 | `aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0` | `+who=both +order=simul +deact_who=both +busy=0` | 1-2 |  | 1.2,2.1
 | `aou_link_act_deact_test.who-remote.deact_who-remote.busy-1` | `+who=remote +deact_who=remote +busy=1` | 1-2 |  | 1.1,2.2,2.3,2.9,19.1,19.2,2.13,2.14,2.11
 | `aou_link_act_deact_test.who-apb.deact_who-apb.busy-1` | `+who=apb +deact_who=apb +busy=1` | 1-2 |  | 2.2,2.3,2.13,2.14
@@ -1654,8 +1654,8 @@ Knobs: +offsets=<o,o,..> (cycles, may be negative; default -12..44)
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_act_after_deact_test` |  | 1-4 |  | 1.6,6.20,2.11
-| `aou_act_after_deact_test.busy-1` | `+busy=1` | 1-2 |  | 1.6,6.20
+| `aou_act_after_deact_test` |  | 1-4 |  | 1.6,1.10,6.20,2.11
+| `aou_act_after_deact_test.busy-1` | `+busy=1` | 1-2 |  | 1.6,1.10,6.20
 |===
 
 [[aou-proc-aou_credit_return_test]]
@@ -1856,7 +1856,7 @@ Knobs: +hold=<cycles> +loops +T1_TXN=<per RP>.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_act_rx_drain_test` |  | 1-3 |  | 1.10
+| `aou_act_rx_drain_test` |  | 1-3 |  | 
 |===
 
 [[aou-proc-aou_rx_credit_test]]
@@ -2121,7 +2121,7 @@ deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_invalid_actmsg_test.state-all.op-all` | `+state=all +op=all` | 1-2 |  | 1.5,1.8,1.9,19.6,11.15
-| `aou_invalid_actmsg_test.state-enabled` | `+state=enabled` | 1-2 |  | 1.9,19.6
+| `aou_invalid_actmsg_test.state-enabled` | `+state=enabled` | 1-2 |  | 1.9,19.6,18.14
 | `aou_invalid_actmsg_test.state-activate` | `+state=activate` | 1 |  | 1.8,19.6
 | `aou_invalid_actmsg_test.state-deactivate` | `+state=deactivate` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-disabled` | `+state=disabled` | 1 |  | 1.5,19.6
@@ -2157,9 +2157,9 @@ Knobs: +src=act_ack|deact_ack|msgcredit|rand +mask=0|1 +tmo=0..7.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_linkreset_timeout_test.src-act_ack` | `+src=act_ack` | 1 |  | 1.3,19.6
-| `aou_linkreset_timeout_test.src-deact_ack` | `+src=deact_ack` | 1 |  | 2.6,19.6,20.10
-| `aou_linkreset_timeout_test.src-msgcredit` | `+src=msgcredit` | 1 |  | 3.18,19.6,20.10
+| `aou_linkreset_timeout_test.src-act_ack` | `+src=act_ack` | 1 |  | 1.3,19.6,18.14
+| `aou_linkreset_timeout_test.src-deact_ack` | `+src=deact_ack` | 1 |  | 2.6,19.6,20.10,18.14
+| `aou_linkreset_timeout_test.src-msgcredit` | `+src=msgcredit` | 1 |  | 3.18,19.6,20.10,18.14
 | `aou_linkreset_timeout_test.mask-1` | `+mask=1` | 1-2 |  | 19.10
 |===
 

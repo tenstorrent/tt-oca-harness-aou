@@ -167,7 +167,6 @@ FEAT-R07,aou_early_bresp_vseq,,DUT,Remote error after an early B: INT_EARLY_RESP
 FEAT-R08,aou_lp_mode_vseq,,DUT,Idle FDI flits: continuous with TX_LP_MODE=0; none with TX_LP_MODE=1/threshold 0; periodic heartbeat otherwise,SW op Low Power mode; RDL AOU_CON0
 FEAT-R09,aou_dest_rp_chk,,DUT,AXI messages the DUT sends carry DEST_RP of the local RP,MAS 3.10.2
 FEAT-R10,aou_dest_rp_chk,,DUT,CrdtGrant credits use the source (local) RP slot not DEST_RP,MAS 3.10.2
-FEAT-R11,not checked,,DUT,"Port/AXI QoS: with requests of two tiers queued the higher tier is sent first (until the starvation timer promotes); WriteData only for writes whose W data was queued too",MAS 3.2.1
 T1-T01,aou_base_test,,DUT,Nothing is outstanding at the end of the test (scoreboard drained),AOU_TB_ARCH.adoc scoreboard rule
 T1-T02,aou_base_test,,DUT,The scoreboard checked at least min_l2r local->remote transactions (a test whose traffic never reached it fails),test self-check; AOU_TB_ARCH.adoc scoreboard rule
 T1-T03,aou_base_test,,DUT,The scoreboard checked at least min_r2l remote->local transactions,test self-check; AOU_TB_ARCH.adoc scoreboard rule
@@ -208,6 +207,7 @@ T1-E16,aou_slv_id_mismatch_vseq,,DUT,An unsolicited B/R sets AXI_SLV_ID_MISMATCH
 T1-E17,aou_slv_id_mismatch_vseq,,DUT,INT_SI0_ID_MISMATCH rises on a subordinate ID mismatch and falls after the W1C,MAS software-operation 7.2.2
 T1-E18,aou_slv_id_mismatch_vseq,,DUT,White-box: AOU_CORE's RID/BID subordinate mismatch aggregate of that kind only (main #76),main b8b9060 commit message
 FDI-M07,aou_bringup_model,,DUT,A protocol-layer LinkError raises lp_linkerror within ref_slack and holds it until the Adapter reports LinkError or the FSM leaves LINKERROR; low outside LINKERROR (L2; checks the DUT),UCIe r3.0 Table 10-3 lp_linkerror; §10.3.3.7
+FEAT-R11,aou_qos_order_chk,,DUT,"Port/AXI QoS: with requests of two tiers queued the higher tier is sent first (until the starvation timer promotes); WriteData only for writes whose W data was queued too",MAS 3.2.1
 FEAT-R12,aou_qos_order_chk,,DUT,Port/AXI QoS: a lower-tier request waiting longer than TIMER_THRESHOLD x TIMER_RESOLUTION is promoted to high,MAS 3.2.1; RDL PRIOR_TIMER
 FEAT-R13,aou_qos_order_chk,,DUT,QoS scenario: both tiers were waiting at the arbiter after release (else the order check proves nothing),MAS 3.2.1
 FEAT-R14,aou_qos_order_chk,,DUT,Round-robin (ARB_MODE 0 or equal priority): no RP granted twice in a row while another has a request waiting,MAS 3.2.1 Figure 5
