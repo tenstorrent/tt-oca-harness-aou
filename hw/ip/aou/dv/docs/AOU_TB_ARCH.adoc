@@ -523,7 +523,12 @@ the SoC's AXI peers must be (MAS 7.3.6, integration guide 3.1.1: either reset lo
 every AXI transaction in flight or queued in AOU_CORE, and the attached managers and
 subordinates are reset with it or recover on their own). AXI managers drop queued
 and in-flight items and restart idle once the reset is over, subordinates drop
-requests, monitors forget in-flight transactions. `abort_traffic()` (bus_reset = 0,
+requests, monitors forget in-flight transactions. The local software (`env.sw_isr`)
+then holds its managers and defers its INT_ACTIVATE_START service until the test
+activates again (`release_after_reset()` in `activate()`): the reset returned the
+static configuration (DEST_RP, the RP mapping, the split lengths, ...) to its reset
+values, and software rewrites it while the DUT is DISABLED, before ACTIVATE_START
+(MAS 7.3.6, 7.1). `abort_traffic()` (bus_reset = 0,
 no reset) only stops waiting: a burst already on the bus is still completed. The
 managers' outstanding transactions end with `aou_axi_txn.aborted = 1` (sequences
 continue) and `sb.abort()` counts them and marks the bytes an aborted write strobes
@@ -771,7 +776,7 @@ Every test's virtual sequence extends this and composes these tasks:
 | `hold_remote_tx()` / `release_remote_tx()` | the remote die's counterpart: L3 holds back credited messages (`pol.hold_credited`), then packs the backlog densely
 | `inject(kind, args)` | L3 error injection (bad type, reserved bits, credit violations, out-of-state Activate/Deactivate, MsgStart, placement, over-grant, ...) and AXI error responses from memories
 | `sw_reset()` | `AOU_SW_RESET` (every SFR, the activation state and the RX FIFOs reset, MAS 7.3.6), then reprogram and re-activate
-| `hard_reset(which)` | assert `I_RESETN` and/or `I_PRESETN` mid-test, flush the environment, bring up again
+| `hard_reset(which)` | assert `I_RESETN` and/or `I_PRESETN` mid-test, flush the environment, then (after a core reset) reprogram and re-activate
 | `expect_event(id, min, max)` | declare an error, interrupt or rule hit the scenario is supposed to cause
 |===
 

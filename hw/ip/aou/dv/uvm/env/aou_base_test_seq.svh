@@ -150,6 +150,7 @@ class aou_base_test_seq extends ocah_sequence;
   endfunction
 
   task dut_activate(aou_t1_who_e who);
+    release_after_reset();
     if (who == AOU_T1_BY_PIN) begin
       env.fdi_layer.pulse_sw(LSM_SW_ACTIVATE, 2);
     end else begin
@@ -177,6 +178,7 @@ class aou_base_test_seq extends ocah_sequence;
                 UVM_LOW)
       relink();
     end
+    release_after_reset();
     `uvm_info(get_type_name(), $sformatf("activate: %s %s gap=%0d", who.name(), order.name(),
                                          gap), UVM_LOW)
     case (who)
@@ -843,13 +845,9 @@ class aou_base_test_seq extends ocah_sequence;
   // reset is a bus reset (bus_reset = 1): every transaction in flight or queued
   // is lost, as the MAS says (7.3.6), and the agents restart idle with the core.
   // A core reset that never comes is T1-L31.
-  // The reset returns the static configuration (DEST_RP, ASYMMETRIC_RP_PROC_CON,
-  // the features) to its reset values, and software rewrites it before it lets
-  // the DUT activate (MAS 7.3.6: AOU_SW_RESET, restart the link, reprogram, then
-  // ACTIVATE_START). So from the flush on, the local managers issue nothing and
-  // software leaves INT_ACTIVATE_START alone until reprogram_after_reset():
-  // otherwise a request raises it, software sets ACTIVATE_START and the DUT
-  // activates with the reset values while the remote die uses the programmed ones.
+  // The flush holds the local managers and software's INT_ACTIVATE_START service
+  // until the test activates again (aou_t1_env::reset_flush(),
+  // release_after_reset()), so software reprograms first.
   task sw_reset_core();
     env.sw_reset_window(1'b1);
     fork
@@ -862,23 +860,30 @@ class aou_base_test_seq extends ocah_sequence;
                       "cycles; flushing anyway"}, SW_RESET_WAIT_CYCLES))
         env.sw_reset_window(1'b0);
         env.reset_flush(AOU_T1_RST_BOTH, 1'b1);
-        env.sw_isr.hold_requests(1'b1);
-        env.sw_isr.hold_act = 1'b1;
       end
     join
     wait_cycles(20);
     p_sequencer.regs.reset();
   endtask
 
-  // Software's reprogramming after sw_reset_core(), with the link back up and
-  // the DUT DISABLED with nothing outstanding (MAS 7.1: static configuration):
-  // the seed's RP mapping and drawn features, then the test's own (f, if any),
-  // as at bring-up. Then the local managers issue again and software services
-  // INT_ACTIVATE_START again.
+  // Software's reprogramming after a core reset, with the link back up and the
+  // DUT DISABLED with nothing outstanding (MAS 7.1: static configuration): the
+  // seed's RP mapping and drawn features, then the test's own (f, if any), as at
+  // bring-up. A caller that reprograms itself does so after the reset helper
+  // returns and before it activates.
   task reprogram_after_reset(aou_t1_feature_cfg f);
     program_rp_map();
     program_features();
     if (f != null) program_cfg(f);
+  endtask
+
+  // After a core reset the local managers and software's INT_ACTIVATE_START
+  // service stay held (aou_t1_env::reset_flush()) while software reprograms
+  // (MAS 7.3.6: reset, restart the link, reprogram, then ACTIVATE_START). They
+  // resume when the test activates (activate(), dut_activate()), after the
+  // static configuration has been written.
+  task release_after_reset();
+    if (!env.sw_isr.hold_act) return;
     env.sw_isr.hold_act = 1'b0;
     env.sw_isr.hold_requests(1'b0);
   endtask
@@ -935,8 +940,11 @@ class aou_base_test_seq extends ocah_sequence;
   endfunction
 
   // Pulses I_RESETN and/or I_PRESETN; the env flushes (the reset agent
-  // triggers it; I_PRESETN alone flushes only the APB side). After a
-  // core reset the link comes up and activation runs again.
+  // triggers it; I_PRESETN alone flushes only the APB side). After a core reset
+  // the local managers and software's activation service stay held until the
+  // next activation (release_after_reset()); with reactivate the link comes up,
+  // software rewrites the static configuration and the test's last one, and
+  // activation runs again. Without it the caller reprograms, then activates.
   task hard_reset(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit reactivate = 1'b1);
     // The reset agent's on_reset makes the env flush (reset_flush(which)).
     env.rst.do_reset(which);
@@ -945,6 +953,7 @@ class aou_base_test_seq extends ocah_sequence;
     // I_PRESETN alone leaves the core and the AoU link running.
     if (!reactivate || which == AOU_T1_RST_APB) return;
     link_up();
+    reprogram_after_reset(last_prog);
     activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
 
@@ -959,9 +968,9 @@ class aou_base_test_seq extends ocah_sequence;
   // early, lost or landed (reset_outstanding; the scoreboard allows either), and
   // every one after it goes to the new core and is tracked normally. The local
   // managers issue until the reset and resume once software has reprogrammed
-  // (reprogram_after_reset()), so requests do arrive right up to the reset. The
-  // APB write can complete after the core reset has ended, so it is not the
-  // boundary.
+  // and activates (release_after_reset()), so requests do arrive right up to the
+  // reset. The APB write can complete after the core reset has ended, so it is
+  // not the boundary. Without reactivate the caller reprograms, then activates.
   task sw_reset(aou_t1_feature_cfg reprogram = null, bit reactivate = 1'b1);
     bit rebringup = cfg.lsm_cfg.rebringup_after_down;
     cfg.lsm_cfg.rebringup_after_down = 1'b0;

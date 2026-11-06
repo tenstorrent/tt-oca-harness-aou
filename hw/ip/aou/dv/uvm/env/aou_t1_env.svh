@@ -469,6 +469,11 @@ class aou_t1_env extends uvm_env;
   // cancelled. Otherwise the remote die (L3, its managers, the L1 pump) drops
   // everything with the link, and transactions the AXI managers (local and
   // remote) had outstanding end as aborted; the scoreboard counts them.
+  // A core reset returns the static configuration (DEST_RP, the RP mapping, the
+  // split lengths, ...) to its reset values, and software rewrites it before it
+  // lets the DUT activate (MAS 7.3.6, 7.1). So from the flush on, the local
+  // managers issue nothing and software leaves INT_ACTIVATE_START alone until
+  // the test activates again (aou_base_test_seq::release_after_reset()).
   virtual function void reset_flush(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit bus_reset = 1'b1);
     aou_axi_txn aborted[$];
     `uvm_info(get_type_name(), $sformatf("reset: flushing the environment (%s, bus reset %0b)",
@@ -476,7 +481,8 @@ class aou_t1_env extends uvm_env;
     sw_isr.cancel();
     if (which == AOU_T1_RST_APB) return;
     if (bus_reset) n_core_resets++;
-    sw_isr.hold_requests(1'b0);
+    sw_isr.hold_requests(bus_reset);
+    sw_isr.hold_act = bus_reset;
     mo_chk.clear();
     status.reset_flush();
     lp_cfg_chk.reset_flush();
