@@ -208,6 +208,7 @@ package aou_t1_env_pkg;
   `include "aou_t1_wdt_chk.svh"
   `include "aou_t1_xfer_cov.svh"
   `include "aou_t1_attr_chk.svh"
+  `include "aou_t1_link_obs_fc_bins.svh"
   `include "aou_t1_rx_fifo_chk.svh"
   `include "aou_t1_rx_align_chk.svh"
   `include "aou_t1_rx_granule_chk.svh"
@@ -217,6 +218,7 @@ package aou_t1_env_pkg;
   // (uvm/env/chk, uvm/env/perf); the tests that configure them live in uvm/tests.
   `include "aou_t1_mshape_fc_bins.svh"
   `include "aou_t1_mshape_chk.svh"
+  `include "aou_t1_wprog_chk.svh"
   `include "chk/aou_early_bresp_chk.svh"
   `include "chk/aou_dest_rp_chk.svh"
   `include "chk/aou_dw_chk.svh"

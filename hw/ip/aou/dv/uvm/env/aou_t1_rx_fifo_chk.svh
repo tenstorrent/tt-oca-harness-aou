@@ -20,6 +20,9 @@
 //   skips the DEACTIVATE_START conditions, so it is exempt.
 // The checks other than T1-L46 stop for good once the remote die sends beyond its credit
 // or the DUT requests LinkReset (injection tests: the DUT may drop messages).
+// Coverage (aou_t1_link_obs_fc_bins.svh): env.cg_crdtgrant, each CrdtGrant the
+// DUT sends, initial or later in its activation; env.cg_quiet, each
+// DeactivateReq the DUT sends, its quiet time against the programmed window.
 class aou_t1_rx_fifo_chk extends uvm_component;
   `uvm_component_utils(aou_t1_rx_fifo_chk)
 
@@ -42,10 +45,51 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   protected bit              crd_off;
   protected bit              req_seen;
   protected longint          last_msg = -1;
+  protected int unsigned     n_grant;      // DUT CrdtGrants since its last ActivateReq
+
+  protected int cv_grant;
+  protected int cv_tov;
+  protected int cv_quiet;
+  covergroup cg_crdtgrant;
+    cp_grant: coverpoint cv_grant {
+      `AOU_T1_LINK_FC_GRANT(AOU_FC_CG)
+    }
+  endgroup
+  covergroup cg_quiet;
+    cp_tov: coverpoint cv_tov {
+      `AOU_T1_LINK_FC_TOV(AOU_FC_CG)
+    }
+    cp_quiet: coverpoint cv_quiet {
+      `AOU_T1_LINK_FC_QUIET(AOU_FC_CG)
+    }
+    x_tov_quiet: cross cp_tov, cp_quiet;
+  endgroup
+  aou_fc_group fc_grant;
+  aou_fc_group fc_quiet;
 
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
     dut_imp = new("dut_imp", this);
+    cg_crdtgrant = new();
+    cg_quiet = new();
+    db = aou_fc_db::get();
+    fc_grant = db.group("env.cg_crdtgrant", fresh);
+    if (fresh) begin
+      p = fc_grant.cp("cp_grant"); `AOU_T1_LINK_FC_GRANT(AOU_FC_REG)
+      `AOU_T1_LINK_FC_GRANT_TAG(AOU_FC_REG)
+      fc_grant.plan("3.1 3.24", "cp_grant", "first");
+    end
+    fc_quiet = db.group("env.cg_quiet", fresh);
+    if (fresh) begin
+      p = fc_quiet.cp("cp_tov"); `AOU_T1_LINK_FC_TOV(AOU_FC_REG)
+      p = fc_quiet.cp("cp_quiet"); `AOU_T1_LINK_FC_QUIET(AOU_FC_REG)
+      void'(fc_quiet.add_cross("x_tov_quiet", "cp_tov cp_quiet"));
+      fc_quiet.plan("2.12", "cp_tov");
+      fc_quiet.plan("2.12", "x_tov_quiet", "*,at_window|long_quiet");
+    end
   endfunction
 
   // Requests the remote die sent on RP r (k: 0 WriteReq, 1 ReadReq) whose AW/AR
@@ -152,6 +196,14 @@ class aou_t1_rx_fifo_chk extends uvm_component;
 
   function void write(aou_msg m);
     aou_msg_act a;
+    aou_msg_crdtgrant g;
+    if ($cast(g, m)) begin
+      cv_grant = (n_grant == 0) ? 0 : 1;
+      n_grant++;
+      cg_crdtgrant.sample();
+      fc_grant.sample(cv_grant);
+    end
+    if ($cast(a, m) && a.op == AOU_ACT_REQ) n_grant = 0;
     if (m.cred_class() != AOU_CC_NONE) begin
       last_msg = longint'(cycle);
       retire(m);
@@ -167,6 +219,12 @@ class aou_t1_rx_fifo_chk extends uvm_component;
           {"DeactivateReq %0d cycles after the DUT's last credited message ",
            "(TIME_OUT_VALUE %0d: %0d)"},
           gap, v, win), UVM_MEDIUM)
+      if (gap + longint'(tov_slack) >= win) begin
+        cv_tov = int'(v);
+        cv_quiet = (gap <= win + 64) ? 0 : (gap <= 4 * win) ? 1 : 2;
+        cg_quiet.sample();
+        fc_quiet.sample(cv_tov, cv_quiet);
+      end
       if (gap + longint'(tov_slack) < win) begin
         aou_rule_log::fire("T1-L46", get_type_name());
         `uvm_error(get_type_name(), $sformatf(

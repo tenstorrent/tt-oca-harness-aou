@@ -42,6 +42,7 @@ class aou_t1_env extends uvm_env;
   aou_t1_wr_order_chk  wr_order;
   aou_t1_early_tbl_chk early_tbl;
   aou_t1_mshape_chk    mshape;    // splitter and aggregator shapes at the M ports
+  aou_t1_wprog_chk     wprog;     // W progress at the M ports
   aou_dest_rp_chk      dest_chk;
   aou_mrp_chk          mrp;       // per-RP accounting; windows for aou_mrp_vseq
   aou_dw_chk           dw;        // narrow ReadData replication
@@ -154,6 +155,7 @@ class aou_t1_env extends uvm_env;
     mshape = aou_t1_mshape_chk::type_id::create("mshape", this);
     mshape.n_rp = cfg.n_rp;
     for (int unsigned r = 0; r < cfg.n_rp && r < 4; r++) mshape.rp_bytes[r] = cfg.rp_bytes[r];
+    wprog = aou_t1_wprog_chk::type_id::create("wprog", this);
     dest_chk = aou_dest_rp_chk::type_id::create("dest_chk", this);
     dest_chk.local_rp_count = cfg.n_rp;
     mrp = aou_mrp_chk::type_id::create("mrp", this);
@@ -265,6 +267,9 @@ class aou_t1_env extends uvm_env;
     foreach (m_sub[r]) m_sub[r].ap.connect(mshape.mport_imp);
     mshape.rm = regs.model;
     mshape.dbg = dbg_chk;
+    wprog.vif = new[cfg.n_rp];
+    foreach (m_sub[r]) wprog.vif[r] = m_sub[r].cfg.vif;
+    wprog.model = l3.model;
     l3.ap_rx_msg.connect(dest_chk.dut_fifo.analysis_export);
     l3.ap_tx_msg.connect(dest_chk.tb_fifo.analysis_export);
     dest_chk.rp_map = rp_map;
@@ -291,6 +296,7 @@ class aou_t1_env extends uvm_env;
     l3.ap_tx_msg.connect(mo_chk.rem_msg_imp);
     l3.ap_rx_msg.connect(mo_chk.dut_msg_imp);
     mo_chk.l3_cfg = cfg.l3_cfg;
+    xfer_cov.rm = regs.model;
     xfer_cov.s_vif = new[cfg.n_rp];
     xfer_cov.m_vif = new[cfg.n_rp];
     foreach (s_mgr[r]) xfer_cov.s_vif[r] = s_mgr[r].cfg.vif;
