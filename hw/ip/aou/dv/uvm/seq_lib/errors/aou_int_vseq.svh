@@ -275,10 +275,9 @@ class aou_int_vseq extends aou_err_base_vseq;
     end
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("bogus_b");
-      m.rp = env.l3.cfg.dest_rp[r];
       m.id = bogus[r];
       m.resp = AOU_AXI_OKAY;
-      env.l3.send(m);
+      send_rsp_to_port(m, r);
       fork
         automatic int unsigned rr = r;
         begin
@@ -375,17 +374,15 @@ class aou_int_vseq extends aou_err_base_vseq;
     end
     if (kind == RACE_SLV_B) begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("race_b");
-      m.rp = 2'(cfg.l3_cfg.dest_rp[rp]);
       m.id = id;
       m.resp = AOU_AXI_OKAY;
-      env.l3.send(m);
+      send_rsp_to_port(m, rp);
     end else begin
       aou_msg_rdata m = aou_msg_rdata::type_id::create("race_r");
-      m.rp = 2'(cfg.l3_cfg.dest_rp[rp]);
       m.id = id;
       m.last = 1'b1;
       m.dlength = 2'd0;
-      env.l3.send(m);
+      send_rsp_to_port(m, rp);
     end
     env.l3.model.kick();
   endtask

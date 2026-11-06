@@ -138,6 +138,24 @@ class aou_link_base_vseq extends aou_base_test_seq;
       wait_cycles(1);
   endtask
 
+  // Sends m, a WriteResp or ReadData from the remote die, to the DUT's
+  // subordinate port x, as an unsolicited response would arrive. The RP field
+  // of a message the remote die sends names the DUT's TX lane, its own
+  // DEST_RP already applied (MAS 3.10.2), and the lane's responses return to
+  // the port that feeds it: port x itself while ASYMMETRIC_RP_EN is clear,
+  // lane RPx_TX_RP_SEL while it is set (MAS 3.10, 7.1). Port x's
+  // AXI_SLV_ID_MISMATCH_ERR reports what reaches it. On a lane that merges
+  // several ports the response's ID would pick the port through a remap
+  // table with no entry for it, which MAS 3.10.5 leaves undefined, so that
+  // case is refused.
+  function void send_rsp_to_port(aou_msg m, int unsigned x);
+    if (env.rp_map.merged(x))
+      `uvm_fatal(get_type_name(), $sformatf({"port %0d shares its lane under the asymmetric RP ",
+                 "mapping: an unsolicited response there is undefined"}, x))
+    m.rp = 2'(env.rp_map.lane(x));
+    env.l3.send(m);
+  endfunction
+
   // Interrupt rises seen by the status watcher so far.
   function int unsigned irq_rises(string name);
     return env.status.rises.exists(name) ? env.status.rises[name] : 0;
