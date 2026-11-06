@@ -150,13 +150,14 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
   return p;
 endfunction
 
-// Index drawn from weights w (0 when every weight is 0).
-function automatic int unsigned aou_t1_pick(int unsigned w[5]);
+// Index drawn from weights w with the random value rnd (0 when every weight
+// is 0).
+function automatic int unsigned aou_t1_pick(int unsigned w[5], int unsigned rnd);
   int unsigned sum = 0;
   int unsigned d;
   foreach (w[i]) sum += w[i];
   if (sum == 0) return 0;
-  d = $urandom_range(sum - 1);
+  d = rnd % sum;
   foreach (w[i]) begin
     if (d < w[i]) return i;
     d -= w[i];

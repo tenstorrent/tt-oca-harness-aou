@@ -162,12 +162,14 @@ class aou_t1_stim_ctl extends uvm_object;
     bit first = 1'b1;
     // +phases=1 on a profile without phases takes the stress profile's.
     if (w.calm + w.base + w.heavy == 0) w = aou_t1_profile("stress").phase;
+    // Phases vary with the test as well as the seed.
+    process::self().srandom(cfg.scenario_seed());
     make_overlays();
     sv_s = new[cfg.n_rp];
     sv_m = new[cfg.n_rp];
     save();
     forever begin
-      kind_e k = kind_e'(aou_t1_pick('{w.calm, w.base, w.heavy, 0, 0}));
+      kind_e k = kind_e'(aou_t1_pick('{w.calm, w.base, w.heavy, 0, 0}, $urandom));
       point_e pt = (k == HEAVY) ? point_e'($urandom_range(4)) : P_NONE;
       int unsigned len = $urandom_range(w.max_cycles, w.min_cycles);
       restore();

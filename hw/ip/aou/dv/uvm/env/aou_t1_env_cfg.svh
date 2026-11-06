@@ -143,10 +143,6 @@ class aou_t1_env_cfg extends uvm_object;
     super.new(name);
     lsm_cfg = ucie_lsm_cfg::type_id::create("lsm_cfg");
     lsm_cfg.n_phy = AOU_T1_N_PHY;
-    // Software restarts the link this many cycles after a link-down, drawn
-    // per run so a DUT that asks anything of the link meanwhile is caught at
-    // many delays; +ucie_sw_restart_delay=N (or +sw_restart_delay=N) fixes it.
-    lsm_cfg.sw_restart_delay = $urandom_range(1500, 50);
     // The Adapter answers the DUT's lp_linkerror by itself, as a UCIe Adapter
     // does (react_linkerror_en, on by default in ucie_lsm_cfg); +react_linkerror=0
     // leaves it to the test's recover().
@@ -258,6 +254,18 @@ class aou_t1_env_cfg extends uvm_object;
     void'($value$plusargs("UVM_TESTNAME=%s", test));
     draw_rng = $urandom | 32'd1;
     foreach (test[i]) draw_rng = (draw_rng * 32'd31 + int'(test[i])) | 32'd1;
+  endfunction
+
+  // A value in [lo, hi] from the same stream.
+  protected function int unsigned knob(int unsigned hi, int unsigned lo = 0);
+    return lo + draw_rand(hi - lo + 1);
+  endfunction
+
+  // A seed for a process of this test that should vary with the test as well
+  // as the seed (aou_t1_stim_ctl's phases).
+  function int unsigned scenario_seed();
+    seed_draw();
+    return draw_rand(32'hFFFF_FFFF);
   endfunction
 
   protected function int unsigned draw_rand(int unsigned n);
@@ -503,30 +511,39 @@ class aou_t1_env_cfg extends uvm_object;
   // accepts; applying a timing profile turns the holds off again. Remote-die
   // response: its latency bound, a responder that serves requests concurrently,
   // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
-  // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(). The remote
-  // die's configuration is drawn later, in finalize().
+  // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(); then the
+  // link's software restart delay. The remote die's configuration is drawn
+  // later, in finalize(). The draws hash the test's name in (seed_draw()),
+  // like the remote die's: every test at a given seed would otherwise draw the
+  // same values, and a regression's few seeds would reach only a few
+  // combinations of them.
   function void randomize_knobs();
     aou_t1_axi_wts_t  a = prof.axi;
     aou_t1_resp_wts_t q = prof.resp;
-    local_timing = aou_axi_timing_e'(aou_t1_pick(a.timing));
+    seed_draw();
+    local_timing = aou_axi_timing_e'(aou_t1_pick(a.timing, draw_rand(32'hFFFF_FFFF)));
     for (int unsigned r = 0; r < n_rp; r++) begin
       s_mgr_cfg[r].timing.apply(local_timing);
       m_sub_cfg[r].timing.apply(local_timing);
-      s_mgr_cfg[r].w_before_aw_en = $urandom_range(99) < a.w_before_aw_pct;
-      m_sub_cfg[r].r_interleave_en = $urandom_range(99) < a.interleave_pct;
-      s_mgr_cfg[r].timing.b_fill_hold = $urandom_range(99) < a.fill_hold_pct;
-      s_mgr_cfg[r].timing.r_fill_hold = $urandom_range(99) < a.fill_hold_pct;
+      s_mgr_cfg[r].w_before_aw_en = knob(99) < a.w_before_aw_pct;
+      m_sub_cfg[r].r_interleave_en = knob(99) < a.interleave_pct;
+      s_mgr_cfg[r].timing.b_fill_hold = knob(99) < a.fill_hold_pct;
+      s_mgr_cfg[r].timing.r_fill_hold = knob(99) < a.fill_hold_pct;
       if (s_mgr_cfg[r].timing.b_fill_hold) s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT;
       if (s_mgr_cfg[r].timing.r_fill_hold) s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT;
     end
-    l3_cfg.resp_fork = $urandom_range(99) < q.resp_fork_pct;
-    remote_lat_max = $urandom_range(q.lat_hi, q.lat_lo);
+    l3_cfg.resp_fork = knob(99) < q.resp_fork_pct;
+    remote_lat_max = knob(q.lat_hi, q.lat_lo);
     l3_cfg.pol.wdata_first_pct = q.wdata_first_pct;
-    if ($urandom_range(99) < q.wresp_batch_pct) begin
-      l3_cfg.pol.wresp_batch = $urandom_range(48, 16);
-      l3_cfg.pol.wresp_batch_wait = $urandom_range(400, 100);
+    if (knob(99) < q.wresp_batch_pct) begin
+      l3_cfg.pol.wresp_batch = knob(48, 16);
+      l3_cfg.pol.wresp_batch_wait = knob(400, 100);
     end
     fdi_knobs();
+    // Software restarts the link this many cycles after a link-down, drawn
+    // per run so a DUT that asks anything of the link meanwhile is caught at
+    // many delays; +ucie_sw_restart_delay=N (or +sw_restart_delay=N) fixes it.
+    lsm_cfg.sw_restart_delay = knob(1500, 50);
   endfunction
 
   // The Adapter's pl_trdy policy and stand-alone stalls (UCIe r3.0 §10.3.2), per
@@ -540,13 +557,13 @@ class aou_t1_env_cfg extends uvm_object;
   function void fdi_knobs();
     aou_t1_fdi_wts_t f = prof.fdi;
     ucie_fdi_trdy_e pol = f.trdy_ideal ? UCIE_TRDY_ALWAYS : UCIE_TRDY_HOLES;
-    bit            stalls = $urandom_range(99) < f.stall_pct;
-    int unsigned   pct = $urandom_range(5, 1);
-    int unsigned   mid = $urandom_range(90);
-    bit            free = 1'($urandom_range(1));
-    int unsigned   hmin = $urandom_range(1);
-    if ($urandom_range(99) < f.trdy_odd_pct)
-      pol = ($urandom_range(1) == 0) ? UCIE_TRDY_RANDOM : UCIE_TRDY_BURSTY;
+    bit            stalls = knob(99) < f.stall_pct;
+    int unsigned   pct = knob(5, 1);
+    int unsigned   mid = knob(90);
+    bit            free = 1'(knob(1));
+    int unsigned   hmin = knob(1);
+    if (knob(99) < f.trdy_odd_pct)
+      pol = (knob(1) == 0) ? UCIE_TRDY_RANDOM : UCIE_TRDY_BURSTY;
     l1_cancel_pct = f.cancel_pct;
     l1_bubble_pct = f.bubble_pct;
     l1_gap_pct = f.gap_pct;
