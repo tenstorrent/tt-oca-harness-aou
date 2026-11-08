@@ -56,7 +56,10 @@ make lint                                    # check-config, Verible and Verilat
 `g1b`, `t1_api`, `fdi`, `datapath`, `features`, `stress`, `link`, `errors`,
 `err_int`, `lifecycle`, `matrix`, `perf`, `assertions`, and `functional`,
 `all`); `--tb reg` selects the register bench and its testlist. `make help`
-lists every make target and variable.
+lists every make target and variable. GitHub CI (`.github/workflows/uvm-smoke.yml`) runs
+the `ci` group on Verilator at seed 1 (`--reseed 1`) on three builds, `1x512-sp64`,
+`4xmix4211-sp128` and `2x512-tp32_64`, plus the `registers` group on the first; the
+group's comment in `testlists/all.toml` says how it was chosen.
 
 ### Run everything
 
