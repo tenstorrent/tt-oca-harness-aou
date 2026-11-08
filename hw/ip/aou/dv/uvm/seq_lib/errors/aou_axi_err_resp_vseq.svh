@@ -316,7 +316,9 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       for (int unsigned i = 0; i < 3; i++) fifo_take(rp);
     end
     // B and R errors close together (behind a flood of read data, if asked).
+    // Each pair is taken whole, so the FIFO is empty before the next one.
     for (int unsigned d = 0; d < n_pairs; d++) begin
+      aou_axi_txn pt[$];
       if (flood != 0) begin
         aou_txn_list_seq fl = aou_txn_list_seq::type_id::create("flood");
         for (int unsigned i = 0; i < flood; i++)
@@ -330,18 +332,55 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       fork
         begin
           wait_cycles(pair_gap);
-          for (int unsigned w = 0; w < pair_writes; w++)
-            run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h200 + 10'(d) + 10'(w) * 10'h10, b + 64'h80));
+          for (int unsigned w = 0; w < pair_writes; w++) begin
+            aou_axi_txn t = err(rp, AOU_AXI_WR, 10'h200 + 10'(d) + 10'(w) * 10'h10, b + 64'h80);
+            pt.push_back(t);
+            run_one(1'b1, rp, t);
+          end
         end
         begin
+          aou_axi_txn t = err(rp, AOU_AXI_RD, 10'h280 + 10'(d), b + 64'h180);
+          pt.push_back(t);
           wait_cycles(d);
-          run_one(1'b1, rp, err(rp, AOU_AXI_RD, 10'h280 + 10'(d), b + 64'h180));
+          run_one(1'b1, rp, t);
         end
       join
       wait fork;  // the flood, before the debug reads queue behind its data
-      fifo_takes(rp, pair_writes + 1);
+      fifo_takes(rp, pair_entries(rp, pt));
     end
   endtask
+
+  // Debug-FIFO entries a B/R pair pushed, from its responses. A failing
+  // write pushes one B entry per M-port burst the splitter cut it into:
+  // ceil(n / (MAX_AWBURSTLEN + 1)) for a write of n beats at the RP's width
+  // (remote/RP beats per remote beat when the remote die is wider, one per
+  // remote beat when it is narrower), with the RP's split limit as programmed
+  // (drawn or pinned; register mirror). The aggregator, which a modifiable
+  // err_cache makes eligible, promotes each of those bursts on its own and
+  // never merges separate writes (MAS 3.8.2), so it changes no count. A
+  // failing read pushes one entry per failing beat as the splitter sees it:
+  // remote/RP beats per remote beat when the remote die is wider, otherwise
+  // one per remote beat (the aggregator re-expands a merged beat into the
+  // narrow beats it was built from first). At most the FIFO's depth, since
+  // later pushes were dropped.
+  function int unsigned pair_entries(int unsigned rp, aou_axi_txn pt[$]);
+    int unsigned rb = cfg.remote_bytes_of(rp);
+    int unsigned k = (rb > cfg.rp_bytes[rp]) ? rb / cfg.rp_bytes[rp] : 1;
+    int unsigned per = int'(rpf("axi_split_tr", rp, "max_awburstlen").get_mirrored_value()) + 1;
+    int unsigned n = 0;
+    foreach (pt[i]) begin
+      if (pt[i].dir == AOU_AXI_WR) begin
+        if (pt[i].bresp != AOU_AXI_OKAY) n += (pt[i].beats() * k + per - 1) / per;
+      end else begin
+        if (pt[i].rresp.size() != pt[i].beats())
+          `uvm_fatal(get_type_name(), $sformatf(
+              "RP%0d: pair read 0x%0h has %0d responses for %0d beats",
+              rp, pt[i].id, pt[i].rresp.size(), pt[i].beats()))
+        foreach (pt[i].rresp[j]) if (pt[i].rresp[j] != AOU_AXI_OKAY) n += k;
+      end
+    end
+    return (n < env.dbg_chk.depth) ? n : env.dbg_chk.depth;
+  endfunction
 
   // n takes in a row; with take_pair up to take_group at a time.
   task fifo_takes(int unsigned rp, int unsigned n);
