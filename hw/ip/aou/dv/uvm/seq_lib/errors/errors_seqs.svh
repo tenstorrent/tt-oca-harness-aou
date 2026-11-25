@@ -4,6 +4,7 @@
 // Error-injection tests (stream G): sequences, included by aou_seq_lib_pkg.
 `include "errors/aou_invalid_actmsg_vseq.svh"
 `include "errors/aou_linkreset_timeout_vseq.svh"
+`include "errors/aou_msgcredit_shared_grant_vseq.svh"
 `include "errors/aou_rx_msg_error_vseq.svh"
 `include "errors/aou_txn_list_seq.svh"
 `include "errors/aou_err_base_vseq.svh"

@@ -140,6 +140,24 @@ tags = ["errors"]
 run_modes = ["errors"]
 args = ["+mask=1"]
 
+# The remote die's initial CrdtGrant in its ActivateAck's flit ends the DUT's
+# MsgCredit wait (time-out at its minimum); act_share_pct-0 is the control with
+# the grant one flit later.
+[[tests]]
+name = "aou_msgcredit_shared_grant_test"
+module = { uvm = "aou_msgcredit_shared_grant_test" }
+seed = 1
+tags = ["errors"]
+run_modes = ["errors"]
+
+[[tests]]
+name = "aou_msgcredit_shared_grant_test.act_share_pct-0"
+module = { uvm = "aou_msgcredit_shared_grant_test" }
+seed = 1
+tags = ["errors"]
+run_modes = ["errors"]
+args = ["+act_share_pct=0"]
+
 [[tests]]
 name = "aou_rx_msg_error_test"
 module = { uvm = "aou_rx_msg_error_test" }
@@ -169,7 +187,7 @@ run_modes = ["errors"]
 
 [[groups]]
 name = "errors"
-expected_count = 17
+expected_count = 19
 tests = [
   "aou_invalid_actmsg_test.state-all.op-all",
   "aou_invalid_actmsg_test.state-enabled",
@@ -185,6 +203,8 @@ tests = [
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
   "aou_linkreset_timeout_test.mask-1",
+  "aou_msgcredit_shared_grant_test",
+  "aou_msgcredit_shared_grant_test.act_share_pct-0",
   "aou_rx_msg_error_test",
   "aou_slv_id_mismatch_test.4x512-sp64",
   "aou_slv_id_mismatch_test.1x512-sp64",

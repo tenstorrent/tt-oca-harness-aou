@@ -133,7 +133,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 264
+expected_count = 266
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -313,6 +313,8 @@ tests = [
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
   "aou_linkreset_timeout_test.mask-1",
+  "aou_msgcredit_shared_grant_test",
+  "aou_msgcredit_shared_grant_test.act_share_pct-0",
   "aou_rx_msg_error_test",
   "aou_slv_id_mismatch_test.4x512-sp64",
   "aou_slv_id_mismatch_test.1x512-sp64",
@@ -404,7 +406,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 540
+expected_count = 542
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -669,6 +671,8 @@ tests = [
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
   "aou_linkreset_timeout_test.mask-1",
+  "aou_msgcredit_shared_grant_test",
+  "aou_msgcredit_shared_grant_test.act_share_pct-0",
   "aou_rx_msg_error_test",
   "aou_slv_id_mismatch_test.4x512-sp64",
   "aou_slv_id_mismatch_test.1x512-sp64",

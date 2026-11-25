@@ -48,6 +48,12 @@ class aou_l3_model extends uvm_object;
   int unsigned    rx_flits;
   int unsigned    rx_msgs;
   int unsigned    tx_msgs;
+  // What our flits carried, kept whether or not coverage is on, for tests
+  // whose intent depends on it: flits that start an Activation message, by
+  // layout (aou_l3_cov::act_layout(): alone, or shared with a CrdtGrant or
+  // responses), and CrdtGrant messages sent. Never reset.
+  int unsigned    tx_act_layout[8];
+  int unsigned    tx_grants;
   int             grant_epoch = -1;  // lnk.epoch of the DUT's last CrdtGrant
   // The flit being received carries the DUT's DeactivateAck (peer_adv_ok) or
   // its DeactivateReq (T1-C45).
@@ -201,11 +207,15 @@ class aou_l3_model extends uvm_object;
   endtask
 
   function void post_tx(aou_flit f);
+    int layout = aou_l3_cov::act_layout(f);
     tx_flits++;
+    if (layout >= 0) tx_act_layout[layout]++;
     tx_unp.unpack(f);
     foreach (f.msgs[i]) begin
       aou_msg m = f.msgs[i];
       aou_msg_act a;
+      aou_msg_crdtgrant g;
+      if ($cast(g, m)) tx_grants++;
       // Each Req we send is a request the DUT must answer (checked at the end).
       if ($cast(a, m) && a.op == AOU_ACT_REQ) ledger_chk("AOU-R28");
       if ($cast(a, m) && a.op == AOU_DEACT_REQ) ledger_chk("AOU-R36");
