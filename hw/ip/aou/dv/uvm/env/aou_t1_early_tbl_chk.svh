@@ -18,7 +18,23 @@
 //             waits at the limit, for the report.
 // Whether a run filled the table and saw a stall end is coverage
 // (env.cg_early_tbl), not a check.
-class aou_t1_early_tbl_chk extends uvm_component;
+//
+// It is also the scoreboard's read filter (aou_sb_rd_filter). The DUT answers a
+// write early, before it reaches the remote die, and has nothing that holds a
+// later read of the same bytes behind it (MAS 3.7, Write Early Response
+// Controller), while AXI4 A6.5 lets a manager count on a read issued after a
+// write's response seeing that write. Integrators who enable early response
+// guarantee that no read overlaps such a write, so the bench does not check the
+// data of a local read on an RP whose EARLY_BRESP_EN was set at any time from
+// the read's AR to its last R beat. Taking the whole span, not only the AR
+// cycle, keeps the rule right across a change of the enable in mid-read
+// (software changes it only while WRITE_RESP_DONE reads 1, MAS 3.7.8): a read
+// that saw early writes before EARLY_BRESP_EN was cleared stays unchecked, and
+// one in flight while it was set is skipped too, which costs a few reads at the
+// switch. The rest of the read, the remote die's reads and every other RP's
+// reads are checked as usual; each read let through counts as cp_ev
+// rd_data_unchecked.
+class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   `uvm_component_utils(aou_t1_early_tbl_chk)
 
   uvm_analysis_imp #(aou_msg, aou_t1_early_tbl_chk) rem_msg_imp;   // L3 ap_tx_msg
@@ -47,6 +63,10 @@ class aou_t1_early_tbl_chk extends uvm_component;
   protected virtual aou_irq_if irq_vif;
   protected int unsigned n_wdt[AOU_RP_MAX];       // INT_EARLY_WDT_ERR cycles, AW at the limit
   protected int unsigned n_attempt[AOU_RP_MAX];   // cycles an AW waited at the limit
+  // Last S-port clock at which RP r's EARLY_BRESP_EN was set, if ever (watch()).
+  protected time         t_en[AOU_RP_MAX];
+  protected bit          en_seen[AOU_RP_MAX];
+  protected int unsigned n_rd_nodata[AOU_RP_MAX];
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -90,6 +110,16 @@ class aou_t1_early_tbl_chk extends uvm_component;
   function int unsigned held(int unsigned r);
     if (r >= AOU_RP_MAX || !early_en(r)) return 0;
     return (wlast[r] > freed[r]) ? wlast[r] - freed[r] : 0;
+  endfunction
+
+  // aou_sb_rd_filter: local read t is on an RP whose EARLY_BRESP_EN was set at
+  // some time from its AR on (header), so its data is not compared.
+  virtual function bit rd_data_unchecked(aou_axi_txn t);
+    if (t.dir != AOU_AXI_RD || !t.local_side || t.rp >= AOU_RP_MAX) return 1'b0;
+    if (!early_en(t.rp) && !(en_seen[t.rp] && t_en[t.rp] >= t.t_addr)) return 1'b0;
+    n_rd_nodata[t.rp]++;
+    sample(2);
+    return 1'b1;
   endfunction
 
   // Both counts are indexed by the DUT's own RP. WLAST is counted at that RP's
@@ -138,8 +168,14 @@ class aou_t1_early_tbl_chk extends uvm_component;
     int unsigned last_freed = 0;
     forever begin
       int unsigned occ;
+      bit en;
       @(vif[r].mon_cb);
-      if (vif[r].mon_cb.resetn !== 1'b1 || !early_en(r)) begin
+      en = early_en(r);
+      if (en) begin
+        t_en[r] = $time;
+        en_seen[r] = 1'b1;
+      end
+      if (vif[r].mon_cb.resetn !== 1'b1 || !en) begin
         stalled = 1'b0;
         continue;
       end
@@ -194,10 +230,11 @@ class aou_t1_early_tbl_chk extends uvm_component;
 
   function void report_phase(uvm_phase phase);
     foreach (vif[r])
-      if (n_full[r] != 0 || occ_max[r] != 0)
+      if (n_full[r] != 0 || occ_max[r] != 0 || n_rd_nodata[r] != 0)
         `uvm_info(get_type_name(), $sformatf(
             {"RP%0d early table: %0d writes, at most %0d held, %0d full stalls, %0d resumed, ",
-             "%0d AW cycles waited at the limit (INT_EARLY_WDT_ERR high for %0d of them)"}, r,
-            wlast[r], occ_max[r], n_full[r], n_resumed[r], n_attempt[r], n_wdt[r]), UVM_LOW)
+             "%0d AW cycles waited at the limit (INT_EARLY_WDT_ERR high for %0d of them); ",
+             "%0d reads' data not compared"}, r, wlast[r], occ_max[r], n_full[r], n_resumed[r],
+            n_attempt[r], n_wdt[r], n_rd_nodata[r]), UVM_LOW)
   endfunction
 endclass

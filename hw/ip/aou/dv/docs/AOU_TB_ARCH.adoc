@@ -265,7 +265,9 @@ managers whose RP splits below 16 beats. The feature checkers are built by the e
 and read the register mirror: `aou_t1_mshape_chk` (splitter and aggregator shapes,
 per burst), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
 `aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
-when early response is on or set by the test, `aou_early_bresp_chk`.
+when early response is on or set by the test, `aou_early_bresp_chk`. On an RP
+where the draw (or the test) sets early response, the scoreboard does not compare
+local read data (scoreboard rule, "Early response").
 `env.cg_feat` covers the features in effect at each activation and deactivation.
 
 With phases on (`stress`, or `+phases=1`) `aou_t1_stim_ctl` alternates phases of
@@ -721,6 +723,12 @@ OKAY, those bytes must match golden. Read data returned at the S port must equal
 golden remote memory, beat by beat and lane by lane.
 * *Remote to local.* The same, for traffic L4a originates through L3 towards
 the DUT's M port and local memory.
+* *Early response.* While an RP's `EARLY_BRESP_EN` is set, the data of local reads
+on that RP is not compared with golden: the DUT answers a write before it reaches
+the remote die and does not hold a later overlapping read behind it (MAS 3.7), so
+the read may return the bytes from before the write. Read responses, the beat
+count and the end-of-test memory comparison are still checked, and the remote
+die's reads keep their data check; `env.cg_early_tbl` counts the reads let through.
 * *Responses and order.* Every request gets exactly one response with its own ID,
 in order within an ID. Error responses injected by a memory propagate unchanged.
 The one exception is the reset rule in the reset contract above.

@@ -35,6 +35,20 @@
 // and defines no response; the SLVERR is taken from the RTL); its
 // OKAY beats, every other response and every later transaction are checked as
 // above.
+//
+// Early response rule. With early response on (MAS 3.7, Write Early Response
+// Controller) the DUT answers a write's B before the write reaches the remote
+// die, and it has no hardware that holds back a later read of the same bytes
+// until that write has landed; the feature is for integrators who guarantee
+// that no read overlaps such a write. AXI4 A6.5 lets a manager rely on a read
+// issued after a write's response observing that write, so a read may return
+// the bytes from before a write that was answered early, and the bench does
+// not check what it returns. The env's rd_filter names those reads (on the T1
+// bench: local reads on an RP with EARLY_BRESP_EN set at any time from the
+// read's AR on). For them the scoreboard checks everything but the data: the
+// beat count, each beat's response, and, at the end, that every write reached
+// the remote memory. The remote die's reads of the local memory and reads on
+// other RPs keep their data check.
 class aou_scoreboard extends uvm_scoreboard;
   `uvm_component_utils(aou_scoreboard)
 
@@ -56,10 +70,15 @@ class aou_scoreboard extends uvm_scoreboard;
   int unsigned n_reset_err;   // reset_outstanding: writes (lost or landed), reads with SLVERR
   int unsigned n_unchecked;   // in an add_unchecked() window
   int unsigned n_unlanded;    // answered but not landed at a core reset (reset_flush())
+  int unsigned n_rd_nodata;   // local reads whose data rd_filter excluded (early response)
 
   // Set by the env when a checker reports remote completions through landed()
   // (the early response checker; only built when early response may be on).
   bit track_landing = 1'b0;
+
+  // Local reads whose data is not compared with golden (early response rule,
+  // header); null: every read's data is compared.
+  aou_sb_rd_filter rd_filter;
 
   // Windows that are not memory (the DUT's error-information debug address):
   // a transaction starting in one is counted only, never compared or applied.
@@ -231,8 +250,16 @@ class aou_scoreboard extends uvm_scoreboard;
   endfunction
 
   protected function void check_txn(aou_axi_txn t, aou_mem gold, aou_mem actual, string path);
-    if (t.dir == AOU_AXI_WR) check_write(t, gold, actual, path);
-    else check_read(t, gold, path);
+    bit data_chk = 1'b1;
+    if (t.dir == AOU_AXI_WR) begin
+      check_write(t, gold, actual, path);
+      return;
+    end
+    if (gold == golden_remote && rd_filter != null && rd_filter.rd_data_unchecked(t)) begin
+      data_chk = 1'b0;
+      n_rd_nodata++;
+    end
+    check_read(t, gold, path, data_chk);
   endfunction
 
   protected function void check_write(aou_axi_txn t, aou_mem gold, aou_mem actual, string path);
@@ -288,7 +315,8 @@ class aou_scoreboard extends uvm_scoreboard;
                                 gold.read_byte(first_bad)), t, path);
   endfunction
 
-  protected function void check_read(aou_axi_txn t, aou_mem gold, string path);
+  // data_chk 0: every check but the comparison of the data with golden.
+  protected function void check_read(aou_axi_txn t, aou_mem gold, string path, bit data_chk);
     bit [1:0] exp;
     bit [63:0] base;
     bit [7:0] got;
@@ -317,6 +345,7 @@ class aou_scoreboard extends uvm_scoreboard;
         fail("AXI-S03", $sformatf("beat %0d RRESP %0d, expected OKAY", i, t.rresp[i]), t, path);
         continue;
       end
+      if (!data_chk) continue;
       base = t.beat_base(i);
       for (int unsigned l = t.lane_lo(i); l <= t.lane_hi(i); l++) begin
         got = t.data[i][8*l +: 8];
@@ -371,8 +400,8 @@ class aou_scoreboard extends uvm_scoreboard;
     `uvm_info(get_type_name(), $sformatf({"local->remote %0d writes %0d reads; remote->local %0d ",
         "writes %0d reads; %0d at M ports; %0d error responses; %0d mismatches; ",
         "%0d aborted by reset; %0d on the bus at AOU_SW_RESET; %0d answered but not landed ",
-        "at a reset; %0d unchecked"},
+        "at a reset; %0d unchecked; %0d reads' data not compared (early response)"},
         n_l2r_wr, n_l2r_rd, n_r2l_wr, n_r2l_rd, n_local_sub, n_err_resp, n_mismatch,
-        n_aborted, n_reset_err, n_unlanded, n_unchecked), UVM_LOW)
+        n_aborted, n_reset_err, n_unlanded, n_unchecked, n_rd_nodata), UVM_LOW)
   endfunction
 endclass

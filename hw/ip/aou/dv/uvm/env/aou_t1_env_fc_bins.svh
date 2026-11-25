@@ -8,8 +8,11 @@
 `define AOU_T1_CRD_FC_CLS(B) `B``_VALS(c, 0, 4)
 `define AOU_T1_CRD_FC_EV(B) `B``_BIN(starved, 0, 0) `B``_BIN(eligible_beside_starved, 1, 1)
 // aou_t1_early_tbl_chk: the early table filled (an AW held), and a held AW
-// was accepted once an entry was freed.
-`define AOU_T1_EARLY_FC_EV(B) `B``_BIN(full_stall, 0, 0) `B``_BIN(stall_resumed, 1, 1)
+// was accepted once an entry was freed; and a local read on an RP with early
+// response on, whose data the scoreboard did not compare (the DUT does not
+// order a read behind an earlier write it answered early).
+`define AOU_T1_EARLY_FC_EV(B) \
+  `B``_BIN(full_stall, 0, 0) `B``_BIN(stall_resumed, 1, 1) `B``_BIN(rd_data_unchecked, 2, 2)
 // aou_t1_crd_rr_chk: RPs owed credit when a test opened a round-robin window.
 // With fewer than two there is nothing to order, so that is no target.
 `define AOU_T1_RR_FC_OWED(B) `B``_IGN(under_two, 0, 1) `B``_VALS(rps, 2, 4)

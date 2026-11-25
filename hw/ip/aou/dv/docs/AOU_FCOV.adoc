@@ -261,7 +261,7 @@ Code: `uvm/env/aou_t1_mo_chk.svh`, `uvm/env/aou_t1_early_tbl_chk.svh`,
 |===
 | Group | What it shows | Bins | Report name
 | `cg_mo` | M-port pending-request table occupancy (requests in service, not bursts) | write/read × {1, below half, half or more, full} | `env.cg_mo`
-| `cg_early_tbl` | Early-response table back-pressure | table full with an AW held; the held AW accepted once an entry frees | `env.cg_early_tbl`
+| `cg_early_tbl` | Early-response table back-pressure | table full with an AW held; the held AW accepted once an entry frees; a local read on an RP with early response on, whose data the scoreboard does not compare | `env.cg_early_tbl`
 | `cg_wdt` | Write-watchdog expiry and software handling | expiry with early response off and on; at threshold zero, small, large; while masked; on each RP; an AW restarting the count near and exactly at the threshold; W1C while the RP is still hung; unmask with status set; two or more RPs set; expiry again after a software and after a hard reset | `env.cg_wdt`
 |===
 

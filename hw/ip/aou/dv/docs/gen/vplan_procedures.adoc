@@ -3663,6 +3663,9 @@ value or the write's, until a checked write; a reset_outstanding read may
 end with SLVERR beats (MAS 7.3.6 defines no response for it); anything else is still an error.
 A write answered early (MAS 3.7.1) that had not landed at the remote die when
 the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
+The read filter (early response, MAS 3.7): a local read it names is checked
+for everything but its data; the remote die's reads and the local reads it
+does not name keep their data check.
 Each step expects an exact set of errors.
 
 *Procedure.* The class's own `run_phase` (see the file).

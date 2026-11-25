@@ -448,7 +448,10 @@ include::gen/vplan_matrix.adoc[tag=width]
 MAS 3.7.5: early B responses, the early-response table and its back-pressure,
 errors after an early response, and the per-RP write watchdog with its
 interrupt and software handling. The early-table and watchdog checkers model
-both from what they observe. Evidence for the shapes: `cg_early_tbl`,
+both from what they observe. The DUT does not order a read behind a write it
+answered early, so on an RP with early response on the scoreboard does not
+compare local read data; responses and the end-of-test memory comparison are
+still checked. Evidence for the shapes: `cg_early_tbl`,
 `cg_wdt`. Lists: `features`, `err_int`.
 
 include::gen/vplan_matrix.adoc[tag=early]

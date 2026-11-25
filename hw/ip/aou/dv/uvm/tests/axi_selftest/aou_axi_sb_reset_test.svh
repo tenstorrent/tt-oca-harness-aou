@@ -8,8 +8,11 @@
 // end with SLVERR beats (MAS 7.3.6 defines no response for it); anything else is still an error.
 // A write answered early (MAS 3.7.1) that had not landed at the remote die when
 // the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
+// The read filter (early response, MAS 3.7): a local read it names is checked
+// for everything but its data; the remote die's reads and the local reads it
+// does not name keep their data check.
 // Each step expects an exact set of errors.
-class aou_axi_sb_reset_test extends uvm_test;
+class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
   `uvm_component_utils(aou_axi_sb_reset_test)
 
   localparam bit [63:0] BASE = 64'h0000_0002_0000_0000;
@@ -32,6 +35,12 @@ class aou_axi_sb_reset_test extends uvm_test;
     sb.local_mem = lmem;
     catcher = aou_axi_selftest_catcher::type_id::create("catcher");
     uvm_report_cb::add(null, catcher);
+  endfunction
+
+  // The read filter: every read on RP 1, local or not (the scoreboard asks only
+  // for local reads).
+  virtual function bit rd_data_unchecked(aou_axi_txn t);
+    return t.rp == 1;
   endfunction
 
   // One 64-byte beat per line, full strobes for writes.
@@ -191,6 +200,31 @@ class aou_axi_sb_reset_test extends uvm_test;
     rmem.write_byte(BASE + 64'h640, l.data[0][7:0]);
     expect_rules("third value, and a landed write after the reset", 1, 2, 2, 5, 0);
 
+    // Read filter: wrong data on a named local read is not an error, a wrong
+    // response still is; wrong data on another RP or from the remote die is.
+    sb.rd_filter = this;
+    r = mk(AOU_AXI_RD, BASE + 64'h700);
+    r.rp = 1;
+    r.data[0][7:0] = r.data[0][7:0] + 8'd1;
+    sb.write_local_mgr(r);
+    r = mk(AOU_AXI_RD, BASE + 64'h700);
+    r.rp = 1;
+    r.data[0][7:0] = r.data[0][7:0] + 8'd1;
+    r.rresp[0] = AOU_AXI_DECERR;
+    sb.write_local_mgr(r);
+    r = mk(AOU_AXI_RD, BASE + 64'h700);
+    r.data[0][7:0] = r.data[0][7:0] + 8'd1;
+    sb.write_local_mgr(r);
+    r = mk(AOU_AXI_RD, BASE + 64'h700);
+    r.rp = 1;
+    r.local_side = 1'b0;
+    for (int unsigned b = 0; b < 64; b++)
+      r.data[0][8*b +: 8] = lmem.read_byte(BASE + 64'h700 + 64'(b));
+    r.data[0][7:0] = r.data[0][7:0] + 8'd1;
+    sb.write_remote(r);
+    sb.rd_filter = null;
+    expect_rules("read filter", 1, 2, 3, 7, 0);
+
     // End of test: one unknown byte holds a third value (AXI-S05 per byte and
     // a summary); its neighbour holds the new value.
     w = mk(AOU_AXI_WR, BASE + 64'h400);
@@ -212,10 +246,10 @@ class aou_axi_sb_reset_test extends uvm_test;
   endtask
 
   function void report_phase(uvm_phase phase);
-    expect_rules("end of test", 1, 2, 2, 5, 2);
-    if (sb.n_reset_err != 6 || sb.n_aborted != 1 || sb.n_unlanded != 2)
-      `uvm_error(get_type_name(), $sformatf(
-          "%0d on the bus at AOU_SW_RESET, %0d aborted, %0d not landed; expected 6, 1, 2",
-          sb.n_reset_err, sb.n_aborted, sb.n_unlanded))
+    expect_rules("end of test", 1, 2, 3, 7, 2);
+    if (sb.n_reset_err != 6 || sb.n_aborted != 1 || sb.n_unlanded != 2 || sb.n_rd_nodata != 2)
+      `uvm_error(get_type_name(), $sformatf({"%0d on the bus at AOU_SW_RESET, %0d aborted, ",
+          "%0d not landed, %0d reads' data not compared; expected 6, 1, 2, 2"},
+          sb.n_reset_err, sb.n_aborted, sb.n_unlanded, sb.n_rd_nodata))
   endfunction
 endclass

@@ -264,6 +264,9 @@ class aou_t1_env extends uvm_env;
     rx_align.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
     l3.ap_tx_msg.connect(early_tbl.rem_msg_imp);
     early_tbl.rm = regs.model;
+    // Reads on an RP with early response on are not data-checked (the
+    // scoreboard's early response rule).
+    sb.rd_filter = early_tbl;
     if (attr_chk != null) attr_chk.early = early_tbl;
     wdt_chk.rm = regs.model;
     irq_chk.rm = regs.model;
