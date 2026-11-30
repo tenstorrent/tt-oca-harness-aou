@@ -58,6 +58,7 @@ module AOU_ACTIVATION_CTRL
     input           I_TX_AXI_TR_PENDING             ,
 
     input           I_SLV_BUS_CLEANY_COMPLETE       ,//from bus cleany
+    input           I_SLV_REQ_ACCEPT                ,//AW or AR accepted on an S port this cycle
     input           I_AOU_RX_FIFO_PENDING           ,        
     
     input           I_CRDTGRANT_VALID               ,
@@ -108,6 +109,7 @@ logic       r_activate_start_1d;
 logic       w_activate_start_rising_edge_detect;
 
 logic       r_deactivate_start_1d;
+logic       w_deactivate_start_cond;
 logic       w_deactivate_start_rising_edge_detect;
 
 logic       r_deactivate_force_1d;
@@ -209,17 +211,23 @@ end
 
 assign  w_activate_start_rising_edge_detect  =   ~r_activate_start_1d & (I_ACTIVATE_START & I_UCIE_INIT_DONE & w_activate_en & (~I_AOU_RX_FIFO_PENDING));
 
+// AoU v0.8 8.4: DeactivateReq only once this die's own requests have completed.
+// Responses this die still owes may follow it, so they do not hold it back.
+// SLV_BUS_CLEANY_COMPLETE and the idle window only see a request from the cycle
+// after it is accepted, so a request accepted in this cycle holds back the
+// DeactivateReq itself (MAS 7.3.3).
+assign  w_deactivate_start_cond = I_DEACTIVATE_START & w_time_out_done & w_deactivate_en
+                                & I_SLV_BUS_CLEANY_COMPLETE & ~I_SLV_REQ_ACCEPT;
+
 always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if(~I_RESETN)begin
         r_deactivate_start_1d <= 1'b0;
     end else begin
-        r_deactivate_start_1d <= I_DEACTIVATE_START & w_time_out_done & w_deactivate_en & I_SLV_BUS_CLEANY_COMPLETE;        
+        r_deactivate_start_1d <= w_deactivate_start_cond;
     end
 end
 
-// AoU v0.8 8.4: DeactivateReq only once this die's own requests have completed.
-// Responses this die still owes may follow it, so they do not hold it back.
-assign  w_deactivate_start_rising_edge_detect   = ~r_deactivate_start_1d & (I_DEACTIVATE_START & w_time_out_done & w_deactivate_en & I_SLV_BUS_CLEANY_COMPLETE);
+assign  w_deactivate_start_rising_edge_detect   = ~r_deactivate_start_1d & w_deactivate_start_cond;
 
 always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if(~I_RESETN) begin
