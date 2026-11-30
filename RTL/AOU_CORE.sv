@@ -1344,6 +1344,11 @@ import packet_def_pkg::*;
 
     assign w_aou_rx_fifo_pending = (|I_AOU_RX_WLAST_GEN_AWVALID) | (|I_AOU_RX_AXI_MM_ARVALID) | (|I_AOU_RX_WLAST_GEN_WVALID) | (|I_EARLY_BRESP_CTRL_BVALID) | (|I_AOU_RX_AXI_S_RVALID);
 
+    logic   w_slv_req_accept;
+
+    assign w_slv_req_accept = (|(I_AOU_TX_AXI_S_AWVALID & O_AOU_TX_AXI_S_AWREADY))
+                            | (|(I_AOU_TX_AXI_S_ARVALID & O_AOU_TX_AXI_S_ARREADY));
+
     AOU_ACTIVATION_CTRL u_aou_activation_ctrl
     (
         .I_CLK                             ( I_CLK                          ),
@@ -1370,6 +1375,7 @@ import packet_def_pkg::*;
         .I_TX_PENDING                      ( w_tx_pending                   ),
         .I_TX_AXI_TR_PENDING               ( w_tx_axi_tr_pending            ),
         .I_SLV_BUS_CLEANY_COMPLETE         ( O_SLV_TR_COMPLETE              ),
+        .I_SLV_REQ_ACCEPT                  ( w_slv_req_accept               ),
         .I_AOU_RX_FIFO_PENDING             ( w_aou_rx_fifo_pending          ),
 
         .I_CRDTGRANT_VALID                 ( |w_rxcore_crdtgrant_valid      ),
