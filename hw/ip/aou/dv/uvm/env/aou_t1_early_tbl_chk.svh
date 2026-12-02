@@ -4,13 +4,20 @@
 // Early-response table backpressure (MAS 3.7.5/3.7.6, plan 16.11/16.12), on
 // every RP whose EARLY_BRESP_EN is set (register mirror), in every test. Every
 // write, bufferable or not, holds a table entry from its WLAST until the
-// DUT has the remote die's actual B; with wr_mo_cnt entries held the DUT
-// accepts no AW. The checker counts an entry from the S-port WLAST handshake
+// DUT has received and consumed the remote die's actual B; with wr_mo_cnt
+// entries held the DUT accepts no AW. The DUT consumes that B only once any
+// early B it is offering on the S port has been taken, so an S-port manager
+// holding BREADY low keeps the entry held; where the asymmetric RP mapping
+// merges ports onto one lane, the remote B for one port also waits behind
+// another port's. The checker counts an entry from the S-port WLAST handshake
 // until the remote die sends the WriteResp, a lower bound of the occupancy
 // (the WriteResp is still on its way to the DUT).
 //   FEAT-R15: no S-port AW is accepted while wr_mo_cnt entries are held.
 //   FEAT-R16: an AW held while the table was full is accepted within
-//             free_bound cycles of the WriteResp that frees an entry.
+//             free_bound cycles of the WriteResp that frees an entry. Cycles
+//             in which the manager refuses a B (BVALID without BREADY) on the
+//             same port, or on a port the asymmetric RP mapping merges onto
+//             the same lane, are backpressure and are not counted.
 //   FEAT-R21 (plan 16.17) is not checked: PR #89 removed the
 //             O_PENDING_CNT_OVER it observed (MAS 3.7.5) for a write-transaction
 //             watchdog (INT_EARLY_WDT_ERR), which aou_t1_wdt_chk checks. With
@@ -161,6 +168,18 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     end
   endtask
 
+  // A manager holds a B back this cycle (BVALID, no BREADY) on port r, or on a
+  // port merged onto r's lane: merged ports share the lane's response path
+  // (MAS 3.10.4), so a B held for one of them also holds the others'. Ports on
+  // other lanes have their own path and must not delay r.
+  protected function bit b_refused(int unsigned r);
+    foreach (vif[p])
+      if (vif[p].mon_cb.bvalid === 1'b1 && vif[p].mon_cb.bready !== 1'b1 &&
+          (p == r || (rp_map != null && rp_map.enabled() && rp_map.lane(p) == rp_map.lane(r))))
+        return 1'b1;
+    return 1'b0;
+  endfunction
+
   protected task watch(int unsigned r);
     bit          stalled = 1'b0;
     bit          freed_since = 1'b0;
@@ -216,7 +235,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
         end
         stalled = 1'b1;
         freed_since = 1'b0;
-      end else if (stalled && freed_since) begin
+      end else if (stalled && freed_since && !b_refused(r)) begin
         since_free++;
         if (since_free == free_bound) begin
           aou_rule_log::fire("FEAT-R16", get_type_name());
