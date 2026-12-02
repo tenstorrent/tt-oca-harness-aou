@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
+// aou_t1_attr_chk: a requester transaction waiting for its far pieces, with
+// those taken so far.
+class aou_t1_attr_wait;
+  aou_axi_txn n;
+  aou_axi_txn got[$];
+  longint unsigned have;   // sum of the pieces' spans (non-INCR coverage)
+endclass
+
 // AXI request attributes and exclusive responses across the link, and FLEX,
 // in every T1 test (cfg.attr_chk_en). WriteReq and ReadReq carry AxLOCK,
 // AxCACHE, AxPROT and AxQOS (AoU 5.3; Basic Profile Table 31), responses carry
@@ -20,9 +28,14 @@
 // requests) maps back through the remote die's DEST_RP map
 // (l3_cfg.dest_rp, the inverse of the DUT's).
 // Whichever side completes first waits for the other: normally the far side,
-// but a write answered early completes at the S port first. A requester
-// transaction that never matches (reset, a response the DUT made up) or a far
-// request that never matches is only counted; other checkers own those.
+// but a write answered early completes at the S port first, possibly before
+// any or all of its far pieces (the remote die may split it). Such a write
+// waits with the pieces it has; each piece that arrives goes to the oldest
+// waiting same-ID write whose bytes hold its start, and the write is checked
+// once its pieces cover it. A later same-ID write never takes a piece an
+// older waiting one still holds the address of. A requester transaction that
+// never matches (reset, a response the DUT made up) or a far request that
+// never matches is only counted; other checkers own those.
 // DP-R05: the remote die decodes the AxLOCK/AxCACHE/AxPROT/AxQOS the S port got.
 // DP-R06: the M port presents the AxLOCK/AxCACHE/AxPROT/AxQOS the remote die sent.
 // DP-R07: an exclusive transaction's BRESP/RRESP at the requester is the far
@@ -75,7 +88,7 @@ class aou_t1_attr_chk extends uvm_component;
   aou_t1_rp_map_chk    rp_map;   // a DUT request's port and own ID; null: the RP and ID it carries
 
   protected aou_axi_txn far_q[2][string][$];    // [path 0 L2R, 1 R2L][rp/dir/id]
-  protected aou_axi_txn near_q[2][string][$];   // completed, nothing matched yet
+  protected aou_t1_attr_wait near_q[2][string][$];   // completed, not yet covered
   int unsigned n_match[2];
   int unsigned n_excl_cmp[2];
   int unsigned n_flex_chk;      // DP-R08: FLEX values of DUT messages
@@ -187,21 +200,40 @@ class aou_t1_attr_chk extends uvm_component;
     wreq_q[k].push_back(w);
   endfunction
 
+  // A far piece for a requester transaction that completed first: the oldest
+  // waiting one whose bytes hold the piece's start takes it (same-ID requests
+  // complete in order, so their pieces arrive in that order too), and is
+  // checked once its pieces cover it.
   function void take_far(int p, aou_axi_txn f);
     string k = key(f, p == 0, p == 0);
     if (f.aborted) return;
     if (near_q[p].exists(k)) begin
       foreach (near_q[p][k][i]) begin
-        if (inside_of(near_q[p][k][i], f.addr, p == 1)) begin
-          aou_axi_txn one[$] = '{f};
-          matched(p, near_q[p][k][i], f, 1'b1);
-          check_flex(p, near_q[p][k][i], one);
-          near_q[p][k].delete(i);
+        aou_t1_attr_wait w = near_q[p][k][i];
+        if (inside_of(w.n, f.addr, p == 1)) begin
+          w.got.push_back(f);
+          w.have += span(f);
+          if (is_covered(w)) begin
+            finish(p, w.n, w.got);
+            near_q[p][k].delete(i);
+          end
           return;
         end
       end
     end
     far_q[p][k].push_back(f);
+  endfunction
+
+  // Do w's pieces cover its request: every byte for INCR (covers()), else the
+  // span sum (see take_near).
+  static function bit is_covered(aou_t1_attr_wait w);
+    return (w.n.burst == AOU_AXI_INCR) ? covers(w.n, w.got) : (w.have >= span(w.n));
+  endfunction
+
+  // The checks on a requester transaction and its far pieces.
+  function void finish(int p, aou_axi_txn n, aou_axi_txn got[$]);
+    foreach (got[i]) matched(p, n, got[i], got.size() == 1);
+    check_flex(p, n, got);
   endfunction
 
   // Bytes from the start address to the end of the last beat; split or resized
@@ -246,6 +278,12 @@ class aou_t1_attr_chk extends uvm_component;
   // a further same-ID piece that starts inside the last taken piece's final
   // beat is still its continuation and is taken too. Other bursts go by the
   // span sum.
+  //
+  // A request with no piece yet waits for them. So does a local write not yet
+  // covered: the DUT may answer it early (RDL write_early_response_rpN), before
+  // the remote die has executed all its pieces, and the rest arrive through
+  // take_far. Any other request completes at the requester only after its far
+  // side, so it is checked against the pieces it has.
   function void take_near(int p, aou_axi_txn n);
     string k = key(n, p == 1);
     aou_axi_txn got[$];
@@ -270,12 +308,15 @@ class aou_t1_attr_chk extends uvm_component;
       end
       far_q[p][k] = rest;
     end
-    if (got.size() == 0) begin
-      near_q[p][k].push_back(n);
+    if (!covered && (got.size() == 0 || (p == 0 && n.dir == AOU_AXI_WR))) begin
+      aou_t1_attr_wait w = new();
+      w.n = n;
+      w.got = got;
+      w.have = have;
+      near_q[p][k].push_back(w);
       return;
     end
-    foreach (got[i]) matched(p, n, got[i], got.size() == 1);
-    check_flex(p, n, got);
+    finish(p, n, got);
   endfunction
 
   // Reports one DP-R08 mismatch.
@@ -597,18 +638,22 @@ class aou_t1_attr_chk extends uvm_component;
 
   function void report_phase(uvm_phase phase);
     int unsigned left[2][2];
+    int unsigned part[2];
     int unsigned w_left[2];
     foreach (far_q[p]) foreach (far_q[p][k]) left[p][0] += far_q[p][k].size();
-    foreach (near_q[p]) foreach (near_q[p][k]) left[p][1] += near_q[p][k].size();
+    foreach (near_q[p]) foreach (near_q[p][k]) begin
+      left[p][1] += near_q[p][k].size();
+      foreach (near_q[p][k][i]) if (near_q[p][k][i].got.size() > 0) part[p]++;
+    end
     foreach (wreq_q[k]) w_left[0] += wreq_q[k].size();
     foreach (aw_q[k]) w_left[1] += aw_q[k].size();
     `uvm_info(get_type_name(), $sformatf(
               {"matched L2R/R2L %0d/%0d, exclusive responses compared %0d/%0d, unmatched far ",
-               "%0d/%0d requester %0d/%0d; FLEX values checked: DUT messages %0d, USER the DUT ",
-               "presented %0d; WriteReq sizes checked %0d, unmatched WriteReq %0d ",
-               "S-port write %0d"},
+               "%0d/%0d requester %0d/%0d (partly covered %0d/%0d); FLEX values checked: DUT ",
+               "messages %0d, USER the DUT presented %0d; WriteReq sizes checked %0d, ",
+               "unmatched WriteReq %0d S-port write %0d"},
               n_match[0], n_match[1], n_excl_cmp[0], n_excl_cmp[1], left[0][0], left[1][0],
-              left[0][1], left[1][1], n_flex_chk, n_rx_flex_chk, n_wsize_chk, w_left[0],
-              w_left[1]), UVM_LOW)
+              left[0][1], left[1][1], part[0], part[1], n_flex_chk, n_rx_flex_chk, n_wsize_chk,
+              w_left[0], w_left[1]), UVM_LOW)
   endfunction
 endclass
