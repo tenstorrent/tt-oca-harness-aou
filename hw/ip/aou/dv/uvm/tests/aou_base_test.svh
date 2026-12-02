@@ -13,9 +13,14 @@
 // env handle. ocah_test's report_phase prints the UVM TEST PASSED/FAILED
 // banner from the global error counts.
 // Plusargs: +profile=perf|default|stress the stimulus profile every knob group
-// is drawn from (aou_t1_profile.svh; the test's profile otherwise), and
-// +phases=0|1 the stress phases off or on over the profile's choice
-// (aou_t1_stim_ctl); every other plusarg below still wins over the profile.
+// is drawn from (aou_t1_profile.svh; the test's profile otherwise);
+// +<group>_wts=perf|default|stress one knob group's weights from another
+// profile (groups fdi, axi, remote, resp, phase, feat;
+// aou_t1_env_cfg::set_group_wts()); +feat=<name>:on|off,... single DUT features
+// forced on or off in the draw (aou_t1_env_cfg::set_feat()); +phases=0|1 the
+// stress phases off or on over the profile's choice (aou_t1_stim_ctl). The
+// order of precedence: profile, group override, +feat, the test's own
+// settings, then every plusarg below.
 // +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
 // the PHY the remote die uses in two-PHY builds (default: random per seed);
@@ -27,9 +32,9 @@
 // +remote_wreq=awsize|upsize|dut_like how the remote die sizes its WriteReqs
 // (aou_t1_remote_mgr_driver; default awsize);
 // +remote_rp_count=N the remote die's RP count, +remote_bytes its widths, both
-// drawn per seed otherwise (+remote_wts=default|perf|<matched>,<width>,<fewer>,
-// <more>,<mixed>[,<merge>]: the weights of that draw; aou_t1_env_cfg::remote_wts);
-// over the profile's choice
+// drawn per seed otherwise (+remote_wts=default|perf|stress|<matched>,<width>,
+// <fewer>,<more>,<mixed>[,<merge>]: the weights of that draw;
+// aou_t1_env_cfg::remote_wts), over the profile's choice and the test's;
 // +feat_draw=0 leaves every DUT feature at its reset value instead of drawing
 // it from the profile (aou_t1_env_cfg::draw_features());
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
@@ -105,6 +110,10 @@ class aou_base_test extends ocah_test;
     cfg = aou_t1_env_cfg::type_id::create("cfg");
     void'($value$plusargs("profile=%s", profile));
     cfg.set_profile(profile);
+    // Fine-grained steering on top of the profile: knob groups from another
+    // profile (+<group>_wts), then single features forced on or off (+feat).
+    cfg.wts_plusargs();
+    if ($value$plusargs("feat=%s", rb)) cfg.set_feat(rb);
     cfg.randomize_knobs();
     void'($value$plusargs("T1_TXN=%d", num_txns));
     void'($value$plusargs("T1_VSEQ=%s", vseq_type));

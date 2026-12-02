@@ -8,7 +8,9 @@
 // stand-alone FDI stalls, a BREADY/RREADY fill hold on any port, WriteResp
 // batches, and the kind of remote die. The profile crosses show that default
 // lands mostly on the common case and still reaches every odd one; the ideal
-// profile only ever draws the ideal case, so its odd cells are no target.
+// profile only ever draws the ideal case, so its odd cells are no target. A run
+// that takes a knob group from another profile (+<group>_wts) leaves cp_profile
+// and the profile crosses unsampled, as its draw is not that profile's.
 `define AOU_T1_STIM_FC_PROFILE(B) `B``_BIN(perf, 0, 0) `B``_BIN(dflt, 1, 1) `B``_BIN(stress, 2, 2)
 `define AOU_T1_STIM_FC_TIMING(B) \
   `B``_BIN(zero, 0, 0) `B``_BIN(random, 1, 1) `B``_BIN(stall, 2, 2) `B``_BIN(slow_sub, 3, 3) \

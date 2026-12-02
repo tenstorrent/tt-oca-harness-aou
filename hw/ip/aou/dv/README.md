@@ -341,13 +341,52 @@ Further post-v0.7.1 DUT checks belong behind the same switch.
 Stimulus profiles (run time, any T1 test; `uvm/env/aou_t1_profile.svh`, docs/AOU_TB_ARCH.adoc
 "Stimulus profiles"): every random choice a test makes per seed belongs to a knob group (FDI
 timing, AXI port timing, the remote die's configuration, the remote die's responses, stress
-phases), and a profile gives every group its weights. `+profile=perf|default|stress` picks it
+phases, DUT features), and a profile gives every group its weights. `+profile=perf|default|stress` picks it
 over the test's own choice: `perf` is ideal stimulus (the throughput test's), `default` mostly
 the expected configuration with a small share of odd cases on every group (the odds of the
 knobs below), `stress` makes the odd cases common and alternates phases of full rate, the seed's
-own draw and heavy backpressure through the test. `+phases=0|1` turns the phases off or on. The
-test's own settings and every plusarg below still win; the run log's `stimulus:` line shows what
-each group drew, and `env.cg_stim_draw` / `env.cg_stim_phase` cover it.
+own draw and heavy backpressure through the test. `+phases=0|1` turns the phases off or on.
+
+The profile stays the main steer; two plusargs refine it:
+- `+<group>_wts=perf|default|stress` takes one group's weights from another profile, the rest
+  following `+profile`. Groups: `fdi` (FDI timing), `axi` (AXI port timing), `remote` (the
+  remote die's RP count and widths, and the share of seeds with an asymmetric RP mapping),
+  `resp` (the remote die's responses), `phase` (stress phases; `stress` turns them on, the others
+  off), `feat` (DUT features and random traffic shape). Example:
+  `+profile=default +fdi_wts=stress` keeps default traffic on a stressed FDI.
+  `+remote_wts` also takes explicit weights (below).
+- `+feat=<name>:on|off[,...]` forces single DUT features on or off in the feature draw, e.g.
+  `+feat=agg:on` or `+feat=early:off,lp:off`. `off`: never drawn, so the feature stays at its
+  reset value and nothing is written for it. `on`: on every seed (every RP for per-RP
+  features) the feature differs from its reset value where the configuration allows it, with
+  its value still drawn where it has one. Names:
+  - `split`: on, every RP draws a split other than the reset 16 beats from the profile's split
+    weights; off, 16 beats.
+  - `agg` (aggregator), `early` (early write response), `always` (`EARLY_ALWAYS_EN`; on also
+    turns early response on).
+  - `qos`: on, port QoS or AXI QoS arbitration (never round-robin) with a non-zero starvation
+    threshold (0 would promote every request, i.e. round-robin); priorities, AXI QoS boundaries
+    and timer resolution drawn.
+  - `dest`: on, a `DEST_RP` permutation other than the identity (the reset value).
+  - `lp`: `TX_LP_MODE` resets to 1 with threshold 0, i.e. low-power mode with no heartbeat
+    flits. On, mode 1 with a non-zero threshold (the heartbeat, threshold drawn); off, left at
+    reset (still low-power mode, no heartbeat).
+  - `tmo`: on, the time-out values drawn, never all three at their reset values.
+  - `excl` (exclusives in random traffic), `long` (random bursts up to 256 beats), `narrow`
+    (requests narrower than 32 bytes).
+
+  The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
+  within 16 beats, so `split:on` can leave that RP's write split at 16; exclusives stay off RPs
+  that split below 16 beats; and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
+  has fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
+
+An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
+`+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
+the test's specific plusargs (every plusarg below, and a feature test's own such as `+agg_en`,
+`+early_en`, `+lp_mode`). The run log's `stimulus:` line shows what each group drew and ends
+with `groups from:` when a group override is in effect; the `features:` line ends with the
+`+feat` in effect; `env.cg_stim_draw` / `env.cg_stim_phase` cover the draw (with a group
+override, `cg_stim_draw` leaves the profile and its crosses unsampled).
 
 Traffic and remote-die knobs (run time, any T1 test):
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
@@ -365,7 +404,9 @@ Traffic and remote-die knobs (run time, any T1 test):
   weights of a matched die, other widths, fewer RPs, more RPs, both other count
   and widths, and whether the asymmetric RP mapping may merge ports (default
   `80,8,5,3,4,1`; `perf` is `100,0,0,0,0,0`, `stress` `40,20,15,10,15,1`). The
-  profile picks the set; the run log's `remote die:` line shows the draw.
+  profile picks the set; a named set also takes that profile's RP-mapping share
+  (`+rp_map_pct` and the test's own setting still win), and either form wins
+  over the test's own weights. The run log's `remote die:` line shows the draw.
 - `+remote_bytes=N` or `N0,N1,..`: the remote die's AXI data bytes (fixes the
   widths instead of drawing them).
 - `+remote_rp_count=N`: the remote die's RP count, 1 to 4 (fixes it instead of

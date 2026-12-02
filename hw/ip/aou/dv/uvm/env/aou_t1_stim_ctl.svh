@@ -257,7 +257,9 @@ class aou_t1_stim_ctl extends uvm_object;
   endtask
 
   protected function void sample_draw();
-    cv_profile = int'(cfg.prof.id);
+    // With a knob group taken from another profile (+<group>_wts), the draw is
+    // not the +profile's: leave the profile and its crosses unsampled.
+    cv_profile = (cfg.wts_note == "") ? int'(cfg.prof.id) : -1;
     cv_timing = int'(cfg.local_timing);
     cv_trdy = (cfg.fdi_cfg[0].trdy_policy == UCIE_TRDY_ALWAYS) ? 0 :
               (cfg.fdi_cfg[0].trdy_policy == UCIE_TRDY_HOLES) ? 1 : 2;

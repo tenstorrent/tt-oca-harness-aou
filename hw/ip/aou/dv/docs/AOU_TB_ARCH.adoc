@@ -254,12 +254,46 @@ strobes, outstanding count) stays with each test's `aou_dp_knobs` or traffic
 profile, except the plain random profile's longest burst, exclusive and narrow
 shares. The run log's `stimulus:` and `features:` lines give what each group drew.
 
+The profile stays the main steer, and two plusargs refine it for every T1 test
+(README "Stimulus profiles" has the full vocabulary):
+
+* `+<group>_wts=perf|default|stress` takes one group's weights from another
+  profile (`aou_t1_env_cfg::set_group_wts()`): `fdi`, `axi`, `remote` (with the
+  RP-mapping share), `resp`, `phase` (which also turns the phases on or off) and
+  `feat`. `+profile=default +fdi_wts=stress` keeps default traffic on a stressed
+  FDI. `+remote_wts` keeps its explicit-weights form.
+* `+feat=<name>:on|off,...` forces single features in the feature draw
+  (`aou_t1_env_cfg::set_feat()`): `split`, `agg`, `early`, `always`, `qos`,
+  `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`. It only rewrites the feature
+  group's weights: `off` sets a feature's share to zero, so the feature stays at
+  its reset value and nothing is written for it; `on` sets it to every seed (every
+  RP), its value still drawn but never the reset value where the configuration
+  allows another (`qos` draws port or AXI QoS with a non-zero starvation
+  threshold, `dest` a permutation other than the identity, `lp` a non-zero
+  heartbeat threshold, as low-power mode with threshold 0 is the reset value;
+  `tmo` never all three time-outs at reset). Only a feature forced on changes
+  the draw (`feat_on`), so a run without `+feat` draws as before. On an RP with
+  the aggregator, `split:on` can leave the write split at 16 beats, and `dest`
+  does nothing on a 1-RP DUT or a remote die with fewer RPs. It does not pin the
+  field the way a test does (`pin()`), because a pinned field means "the test
+  programs this itself" to the base sequence and the env (the early-response
+  checker is built for it, the aggregator/split fit-up is skipped). The draw's safety rules still apply.
+
+Both are applied right after `set_profile()` and before `randomize_knobs()`, so the
+order of precedence, lowest first, is: profile, group override, `+feat`, the
+test's own settings (`configure()`, pinned features), the test's specific
+plusargs. An unknown group, feature or profile name is fatal. With an override in
+effect the `stimulus:` line ends with `groups from: <group>=<profile> ...` and the
+`features:` line with `+feat=...`; without one both lines are unchanged. With a
+group override, `env.cg_stim_draw` leaves the profile and its crosses unsampled,
+as the draw is not that profile's.
+
 The drawn features (`aou_t1_env_cfg::draw_features()`) are static
 configuration: the base sequence writes them while the DUT is DISABLED, at
 bring-up and again after each core reset (`program_features()`). A test that sets
 a feature itself (its `aou_dp_knobs.feat`, or any `program_cfg()`) takes it out of
-the draw (`pin()`; a QoS, low-power or time-out field takes its whole group), and
-`+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
+the draw (`pin()`; a QoS, low-power or time-out field takes its whole group),
+`+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
 within 16 beats, the aggregator's W FIFO; exclusives stay off the remote die's
 managers whose RP splits below 16 beats. The feature checkers are built by the env
 and read the register mirror: `aou_t1_mshape_chk` (splitter and aggregator shapes,

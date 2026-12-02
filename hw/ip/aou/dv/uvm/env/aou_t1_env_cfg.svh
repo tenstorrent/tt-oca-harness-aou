@@ -52,6 +52,14 @@ class aou_t1_env_cfg extends uvm_object;
   // (phases_en; +phases=0|1 turns them off or on over the profile's choice).
   aou_t1_profile_t prof;
   bit              phases_en;
+  // Overrides on top of the profile, for the run log (empty without them):
+  // knob groups taken from another profile (+<group>_wts, set_group_wts()) and
+  // DUT features forced on or off in the draw (+feat, set_feat()).
+  string           wts_note = "";
+  string           feat_note = "";
+  // The features +feat forces on (set_feat()): their draw never lands on the
+  // reset value. Only these change the draw; without +feat it is as before.
+  bit              feat_on[string];
 
   // DUT features drawn per test and seed from the profile's feature group
   // (draw_features()); aou_base_test_seq::program_features() writes them while
@@ -59,7 +67,8 @@ class aou_t1_env_cfg extends uvm_object;
   // core reset (which returns them to their reset values). -1 leaves a field at
   // its reset value. A field a test sets itself (pin(): its dp knobs at build,
   // any program_cfg() later) is left out of the draw, so the test's value wins;
-  // +feat_draw=0 turns the draw off.
+  // +feat=<name>:on|off,... forces single features on or off in the draw
+  // (set_feat()), and +feat_draw=0 turns the draw off.
   aou_t1_feature_cfg feat;
   aou_t1_feature_cfg pinned;
   bit                feat_draw = 1'b1;
@@ -199,6 +208,156 @@ class aou_t1_env_cfg extends uvm_object;
     remote_wts = prof.remote;
     rp_map_pct = prof.rp_map_pct;
     phases_en = (prof.phase.calm + prof.phase.base + prof.phase.heavy) != 0;
+  endfunction
+
+  // Takes the weights of knob group g from profile name; the other groups keep
+  // theirs. Groups: fdi (FDI timing), axi (AXI port timing), remote (the remote
+  // die's configuration and the RP-mapping share), resp (the remote die's
+  // responses), phase (stress phases; also turns them on or off), feat (DUT
+  // features and random traffic shape). The profile's id, which the log and
+  // coverage report, stays that of +profile.
+  function void set_group_wts(string g, string name);
+    aou_t1_profile_t p;
+    if (!aou_t1_profile_known(name))
+      `uvm_fatal(get_type_name(), {"+", g, "_wts: perf, default or stress, not \"", name, "\""})
+    p = aou_t1_profile(name);
+    case (g)
+      "fdi":    prof.fdi = p.fdi;
+      "axi":    prof.axi = p.axi;
+      "remote": begin
+        prof.remote = p.remote;
+        prof.rp_map_pct = p.rp_map_pct;
+        remote_wts = p.remote;
+        rp_map_pct = p.rp_map_pct;
+      end
+      "resp":   prof.resp = p.resp;
+      "phase":  begin
+        prof.phase = p.phase;
+        phases_en = (p.phase.calm + p.phase.base + p.phase.heavy) != 0;
+      end
+      "feat":   prof.feat = p.feat;
+      default:
+        `uvm_fatal(get_type_name(), {"+", g, "_wts: no such knob group; the groups are fdi, ",
+                                     "axi, remote, resp, phase and feat"})
+    endcase
+    wts_note = {wts_note, (wts_note == "") ? "" : " ", g, "=", name};
+  endfunction
+
+  // Every +<group>_wts=<profile> on the command line (set_group_wts()), after
+  // set_profile() and before randomize_knobs(). A *_wts plusarg that names no
+  // group is fatal. +remote_wts=<weights> (numbers, not a profile) is left to
+  // set_remote_wts(), which the base test calls after the test's configure().
+  function void wts_plusargs();
+    string args[$];
+    uvm_cmdline_processor::get_inst().get_plusargs(args);
+    foreach (args[i]) begin
+      string a = args[i];
+      int    s = (a.len() > 0 && a[0] == "+") ? 1 : 0;
+      int    eq = -1;
+      string g;
+      string v;
+      for (int k = s; k < a.len(); k++)
+        if (a[k] == "=") begin
+          eq = k;
+          break;
+        end
+      if (eq < s + 5 || a.substr(eq - 4, eq - 1) != "_wts") continue;
+      g = a.substr(s, eq - 5);
+      v = (eq + 1 < a.len()) ? a.substr(eq + 1, a.len() - 1) : "";
+      if (g == "remote" && !aou_t1_profile_known(v)) continue;
+      set_group_wts(g, v);
+    end
+  endfunction
+
+  // +feat=<name>:on|off[,<name>:on|off...]: forces DUT features (and the
+  // random traffic's shape) on or off in the draw, over the feature group's
+  // weights. off: the feature is never drawn, so it stays at its reset value and
+  // nothing is written for it. on: it differs from its reset value on every
+  // seed (every RP for the per-RP ones) where the configuration allows it, its
+  // value still drawn where it has one. Names:
+  //   split   on: a split length other than the reset 16 beats on every RP and
+  //           direction, from the profile's other split weights (all equal if
+  //           it has none); off: the reset 16 beats
+  //   agg     the aggregator          early   early write response
+  //   always  EARLY_ALWAYS_EN (on also turns early response on)
+  //   qos     QoS arbitration: on draws port QoS or AXI QoS (not round-robin)
+  //           and a non-zero starvation threshold (0 makes every request high
+  //           priority, i.e. round-robin); priorities, boundaries and timer
+  //           resolution drawn
+  //   dest    on: a DEST_RP permutation other than the identity (reset)
+  //   lp      TX_LP_MODE resets to 1 with threshold 0 (low power, no
+  //           heartbeat). on: mode 1 with a non-zero threshold drawn (the
+  //           heartbeat); off: left at reset
+  //   tmo     on: the time-out values drawn, never all three at reset
+  //   excl    exclusives in random traffic
+  //   long    random bursts up to 256 beats
+  //   narrow  requests narrower than 32 bytes in random traffic
+  // The draw's rules still apply: the write split stays within 16 beats on an
+  // RP with the aggregator on (so split:on can leave its write split at 16
+  // there), exclusives stay off RPs that split below 16 beats, and DEST_RP is
+  // left at reset on a 1-RP DUT or when the remote die has fewer RPs. A test
+  // that sets a feature itself still wins (pin()), and so do the plusargs of a
+  // feature's own test (+agg_en, +early_en, +lp_mode, ...).
+  function void set_feat(string s);
+    string item;
+    int    start = 0;
+    bit    early_off = 1'b0;
+    bit    always_on = 1'b0;
+    for (int i = 0; i <= s.len(); i++) begin
+      int    c = -1;
+      string name;
+      string val;
+      bit    on;
+      int unsigned pct;
+      if (i < s.len() && s[i] != ",") continue;
+      item = (i > start) ? s.substr(start, i - 1) : "";
+      start = i + 1;
+      foreach (item[k]) if (item[k] == ":") c = k;
+      name = (c > 0) ? item.substr(0, c - 1) : item;
+      val = (c >= 0 && c + 1 < item.len()) ? item.substr(c + 1, item.len() - 1) : "";
+      if (!(val inside {"on", "off"}))
+        `uvm_fatal(get_type_name(), {"+feat: \"", item, "\" is not <name>:on or <name>:off"})
+      on = val == "on";
+      pct = on ? 100 : 0;
+      if (on) feat_on[name] = 1'b1;
+      else feat_on.delete(name);
+      case (name)
+        "split": begin
+          int unsigned sum = 0;
+          if (!on) prof.feat.split_wt = '{0, 0, 0, 0, 1, 0, 0, 0, 0};
+          else begin
+            prof.feat.split_wt[4] = 0;
+            foreach (prof.feat.split_wt[k]) sum += prof.feat.split_wt[k];
+            if (sum == 0) prof.feat.split_wt = '{1, 1, 1, 1, 0, 1, 1, 1, 1};
+          end
+        end
+        "agg":    prof.feat.agg_pct = pct;
+        "early":  begin
+          prof.feat.early_pct = pct;
+          early_off = !on;
+        end
+        "always": begin
+          prof.feat.always_pct = pct;
+          if (on) prof.feat.early_pct = 100;
+          always_on = on;
+        end
+        "qos":    prof.feat.qos_pct = pct;
+        "dest":   prof.feat.dest_pct = pct;
+        "lp":     prof.feat.lp_pct = pct;
+        "tmo":    prof.feat.tmo_pct = pct;
+        "excl":   prof.feat.excl_pct = pct;
+        "long":   prof.feat.long_pct = pct;
+        "narrow": prof.feat.narrow_pct = pct;
+        default:
+          `uvm_fatal(get_type_name(), {"+feat: no feature \"", name, "\"; the features are ",
+                                       "split, agg, early, always, qos, dest, lp, tmo, excl, ",
+                                       "long and narrow"})
+      endcase
+    end
+    if (early_off && always_on)
+      `uvm_fatal(get_type_name(), {"+feat: always:on needs early response, not early:off (", s,
+                                   ")"})
+    feat_note = s;
   endfunction
 
   // (Re)creates the per-RP configs for n RPs.
@@ -452,16 +611,25 @@ class aou_t1_env_cfg extends uvm_object;
     if (!feat_draw || pin || n_rp < 2 || (remote_rp_count != 0 && remote_rp_count < n_rp) ||
         draw_rand(100) >= prof.feat.dest_pct)
       return;
-    for (int unsigned r = n_rp - 1; r > 0; r--) begin
-      int unsigned s = draw_rand(r + 1);
-      int unsigned t = perm[r];
-      perm[r] = perm[s];
-      perm[s] = t;
-    end
+    // +feat=dest:on draws again until the permutation is not the identity.
+    do begin
+      for (int unsigned r = n_rp - 1; r > 0; r--) begin
+        int unsigned s = draw_rand(r + 1);
+        int unsigned t = perm[r];
+        perm[r] = perm[s];
+        perm[s] = t;
+      end
+    end while (feat_on.exists("dest") && is_identity(perm));
     for (int unsigned r = 0; r < n_rp; r++) begin
       feat.dest_rp[r] = int'(perm[r]);
       l3_cfg.dest_rp[perm[r]] = 2'(r);
     end
+  endfunction
+
+  // perm maps every DUT RP to itself.
+  protected function bit is_identity(int unsigned perm[4]);
+    for (int unsigned r = 0; r < n_rp; r++) if (perm[r] != r) return 1'b0;
+    return 1'b1;
   endfunction
 
   // A test sets these features itself: they leave the draw (and, if already
@@ -573,22 +741,30 @@ class aou_t1_env_cfg extends uvm_object;
       end
     end
     if (!qos_pin && draw_rand(100) < w.qos_pct) begin
-      feat.arb_mode = int'(draw_rand(4));
+      // +feat=qos:on: port QoS or AXI QoS, not round-robin (0, or 3 which
+      // behaves as it), with a starvation threshold that leaves tiers apart.
+      bit on = feat_on.exists("qos");
+      feat.arb_mode = on ? 1 + int'(draw_rand(2)) : int'(draw_rand(4));
       for (int unsigned r = 0; r < n_rp; r++) feat.rp_prior[r] = int'(draw_rand(4));
       feat.qos_to_hp = bnd[draw_rand(6)];
       feat.qos_to_np = (draw_rand(2) == 0) ? bnd[draw_rand(6)] :
                        (feat.qos_to_hp == 0) ? 0 : feat.qos_to_hp - 1;
       feat.timer_resolution = tres[draw_rand(5)];
-      feat.timer_threshold = tthr[draw_rand(5)];
+      feat.timer_threshold = on ? tthr[1 + draw_rand(4)] : tthr[draw_rand(5)];
     end
     if (!lp_pin && draw_rand(100) < w.lp_pct) begin
       feat.lp_mode = 1;
-      feat.lp_threshold = thr_q[draw_rand(8)];
+      // +feat=lp:on: a non-zero threshold, as mode 1 with 0 is the reset value.
+      feat.lp_threshold = feat_on.exists("lp") ? thr_q[1 + draw_rand(7)] : thr_q[draw_rand(8)];
     end
     if (!tmo_pin && draw_rand(100) < w.tmo_pct) begin
-      feat.ack_timeout = int'(draw_rand(8));
-      feat.msgcredit_timeout = int'(draw_rand(8));
-      feat.deactivate_timeout = int'(draw_rand(8));
+      // +feat=tmo:on draws again while all three are at reset (4, 4, 0).
+      do begin
+        feat.ack_timeout = int'(draw_rand(8));
+        feat.msgcredit_timeout = int'(draw_rand(8));
+        feat.deactivate_timeout = int'(draw_rand(8));
+      end while (feat_on.exists("tmo") && feat.ack_timeout == 4 && feat.msgcredit_timeout == 4 &&
+                 feat.deactivate_timeout == 0);
     end
     if (draw_rand(100) < w.long_pct) rand_max_len = 255;
     if (draw_rand(100) < w.excl_pct) rand_lock_pct = 3;
@@ -621,11 +797,12 @@ class aou_t1_env_cfg extends uvm_object;
                         eff(pinned.early_always[r], feat.early_always[r], 0))};
     return $sformatf({"%sdest %0d%0d%0d%0d qos mode %0d prior %p hp/np %0d/%0d timer %0d/%0d ",
                       "lp %0d/%0d tmo ack/crd/deact %0d/%0d/%0d | traffic len<=%0d excl %0d%% ",
-                      "small %0d%%"}, s, dest_of(0), dest_of(1), dest_of(2), dest_of(3),
+                      "small %0d%%%s"}, s, dest_of(0), dest_of(1), dest_of(2), dest_of(3),
                      feat.arb_mode, feat.rp_prior, feat.qos_to_hp, feat.qos_to_np,
                      feat.timer_resolution, feat.timer_threshold, feat.lp_mode, feat.lp_threshold,
                      feat.ack_timeout, feat.msgcredit_timeout, feat.deactivate_timeout,
-                     rand_max_len + 1, rand_lock_pct, rand_small_pct);
+                     rand_max_len + 1, rand_lock_pct, rand_small_pct,
+                     (feat_note == "") ? "" : {" | +feat=", feat_note});
   endfunction
 
   // Port r shares its lane with another port under the drawn mapping.
@@ -678,6 +855,7 @@ class aou_t1_env_cfg extends uvm_object;
                    {"+remote_wts: default, perf, stress or 5-6 numbers, not ", s})
       remote_wts = '{matched: q[0], width: q[1], fewer: q[2], more: q[3], mixed: q[4],
                      merge: (q.size() == 5) ? remote_wts.merge : (q[5] != 0)};
+      wts_note = {wts_note, (wts_note == "") ? "" : " ", "remote=", s};
       return;
     end
     remote_wts = aou_t1_remote_wts(s);
@@ -807,12 +985,13 @@ class aou_t1_env_cfg extends uvm_object;
                       "cancel/bubble/gap=%0d/%0d/%0d%% ",
                       "| axi: timing=%s fill_hold b/r=%4b/%4b w_before_aw=%0b ilv=%0b ",
                       "| remote: %s rp_map=%0h | resp: lat<=%0d fork=%0b wdata_first=%0d%% ",
-                      "wresp_batch=%0d"}, prof.id.name(), phases_en,
+                      "wresp_batch=%0d%s"}, prof.id.name(), phases_en,
                      fdi_cfg[0].trdy_policy.name(), fdi_cfg[0].stall_pct, l1_cancel_pct,
                      l1_bubble_pct, l1_gap_pct, local_timing.name(), bh, rh,
                      s_mgr_cfg[0].w_before_aw_en, m_sub_cfg[0].r_interleave_en,
                      remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
-                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch);
+                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch,
+                     (wts_note == "") ? "" : {" | groups from: ", wts_note});
   endfunction
 
   function string convert2string();

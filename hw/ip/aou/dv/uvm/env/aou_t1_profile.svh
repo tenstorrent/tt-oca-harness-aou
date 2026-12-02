@@ -7,6 +7,8 @@
 // aou_t1_env_cfg::randomize_knobs() draws every group from the profile the
 // test names (aou_base_test::profile, +profile=perf|default|stress); the
 // test's configure() and the individual plusargs still win over the draw.
+// +<group>_wts=<profile> takes one group from another profile and +feat forces
+// single DUT features on or off (aou_t1_env_cfg::set_group_wts(), set_feat()).
 //   perf     ideal stimulus, for throughput: every channel at full rate, a
 //            matched remote die, nothing odd.
 //   default  mostly the expected configuration with a small share of odd
