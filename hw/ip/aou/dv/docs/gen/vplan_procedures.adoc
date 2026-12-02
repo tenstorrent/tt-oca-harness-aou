@@ -2830,15 +2830,19 @@ solo       traffic on the listed RPs only, the others idle (12.1-12.4)
 seq        one RP after another, in list order (12.5, 12.7)
 interleave every listed RP at once, back to back, with an arbitration
 window on aou_mrp_chk (12.6, 12.8)
-indep      +mrp_slow (default: last listed) gets slow local agents while the
-others run at full rate (independence window); then all at once.
-The remote die's traffic is launched by the DUT RP it reaches
-(its DEST_RP), so the slowed M port gets it in the slow launch.
+indep      +mrp_slow (default: the last listed RP with traffic) gets slow
+local agents while the other listed RPs with traffic run at full
+rate (independence window); then all at once. The remote die's
+traffic is launched by the DUT RP it reaches (its DEST_RP), so
+the slowed M port gets it in the slow launch.
 crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
-on a random subset of the listed RPs (all of them in round 0)
-leave the DUT owing each of them credit; on release
-a window opened on the env's aou_t1_crd_rr_chk has it check the
-MsgCredit order (round robin, 3.19)
+on a random subset of the listed RPs the remote die has (all of
+them in round 0) leave the DUT owing each of them credit; on
+release a window opened on the env's aou_t1_crd_rr_chk has it
+check the MsgCredit order (round robin, 3.19)
+With a remote die of fewer RPs, a listed RP may carry no traffic at all
+(aou_base_test_seq l2r_reach / r2l_reach); indep and crd_rr choose among the
+RPs that do.
 
 *Rules named.* `T1-C03`, `T1-M01`, `T1-M02`, `T1-M03`
 
