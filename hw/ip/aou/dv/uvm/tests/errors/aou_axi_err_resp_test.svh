@@ -22,7 +22,14 @@ class aou_axi_err_resp_test extends aou_base_test;
     aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("f");
     foreach (f.early_resp[r]) f.early_resp[r] = 0;
     cfg.pin(f);
-    aou_axi_err_resp_vseq::add_regions(cfg);
     cfg.remote_rp_min = cfg.n_rp;
+  endfunction
+
+  // The error regions follow the remote die and DEST_RP, which the env draws
+  // in its build phase; the scoreboard copies the memories at the start of
+  // simulation.
+  function void end_of_elaboration_phase(uvm_phase phase);
+    super.end_of_elaboration_phase(phase);
+    aou_axi_err_resp_vseq::add_regions(cfg);
   endfunction
 endclass

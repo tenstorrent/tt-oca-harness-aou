@@ -139,9 +139,12 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
            64'(rp) * 64'h0100_0000;
   endfunction
 
-  // Called by the test before the scoreboard copies the memories.
+  // Called by the test once the env has drawn the remote die and DEST_RP (the
+  // split regions follow the width of the remote RP that reaches each DUT RP)
+  // and before the scoreboard copies the memories.
   static function void add_regions(aou_t1_env_cfg c);
     for (int unsigned r = 0; r < c.n_rp; r++) begin
+      int src = c.remote_rp_to(r);
       for (int m = 0; m < 2; m++) begin
         bit [63:0] b = err_base(m[0], r);
         aou_mem mem = m[0] ? c.remote_cfg.mem : c.local_mem;
@@ -149,7 +152,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
         mem.add_error_region(b + 64'h100, b + 64'h1FF, AOU_AXI_DECERR);
       end
       for (int unsigned k = 0; k < N_SPLIT; k++) begin
-        int unsigned bb = c.remote_bytes_of(r);
+        int unsigned bb = c.remote_bytes_of(src < 0 ? r : src);
         bit [63:0] p = split_page(r, k);
         if (k != 1) c.local_mem.add_error_region(p + split_err_off(k, bb, 1'b0),
                                                  p + split_err_off(k, bb, 1'b0) + 64'h1F,
@@ -221,9 +224,15 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       `uvm_fatal(get_type_name(), $sformatf("+pair_writes=%0d: 1 to 8", pair_writes))
     flood_len = arg_int("flood_len", 15);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r)) begin
+        `uvm_info(get_type_name(), $sformatf(
+                  "RP%0d: no remote RP reaches it, so no remote traffic on it", r), UVM_LOW)
+        continue;
+      end
       program_dbg(r);
-      `uvm_info(get_type_name(), $sformatf("RP%0d: debug reads and pops of %0d beats", r,
-                                           dbg_len_of(r) + 1), UVM_LOW)
+      `uvm_info(get_type_name(), $sformatf(
+                "RP%0d: debug reads and pops of %0d beats from remote RP%0d", r,
+                dbg_len_of(r) + 1, src_rp(r)), UVM_LOW)
     end
     program_feat();
     link_up();
@@ -243,6 +252,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     sw_activate();
     if (part inside {"all", "fifo"}) begin
       for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+        if (!reached(r)) continue;
         fork
           automatic int unsigned rr = r;
           fifo_part(rr);
@@ -364,7 +374,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   // narrow beats it was built from first). At most the FIFO's depth, since
   // later pushes were dropped.
   function int unsigned pair_entries(int unsigned rp, aou_axi_txn pt[$]);
-    int unsigned rb = cfg.remote_bytes_of(rp);
+    int unsigned rb = rbytes(rp);
     int unsigned k = (rb > cfg.rp_bytes[rp]) ? rb / cfg.rp_bytes[rp] : 1;
     int unsigned per = int'(rpf("axi_split_tr", rp, "max_awburstlen").get_mirrored_value()) + 1;
     int unsigned n = 0;
@@ -406,7 +416,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       // The writes run concurrently with different IDs, so each gets its own
       // bytes: one remote beat (up to 128 bytes) per write, at least 64 bytes
       // apart. Sixteen of them stay inside one 4 KB page of OKAY memory.
-      int unsigned stride = (cfg.remote_bytes_of(rp) > 64) ? cfg.remote_bytes_of(rp) : 64;
+      int unsigned stride = (rbytes(rp) > 64) ? rbytes(rp) : 64;
       for (int unsigned i = 0; i < take_wflood; i++)
         fl.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h340 + 10'(i),
                               err_base(1'b0, rp) + 64'h4_0000 + 64'(i) * 64'(stride)));
@@ -492,6 +502,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   task resp_part();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       for (int m = 0; m < 2; m++) begin
+        if (m[0] && !reached(r)) continue;
         fork
           automatic int unsigned rr = r;
           automatic bit remote = m[0];
@@ -512,7 +523,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     // writable bytes: four 128-byte beats from b+100 would reach the OKAY
     // bytes the next write puts at b+200. The beat is the one mk uses: the
     // remote die's width on this RP, or the RP's own width locally.
-    int unsigned dec_len = ((remote ? cfg.remote_bytes_of(rp) : cfg.rp_bytes[rp]) > 64) ? 1 : 3;
+    int unsigned dec_len = ((remote ? rbytes(rp) : cfg.rp_bytes[rp]) > 64) ? 1 : 3;
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h031, b + 64'h00));          // SLVERR
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h032, b + 64'h100, dec_len)); // DECERR
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h033, b + 64'h1C0, 3));      // DEC, OKAY
@@ -536,6 +547,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
           "+part=split needs legal +max_awburstlen and +max_arburstlen below %0d (got %0d, %0d)",
           SPLIT_LEN, aw, ar))
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r)) continue;
       fork
         automatic int unsigned rr = r;
         split_one(rr);

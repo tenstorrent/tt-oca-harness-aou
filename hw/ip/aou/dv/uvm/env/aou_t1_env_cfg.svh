@@ -875,6 +875,16 @@ class aou_t1_env_cfg extends uvm_object;
     return 1'b0;
   endfunction
 
+  // The remote die's RP whose requests land on DUT RP x: the one its DEST_RP
+  // map sends to x (the inverse of the DUT's, MAS 3.10.1), among the RPs the
+  // remote die has; -1 when none does. Remote manager r is not on DUT RP r
+  // once the seed draws a DEST_RP permutation (draw_dest_rp()).
+  function int remote_rp_to(int unsigned x);
+    for (int unsigned p = 0; p < l3_cfg.rp_count; p++)
+      if (32'(l3_cfg.dest_rp[p]) == x) return int'(p);
+    return -1;
+  endfunction
+
   // The remote die's AXI data bytes on RP r.
   function int unsigned remote_bytes_of(int unsigned r);
     return (r < rp_remote_bytes.size() && rp_remote_bytes[r] != 0) ? rp_remote_bytes[r] :

@@ -89,6 +89,13 @@
 // read that overlapped a pop teaches the model nothing about the order; one
 // issued after a pop completed does, even while an earlier read that the pop
 // overlapped is still in flight.
+//
+// Test intent (T1-E21): a sequence that issues a debug read or pop for RP r's
+// window says so first (expect_access(r)). Every such access must arrive at
+// RP r with RP r's debug address and remote access enabled; otherwise it
+// lands on another RP, or on RP r as ordinary traffic, and the checks above
+// never see it, so a scenario meant to exercise the window would pass having
+// judged nothing. Checked at the end of the test as a count per RP.
 class aou_t1_dbg_fifo_chk extends uvm_component;
   `uvm_component_utils(aou_t1_dbg_fifo_chk)
 
@@ -148,6 +155,8 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   // start of the test and never cleared: the window answers them inside the
   // DUT, so they leave the RX FIFO without reaching the M port.
   int unsigned dbg_done[AOU_RP_MAX][2];
+  int unsigned dbg_meant[AOU_RP_MAX];   // debug accesses a sequence issued for RP r's window
+  int unsigned dbg_aimed[AOU_RP_MAX];   // remote requests that arrived as RP r's window accesses
   int unsigned n_overlap;      // debug reads judged with a pop in flight
   int unsigned n_behind;       // reads issued after a pop an earlier read overlapped, judged clean
 
@@ -353,6 +362,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     bit en;
     if (r >= cfg.n_rp) return;
     if (t.addr == window_of(r, en) && en) begin
+      dbg_aimed[r]++;
       if (t.dir == AOU_AXI_RD) begin
         rd_rec_t c;
         c.t = t;
@@ -682,6 +692,26 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     `uvm_error(get_type_name(), $sformatf(
         "T1-E02: RP%0d FIFO head id=%0h addr=%0h resp=%0d, expected %s (%0d entries held)", r, id,
         addr, resp, exp, q[r].size()))
+  endfunction
+
+  // A sequence is about to issue one debug read or pop for RP r's window.
+  function void expect_access(int unsigned r);
+    if (r < AOU_RP_MAX) dbg_meant[r]++;
+  endfunction
+
+  function void check_phase(uvm_phase phase);
+    for (int unsigned r = 0; r < AOU_RP_MAX; r++) begin
+      if (dbg_meant[r] == 0) continue;
+      aou_rule_log::check("T1-E21", get_type_name());
+      if (dbg_aimed[r] < dbg_meant[r]) begin
+        aou_rule_log::fire("T1-E21", get_type_name());
+        `uvm_error(get_type_name(), $sformatf(
+            {"T1-E21: the test issued %0d debug reads and pops for RP%0d's window, but only %0d ",
+             "arrived at RP%0d addressed to its enabled window: the rest went elsewhere as ",
+             "ordinary traffic and the window checks never saw them"},
+            dbg_meant[r], r, dbg_aimed[r], r))
+      end
+    end
   endfunction
 
   function void report_phase(uvm_phase phase);
