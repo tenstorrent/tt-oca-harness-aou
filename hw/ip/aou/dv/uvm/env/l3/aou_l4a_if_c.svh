@@ -12,6 +12,8 @@ virtual class aou_l4a_if_c extends uvm_object;
 
   // A DUT WriteReq and its AWLEN+1 WriteData/WriteDataFull messages, in
   // order. Return BRESP and the WriteResp's FLEX (the subordinate's BUSER).
+  // The write lands before the call first waits: L3 starts same-ID writes in
+  // arrival order, and that keeps them landing in order (AXI4 A6.4).
   virtual task handle_write(input aou_msg_wreq req, input aou_msg_wdata data[$],
                             output bit [1:0] bresp, output bit [15:0] bflex);
     bresp = 2'b00;

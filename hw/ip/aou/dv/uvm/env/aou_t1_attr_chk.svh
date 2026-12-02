@@ -201,9 +201,15 @@ class aou_t1_attr_chk extends uvm_component;
   endfunction
 
   // A far piece for a requester transaction that completed first: the oldest
-  // waiting one whose bytes hold the piece's start takes it (same-ID requests
-  // complete in order, so their pieces arrive in that order too), and is
-  // checked once its pieces cover it.
+  // waiting one whose bytes hold the piece's start takes it, and is checked
+  // once its pieces cover it. This relies on the pieces of same-ID requests on
+  // one RP reaching the far side in request order, never interleaved. For
+  // local requests the remote die's model guarantees it: aou_l3_agent starts
+  // same-ID requests on an RP in arrival order and aou_t1_l4a_adapter hands
+  // all pieces of one to the subordinate before any responds, so same-ID
+  // writes also land in order, as AXI4 A6.4 requires. For remote requests the
+  // far pieces are the DUT's M-port bursts, which AXI completes in issue order
+  // per ID (A5.3).
   function void take_far(int p, aou_axi_txn f);
     string k = key(f, p == 0, p == 0);
     if (f.aborted) return;

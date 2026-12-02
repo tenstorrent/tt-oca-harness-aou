@@ -106,8 +106,10 @@ class aou_l3_cfg extends uvm_object;
   int unsigned       cred_return_cycles = 4000;
 
   // Responder: DUT requests go to l4a. With resp_fork each request runs in
-  // its own thread (responses may reorder across IDs, never within one);
-  // otherwise requests are served in arrival order per RP and class.
+  // its own thread: requests with different IDs execute concurrently and their
+  // responses may reorder, while same-ID requests on an RP start in arrival
+  // order (a write lands before the next same-ID one) and respond in order.
+  // Otherwise requests are served in arrival order per RP and class.
   aou_l4a_if_c       l4a;
   bit                resp_fork;
   // With resp_fork: after each ReadData beat but the last, a read waits for

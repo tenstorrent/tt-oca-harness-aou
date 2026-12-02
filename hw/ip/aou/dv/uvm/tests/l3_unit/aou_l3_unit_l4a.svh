@@ -27,7 +27,6 @@ class aou_l3_unit_l4a extends aou_l4a_if_c;
 
   virtual task handle_write(input aou_msg_wreq req, input aou_msg_wdata data[$],
                             output bit [1:0] bresp, output bit [15:0] bflex);
-    lat();
     foreach (data[i]) begin
       int unsigned bus = aou_dl_bits(data[i].dlength) / 8;
       bit [63:0] a = req.addr + i * (64'd1 << req.size);
@@ -36,6 +35,7 @@ class aou_l3_unit_l4a extends aou_l4a_if_c;
         if (data[i].strb[j]) mem[base + 64'(j)] = data[i].data[8*j +: 8];
       end
     end
+    lat();  // after landing (aou_l4a_if_c)
     writes++;
     bresp = 2'b00;
     bflex = '0;
