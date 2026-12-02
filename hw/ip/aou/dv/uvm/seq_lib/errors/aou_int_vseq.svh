@@ -392,13 +392,13 @@ class aou_int_vseq extends aou_err_base_vseq;
     drain();
     if (masked) wr(rm.aou_interrupt_mask.int_early_resp_mask, 0);
     // Fixed latencies make the sweep land where it aims.
-    apply_timing(AOU_AXI_TIMING_ZERO, 0);
+    apply_timing(AOU_AXI_TIMING_ZERO, 0, 1'b1);
     for (int unsigned r = 0; r < cfg.n_rp; r++) race_one(RACE_EARLY, r);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       race_one(RACE_SLV_B, r);
       race_one(RACE_SLV_R, r);
     end
-    apply_timing(cfg.local_timing, cfg.remote_lat_max);
+    apply_timing(cfg.local_timing, cfg.remote_lat_max, 1'b0);
     // An unrequested response is outside the protocol: the documents define
     // its error report (MAS 7.2.2) and nothing after it, so software recovers
     // as from any undefined state, with AOU_SW_RESET (MAS 7.3.6), and

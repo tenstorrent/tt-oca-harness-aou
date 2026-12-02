@@ -18,10 +18,17 @@
 // agents' timing objects (swapped, so a delay already drawn finishes), the
 // pl_trdy policy and stall rate, and the L1 pump's rates. Each phase first
 // restores what the previous one overlaid and takes a fresh copy of it, so a
-// change the test makes during a base phase is kept. Static configuration (RP
-// count, widths, mapping, credits) and the per-seed fill holds, W before AW,
-// R interleave and WriteResp batches never change. The overlays are allocated
-// once; a phase change swaps handles and writes a few fields.
+// change the test makes during a base phase is kept. A test that sets the
+// timing of an RP's local agents or of the remote die mid-run takes it over
+// first (own_rp(), own_remote()): that puts back the agents' own timing
+// objects if a phase has them overlaid, and later phases leave them alone
+// until the test hands them back (release_rp(), release_remote()). What the
+// test writes then lands on those agents alone and lasts through every phase,
+// never on an overlay the other RPs share; the phases keep varying everything
+// else. Static configuration (RP count, widths, mapping, credits) and the
+// per-seed fill holds, W before AW, R interleave and WriteResp batches never
+// change. The overlays are allocated once; a phase change swaps handles and
+// writes a few fields.
 class aou_t1_stim_ctl extends uvm_object;
   `uvm_object_utils(aou_t1_stim_ctl)
 
@@ -49,6 +56,9 @@ class aou_t1_stim_ctl extends uvm_object;
   protected int unsigned    sv_cancel;
   protected int unsigned    sv_bubble;
   protected int unsigned    sv_gap;
+  // RPs (bit r) and the remote die whose timing the test owns: no overlay.
+  protected bit [3:0]       own_rps;
+  protected bit             own_rem;
 
   protected int cv_profile;
   protected int cv_timing;
@@ -249,6 +259,33 @@ class aou_t1_stim_ctl extends uvm_object;
     fc_feat.sample(fv[0], fv[1], fv[2], fv[3], fv[4], fv[5], fv[6], fv[7]);
   endfunction
 
+  // The test sets RP r's local timing (its S-port manager and M-port
+  // subordinate) from now on. Before the phases start there is nothing to put
+  // back (sv_s is empty), and the first save() takes the agents' own objects.
+  function void own_rp(int unsigned r);
+    own_rps[r] = 1'b1;
+    if (r < sv_s.size()) begin
+      cfg.s_mgr_cfg[r].timing = sv_s[r];
+      cfg.m_sub_cfg[r].timing = sv_m[r];
+    end
+  endfunction
+
+  // The test sets the remote die's response timing from now on.
+  function void own_remote();
+    own_rem = 1'b1;
+    if (sv_r != null) cfg.remote_cfg.timing = sv_r;
+  endfunction
+
+  // The phases vary RP r's (or the remote die's) timing again from the next
+  // phase on.
+  function void release_rp(int unsigned r);
+    own_rps[r] = 1'b0;
+  endfunction
+
+  function void release_remote();
+    own_rem = 1'b0;
+  endfunction
+
   task run();
     `uvm_info(get_type_name(), {"stimulus: ", cfg.stim_summary()}, UVM_LOW)
     `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
@@ -365,10 +402,11 @@ class aou_t1_stim_ctl extends uvm_object;
     set_overlays();
     if (k == CALM) begin
       foreach (cfg.s_mgr_cfg[r]) begin
+        if (own_rps[r]) continue;
         cfg.s_mgr_cfg[r].timing = calm_t;
         cfg.m_sub_cfg[r].timing = calm_t;
       end
-      cfg.remote_cfg.timing = calm_t;
+      if (!own_rem) cfg.remote_cfg.timing = calm_t;
       foreach (cfg.fdi_cfg[p]) begin
         cfg.fdi_cfg[p].trdy_policy = UCIE_TRDY_ALWAYS;
         cfg.fdi_cfg[p].stall_pct = 0;
@@ -380,11 +418,12 @@ class aou_t1_stim_ctl extends uvm_object;
     end
     if (pt inside {P_AXI, P_ALL}) begin
       foreach (cfg.s_mgr_cfg[r]) begin
+        if (own_rps[r]) continue;
         cfg.s_mgr_cfg[r].timing = heavy_t;
         cfg.m_sub_cfg[r].timing = heavy_t;
       end
     end
-    if (pt inside {P_REMOTE, P_ALL}) cfg.remote_cfg.timing = heavy_r;
+    if (pt inside {P_REMOTE, P_ALL} && !own_rem) cfg.remote_cfg.timing = heavy_r;
     if (pt inside {P_FDI_TX, P_ALL}) begin
       foreach (cfg.fdi_cfg[p]) begin
         cfg.fdi_cfg[p].trdy_policy = UCIE_TRDY_BURSTY;

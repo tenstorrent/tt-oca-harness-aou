@@ -553,11 +553,18 @@ class aou_base_test_seq extends ocah_sequence;
     endcase
   endtask
 
-  protected function void apply_timing(aou_axi_timing_e local_t, int unsigned remote_max);
+  // A traffic profile's timing on every local agent and the remote die for one
+  // traffic call (own = 1; the stress phases leave them alone meanwhile), then
+  // the seed's draw back and the phases free to vary them again (own = 0).
+  protected function void apply_timing(aou_axi_timing_e local_t, int unsigned remote_max,
+                                       bit own);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (own) env.stim.own_rp(r);
       cfg.s_mgr_cfg[r].timing.apply(local_t);
       cfg.m_sub_cfg[r].timing.apply(local_t);
+      if (!own) env.stim.release_rp(r);
     end
+    if (own) env.stim.own_remote();
     if (remote_max == 0) begin
       cfg.remote_cfg.timing.b_lat.set_zero();
       cfg.remote_cfg.timing.r_lat.set_zero();
@@ -565,6 +572,7 @@ class aou_base_test_seq extends ocah_sequence;
       cfg.remote_cfg.timing.b_lat.set_range(0, remote_max);
       cfg.remote_cfg.timing.r_lat.set_range(0, remote_max);
     end
+    if (!own) env.stim.release_remote();
   endfunction
 
   // With a remote die of fewer RPs, a port whose lane sends to an RP that die
@@ -593,7 +601,7 @@ class aou_base_test_seq extends ocah_sequence;
     end
     `uvm_info(get_type_name(), $sformatf("traffic %s n=%0d: %s", dir.name(), n,
                                          p.convert2string()), UVM_LOW)
-    if (!p.keep_timing) apply_timing(p.timing, p.timing == AOU_AXI_TIMING_ZERO ? 0 : 20);
+    if (!p.keep_timing) apply_timing(p.timing, p.timing == AOU_AXI_TIMING_ZERO ? 0 : 20, 1'b1);
     // The outer fork keeps disable fork away from the caller's other threads.
     fork
       begin
@@ -628,7 +636,7 @@ class aou_base_test_seq extends ocah_sequence;
         disable fork;
       end
     join
-    if (!p.keep_timing) apply_timing(cfg.local_timing, cfg.remote_lat_max);
+    if (!p.keep_timing) apply_timing(cfg.local_timing, cfg.remote_lat_max, 1'b0);
   endtask
 
   task traffic_nb(aou_t1_dir_e dir, int unsigned n, aou_t1_traffic_cfg p = null);

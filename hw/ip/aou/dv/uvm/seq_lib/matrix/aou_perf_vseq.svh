@@ -53,11 +53,15 @@ class aou_perf_vseq extends aou_dp_vseq;
       void'(uvm_config_db#(aou_tx_lat_mon)::get(null, "*", "tx_lat_mon", tx_lat));
   endtask
 
+  // The test owns the agents' timing from here on, so the stress phases vary
+  // only the FDI.
   function void full_rate();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      env.stim.own_rp(r);
       cfg.s_mgr_cfg[r].timing.apply(AOU_AXI_TIMING_ZERO);
       cfg.m_sub_cfg[r].timing.apply(AOU_AXI_TIMING_ZERO);
     end
+    env.stim.own_remote();
     cfg.remote_cfg.timing.b_lat.set_zero();
     cfg.remote_cfg.timing.r_lat.set_zero();
   endfunction

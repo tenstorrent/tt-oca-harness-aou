@@ -280,11 +280,11 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     sw_activate();
     // The managers present every beat at once and take responses at once,
     // for both streams together (a profile's own timing ends with its stream).
-    apply_timing(AOU_AXI_TIMING_ZERO, 0);
+    apply_timing(AOU_AXI_TIMING_ZERO, 0, 1'b1);
     traffic_nb(AOU_T1_L2R, arg_int("fair_short_n", 400), ps);
     traffic_nb(AOU_T1_L2R, arg_int("fair_long_n", 40), pl);
     wait_traffic();
-    apply_timing(cfg.local_timing, cfg.remote_lat_max);
+    apply_timing(cfg.local_timing, cfg.remote_lat_max, 1'b0);
     drain();
     sw_deactivate();
   endtask

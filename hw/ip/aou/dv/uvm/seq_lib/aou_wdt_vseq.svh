@@ -77,6 +77,7 @@ class aou_wdt_vseq extends aou_dp_vseq;
     hang(1'b0);
     read_status();
     cfg.remote_cfg.timing.b_lat.set_range(0, cfg.remote_lat_max);
+    env.stim.release_remote();
     wait_traffic();
     drain();
   endtask
@@ -114,6 +115,7 @@ class aou_wdt_vseq extends aou_dp_vseq;
   protected task hang(bit restarts);
     bit first = 1'b1;
     hang_id = (hang_id == 10'h150) ? 10'h2A0 : 10'h150;
+    env.stim.own_remote();
     cfg.remote_cfg.timing.b_lat.set_fixed(lat);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       if (!hangs(r)) continue;

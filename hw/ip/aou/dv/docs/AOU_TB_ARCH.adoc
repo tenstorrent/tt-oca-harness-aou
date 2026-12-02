@@ -312,9 +312,16 @@ stalls on the DUT's TX, or gaps and bubbles in the flits to the DUT; one of them
 all). Only knobs the models read per handshake, cycle or flit change: the agents'
 timing objects are swapped, so a delay already drawn finishes, and the `pl_trdy`
 policy, stall rate and L1 pump rates are rewritten. Each phase restores what the
-previous one changed. Static configuration (RP count, widths, mapping, credits)
-and the per-seed fill holds, W-before-AW, interleave and WriteResp batches never
-change. The checkers judge from pins and messages, and their time bounds already
+previous one changed. A test that sets an RP's local timing or the remote die's
+response timing mid-run (a slowed RP, full-rate windows, a fixed remote latency)
+takes it over first with `env.stim.own_rp(r)` or `own_remote()`: that puts back
+the agents' own timing objects if a phase has them overlaid, and the phases leave
+them alone until `release_rp(r)` / `release_remote()`, so the test's setting lands
+on those agents alone and lasts through every phase. The phases keep varying
+everything else; a traffic profile with its own timing (`stall`, `b_zero`) owns
+every agent for its traffic call. Static configuration (RP count, widths, mapping,
+credits) and the per-seed fill holds, W-before-AW, interleave and WriteResp batches
+never change. The checkers judge from pins and messages, and their time bounds already
 pause while the bench holds the DUT back, so they need nothing for a phase change.
 `env.cg_stim_draw` and `env.cg_stim_phase` (`AOU_FCOV.adoc`) cover the draw and
 the phases.

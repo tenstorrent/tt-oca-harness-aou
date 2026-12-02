@@ -94,12 +94,16 @@ class aou_mrp_vseq extends aou_dp_vseq;
     end
   endtask
 
-  // Local agents with no added delay on the listed RPs, remote model too.
+  // Local agents with no added delay on the listed RPs, remote model too. The
+  // test owns that timing from here on: the stress phases vary only the FDI
+  // and the RPs not listed, so the RPs run at the rates the scenario sets.
   function void full_rate();
     foreach (rps[i]) begin
+      env.stim.own_rp(rps[i]);
       cfg.s_mgr_cfg[rps[i]].timing.apply(AOU_AXI_TIMING_ZERO);
       cfg.m_sub_cfg[rps[i]].timing.apply(AOU_AXI_TIMING_ZERO);
     end
+    env.stim.own_remote();
     cfg.remote_cfg.timing.b_lat.set_zero();
     cfg.remote_cfg.timing.r_lat.set_zero();
   endfunction
@@ -107,6 +111,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
   // A local side that answers slowly: the M-port subordinate holds ready low
   // and responds late, the S-port manager takes its responses late.
   function void slow_down(int unsigned r);
+    env.stim.own_rp(r);
     cfg.m_sub_cfg[r].timing.aw_ready.set_range(300, 600);
     cfg.m_sub_cfg[r].timing.w_ready.set_range(20, 60);
     cfg.m_sub_cfg[r].timing.ar_ready.set_range(300, 600);

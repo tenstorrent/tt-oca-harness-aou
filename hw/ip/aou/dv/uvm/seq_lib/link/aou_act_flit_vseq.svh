@@ -60,6 +60,7 @@ class aou_act_flit_vseq extends aou_link_base_vseq;
               UVM_LOW)
     write_field(p_sequencer.regs.aou_init.deactivate_time_out_value, 0);
     foreach (cfg.m_sub_cfg[r]) begin
+      env.stim.own_rp(r);
       cfg.m_sub_cfg[r].timing.r_beat.set_fixed(g);
       cfg.m_sub_cfg[r].timing.r_lat.set_fixed(g);
       cfg.m_sub_cfg[r].timing.b_lat.set_fixed(g);
@@ -68,7 +69,10 @@ class aou_act_flit_vseq extends aou_link_base_vseq;
     wait_cycles(100);
     deactivate(AOU_T1_BY_APB, 1'b0);
     wait_traffic();
-    foreach (cfg.m_sub_cfg[r]) cfg.m_sub_cfg[r].timing.apply(AOU_AXI_TIMING_RANDOM);
+    foreach (cfg.m_sub_cfg[r]) begin
+      cfg.m_sub_cfg[r].timing.apply(AOU_AXI_TIMING_RANDOM);
+      env.stim.release_rp(r);
+    end
     ensure_link();
     sw_activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
