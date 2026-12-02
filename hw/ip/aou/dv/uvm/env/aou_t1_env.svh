@@ -298,6 +298,7 @@ class aou_t1_env extends uvm_env;
     rmgr.ap.connect(mrp.rem_fifo.analysis_export);
     l3.ap_rx_msg.connect(mrp.dut_fifo.analysis_export);
     mrp.rp_map = rp_map;
+    mrp.l3_cfg = cfg.l3_cfg;
     foreach (s_mgr[r]) s_mgr[r].ap.connect(dw.loc_fifo.analysis_export);
     foreach (m_sub[r]) m_sub[r].ap.connect(dw.sub_fifo.analysis_export);
     l3.ap_rx_msg.connect(dw.dut_fifo.analysis_export);

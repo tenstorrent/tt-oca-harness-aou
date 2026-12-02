@@ -2831,7 +2831,9 @@ seq        one RP after another, in list order (12.5, 12.7)
 interleave every listed RP at once, back to back, with an arbitration
 window on aou_mrp_chk (12.6, 12.8)
 indep      +mrp_slow (default: last listed) gets slow local agents while the
-others run at full rate (independence window); then all at once
+others run at full rate (independence window); then all at once.
+The remote die's traffic is launched by the DUT RP it reaches
+(its DEST_RP), so the slowed M port gets it in the slow launch.
 crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
 on a random subset of the listed RPs (all of them in round 0)
 leave the DUT owing each of them credit; on release

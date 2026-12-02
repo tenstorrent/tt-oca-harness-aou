@@ -8,7 +8,9 @@
 //   interleave every listed RP at once, back to back, with an arbitration
 //              window on aou_mrp_chk (12.6, 12.8)
 //   indep      +mrp_slow (default: last listed) gets slow local agents while the
-//              others run at full rate (independence window); then all at once
+//              others run at full rate (independence window); then all at once.
+//              The remote die's traffic is launched by the DUT RP it reaches
+//              (its DEST_RP), so the slowed M port gets it in the slow launch.
 //   crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
 //              on a random subset of the listed RPs (all of them in round 0)
 //              leave the DUT owing each of them credit; on release
@@ -53,6 +55,30 @@ class aou_mrp_vseq extends aou_dp_vseq;
     return p;
   endfunction
 
+  // The remote die's planes whose requests reach DUT RPs q (its DEST_RP).
+  function bit [3:0] rem_mask_of(int unsigned q[$]);
+    bit [3:0] m = '0;
+    for (int unsigned p = 0; p < cfg.n_rp; p++)
+      foreach (q[i]) if (int'(cfg.l3_cfg.dest_rp[p]) == q[i]) m[p] = 1'b1;
+    return m;
+  endfunction
+
+  // Non-blocking traffic that the DUT's RPs q serve: the S-port managers of q
+  // and the remote-die planes whose requests reach q. One launch when those
+  // planes are q themselves.
+  task launch_nb(int unsigned q[$]);
+    bit [3:0] lm = mask_of(q);
+    bit [3:0] rm = rem_mask_of(q);
+    if (lm == rm || k.dir == AOU_T1_L2R) begin
+      traffic_nb(k.dir, num_txns, prof(lm));
+    end else if (k.dir == AOU_T1_R2L) begin
+      traffic_nb(k.dir, num_txns, prof(rm));
+    end else begin
+      traffic_nb(AOU_T1_L2R, num_txns, prof(lm));
+      traffic_nb(AOU_T1_R2L, num_txns, prof(rm));
+    end
+  endtask
+
   // Local agents with no added delay on the listed RPs, remote model too.
   function void full_rate();
     foreach (rps[i]) begin
@@ -88,15 +114,17 @@ class aou_mrp_vseq extends aou_dp_vseq;
       end
       "indep": begin
         int unsigned others[$];
+        int unsigned sl[$];
+        sl.push_back(slow);
         foreach (rps[i]) if (rps[i] != slow) others.push_back(rps[i]);
         if (others.size() == 0) `uvm_fatal(get_type_name(), "indep needs two RPs")
         full_rate();
         slow_down(slow);
         chk.ind_start(slow);
-        traffic_nb(k.dir, num_txns, prof(4'(1 << slow)));
+        launch_nb(sl);
         // The others start once the slow RP is backed up.
         wait_cycles(400);
-        traffic_nb(k.dir, num_txns, prof(mask_of(others)));
+        launch_nb(others);
         wait_traffic();
         chk.ind_stop();
         full_rate();
