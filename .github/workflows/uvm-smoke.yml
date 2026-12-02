@@ -52,7 +52,9 @@ jobs:
     # veryl-lang/setup-verilator downloads a prebuilt Verilator named after the runner's
     # Ubuntu release, and only 22.04 and 24.04 builds are published; ubuntu-latest is
     # now 26.04, so pin until a 26.04 build exists.
-    name: "Verilator + UVM smoke (${{ matrix.config }})"
+    # The default build keeps the job's original name, which branch protection requires; the
+    # other builds are named after their configuration.
+    name: "${{ matrix.config == '1x512-sp64' && 'Verilator + UVM smoke' || format('Verilator + UVM smoke ({0})', matrix.config) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
