@@ -613,28 +613,45 @@ class aou_t1_attr_chk extends uvm_component;
     while (dut_fifo.try_get(m)) take_dut(m);
   endfunction
 
-  // Far pieces are taken before each requester completion, so a piece that
-  // arrived first is always queued when its requester looks for it.
+  // One path's FIFOs, read by one thread only: take_far relies on the far
+  // pieces being taken in the order they were published, which two readers of
+  // one FIFO cannot keep (a reader blocked in get() is handed a piece but may
+  // resume after another reader's try_get() has taken a later one). The thread
+  // sleeps until either FIFO holds something (peek takes nothing, so flush()
+  // may still drain them meanwhile), then takes every far piece before each
+  // requester completion, so a piece published first, or in the same time
+  // step before the thread runs, is queued when its requester looks for it.
+  protected task serve(int p, uvm_tlm_analysis_fifo #(aou_axi_txn) near_f,
+                       uvm_tlm_analysis_fifo #(aou_axi_txn) far_f);
+    aou_axi_txn t;
+    aou_axi_txn x;
+    aou_axi_txn y;
+    forever begin
+      if (near_f.is_empty() && far_f.is_empty()) begin
+        // The outer fork keeps disable fork away from the other paths' threads.
+        fork
+          begin
+            fork
+              near_f.peek(x);
+              far_f.peek(y);
+            join_any
+            disable fork;
+          end
+        join
+      end
+      do begin
+        while (far_f.try_get(t)) take_far(p, t);
+        if (near_f.try_get(t)) take_near(p, t);
+      end while (!near_f.is_empty() || !far_f.is_empty());
+    end
+  endtask
+
   task run_phase(uvm_phase phase);
     aou_msg m;
-    aou_axi_txn t;
-    aou_axi_txn u;
-    aou_axi_txn v;
-    aou_axi_txn w;
     fork
       forever begin dut_fifo.get(m); take_dut(m); end
-      forever begin far_fifo.get(u); take_far(0, u); end
-      forever begin sub_fifo.get(w); take_far(1, w); end
-      forever begin
-        loc_fifo.get(t);
-        while (far_fifo.try_get(u)) take_far(0, u);
-        take_near(0, t);
-      end
-      forever begin
-        rmt_fifo.get(v);
-        while (sub_fifo.try_get(w)) take_far(1, w);
-        take_near(1, v);
-      end
+      serve(0, loc_fifo, far_fifo);
+      serve(1, rmt_fifo, sub_fifo);
     join
   endtask
 
