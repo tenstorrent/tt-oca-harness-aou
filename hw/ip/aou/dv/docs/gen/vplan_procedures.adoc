@@ -3680,7 +3680,7 @@ end with SLVERR beats (MAS 7.3.6 defines no response for it); anything else is s
 A write answered early (MAS 3.7.1) that had not landed at the remote die when
 the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
 With landing reports a local write's bytes are compared when it lands, not at
-its B; without them, at its B.
+its B; without them, at its B. A write that never lands is reported at the end.
 The read filter (early response, MAS 3.7): a local read it names is checked
 for everything but its data; the remote die's reads and the local reads it
 does not name keep their data check.

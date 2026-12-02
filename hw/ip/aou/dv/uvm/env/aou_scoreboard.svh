@@ -18,7 +18,8 @@
 // bytes once the write has reached it (AXI-S02): at its B, or, while
 // track_landing is set, for a local write when landed() reports it executed at
 // the remote die, which for a write answered early (MAS 3.7) comes after its
-// B. For every read it checks each beat's response and, for OKAY/EXOKAY beats,
+// B; a kept write that never lands by the end of the test is reported too.
+// For every read it checks each beat's response and, for OKAY/EXOKAY beats,
 // every active lane against golden. At the end the real and golden memories
 // must agree on every written byte (AXI-S05).
 //
@@ -417,7 +418,26 @@ class aou_scoreboard extends uvm_scoreboard;
     end
   endfunction
 
+  // A write still kept at the end never landed at the remote die: every reset
+  // empties the list (reset_flush()) and the test drains its traffic before it
+  // ends, so the DUT answered it and then dropped it, or the remote die ran it
+  // under another ID or address. Reported per write (AXI-S02). A local manager
+  // waits for the landing of each such write, so a test that gave up its
+  // traffic after reporting a hang may end with some; they are reported too,
+  // as what the hang left behind.
+  protected function void check_unlanded();
+    foreach (kept_wr[i]) begin
+      if (i < 8) fail("AXI-S02", "write never landed at the remote die", kept_wr[i],
+                      "local->remote");
+      else n_mismatch++;
+    end
+    if (kept_wr.size() > 8)
+      `uvm_error(get_type_name(), $sformatf("AXI-S02: %0d writes never landed at the remote die",
+                                            kept_wr.size()))
+  endfunction
+
   function void check_phase(uvm_phase phase);
+    check_unlanded();
     compare_mem(golden_remote, remote_mem, "remote");
     compare_mem(golden_local, local_mem, "local");
   endfunction

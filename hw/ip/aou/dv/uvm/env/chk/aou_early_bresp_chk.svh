@@ -263,20 +263,27 @@ class aou_early_bresp_chk extends uvm_component;
     join
   endtask
 
-  function void check_phase(uvm_phase phase);
+  // The last pairings, before any check_phase: they tell the scoreboard which
+  // writes landed, and it reports the rest in its own check_phase.
+  function void extract_phase(uvm_phase phase);
     aou_axi_txn t;
-    int unsigned left = 0;
     while (s_fifo.try_get(t)) take(t, 1'b1);
     while (remote_fifo.try_get(t)) take(t, 1'b0);
+  endfunction
+
+  function void check_phase(uvm_phase phase);
+    int unsigned left_s = 0;
+    int unsigned left_r = 0;
     foreach (pair_s[i]) evaluate(pair_s[i], pair_r[i]);
-    foreach (s_q[k]) left += s_q[k].size();
-    foreach (r_q[k]) left += r_q[k].size();
-    if (left != 0 && !had_reset)
+    foreach (s_q[k]) left_s += s_q[k].size();
+    foreach (r_q[k]) left_r += r_q[k].size();
+    if (left_s + left_r != 0 && !had_reset)
       `uvm_error(get_type_name(), $sformatf(
-          "FEAT-R06: %0d writes have no matching S-port B or remote completion", left))
-    else if (left != 0)
+          "FEAT-R06: %0d writes have no matching S-port B or remote completion", left_s + left_r))
+    else if (left_s + left_r != 0)
       `uvm_info(get_type_name(), $sformatf(
-          "%0d writes unmatched after a reset (not judged)", left), UVM_LOW)
+          "%0d writes unmatched after a reset (not judged): %0d S-port B, %0d remote completion",
+          left_s + left_r, left_s, left_r), UVM_LOW)
   endfunction
 
   function void report_phase(uvm_phase phase);

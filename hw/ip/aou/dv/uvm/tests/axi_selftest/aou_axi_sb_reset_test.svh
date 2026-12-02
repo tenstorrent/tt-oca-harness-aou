@@ -9,7 +9,7 @@
 // A write answered early (MAS 3.7.1) that had not landed at the remote die when
 // the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
 // With landing reports a local write's bytes are compared when it lands, not at
-// its B; without them, at its B.
+// its B; without them, at its B. A write that never lands is reported at the end.
 // The read filter (early response, MAS 3.7): a local read it names is checked
 // for everything but its data; the remote die's reads and the local reads it
 // does not name keep their data check.
@@ -195,7 +195,8 @@ class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
     expect_rules("write compared where it landed", 1, 1, 2, 3, 0);
     sb.reset_flush();
     sb.track_landing = 1'b0;
-    // Without landing reports a write is compared at its B.
+    // Without landing reports a write is compared at its B: this one reaches
+    // the memory only after it, so it is an error.
     x = mk(AOU_AXI_WR, BASE + 64'h6c0);
     x.bresp = AOU_AXI_OKAY;
     sb.write_local_mgr(x);
@@ -260,11 +261,19 @@ class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
     w.local_side = 1'b0;
     sb.abort(w);
     lmem.write_byte(BASE + 64'h500, w.data[0][7:0]);
+
+    // A write kept for its landing that never lands, with no reset after it:
+    // reported at the end of the test, even though the memory holds its bytes.
+    sb.track_landing = 1'b1;
+    w = mk(AOU_AXI_WR, BASE + 64'h800);
+    w.bresp = AOU_AXI_OKAY;
+    rmem.write_txn(w);
+    sb.write_local_mgr(w);
     phase.drop_objection(this);
   endtask
 
   function void report_phase(uvm_phase phase);
-    expect_rules("end of test", 1, 2, 3, 7, 2);
+    expect_rules("end of test", 1, 3, 3, 7, 2);
     if (sb.n_reset_err != 6 || sb.n_aborted != 1 || sb.n_unlanded != 2 || sb.n_rd_nodata != 2)
       `uvm_error(get_type_name(), $sformatf({"%0d on the bus at AOU_SW_RESET, %0d aborted, ",
           "%0d not landed, %0d reads' data not compared; expected 6, 1, 2, 2"},

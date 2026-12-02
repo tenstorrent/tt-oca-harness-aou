@@ -767,7 +767,8 @@ memory at exactly the bytes AXI4 addressing and WSTRB select; once it has reache
 the remote memory, those bytes must match the write (AXI-S02). That is checked at
 its B, except where early response may be on: there the early-response checker
 reports when the remote die has executed each write, and the scoreboard compares
-the write then, which for a write answered early is after its B. Read data returned at the S port must equal
+the write then, which for a write answered early is after its B; a write that
+has still not landed at the end of the test is an error. Read data returned at the S port must equal
 golden remote memory, beat by beat and lane by lane.
 * *Remote to local.* The same, for traffic L4a originates through L3 towards
 the DUT's M port and local memory.
