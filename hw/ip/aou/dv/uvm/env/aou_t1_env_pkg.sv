@@ -116,6 +116,15 @@ package aou_t1_env_pkg;
 `else
   localparam int AOU_T1_S_MO_CNT = 32;
 `endif
+  // Outstanding bursts per direction the Arm Axi4PC checker on each DUT port can
+  // track (Makefile AXI4PC_MAXBURSTS). The remote die's bursts are capped so the
+  // DUT's M ports stay within it (aou_t1_env_cfg::cap_m_lens()); a build without
+  // Axi4PC keeps the same limit, so a seed draws the same stimulus on either.
+`ifdef AOU_AXI4PC_MAXBURSTS
+  localparam int AOU_T1_AXI4PC_BURSTS = `AOU_AXI4PC_MAXBURSTS;
+`else
+  localparam int AOU_T1_AXI4PC_BURSTS = 512;
+`endif
 
   // FDI beat bytes per PHY for each FDI_CONFIG (integrator guide §3.10)
   localparam int AOU_T1_BEAT0 = (AOU_T1_FDI_CONFIG == 0 || AOU_T1_FDI_CONFIG == 3) ? 32 :

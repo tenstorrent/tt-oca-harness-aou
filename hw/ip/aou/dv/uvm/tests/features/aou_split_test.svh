@@ -72,9 +72,18 @@ class aou_split_test extends aou_dp_base_test;
   endfunction
 
   // Each RP's remote side matches its local width unless +remote_bytes says
-  // otherwise, so the splitter sees the remote die's bursts as they are.
+  // otherwise, so the splitter sees the remote die's bursts as they are. The
+  // sequence never has more than a batch outstanding; telling the remote
+  // managers so lets the bench's burst-length cap (aou_t1_env_cfg::cap_m_lens())
+  // keep long bursts on a short split.
   function void configure_test();
     string rb;
+    if (k.batch != 0)
+      foreach (cfg.r_mgr_cfg[r]) begin
+        aou_axi_cfg c = cfg.r_mgr_cfg[r];
+        if (c.max_wr_outstanding > k.batch) c.max_wr_outstanding = k.batch;
+        if (c.max_rd_outstanding > k.batch) c.max_rd_outstanding = k.batch;
+      end
     if ($value$plusargs("remote_bytes=%s", rb)) return;
     foreach (cfg.rp_remote_bytes[r]) cfg.rp_remote_bytes[r] = cfg.rp_bytes[r];
     cfg.remote_width_draw = 1'b0;

@@ -60,6 +60,8 @@ class aou_t1_env_cfg extends uvm_object;
   // The features +feat forces on (set_feat()): their draw never lands on the
   // reset value. Only these change the draw; without +feat it is as before.
   bit              feat_on[string];
+  // The burst-length caps in effect, for the log (cap_m_lens()).
+  protected string cap_note = "";
 
   // DUT features drawn per test and seed from the profile's feature group
   // (draw_features()); aou_base_test_seq::program_features() writes them while
@@ -420,6 +422,7 @@ class aou_t1_env_cfg extends uvm_object;
       m_sub_cfg[r].user_mode = user_mode;
       r_mgr_cfg[r].data_bytes = remote_bytes_of(r);
     end
+    cap_m_lens();
   endfunction
 
   // The remote die and the mapping are drawn per test and seed. The
@@ -677,6 +680,7 @@ class aou_t1_env_cfg extends uvm_object;
       feat.msgcredit_timeout = -1;
       feat.deactivate_timeout = -1;
     end
+    cap_m_lens();
   endfunction
 
   protected static function void pin1(int v, ref int p, ref int d);
@@ -775,6 +779,63 @@ class aou_t1_env_cfg extends uvm_object;
                        eff(pinned.split_ar[x], feat.split_ar[x], 15) < 15))
         r_mgr_cfg[p].lock_en = 1'b0;
     end
+  endfunction
+
+  // The remote die's bursts are capped so that each DUT M port stays within the
+  // outstanding bursts the bench's Axi4PC checker tracks per direction
+  // (AOU_T1_AXI4PC_BURSTS). The DUT splits a remote request into sub-bursts of
+  // MAX_ARBURSTLEN+1 (MAX_AWBURSTLEN+1) beats and issues them back to back, so
+  // with n requests in service an M port may have n x ceil(beats / (split + 1))
+  // bursts outstanding (MAS, AXI transaction splitter, "Outstanding requests";
+  // integration guide, RPn_M_RD_MO_CNT and RPn_M_WR_MO_CNT). n is at most
+  // M_RD_MO_CNT (M_WR_MO_CNT) and at most what the remote managers reaching that
+  // port keep outstanding. The cap only bites on a split shorter than 16 beats:
+  // 32 requests of 256 beats in 16-beat sub-bursts are exactly 512 bursts. Like
+  // the exclusive rule above it follows the split in effect, drawn or set by the
+  // test, so finalize() and pin() both apply it; the random and data-path
+  // sequences read it from the agent config (max_wr_len / max_rd_len), and a
+  // data-path write that is read back is held to the read cap as well.
+  // The log names the capped managers whenever the caps change. Not covered: a
+  // reset in the middle of traffic clears the remote driver's outstanding counts
+  // while the M port may still serve the old requests, so for a short while it
+  // can hold up to M_*_MO_CNT requests rather than the remote limit.
+  function void cap_m_lens();
+    string s = "";
+    foreach (r_mgr_cfg[p]) begin
+      r_mgr_cfg[p].max_wr_len = m_len_cap(p, 1'b1);
+      r_mgr_cfg[p].max_rd_len = m_len_cap(p, 1'b0);
+      if (r_mgr_cfg[p].max_wr_len != 8'd255 || r_mgr_cfg[p].max_rd_len != 8'd255)
+        s = {s, $sformatf(" remote rp%0d wr/rd %0d/%0d beats;", p,
+                          32'(r_mgr_cfg[p].max_wr_len) + 1, 32'(r_mgr_cfg[p].max_rd_len) + 1)};
+    end
+    if (s == cap_note) return;
+    cap_note = s;
+    `uvm_info(get_type_name(), {"burst length cap for the M ports' checker depth:",
+                                (s == "") ? " none" : s}, UVM_LOW)
+  endfunction
+
+  // The longest burst (AxLEN) remote manager p may issue in one direction.
+  function bit [7:0] m_len_cap(int unsigned p, bit wr);
+    int unsigned x = 32'(l3_cfg.dest_rp[p]);   // the DUT RP its requests reach
+    int unsigned n = 0;
+    int unsigned beats;
+    int unsigned db;
+    int unsigned rb = remote_bytes_of(p);
+    if (x >= n_rp) return 8'd255;
+    foreach (r_mgr_cfg[q])
+      if (32'(l3_cfg.dest_rp[q]) == x)
+        n += wr ? r_mgr_cfg[q].max_wr_outstanding : r_mgr_cfg[q].max_rd_outstanding;
+    if (n > AOU_T1_M_MO_CNT) n = AOU_T1_M_MO_CNT;
+    if (n == 0) return 8'd255;
+    // DUT beats per request that keep n requests within the checker.
+    beats = (AOU_T1_AXI4PC_BURSTS / n) *
+            (32'(wr ? eff(pinned.split_aw[x], feat.split_aw[x], 15) :
+                      eff(pinned.split_ar[x], feat.split_ar[x], 15)) + 1);
+    // A request from a wider remote die reaches the narrower M port as rb/db
+    // times its beats at full size, never more than a 4 KB page (AXI4 A3.4.1).
+    db = rp_bytes[x];
+    if (rb > db && 4096 / db > beats) beats = beats * db / rb;
+    return (beats == 0) ? 8'd0 : (beats > 256) ? 8'd255 : 8'(beats - 1);
   endfunction
 
   // Early response is on for some RP (drawn or set by the test at build), or

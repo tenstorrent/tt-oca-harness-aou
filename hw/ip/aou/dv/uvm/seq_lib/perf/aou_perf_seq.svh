@@ -37,6 +37,9 @@ class aou_perf_seq extends aou_dp_seq;
     wr_acc += wr_pct;
     wr = (wr_acc >= 100);
     if (wr) wr_acc -= 100;
+    // The agent's limit for this direction; never reached under the perf
+    // profile, whose splits are 16 beats or more.
+    if (ln > len_limit(wr)) ln = len_limit(wr);
     n_shape++;
     t.dir   = wr ? AOU_AXI_WR : AOU_AXI_RD;
     t.id    = slot_id(base);

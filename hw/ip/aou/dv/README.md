@@ -377,7 +377,8 @@ The profile stays the main steer; two plusargs refine it:
 
   The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
   within 16 beats, so `split:on` can leave that RP's write split at 16; exclusives stay off RPs
-  that split below 16 beats; and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
+  that split below 16 beats; the remote die's bursts are capped on RPs that split below 16 beats
+  (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
   has fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
 
 An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
@@ -598,7 +599,19 @@ When it is there, T1 builds compile `Axi4PC.sv` unmodified and bind one instance
 to each RP's DUT S and M ports (`tb/tb_top.sv`), in a separate `-axi4pc` build
 directory; `AXI4PC=0` leaves it out. The recommended MAX_WAIT rules are off,
 because the bench stalls READY on purpose. `AXI4PC_MAXBURSTS` (default 512) sizes
-its outstanding-burst tracking. Each RP is checked at its own data width.
+its outstanding-burst tracking. The DUT may legally have more bursts outstanding on
+an M port: it splits each remote request into sub-bursts of `MAX_ARBURSTLEN`+1
+(`MAX_AWBURSTLEN`+1) beats, so with n requests in service up to
+n x ceil(beats / (split + 1)), n at most `M_RD_MO_CNT` (`M_WR_MO_CNT`), e.g. 32 x 256
+with a 1-beat split (MAS, AXI transaction splitter). The bench keeps its stimulus
+within the checker instead: the remote die's random and data-path bursts toward an
+RP are capped so that this bound, with n also limited by the remote managers'
+outstanding limits, stays within `AXI4PC_MAXBURSTS` (`aou_t1_env_cfg::cap_m_lens()`;
+the run log says `burst length cap` when it bites). A write that a data-path test
+reads back (loopback) is held to both directions' caps, since its read-back has the
+same length. At the defaults only splits
+below 16 beats are affected. Builds without Axi4PC apply the same cap, so a seed
+draws the same stimulus either way. Each RP is checked at its own data width.
 `tb/aou_axi4pc_msg.svh` turns Axi4PC failures into `UVM_ERROR`s (reporter
 `AXI4PC`), so a failing assertion fails the run on every simulator. A failing rule
 fires on every cycle, so after `+aou_axi4pc_max=<N>` of them (default 10, 1 stops
