@@ -304,7 +304,8 @@ per burst), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
 `aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
 when early response is on or set by the test, `aou_early_bresp_chk`. On an RP
 where the draw (or the test) sets early response, the scoreboard does not compare
-local read data (scoreboard rule, "Early response").
+local read data, and accepts either value where a local write overlaps an earlier
+write still in flight after its early response (scoreboard rule, "Early response").
 `env.cg_feat` covers the features in effect at each activation and deactivation.
 
 With phases on (`stress`, or `+phases=1`) `aou_t1_stim_ctl` alternates phases of
@@ -773,6 +774,12 @@ the remote die and does not hold a later overlapping read behind it (MAS 3.7), s
 the read may return the bytes from before the write. Read responses, the beat
 count and the end-of-test memory comparison are still checked, and the remote
 die's reads keep their data check; `env.cg_early_tbl` counts the reads let through.
+Writes are covered the same way: the DUT does not hold a later overlapping write
+behind one it answered early either, so the remote die may run both at once. Where
+a local write overlaps a write answered early before it was issued that had not yet
+completed at the remote die when it was, each byte both writes address may end with either
+write's value. Writes with the same ID on the same RP stay ordered (AXI4 A6.4), and
+every other byte is compared exactly.
 * *Responses and order.* Every request gets exactly one response with its own ID,
 in order within an ID. Error responses injected by a memory propagate unchanged.
 The one exception is the reset rule in the reset contract above.

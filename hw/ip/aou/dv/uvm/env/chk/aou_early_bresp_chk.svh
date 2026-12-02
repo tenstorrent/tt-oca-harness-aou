@@ -13,7 +13,8 @@
 // port, not the handshake the manager may delay with BREADY. A B that followed
 // another B back to back (BVALID held across the handshake) may have waited
 // behind it, so FEAT-R05 is not judged for it. Writes pair with
-// their remote completion by ID and address; stimulus keeps those unique
+// their remote completion (the remote die executing the whole WriteReq, however
+// it splits it) by ID and address; stimulus keeps those unique
 // among in-flight writes. A remote completion carries the wire ID, which on a
 // lane the asymmetric RP mapping merges is a remapped one (MAS 3.10.5): it is
 // translated back to the S port's own ID (aou_t1_rp_map_chk).
@@ -28,7 +29,7 @@ class aou_early_bresp_chk extends uvm_component;
   `uvm_component_utils(aou_early_bresp_chk)
 
   uvm_tlm_analysis_fifo #(aou_axi_txn) s_fifo;       // local manager monitor (S port)
-  uvm_tlm_analysis_fifo #(aou_axi_txn) remote_fifo;  // remote model responses
+  uvm_tlm_analysis_fifo #(aou_axi_txn) remote_fifo;  // WriteReqs the remote die executed
 
   int unsigned n_rp = 1;
   aou_core     rm;
@@ -211,6 +212,14 @@ class aou_early_bresp_chk extends uvm_component;
       b_rise[r].delete();
       b_queued[r].delete();
     end
+  endfunction
+
+  // The remote die has executed every transaction of WriteReq t (the L4a
+  // adapter calls this, whether or not it split the request): t is its
+  // remote completion, on the wire RP and ID the DUT sent it with.
+  function void executed(aou_axi_txn t);
+    t.t_done = $time;
+    void'(remote_fifo.try_put(t));
   endfunction
 
   function void take(aou_axi_txn t, bit is_s);

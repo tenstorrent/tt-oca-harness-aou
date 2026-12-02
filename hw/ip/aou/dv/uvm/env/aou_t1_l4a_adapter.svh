@@ -37,6 +37,7 @@
 // T1-L4A04: the maximum burst length never changes while the remote has a
 //   request in hand.
 typedef class aou_t1_xfer_cov;
+typedef class aou_early_bresp_chk;
 
 class aou_t1_l4a_adapter extends aou_l4a_if_c;
   `uvm_object_utils(aou_t1_l4a_adapter)
@@ -44,6 +45,7 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
   aou_remote_axi_model remote;
   aou_t1_env_cfg       cfg;            // remote native width per RP (null: message width)
   aou_t1_xfer_cov      cov;            // remote max burst length seen (null: none)
+  aou_early_bresp_chk  early;          // told of each write the remote die executed (null: none)
   int unsigned         n_wr;
   int unsigned         n_rd;
   int unsigned         n_conv[2][2];   // [wr, rd][downsized, exact]
@@ -209,6 +211,8 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
       if (rs[i].bresp > bresp) bresp = rs[i].bresp;
       if (i == 0) bflex = rs[i].buser;  // the first sub-burst's B (q is in address order)
     end
+    // The whole WriteReq has now landed in the remote memory.
+    if (early != null) early.executed(t);
     leave(mb);
     n_wr++;
   endtask

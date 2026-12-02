@@ -167,10 +167,10 @@ class aou_t1_env extends uvm_env;
       dw.rp_bytes[r] = cfg.rp_bytes[r];
       dw.remote_bytes[r] = cfg.remote_bytes_of(r);
     end
-    // The early-response checker pairs each write with the remote model's
-    // execution of it, so not while the remote model splits bursts
-    // (+remote_max_burst below 256): its pieces would not pair.
-    if (cfg.early_used() && cfg.remote_max_burst == 256 && !cfg.remote_max_burst_rand) begin
+    // The early-response checker pairs each write with the remote die's
+    // execution of its whole WriteReq, which the L4a adapter reports however
+    // it splits the request (+remote_max_burst).
+    if (cfg.early_used()) begin
       early = aou_early_bresp_chk::type_id::create("early", this);
       early.n_rp = cfg.n_rp;
     end
@@ -306,11 +306,12 @@ class aou_t1_env extends uvm_env;
     l3.ap_tx_msg.connect(dw.tb_fifo.analysis_export);
     if (early != null) begin
       foreach (s_mgr[r]) s_mgr[r].ap.connect(early.s_fifo.analysis_export);
-      remote.ap.connect(early.remote_fifo.analysis_export);
+      l4a.early = early;
       early.rp_map = rp_map;
       early.rm = regs.model;
-      // Writes answered early may be lost by a core reset (MAS 7.3.6): the
-      // checker's pairings tell the scoreboard which have landed.
+      // Writes answered early may be lost by a core reset (MAS 7.3.6) or
+      // race a later overlapping write: the checker's pairings tell the
+      // scoreboard which have landed.
       early.sb = sb;
       sb.track_landing = 1'b1;
     end
