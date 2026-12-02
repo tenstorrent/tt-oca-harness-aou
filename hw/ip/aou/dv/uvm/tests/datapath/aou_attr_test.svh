@@ -21,7 +21,13 @@
 // carries the first beat's RUSER). l3.cg_flex counts the FLEX values seen.
 // +attr_excl=1 (plan 4.25, 5.23) adds the exclusive rounds of aou_attr_vseq
 // first; aou_t1_attr_chk checks each exclusive response is the subordinate's,
-// and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way.
+// and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way. Unless
+// the USER rounds (+attr_user=1) lower it, it keeps MAX_AxBURSTLEN at 16
+// beats (the reset value) on every RP: software must not set a splitter limit
+// shorter than a naturally sized exclusive, and whether the DUT may split a remote
+// exclusive longer than the limit is an open question for the RTL owners.
+// Remote-to-local exclusive rounds are skipped on a port that splits shorter,
+// so with +attr_user=1 they all are.
 // +attr_early=1 enables early write responses on every RP, makes the
 // exclusive accesses bufferable (AWCACHE[0]=1) and the traffic after them
 // writes only (half bufferable, no sweep): an exclusive write still gets its
@@ -47,11 +53,13 @@ class aou_attr_test extends aou_dp_base_test;
     k.attr_sweep = 1'b1;
     k.lens = '{0, 1, 3, 7};
     k.n = 48;
-    if (user != 0) begin
+    // 4-beat splits for the USER rounds; otherwise 16 beats (the reset
+    // value) under +attr_excl=1, so no port cuts a remote exclusive.
+    if (user != 0 || excl != 0) begin
       k.feat = aou_t1_feature_cfg::type_id::create("feat");
       for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) begin
-        k.feat.split_aw[r] = 3;
-        k.feat.split_ar[r] = 3;
+        k.feat.split_aw[r] = (user != 0) ? 3 : 15;
+        k.feat.split_ar[r] = (user != 0) ? 3 : 15;
       end
     end
     if (early != 0) begin

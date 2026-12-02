@@ -154,11 +154,21 @@ class aou_attr_vseq extends aou_dp_vseq;
     // A local port that shares its lane with another under the seed's RP
     // mapping issues no exclusive access: its reads and writes may reach the
     // remote die under different IDs (MAS 3.10.5, overview 2.2). The env
-    // config makes that decision once, as the port's lock_en. The remote
-    // die's requests are not remapped, so its rounds always run.
+    // config makes that decision once, as the port's lock_en.
     if (l2r && !cfg.s_mgr_cfg[r].lock_en) begin
       `uvm_info(get_type_name(), $sformatf("%s: no exclusive rounds, the port's lane is merged",
                                            who), UVM_LOW)
+      return;
+    end
+    // The remote die's plane r issues no exclusive access when the DUT RP it
+    // reaches splits bursts shorter than 16 beats: the DUT would cut the
+    // exclusive into several exclusive pieces, and whether it may is an open
+    // owner question. The env config clears the plane's lock_en for that
+    // (aou_t1_env_cfg::draw_features()), as it does for random traffic.
+    if (!l2r && !cfg.r_mgr_cfg[r].lock_en) begin
+      `uvm_info(get_type_name(), $sformatf({"%s: no exclusive rounds, the DUT port this plane ",
+                                            "reaches splits bursts shorter than 16 beats"}, who),
+                UVM_LOW)
       return;
     end
     foreach (shapes[i]) begin
