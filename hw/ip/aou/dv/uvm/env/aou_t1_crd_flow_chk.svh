@@ -22,8 +22,16 @@
 //          (RLAST accepted, no other M-port read of that ID open) whose last
 //          ReadData has not been sent;
 //   WRESP  M-port B presented and not accepted; or an M-port B accepted, no
-//          other M-port write of that ID open, whose WriteResp has not been
-//          sent.
+//          other M-port write of that ID open and every WriteData of that ID's
+//          remote writes sent by the remote die, whose WriteResp has not been
+//          sent. The DUT may split a remote write into several M-port bursts
+//          and answers it once, after the last (MAS "Response Reassembly");
+//          between bursts the next one may wait for WriteData the remote die
+//          has not sent yet (it waits for WDATA credit, which the DUT may
+//          return only with its low-power heartbeat), and that response is not
+//          due. The remote die's WriteData follows its WriteReq order on each
+//          RP, so a running count of its WriteData against the beats of its
+//          WriteReqs tells which remote writes still lack data.
 // A message the DUT sends ends every pending entry of its ID. When the link
 // closes the M-port queues restart, and an M-port response counts only for a
 // request issued since the link last closed; S-port requests not yet sent stay
@@ -84,7 +92,10 @@
 //          correct, not fast, so those cycles do not count. This also covers a
 //          remote request the DUT splits into several M-port bursts: between
 //          pieces no M-port transaction of the ID is open, so its response
-//          looks owed while the next piece's AW or AR waits for READY. The
+//          looks owed while the next piece's AW or AR waits for READY (a piece
+//          waiting for WriteData the remote die has not sent is not owed, see
+//          WRESP above; a read's pieces wait for nothing from the remote die,
+//          so a read has no such case). The
 //          same holds while an M-port ID mismatch is reported and not cleared:
 //          the DUT then holds all credited traffic on purpose (PR #26, see
 //          aou_t1_crd_block_chk). Any other cycle pauses the wait; a message of class c the DUT sends on
@@ -99,11 +110,13 @@
 //          catches an RP that is passed over, not slow service.
 typedef class aou_t1_crd_block_chk;
 typedef class aou_t1_early_tbl_chk;
+`uvm_analysis_imp_decl(_crd_rem)
 
 class aou_t1_crd_flow_chk extends uvm_component;
   `uvm_component_utils(aou_t1_crd_flow_chk)
 
   uvm_analysis_imp #(aou_msg, aou_t1_crd_flow_chk) rx_msg_imp;
+  uvm_analysis_imp_crd_rem #(aou_msg, aou_t1_crd_flow_chk) rem_msg_imp;   // L3 ap_tx_msg
 
   aou_t1_env_cfg  cfg;
   aou_l3_model    model;
@@ -184,6 +197,13 @@ class aou_t1_crd_flow_chk extends uvm_component;
   // writes the DUT has outstanding.
   protected int unsigned w_ord_rp[$];
   protected int unsigned w_ord_owed[$];
+  // The remote die's writes to each M port (its wire RP) still owing some
+  // WriteData, oldest first: ID and the running WriteData count that completes
+  // them. Bounded by the remote die's writes outstanding.
+  protected bit [9:0]    rem_w_id[AOU_RP_MAX][$];
+  protected int unsigned rem_w_end[AOU_RP_MAX][$];
+  protected int unsigned rem_wreq_beats[AOU_RP_MAX];
+  protected int unsigned rem_wdata[AOU_RP_MAX];
   protected int unsigned epoch;
 
   function new(string name, uvm_component parent);
@@ -192,6 +212,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
     bit fresh;
     super.new(name, parent);
     rx_msg_imp = new("rx_msg_imp", this);
+    rem_msg_imp = new("rem_msg_imp", this);
     cg_crd = new();
     db = aou_fc_db::get();
     fc_crd = db.group("env.cg_crd", fresh);
@@ -303,14 +324,43 @@ class aou_t1_crd_flow_chk extends uvm_component;
   endfunction
 
   // Some pending ReadData (rd) or WriteResp of x has no M-port transaction of
-  // its ID open any more.
+  // its ID open any more and, for a write, no remote write of its ID still
+  // owing WriteData (the rest of a split write may wait for it).
   function bit owed(int unsigned x, bit rd);
     if (rd) begin
       foreach (r_pend[x][i]) if (m_rd_out[x][r_pend[x][i]] == 0) return 1'b1;
     end else begin
-      foreach (b_pend[x][i]) if (m_wr_out[x][b_pend[x][i]] == 0) return 1'b1;
+      foreach (b_pend[x][i])
+        if (m_wr_out[x][b_pend[x][i]] == 0 && !rem_w_owes(x, b_pend[x][i])) return 1'b1;
     end
     return 1'b0;
+  endfunction
+
+  function bit rem_w_owes(int unsigned x, bit [9:0] id);
+    foreach (rem_w_id[x][i]) if (rem_w_id[x][i] == id) return 1'b1;
+    return 1'b0;
+  endfunction
+
+  // A message the remote die put into a flit: a WriteReq joins its RP's
+  // writes owing data, each WriteData counts one beat in WriteReq order (it
+  // may run ahead of its WriteReq), and the writes it completes leave.
+  function void write_crd_rem(aou_msg m);
+    aou_msg_req q;
+    int unsigned x = int'(m.rp);
+    if (x >= AOU_RP_MAX) return;
+    if (m.cred_class() == AOU_CC_WDATA) begin
+      rem_wdata[x]++;
+    end else if (m.msg_type == AOU_MT_WREQ && $cast(q, m)) begin
+      rem_wreq_beats[x] += int'(q.len) + 1;
+      rem_w_id[x].push_back(q.id);
+      rem_w_end[x].push_back(rem_wreq_beats[x]);
+    end else begin
+      return;
+    end
+    while (rem_w_end[x].size() != 0 && rem_wdata[x] >= rem_w_end[x][0]) begin
+      void'(rem_w_id[x].pop_front());
+      void'(rem_w_end[x].pop_front());
+    end
   endfunction
 
   function bit eligible(int unsigned x, aou_cred_class_e c);
@@ -427,10 +477,16 @@ class aou_t1_crd_flow_chk extends uvm_component;
     end
   endfunction
 
-  // Every per-RP wait and the W order restart.
+  // Every per-RP wait and both W orders restart.
   protected function void forget_waits();
     w_ord_rp.delete();
     w_ord_owed.delete();
+    foreach (rem_w_id[x]) begin
+      rem_w_id[x].delete();
+      rem_w_end[x].delete();
+      rem_wreq_beats[x] = 0;
+      rem_wdata[x] = 0;
+    end
     foreach (rp_wait[x, c]) begin
       rp_wait[x][c] = 0;
       rp_rep[x][c] = 1'b0;

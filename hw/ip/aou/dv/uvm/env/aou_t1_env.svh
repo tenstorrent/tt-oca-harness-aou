@@ -242,6 +242,7 @@ class aou_t1_env extends uvm_env;
     early_tbl.rp_map = rp_map;
     if (attr_chk != null) attr_chk.rp_map = rp_map;
     l3.ap_rx_msg.connect(crd_chk.rx_msg_imp);
+    l3.ap_tx_msg.connect(crd_chk.rem_msg_imp);
     crd_chk.model = l3.model;
     crd_chk.rm = regs.model;
     crd_chk.lsm_vif = lsm_vif;
