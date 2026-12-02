@@ -173,6 +173,11 @@ class aou_t1_env extends uvm_env;
     if (cfg.early_used()) begin
       early = aou_early_bresp_chk::type_id::create("early", this);
       early.n_rp = cfg.n_rp;
+      // The DUT holds no later overlapping access behind a write it answered
+      // early (MAS 3.7); the local managers keep its page until it has landed,
+      // as an integrator who enables early response must.
+      early.landing = new();
+      foreach (cfg.s_mgr_cfg[r]) cfg.s_mgr_cfg[r].landing = early.landing;
     end
     irq_chk = aou_t1_irq_chk::type_id::create("irq_chk", this);
     irq_chk.n_rp = cfg.n_rp;

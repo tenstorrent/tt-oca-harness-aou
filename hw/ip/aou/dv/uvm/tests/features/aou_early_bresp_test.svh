@@ -82,6 +82,9 @@ class aou_early_bresp_test extends aou_dp_base_test;
       k.lens = '{0};
       k.bufferable_pct = 100;
       k.n = 96;
+      // A page stays reserved until its write lands, so more pages than
+      // table entries keep the table full: the window's 64.
+      k.num_slots = 64;
     end
     uvm_config_db#(int unsigned)::set(null, "*", "early_err_rounds", err_rounds);
     uvm_config_db#(int)::set(null, "*", "early_full", early_full);

@@ -30,6 +30,9 @@ class aou_axi_cfg extends uvm_object;
   // issue; the T1 env lowers it on remote managers (aou_t1_env_cfg::cap_m_lens()).
   bit [7:0]    max_wr_len         = 8'd255;
   bit [7:0]    max_rd_len         = 8'd255;
+  // Set where the port may answer writes early: the random sequences then keep
+  // a written page reserved until the write has landed, not only until its B.
+  aou_axi_landing landing;
 
   // Subordinate.
   aou_mem mem;

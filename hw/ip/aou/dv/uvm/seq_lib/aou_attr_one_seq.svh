@@ -19,6 +19,8 @@ class aou_attr_one_seq extends aou_axi_base_seq;
 
   function new(string name = "aou_attr_one_seq");
     super.new(name);
+    // The exclusive rounds write bytes again right after a plain write's B.
+    hold_to_landing = 1'b1;
   endfunction
 
   task body();

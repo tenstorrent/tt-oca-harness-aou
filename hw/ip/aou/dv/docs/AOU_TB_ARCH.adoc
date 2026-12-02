@@ -777,7 +777,12 @@ die's reads keep their data check; `env.cg_early_tbl` counts the reads let throu
 Only reads are relaxed. Writes on such an RP are compared strictly, in response
 order, at their B and at the end of the test: if a later write overlapping a write
 answered early ends up under the earlier write's data at the remote die, the
-scoreboard reports it.
+scoreboard reports it. The bench keeps the integrator's side of that contract for
+writes: when early response may be on, the random local managers keep a written
+4 KB page reserved after its B until the remote die has executed the write
+(`aou_axi_landing`, told by the L4a adapter), so they issue no later access that
+overlaps a write still in flight; the attribute test's exclusive rounds likewise
+wait for each write to land before the next transaction.
 * *Responses and order.* Every request gets exactly one response with its own ID,
 in order within an ID. Error responses injected by a memory propagate unchanged.
 The one exception is the reset rule in the reset contract above.

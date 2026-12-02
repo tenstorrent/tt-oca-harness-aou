@@ -5,7 +5,8 @@
 // slot (num_slots pages picked at random in [addr_lo, addr_hi]; a window with
 // fewer pages is a fatal error), so in-flight transactions never overlap and
 // the golden memory is unambiguous; a slot is reused once its transaction
-// completes.
+// completes; a write answered early completes only once it has landed
+// (hold_to_landing, aou_axi_base_seq).
 //
 // Sizes: an ordinary request is 32 bytes up to the bus (AxSIZE 5 or more),
 // so small requests stay infrequent and absent unless asked for. Small
@@ -41,6 +42,7 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
 
   function new(string name = "aou_axi_rand_seq");
     super.new(name);
+    hold_to_landing = 1'b1;
   endfunction
 
   task body();

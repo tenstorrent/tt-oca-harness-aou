@@ -24,7 +24,9 @@
 // (software changes it only with no write pending, WRITE_RESP_DONE = 1, MAS
 // 3.7.8).
 // Each pairing also tells the scoreboard the write landed at the remote die,
-// so a later core reset no longer counts it as possibly lost (MAS 7.3.6).
+// so a later core reset no longer counts it as possibly lost (MAS 7.3.6), and
+// each remote execution releases the S-port manager's reservation of the
+// write's page (aou_axi_landing).
 class aou_early_bresp_chk extends uvm_component;
   `uvm_component_utils(aou_early_bresp_chk)
 
@@ -38,6 +40,7 @@ class aou_early_bresp_chk extends uvm_component;
   bit          had_reset;
   aou_t1_rp_map_chk rp_map;   // wire ID -> the S port's own ID; null: the same
   aou_scoreboard sb;          // told of each landing; null: none
+  aou_axi_landing landing;    // the S-port managers' writes waiting to land; null: none
 
   int unsigned n_early;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
@@ -138,14 +141,16 @@ class aou_early_bresp_chk extends uvm_component;
     return s.t_done;
   endfunction
 
-  function string key(aou_axi_txn t, bit is_s);
-    bit [9:0] id = t.id;
+  // The S port's own ID of a write (a remote completion carries the wire ID).
+  function bit [9:0] s_id(aou_axi_txn t, bit is_s);
     int x;
-    if (!is_s && rp_map != null) begin
-      x = rp_map.req_port(t.rp, t.id);
-      if (x >= 0) id = rp_map.orig_id(x, 1'b0, t.id);
-    end
-    return $sformatf("%0h:%0h", id, t.addr);
+    if (is_s || rp_map == null) return t.id;
+    x = rp_map.req_port(t.rp, t.id);
+    return (x >= 0) ? rp_map.orig_id(x, 1'b0, t.id) : t.id;
+  endfunction
+
+  function string key(aou_axi_txn t, bit is_s);
+    return $sformatf("%0h:%0h", s_id(t, is_s), t.addr);
   endfunction
 
   function bit expect_early(aou_axi_txn s);
@@ -199,6 +204,7 @@ class aou_early_bresp_chk extends uvm_component;
   function void reset_flush();
     aou_axi_txn t;
     had_reset = 1'b1;
+    if (landing != null) landing.clear();
     while (s_fifo.try_get(t)) take(t, 1'b1);
     while (remote_fifo.try_get(t)) take(t, 1'b0);
     foreach (pair_s[i]) evaluate(pair_s[i], pair_r[i]);
@@ -219,6 +225,7 @@ class aou_early_bresp_chk extends uvm_component;
   // remote completion, on the wire RP and ID the DUT sent it with.
   function void executed(aou_axi_txn t);
     t.t_done = $time;
+    if (landing != null) landing.land(s_id(t, 1'b0), t.addr);
     void'(remote_fifo.try_put(t));
   endfunction
 
