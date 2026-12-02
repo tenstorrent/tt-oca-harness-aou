@@ -309,9 +309,8 @@ class aou_t1_env extends uvm_env;
       l4a.early = early;
       early.rp_map = rp_map;
       early.rm = regs.model;
-      // Writes answered early may be lost by a core reset (MAS 7.3.6) or
-      // race a later overlapping write: the checker's pairings tell the
-      // scoreboard which have landed.
+      // Writes answered early may be lost by a core reset (MAS 7.3.6): the
+      // checker's pairings tell the scoreboard which have landed.
       early.sb = sb;
       sb.track_landing = 1'b1;
     end

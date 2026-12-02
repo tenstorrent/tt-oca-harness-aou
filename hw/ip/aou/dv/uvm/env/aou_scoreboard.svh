@@ -49,15 +49,9 @@
 // beat count, each beat's response, and, at the end, that every write reached
 // the remote memory. The remote die's reads of the local memory and reads on
 // other RPs keep their data check.
-// The same contract covers a later write: nothing in the DUT holds a write
-// behind an earlier one it answered early, so the remote die may run the two
-// at once and the earlier write's data may land on top of the later one's.
-// A local write Y issued after the B of a write X that was answered early
-// (X's B came before X completed at the remote die) and that had not completed
-// there when Y's AW was accepted races X: each byte both writes address may
-// end with X's value or Y's. Writes with the same ID on the same RP are not
-// relaxed, since AXI4 A6.4 orders those at the remote die. This needs
-// track_landing; every other byte stays strictly compared.
+// The relaxation is for reads only: writes are compared strictly, in response
+// order. If the remote die ends with an earlier write's data on top of a later
+// overlapping write answered after it, that is reported (AXI-S02, AXI-S05).
 class aou_scoreboard extends uvm_scoreboard;
   `uvm_component_utils(aou_scoreboard)
 
@@ -106,16 +100,6 @@ class aou_scoreboard extends uvm_scoreboard;
   protected int unsigned kept_key[$];
   protected bit [255:0]  kept_old[int unsigned][bit [63:0]];
   protected int unsigned kept_next;
-
-  // Local writes answered early that have completed at the remote die, with
-  // the time they completed, oldest first: a write whose AW was accepted
-  // before that time still races them (early response rule). A record is
-  // dropped once it is older than twice the longest local write seen so far
-  // (AW to B): a write still in flight cannot reasonably have started before
-  // it. Dropping one too early can only cost a false mismatch, never hide one.
-  protected aou_axi_txn  early_done[$];
-  protected time         early_done_t[$];
-  protected time         wr_lat_max;
 
   protected aou_mem golden_remote;
   protected aou_mem golden_local;
@@ -185,11 +169,6 @@ class aou_scoreboard extends uvm_scoreboard;
   function void landed(aou_axi_txn t);
     foreach (kept_wr[i]) begin
       if (kept_wr[i] != t) continue;
-      // Completed after its B: it was answered early.
-      if ($time > t.t_done) begin
-        early_done.push_back(t);
-        early_done_t.push_back($time);
-      end
       kept_old.delete(kept_key[i]);
       kept_wr.delete(i);
       kept_key.delete(i);
@@ -217,8 +196,6 @@ class aou_scoreboard extends uvm_scoreboard;
     kept_wr.delete();
     kept_key.delete();
     kept_old.delete();
-    early_done.delete();
-    early_done_t.delete();
   endfunction
 
   // Keeps local write t, about to be applied to golden, until it lands.
@@ -229,35 +206,6 @@ class aou_scoreboard extends uvm_scoreboard;
     kept_wr.push_back(t);
     kept_key.push_back(kept_next);
     kept_next++;
-  endfunction
-
-  // Early response rule: x was answered early, before local write t was
-  // issued, may still have been running at the remote die when t got there,
-  // and is not ordered with t by AXI (another ID, or another RP).
-  protected function bit races(aou_axi_txn x, aou_axi_txn t);
-    return x != t && x.t_done < t.t_addr && x.addr[63:12] == t.addr[63:12] &&
-           !(x.rp == t.rp && x.id == t.id);
-  endfunction
-
-  // Early response rule: for each byte of local write t (bytes b) that a
-  // racing write also addresses, the values those writes leave there.
-  protected function void race_values(aou_axi_txn t, const ref bit [7:0] b[bit [63:0]],
-                                      ref bit [255:0] r[bit [63:0]]);
-    bit [7:0] xb[bit [63:0]];
-    while (early_done.size() > 0 && early_done_t[0] + 2 * wr_lat_max < $time) begin
-      void'(early_done.pop_front());
-      void'(early_done_t.pop_front());
-    end
-    foreach (kept_wr[i]) begin
-      if (!races(kept_wr[i], t)) continue;
-      kept_wr[i].to_bytes(xb);
-      foreach (xb[a]) if (b.exists(a)) r[a][xb[a]] = 1'b1;
-    end
-    foreach (early_done[i]) begin
-      if (early_done_t[i] <= t.t_addr || !races(early_done[i], t)) continue;
-      early_done[i].to_bytes(xb);
-      foreach (xb[a]) if (b.exists(a)) r[a][xb[a]] = 1'b1;
-    end
   endfunction
 
   // Each strobed byte of write t may keep its value or take t's.
@@ -321,7 +269,6 @@ class aou_scoreboard extends uvm_scoreboard;
     bit [1:0] exp = gold.txn_resp(t);
     bit apply = 1'b1;
     bit [7:0] b[bit [63:0]];
-    bit [255:0] race[bit [63:0]];
     int unsigned bad = 0;
     bit [63:0] first_bad;
     if (t.data.size() != t.beats() || t.strb.size() != t.beats()) begin
@@ -355,22 +302,12 @@ class aou_scoreboard extends uvm_scoreboard;
     end
     if (!apply) return;
     t.to_bytes(b);
-    if (track_landing && gold == golden_remote) begin
-      if (t.t_done - t.t_addr > wr_lat_max) wr_lat_max = t.t_done - t.t_addr;
-      race_values(t, b, race);
-      keep(t, b);
-    end
+    if (track_landing && gold == golden_remote) keep(t, b);
     gold.write_txn(t);
     forget_unknown(gold, t);
-    // Bytes a racing write may overwrite: t's value or that write's.
-    foreach (race[a]) begin
-      race[a][b[a]] = 1'b1;
-      unknown_remote[a] = race[a];
-    end
     if (actual == null) return;
     foreach (b[a]) begin
-      if (is_unknown(gold, a) ? !allowed(gold, a, actual.read_byte(a)) :
-          actual.read_byte(a) != gold.read_byte(a)) begin
+      if (actual.read_byte(a) != gold.read_byte(a)) begin
         if (bad == 0) first_bad = a;
         bad++;
       end
@@ -418,8 +355,8 @@ class aou_scoreboard extends uvm_scoreboard;
         if (is_unknown(gold, base + 64'(l))) begin
           if (allowed(gold, base + 64'(l), got)) continue;
           fail("AXI-S04", $sformatf({"beat %0d lane %0d (addr %0h) read %0h, neither its old ",
-                                     "value %0h nor one a reset or racing write allows"}, i, l,
-                                    base + 64'(l), got, gold.read_byte(base + 64'(l))), t, path);
+                                     "value %0h nor an aborted write's"}, i, l, base + 64'(l),
+                                    got, gold.read_byte(base + 64'(l))), t, path);
           break;
         end
         if (got != gold.read_byte(base + 64'(l))) begin
@@ -448,7 +385,7 @@ class aou_scoreboard extends uvm_scoreboard;
           `uvm_error(get_type_name(), $sformatf("AXI-S05: %s memory at %0h is %0h, expected %0h%s",
                                                 name, a, actual.read_byte(a), gold.read_byte(a),
                                                 is_unknown(gold, a) ?
-                                                " or a value a reset or racing write allows" : ""))
+                                                " or an aborted write's value" : ""))
         bad++;
       end
     end
