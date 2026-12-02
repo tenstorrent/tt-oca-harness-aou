@@ -104,6 +104,10 @@ class aou_early_bresp_chk extends uvm_component;
     en_v[r].push_back(v);
   endfunction
 
+  // Times each B on RP r from the pins alone. A B is in progress only while
+  // BVALID is high: BVALID drops without a handshake only when a reset takes
+  // the B away (MAS "AXI transactions across the reset"), and that B must not
+  // be recorded later as the next handshake's.
   task watch_b(int unsigned r);
     time t0;
     bit  in_b = 1'b0;
@@ -112,7 +116,8 @@ class aou_early_bresp_chk extends uvm_component;
     forever begin
       @(vif[r].mon_cb);
       follow(r);
-      if (vif[r].mon_cb.bvalid === 1'b1 && !in_b) begin
+      if (vif[r].mon_cb.bvalid !== 1'b1) in_b = 1'b0;
+      else if (!in_b) begin
         in_b = 1'b1;
         t0 = $time;
         queued = hs_last;
