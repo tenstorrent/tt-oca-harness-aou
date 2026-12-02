@@ -120,7 +120,8 @@ class aou_axi_txn extends uvm_sequence_item;
     if (burst == AOU_AXI_WRAP) begin
       total = nb * (64'(len) + 64'd1);
       lower = addr & ~(total - 64'd1);
-      if (a >= lower + total) a -= total;
+      // An offset, so a wrap container ending at 2^64 - 1 does not wrap.
+      if (a - lower >= total) a -= total;
     end
     return a;
   endfunction

@@ -141,7 +141,8 @@ class aou_mem extends uvm_object;
   protected function void clear_excl(bit [63:0] a);
     bit [9:0] ids[$];
     foreach (excl_addr[id])
-      if (a >= excl_addr[id] && a < excl_addr[id] + 64'(excl_bytes[id])) ids.push_back(id);
+      // An offset, so a reservation ending at 2^64 - 1 does not wrap.
+      if (a >= excl_addr[id] && a - excl_addr[id] < 64'(excl_bytes[id])) ids.push_back(id);
     foreach (ids[k]) begin
       excl_addr.delete(ids[k]);
       excl_bytes.delete(ids[k]);

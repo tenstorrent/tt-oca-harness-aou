@@ -249,9 +249,10 @@ class aou_t1_attr_chk extends uvm_component;
            longint'(t.addr & (64'(t.beat_bytes()) - 64'd1));
   endfunction
 
-  // One past the last byte of an INCR burst's last beat.
-  static function bit [63:0] end_of(aou_axi_txn t);
-    return (t.addr & ~(64'(t.beat_bytes()) - 64'd1)) + 64'(t.beats()) * t.beat_bytes();
+  // One past the last byte of an INCR burst's last beat. 65 bits wide: a burst
+  // that ends at 2^64 - 1 ends at 2^64, which 64 bits would wrap to 0.
+  static function bit [64:0] end_of(aou_axi_txn t);
+    return 65'(t.addr & ~(64'(t.beat_bytes()) - 64'd1)) + 65'(t.beats()) * 65'(t.beat_bytes());
   endfunction
 
   // Do the pieces, taken together, cover every byte of the INCR request n from
@@ -259,11 +260,11 @@ class aou_t1_attr_chk extends uvm_component;
   // starts at or below the point reached so far extends it (sub-bursts may
   // overlap in the first beat, see take_near).
   static function bit covers(aou_axi_txn n, aou_axi_txn got[$]);
-    bit [63:0] reached = n.addr;
+    bit [64:0] reached = 65'(n.addr);
     aou_axi_txn s[$] = got;
     s.sort() with (item.addr);
     foreach (s[i]) begin
-      if (s[i].addr > reached) return 1'b0;
+      if (65'(s[i].addr) > reached) return 1'b0;
       if (end_of(s[i]) > reached) reached = end_of(s[i]);
     end
     return reached >= end_of(n);
@@ -304,7 +305,8 @@ class aou_t1_attr_chk extends uvm_component;
       foreach (far_q[p][k][i]) begin
         aou_axi_txn f = far_q[p][k][i];
         bit continues = incr && covered && last != null && f.addr > last.addr &&
-                        f.addr >= end_of(last) - 64'(last.beat_bytes()) && f.addr < end_of(last);
+                        65'(f.addr) >= end_of(last) - 65'(last.beat_bytes()) &&
+                        65'(f.addr) < end_of(last);
         if ((!covered || continues) && inside_of(n, f.addr, p == 1)) begin
           got.push_back(f);
           have += span(f);

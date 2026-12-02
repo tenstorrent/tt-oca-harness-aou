@@ -295,13 +295,14 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
         if (w != null && w.size < t.size) begin
           bit [63:0] nb = 64'd1 << w.size;
           bit [63:0] lo = t.addr & ~(nb - 64'd1);
-          bit [63:0] hi = lo_of(w) + ((64'(w.len) + 64'd1) << w.size);
-          bit [63:0] sub_hi = lo + (64'(split_arlen(t.rp)) + 64'd1) * nb;
+          // Ends are 65 bits wide so a read ending at 2^64 - 1 does not wrap.
+          bit [64:0] hi = 65'(lo_of(w)) + ((65'(w.len) + 65'd1) << w.size);
+          bit [64:0] sub_hi = 65'(lo) + (65'(split_arlen(t.rp)) + 65'd1) * 65'(nb);
           if (sub_hi < hi) hi = sub_hi;
-          for (bit [63:0] n = lo; n < hi; n += nb)
-            if (n >= a && n < a + (64'd1 << t.size)) begin
+          for (bit [64:0] n = 65'(lo); n < hi; n += 65'(nb))
+            if (n >= 65'(a) && n < 65'(a) + (65'd1 << t.size)) begin
               if (nxt < tm) nxt = tm;
-              push(t.rp, t.id, n, t.rresp[k], src, 1'b0, 1'b1, nxt);
+              push(t.rp, t.id, 64'(n), t.rresp[k], src, 1'b0, 1'b1, nxt);
               nxt += cyc;
             end
         end
@@ -409,7 +410,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   // boundary at or below the transaction's start.
   function bit covers(aou_axi_txn t, bit [63:0] a, int unsigned r);
     bit [63:0] lo = lo_of(t) & ~(64'(cfg.rp_bytes[r]) - 64'd1);
-    return a >= lo && a < lo_of(t) + ((64'(t.len) + 64'd1) << t.size);
+    return a >= lo && 65'(a) < 65'(lo_of(t)) + ((65'(t.len) + 65'd1) << t.size);
   endfunction
 
   // Give B entries the address of the remote write they belong to: the write
