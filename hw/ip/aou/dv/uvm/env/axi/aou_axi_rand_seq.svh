@@ -42,7 +42,6 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
 
   function new(string name = "aou_axi_rand_seq");
     super.new(name);
-    hold_to_landing = 1'b1;
   endfunction
 
   task body();

@@ -8,7 +8,8 @@ typedef class aou_axi_base_seq;
 // gives its B before then; where it does not itself order later overlapping
 // accesses behind such a write, the manager keeps the write's addresses
 // reserved until it lands, as an integrator would. The sequences that hold
-// writes to their landing (aou_axi_base_seq::hold_to_landing) watch each write
+// writes to their landing (aou_axi_base_seq::hold_to_landing, the default)
+// watch each write
 // before sending it and, when its B comes before it has landed,
 // hand the response here; whoever sees the write executed calls land(), which
 // gives the response back to its sequence. Writes are known by ID and address,

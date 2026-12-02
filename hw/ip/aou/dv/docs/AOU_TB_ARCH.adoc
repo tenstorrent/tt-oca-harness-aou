@@ -782,11 +782,15 @@ Only reads are relaxed. Every write on such an RP is compared strictly: its byte
 when it lands at the remote die (above), and the memory in response order at the
 end of the test. If a later write overlapping a write answered early ends up under
 the earlier write's data at the remote die, the scoreboard reports it. The bench keeps the integrator's side of that contract for
-writes: when early response may be on, the random local managers keep a written
-4 KB page reserved after its B until the remote die has executed the write
-(`aou_axi_landing`, told by the L4a adapter), so they issue no later access that
-overlaps a write still in flight; the attribute test's exclusive rounds likewise
-wait for each write to land before the next transaction.
+writes: when early response may be on, every local-manager sequence completes a
+write answered early only once the remote die has executed it
+(`aou_axi_base_seq::hold_to_landing`, on by default; `aou_axi_landing`, told by
+the L4a adapter). The random managers keep the write's 4 KB page reserved until
+then, and the directed sequences (the attribute test's exclusive rounds, the
+address corners, the unaligned and back-to-back write patterns) read back or
+rewrite bytes only after it, so no later access overlaps a write still in
+flight. A write answered after it landed completes at its B, so stimulus on
+ports without early response is unchanged.
 * *Responses and order.* Every request gets exactly one response with its own ID,
 in order within an ID. Error responses injected by a memory propagate unchanged.
 The one exception is the reset rule in the reset contract above.

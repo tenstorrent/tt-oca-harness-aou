@@ -4,18 +4,22 @@
 // Base for manager sequences. send() queues a transaction without waiting for
 // it; completions arrive through response_handler() and on_done(), and
 // wait_all() blocks until every sent transaction has completed.
-// With hold_to_landing set, where the port may answer writes early (the cfg's
-// landing is set), a write with an OKAY B completes only once it has also
-// landed at its destination: nothing in front of the manager holds a later
-// overlapping access behind such a write, so the manager must not issue one
-// before then (aou_axi_landing).
+// Where the port may answer writes early (the cfg's landing is set), a write
+// with an OKAY B completes only once it has also landed at its destination:
+// nothing in front of the manager holds a later overlapping access behind such
+// a write, so the manager must not issue one before then (aou_axi_landing).
+// That is the default for every sequence, so a sequence that reads back or
+// rewrites bytes after a write's completion keeps to it. A write answered after
+// it landed completes at its B as before, so ports without early response see
+// the same stimulus. A sequence that means to overlap a write in flight clears
+// hold_to_landing.
 class aou_axi_base_seq extends uvm_sequence #(aou_axi_txn);
   `uvm_object_utils(aou_axi_base_seq)
   `uvm_declare_p_sequencer(aou_axi_sequencer)
 
   int unsigned n_sent;
   int unsigned n_done;
-  bit          hold_to_landing;
+  bit          hold_to_landing = 1'b1;
 
   protected semaphore done_sem;
   protected int unsigned n_waited;
