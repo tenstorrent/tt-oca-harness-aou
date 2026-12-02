@@ -35,8 +35,10 @@ evidence for, set where the bins are declared: aou_fc_group::plan() calls for
 the bench's groups, the FC_PLAN table of cov/sv/aou_axi4_fc_bins.svh for the
 AXI4 monitors (the PLAN lines of their report). scripts/plan_status.py --fc
 lists the bins behind each item. --check-plan-ids (make check-config) checks
-that every ID those declarations name is an item of the plan, neither merged
-nor dropped:
+that every ID those declarations name is an item of the plan and not dropped. A
+merged item may be named for its own case, next to the item it is merged into
+in the same declaration ("4.9 4.15"); plan_status.py then counts the bin for
+both:
 
   fc_report.py --check-plan-ids
 """
@@ -346,9 +348,10 @@ UVM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN_LITERAL = re.compile(r'"(?:cg_\w+ \S+ \S+ )?(\d+\.\d+(?: \d+\.\d+)*)"')
 
 
-def declared_plan_ids(root=UVM_ROOT):
+def declared_plan_ids(root=UVM_ROOT, together=None):
     """{id: [file, ...]} for every plan ID in the coverage declarations: the string
-    literals of the SV files that call plan() or hold the AXI4 FC_PLAN table."""
+    literals of the SV files that call plan() or hold the AXI4 FC_PLAN table.
+    together, when given, receives {id: [the IDs of each declaration naming it]}."""
     out = {}
     for d in ("cov", "uvm"):
         for path in sorted(glob.glob(os.path.join(root, d, "**", "*.sv*"), recursive=True)):
@@ -357,24 +360,30 @@ def declared_plan_ids(root=UVM_ROOT):
             if ".plan(" not in text and "FC_PLAN" not in text:
                 continue
             for m in PLAN_LITERAL.finditer(text):
-                for pid in m.group(1).split():
+                ids = m.group(1).split()
+                for pid in ids:
                     out.setdefault(pid, []).append(os.path.relpath(path, root))
+                    if together is not None:
+                        together.setdefault(pid, []).append(set(ids))
     return out
 
 
 def check_plan_ids(items_path, root=UVM_ROOT):
-    """Problems with the declared plan IDs: unknown, merged or dropped items."""
+    """Problems with the declared plan IDs: unknown or dropped items, and merged
+    items named without the item they are merged into."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import listyaml
     items = {i["id"]: i for i in listyaml.load(items_path)}
     problems = []
-    for pid, files in sorted(declared_plan_ids(root).items()):
+    together = {}
+    for pid, files in sorted(declared_plan_ids(root, together).items()):
         where = ", ".join(sorted(set(files)))
         it = items.get(pid)
         if it is None:
             problems.append(f"{where}: plan ID {pid} is not an item of {os.path.basename(items_path)}")
-        elif it.get("merged_into"):
-            problems.append(f"{where}: plan ID {pid} is merged into {it['merged_into']}; name that")
+        elif it.get("merged_into") and any(it["merged_into"] not in t for t in together[pid]):
+            problems.append(f"{where}: plan ID {pid} is merged into {it['merged_into']}; "
+                            f"name it beside {it['merged_into']}")
         elif it.get("dropped"):
             problems.append(f"{where}: plan ID {pid} is dropped ({it['dropped']})")
     return problems

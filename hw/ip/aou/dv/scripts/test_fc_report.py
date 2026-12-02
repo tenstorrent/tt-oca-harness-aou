@@ -111,7 +111,7 @@ class FcReportTest(unittest.TestCase):
             os.makedirs(os.path.join(root, "uvm"))
             os.makedirs(os.path.join(root, "cov"))
             with open(os.path.join(root, "uvm", "a.svh"), "w", encoding="utf-8") as fh:
-                fh.write('g.plan("4.1 4.10"); g.plan("4.2", "cp"); $display("9.9");\n')
+                fh.write('g.plan("4.1 4.10"); g.plan("4.2", "cp"); $display("9.9"); g.plan("4.10", "x");\n')
             with open(os.path.join(root, "uvm", "b.svh"), "w", encoding="utf-8") as fh:
                 fh.write('$display("9.8");\n')            # no plan(): not a declaration
             with open(os.path.join(root, "cov", "c.svh"), "w", encoding="utf-8") as fh:
@@ -119,8 +119,13 @@ class FcReportTest(unittest.TestCase):
             problems = fc_report.check_plan_ids(items, root)
             self.assertEqual(len(problems), 4, problems)
             text = "\n".join(problems)
-            for s in ("4.10 is merged into 4.1", "4.2 is dropped", "9.9 is not an item", "7.7 is not an item"):
+            for s in ("4.10 is merged into 4.1; name it beside 4.1", "4.2 is dropped", "9.9 is not an item", "7.7 is not an item"):
                 self.assertIn(s, text)
+            # Beside its surviving item a merged ID is accepted.
+            with open(os.path.join(root, "uvm", "a.svh"), "w", encoding="utf-8") as fh:
+                fh.write('g.plan("4.1 4.10"); g.plan("4.10 4.1", "cp");\n')
+            os.remove(os.path.join(root, "cov", "c.svh"))
+            self.assertEqual(fc_report.check_plan_ids(items, root), [])
 
     def test_rid(self):
         # Runs of two regressions in one out/<build>: --rid merges only one of them.

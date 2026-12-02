@@ -89,8 +89,8 @@
   merged_into: '9.11'
   note: 'The SI0 ID-mismatch interrupt is checked by 9.11/9.12 (main #76 changed which pin each RP drives).'
 - id: '1.9'
-  title: Send ActivateReq while ENABLED; INVALID_ACTMSG and INT_REQ_LINKRESET, the ActivateAck is still sent
-  note: 'Main #79 (MAS) - ActivateReq after the handshake has completed is a link error; the ack is still sent.'
+  title: 'Send ActivateReq while ENABLED: INVALID_ACTMSG and INT_REQ_LINKRESET, and no ActivateAck is sent (MAS 7.2.3; AoU v0.8 8.3.3, 8.4)'
+  note: 'Main #79 made an ActivateReq after the handshake a link error. MAS 7.2.3 now says neither out-of-step message is answered (an interface in error transmits nothing), so the local die sends no ActivateAck; the title said it still did. The bench checks the MAS behaviour.'
 - id: '21.7'
   title: Switch between LP mode enabled/disabled across activation sessions (programmed only while DISABLED)
   note: 'Main #105 - TX_LP_MODE is static configuration, written only while DISABLED.'
@@ -241,8 +241,14 @@
 - id: '1.10'
   added: 'MAS 7.3.2/7.3.4'
   priority: P2
-  title: 'Activation waits while the RX FIFO holds data: ACTIVATE_START is not acted on until the RX FIFO drains (re-activation with the M port back-pressured)'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  title: 'The RX FIFO is empty at every activation with a compliant peer: the DUT sends no ActivateReq while remote requests still wait for its M ports (MAS 7.3.2, 7.3.4)'
+  note: >-
+    Added by the coverage-closure review (2026-10-14); priority to be reviewed. Was "Activation
+    waits while the RX FIFO holds data". MAS 7.3.2 makes the empty RX FIFO a duty of the local
+    die's software, not a hardware wait, and with a peer that follows AoU v0.8 8.4 every remote
+    request is answered before DISABLED. The evidence is the always-on RX FIFO check at every
+    DUT ActivateReq (T1-L40) in the re-activation scenarios. The scenario that deactivates with
+    remote requests unanswered is out of protocol and no longer evidence for this item.
 - id: '1.11'
   added: 'MAS 7.3.2'
   priority: P2
@@ -367,8 +373,11 @@
 - id: '10.15'
   added: 'AXI4 A3.2.1; UCIe r1.1 8.2.4'
   priority: P2
-  title: 'Back-pressure on every AXI channel and on FDI trdy: throughput and correctness under stall'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  title: 'Back-pressure on every AXI channel and on FDI trdy: correctness and progress under stall'
+  note: >-
+    Added by the coverage-closure review (2026-10-14); priority to be reviewed. The title said
+    "throughput and correctness"; backpressure tests correctness and progress, and throughput is
+    judged only under ideal stimulus (the performance windows), so nothing judges it here.
 - id: '11.16'
   added: 'integration guide 3.1.1'
   priority: P2
@@ -701,7 +710,7 @@
   note: One quarter of 6.10's family.
 - id: '8.1'
   title: 'Writes and reads outstanding from one up to the limit at every S and M port'
-  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2-15, up to half, up to the limit less one, at the limit) per port and env.cg_mo. The S-port write limit is not reached yet (a hole and a gap in the road-map).'
+  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2-15, up to half, up to the limit less one, at the limit) per port and env.cg_mo. Every limit is reached: the S-port limits in random traffic with held responses, the M-port limits by the M-port-full scenarios.'
 - id: '8.2'
   merged_into: '8.1'
   note: One depth of 8.1's family.
@@ -753,5 +762,44 @@
   title: 'RX reassembles each flit correctly from the chunks of every FDI width'
   note: 'Was "r_phase increments correctly across chunks", an RTL internal. Evidence: end-to-end data checks under traffic, and l1.cg_fdi_xfer per FDI width.'
 - id: '18.12'
-  title: 'RX keeps a partly received flit correct across pl_trdy gaps and flit cancels'
-  note: 'Was "AOU_RX_FDI_IF staging buffer operation", an RTL internal. Evidence: end-to-end data checks under the default flit-cancel rate, and l1.cg_fdi_cancel.'
+  title: 'RX keeps a partly received flit correct across pl_valid bubbles inside a flit and flit cancels'
+  note: 'Was "AOU_RX_FDI_IF staging buffer operation", an RTL internal, then "across pl_trdy gaps": pl_trdy is the TX ready, and the DUT''s RX has no backpressure; the gaps the Adapter may leave are pl_valid bubbles (FDI-R03). Evidence: end-to-end data checks under the default flit-cancel and bubble rates, and l1.cg_fdi_cancel.'
+- id: '18.6'
+  title: 'A flit cancelled with pl_valid high in the cancel cycle is dropped, and its resent copy is delivered once'
+  note: 'Was "pl_valid=1, pl_flit_cancel=1; verify phase decrements", an RTL internal. Evidence: the scoreboard and the RX granule and header-credit checks (nothing delivered or credited twice), and l1.cg_fdi_cancel with_valid.'
+- id: '18.8'
+  title: 'A flit cancelled with pl_valid low in the cancel cycle is dropped, and its resent copy is delivered once'
+  note: 'Was "pl_valid=0, pl_flit_cancel=1; verify full rollback", an RTL internal. Evidence as for 18.6, and l1.cg_fdi_cancel idle.'
+- id: '18.7'
+  merged_into: '18.24'
+  note: 'Was "Partial chunk valid; verify correct data forwarded", which has no defined meaning at the FDI. Its one observable reading, a flit whose first half is kept while the second half is cancelled, is the cancel of the second half in 18.24.'
+
+# Titles the MAS contradicts or that claim more than any check judges
+# (review of the plan against the MAS and the bench, 2026-11-06).
+- id: '2.2'
+  title: 'Deactivation with remote requests outstanding: the DUT answers them in DEACTIVATE, and MST_TR_COMPLETE reads 0 until every one is answered (MAS 7.3.4)'
+  note: 'Was "write transactions pending; mst_tr_complete gating". The MAS assigns the two bits by direction, not by read and write: MST_TR_COMPLETE covers the remote die''s requests, which gate nothing. The bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
+- id: '2.3'
+  title: 'Deactivation with the local die''s own requests outstanding: the DeactivateReq waits for every response, and SLV_TR_COMPLETE reads 0 until then (MAS 7.1, 7.3.4)'
+  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); the bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
+- id: '2.10'
+  title: 'INT_DEACTIVATE_PROPERTY reads 0 through a deactivation with a peer that follows AoU v0.8 (MAS 7.1)'
+  note: 'Was "verify int_deactivate_property status bit during deactivation". AoU v0.8 makes the PropertyReq bit of a DeactivateReq RsvdZero, so a v0.8 peer never sets the bit; only a peer of the same design using DEACTIVATE_FORCE can, and that case is not run.'
+- id: '3.20'
+  title: 'RX maximum credit per class follows the RX FIFO depth: request and WriteResp classes are the entries times their message granules, the data classes the granule store''s depth (MAS 3.9)'
+  note: 'Was "based on FIFO depth and data width". MAS 3.9 has no data-width term for the data classes: their stores hold raw granules. The always-on maximum-credit check (T1-C40) judges every run.'
+- id: '7.15'
+  title: 'Address sweep: every address bit set alone and cleared alone, then whole-page bursts on eight consecutive pages, each written and read back (AoU has no memory map)'
+  note: 'Was "sequential access across entire configured address space", which no test does and AoU has no space to walk. The sweep runs on RP0.'
+- id: '9.4'
+  title: 'WriteData with the reserved DLENGTH 11b received: the testbench checkers report it; the DUT reaction is undefined (v0.8 8.3.3) and software recovers'
+  note: 'Was "message with incorrect granule count for type". FDI framing cannot make a message longer or shorter than its type apart from a stray MsgStart (9.16); the reserved DLENGTH is the one granule count a sender can get wrong.'
+- id: '12.19'
+  title: 'Per-RP message accounting: one request message per AXI transaction on its RP, and an idle RP sends nothing'
+  note: 'Was "verify per-RP counters and statistics". The DUT has no counter or statistics registers; the evidence is the bench''s per-RP message accounting (T1-M01).'
+- id: '13.17'
+  title: 'WriteData follows the QoS order of the granted WriteReqs; the W channel is not arbitrated by QoS (MAS 3.2, RDL ARB_MODE)'
+  note: 'Was "verify QoS arbitration on W channel". MAS 3.2 sends W data in the order of the granted AWs; the QoS order checker judges WriteData that way.'
+- id: '17.14'
+  merged_into: '17.2'
+  note: 'Was "rp*_axi_aggregator_en=1; narrow to full width", the same behaviour as 17.2 (its read side is 17.7).'

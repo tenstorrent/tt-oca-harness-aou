@@ -167,7 +167,6 @@ FEAT-R07,aou_early_bresp_vseq,,DUT,Remote error after an early B: INT_EARLY_RESP
 FEAT-R08,aou_lp_mode_vseq,,DUT,Idle FDI flits: continuous with TX_LP_MODE=0; none with TX_LP_MODE=1/threshold 0; periodic heartbeat otherwise,SW op Low Power mode; RDL AOU_CON0
 FEAT-R09,aou_dest_rp_chk,,DUT,AXI messages the DUT sends carry DEST_RP of the local RP,MAS 3.10.2
 FEAT-R10,aou_dest_rp_chk,,DUT,CrdtGrant credits use the source (local) RP slot not DEST_RP,MAS 3.10.2
-FEAT-R11,not checked,,DUT,"Port/AXI QoS: with requests of two tiers queued the higher tier is sent first (until the starvation timer promotes); WriteData only for writes whose W data was queued too",MAS 3.2.1
 T1-T01,aou_base_test,,DUT,Nothing is outstanding at the end of the test (scoreboard drained),AOU_TB_ARCH.adoc scoreboard rule
 T1-T02,aou_base_test,,DUT,The scoreboard checked at least min_l2r local->remote transactions (a test whose traffic never reached it fails),test self-check; AOU_TB_ARCH.adoc scoreboard rule
 T1-T03,aou_base_test,,DUT,The scoreboard checked at least min_r2l remote->local transactions,test self-check; AOU_TB_ARCH.adoc scoreboard rule
@@ -208,6 +207,7 @@ T1-E16,aou_slv_id_mismatch_vseq,,DUT,An unsolicited B/R sets AXI_SLV_ID_MISMATCH
 T1-E17,aou_slv_id_mismatch_vseq,,DUT,INT_SI0_ID_MISMATCH rises on a subordinate ID mismatch and falls after the W1C,MAS software-operation 7.2.2
 T1-E18,aou_slv_id_mismatch_vseq,,DUT,White-box: AOU_CORE's RID/BID subordinate mismatch aggregate of that kind only (main #76),main b8b9060 commit message
 FDI-M07,aou_bringup_model,,DUT,A protocol-layer LinkError raises lp_linkerror within ref_slack and holds it until the Adapter reports LinkError or the FSM leaves LINKERROR; low outside LINKERROR (L2; checks the DUT),UCIe r3.0 Table 10-3 lp_linkerror; §10.3.3.7
+FEAT-R11,aou_qos_order_chk,,DUT,"Port/AXI QoS: with requests of two tiers queued the higher tier is sent first (until the starvation timer promotes); WriteData only for writes whose W data was queued too",MAS 3.2.1
 FEAT-R12,aou_qos_order_chk,,DUT,Port/AXI QoS: a lower-tier request waiting longer than TIMER_THRESHOLD x TIMER_RESOLUTION is promoted to high,MAS 3.2.1; RDL PRIOR_TIMER
 FEAT-R13,aou_qos_order_chk,,DUT,QoS scenario: both tiers were waiting at the arbiter after release (else the order check proves nothing),MAS 3.2.1
 FEAT-R14,aou_qos_order_chk,,DUT,Round-robin (ARB_MODE 0 or equal priority): no RP granted twice in a row while another has a request waiting,MAS 3.2.1 Figure 5
@@ -283,6 +283,8 @@ T1-L53,aou_act_profile_vseq,,DUT,"After an ActivateReq the DUT accepted (answere
 T1-L54,aou_act_profile_vseq,,DUT,"PROFILE_RMT_RP0-3 read 0 with RCVD 0 before any ActivateReq; keep their values through a deactivation and a (ignored) PROFILE_CFG_RPn write; are unchanged by an ActivateReq the DUT rejects (received in ENABLED); and read 0 with RCVD 0 after AOU_SW_RESET",MAS software-operation 7.1 PROFILE_RMT_RPn / AOU_CON0.AOU_SW_RESET; plan 1.14
 T1-L55,via AOU-R4,aou_unpacker,DUT,"The DUT's ActivateReq occupies four granules and its other Activation messages one: a MsgStart inside the four (a CrdtGrant packed at G1-G3 after an ActivateReq at G0) is reported, and the profile fields of the DUT's ActivateReq are those AOU-R12 expects",AoU v0.8 Ch. 11 (ActivationReq / ActivationOthers tables); plan 1.14
 T1-L56,aou_act_profile_vseq,,DUT,"PROFILE_CFG_RP0-3 read 0/0/0 (the Basic Profile, the only one the DUT implements) after reset, after AOU_SW_RESET and while ENABLED, and a write to them is ignored: PROFILE_ID, PROFILE_REV and PROFILE_OPT are read-only",MAS software-operation 7.1 PROFILE_CFG_RPn; plan 1.14
+T1-L57,aou_msgcredit_shared_grant_vseq,,DUT,"A CrdtGrant received in the same flit as the ActivateAck ends the MsgCredit wait: past the time-out MSGCREDIT_ERR stays clear, no INT_REQ_LINKRESET, the link stays ENABLED on both sides",MAS software-operation 7.1/7.2.3; AoU v0.8 4.4 with the one-CrdtGrant relaxation pending in tenstorrent/tt-oca-harness-aou#127
+T1-L58,aou_msgcredit_shared_grant_vseq,,DUT,"The remote die's ActivateAck flit carried its initial CrdtGrant when the test asked it to share (and not when it asked not to), and the activation saw no CrdtGrant but that one",test self-check
 T1-LP01,aou_t1_lp_mode_vseq,,DUT,With TX_LP_MODE=0 the DUT keeps sending flits in an idle window (at least window/16),MAS software-operation 7.1 Low Power mode
 T1-LP02,aou_t1_lp_mode_vseq,,DUT,With TX_LP_MODE=1 and threshold 0 the DUT sends at most 4 flits in an idle window,MAS software-operation 7.1 Low Power mode
 T1-LP03,aou_t1_lp_cfg_chk,,MODEL,AOU_CON0.TX_LP_MODE and TX_LP_MODE_THRESHOLD change only while the DUT reports ACTIVATE_STATE_DISABLED (static configuration; a change on a live link may land mid-flit),MAS software-operation 7.1 Low Power mode; project ruling: LP mode is programmed before activation or between sessions

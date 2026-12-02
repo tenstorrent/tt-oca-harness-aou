@@ -68,10 +68,12 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=full"]
 
+# On every build: how a flit dense with WriteResps is unpacked depends on the FDI
+# width and the number of RPs. A full flit of 48 needs three or more RPs' writes
+# outstanding; with one or two RPs the densest flit holds about 32 or 43.
 [[tests]]
 name = "aou_pack_test.pk-wresp48"
 module = { uvm = "aou_pack_test" }
-target = "4x512-sp64"
 seed = 1
 reseed = 2
 tags = ["stress"]
@@ -82,6 +84,57 @@ args = ["+pk=wresp48"]
 name = "aou_pack_test.pk-rp"
 module = { uvm = "aou_pack_test" }
 target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+# Messages of several RPs in one flit where the RPs' messages differ in size.
+[[tests]]
+name = "aou_pack_test.pk-rp.2xmix-tp64_128"
+module = { uvm = "aou_pack_test" }
+target = "2xmix-tp64_128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.2xmix41-sp128"
+module = { uvm = "aou_pack_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.4xmix4211-sp128"
+module = { uvm = "aou_pack_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.4xmix2144-sp64"
+module = { uvm = "aou_pack_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.4xmix-sp256"
+module = { uvm = "aou_pack_test" }
+target = "4xmix-sp256"
 seed = 1
 reseed = 2
 tags = ["stress"]
@@ -588,6 +641,108 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=2", "+qos_tiers=2", "+qos_timer=promote"]
 
+# ARB_MODE 3 is reserved and behaves as round-robin (MAS 3.2.1); the order rounds
+# also run on the other four-RP width sets.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
 # Stress with 5% small (register-like) requests mixed in.
 [[tests]]
 name = "aou_stress_test.st_bp-all.small_size_pct-5"
@@ -600,7 +755,7 @@ args = ["+st_bp=all", "+small_size_pct=5"]
 
 [[groups]]
 name = "stress"
-expected_count = 61
+expected_count = 76
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -611,6 +766,11 @@ tests = [
   "aou_pack_test.pk-full",
   "aou_pack_test.pk-wresp48",
   "aou_pack_test.pk-rp",
+  "aou_pack_test.pk-rp.2xmix-tp64_128",
+  "aou_pack_test.pk-rp.2xmix41-sp128",
+  "aou_pack_test.pk-rp.4xmix4211-sp128",
+  "aou_pack_test.pk-rp.4xmix2144-sp64",
+  "aou_pack_test.pk-rp.4xmix-sp256",
   "aou_pack_test.pk-act",
   "aou_pack_test.pk-crdt",
   "aou_pack_test.pk-b2b",
@@ -663,4 +823,14 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-3.4x512-sp64",
+  "aou_qos_order_test.arb_mode-3.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-0.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-3.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-0.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-3.4xmix-sp256",
 ]

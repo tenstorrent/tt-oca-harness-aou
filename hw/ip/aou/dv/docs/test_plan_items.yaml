@@ -77,20 +77,20 @@
 - id: '1.9'
   section: '2.1'
   section_title: Link Activation Tests
-  title: 'Send ActivateReq while ENABLED; INVALID_ACTMSG and INT_REQ_LINKRESET, the ActivateAck is still sent'
+  title: 'Send ActivateReq while ENABLED: INVALID_ACTMSG and INT_REQ_LINKRESET, and no ActivateAck is sent (MAS 7.2.3; AoU v0.8 8.3.3, 8.4)'
   priority: P2
   old_test: ucie_axi_fdi_invalid_msgs_en2dis_test
   old_status: '50%'
   old_title: Send activate while in enabled; verify interrupt request linkreset
-  note: 'Main #79 (MAS) - ActivateReq after the handshake has completed is a link error; the ack is still sent.'
+  note: 'Main #79 made an ActivateReq after the handshake a link error. MAS 7.2.3 now says neither out-of-step message is answered (an interface in error transmits nothing), so the local die sends no ActivateAck; the title said it still did. The bench checks the MAS behaviour.'
 
 - id: '1.10'
   section: '2.1'
   section_title: Link Activation Tests
-  title: 'Activation waits while the RX FIFO holds data: ACTIVATE_START is not acted on until the RX FIFO drains (re-activation with the M port back-pressured)'
+  title: 'The RX FIFO is empty at every activation with a compliant peer: the DUT sends no ActivateReq while remote requests still wait for its M ports (MAS 7.3.2, 7.3.4)'
   priority: P2
   added: MAS 7.3.2/7.3.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Was "Activation waits while the RX FIFO holds data". MAS 7.3.2 makes the empty RX FIFO a duty of the local die''s software, not a hardware wait, and with a peer that follows AoU v0.8 8.4 every remote request is answered before DISABLED. The evidence is the always-on RX FIFO check at every DUT ActivateReq (T1-L40) in the re-activation scenarios. The scenario that deactivates with remote requests unanswered is out of protocol and no longer evidence for this item.'
 
 - id: '1.11'
   section: '2.1'
@@ -135,16 +135,20 @@
 - id: '2.2'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: 'Attempt deactivation while write transactions are pending; verify `mst_tr_complete` gating'
+  title: 'Deactivation with remote requests outstanding: the DUT answers them in DEACTIVATE, and MST_TR_COMPLETE reads 0 until every one is answered (MAS 7.3.4)'
   priority: P1
   old_test: aou_deact_outstanding_wr_test
+  old_title: 'Attempt deactivation while write transactions are pending; verify `mst_tr_complete` gating'
+  note: 'Was "write transactions pending; mst_tr_complete gating". The MAS assigns the two bits by direction, not by read and write: MST_TR_COMPLETE covers the remote die''s requests, which gate nothing. The bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
 
 - id: '2.3'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: 'Attempt deactivation while read transactions are pending; verify `slv_tr_complete` gating'
+  title: 'Deactivation with the local die''s own requests outstanding: the DeactivateReq waits for every response, and SLV_TR_COMPLETE reads 0 until then (MAS 7.1, 7.3.4)'
   priority: P1
   old_test: aou_deact_outstanding_rd_test
+  old_title: 'Attempt deactivation while read transactions are pending; verify `slv_tr_complete` gating'
+  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); the bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
 
 - id: '2.4'
   section: '2.2'
@@ -200,9 +204,11 @@
 - id: '2.10'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: 'Verify `int_deactivate_property` status bit during deactivation'
+  title: INT_DEACTIVATE_PROPERTY reads 0 through a deactivation with a peer that follows AoU v0.8 (MAS 7.1)
   priority: P2
   old_test: aou_deact_property_test
+  old_title: 'Verify `int_deactivate_property` status bit during deactivation'
+  note: 'Was "verify int_deactivate_property status bit during deactivation". AoU v0.8 makes the PropertyReq bit of a DeactivateReq RsvdZero, so a v0.8 peer never sets the bit; only a peer of the same design using DEACTIVATE_FORCE can, and that case is not run.'
 
 - id: '2.11'
   section: '2.2'
@@ -412,9 +418,11 @@
 - id: '3.20'
   section: '2.3'
   section_title: Credit Management Tests
-  title: Verify RX max credit calculated correctly based on FIFO depth and data width
+  title: 'RX maximum credit per class follows the RX FIFO depth: request and WriteResp classes are the entries times their message granules, the data classes the granule store''s depth (MAS 3.9)'
   priority: P2
   old_test: aou_max_credit_calc_test
+  old_title: Verify RX max credit calculated correctly based on FIFO depth and data width
+  note: 'Was "based on FIFO depth and data width". MAS 3.9 has no data-width term for the data classes: their stores hold raw granules. The always-on maximum-credit check (T1-C40) judges every run.'
 
 - id: '3.21'
   section: '2.3'
@@ -1263,9 +1271,11 @@
 - id: '7.15'
   section: '2.7'
   section_title: Data Integrity Tests
-  title: Sequential access across entire configured address space. AOU has no memory map
+  title: 'Address sweep: every address bit set alone and cleared alone, then whole-page bursts on eight consecutive pages, each written and read back (AoU has no memory map)'
   priority: P2
   old_test: aou_memory_sweep_test
+  old_title: Sequential access across entire configured address space. AOU has no memory map
+  note: 'Was "sequential access across entire configured address space", which no test does and AoU has no space to walk. The sweep runs on RP0.'
 
 - id: '7.16'
   section: '2.7'
@@ -1282,7 +1292,7 @@
   old_test: aou_outstanding_2wr_test
   old_status: '100%'
   old_title: Send 2 write requests before receiving responses
-  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2-15, up to half, up to the limit less one, at the limit) per port and env.cg_mo. The S-port write limit is not reached yet (a hole and a gap in the road-map).'
+  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2-15, up to half, up to the limit less one, at the limit) per port and env.cg_mo. Every limit is reached: the S-port limits in random traffic with held responses, the M-port limits by the M-port-full scenarios.'
 
 - id: '8.2'
   section: '2.8'
@@ -1424,9 +1434,11 @@
 - id: '9.4'
   section: '2.9'
   section_title: Error Handling Tests
-  title: Message with incorrect granule count for type
+  title: 'WriteData with the reserved DLENGTH 11b received: the testbench checkers report it; the DUT reaction is undefined (v0.8 8.3.3) and software recovers'
   priority: P2
   old_test: aou_malformed_granule_test
+  old_title: Message with incorrect granule count for type
+  note: 'Was "message with incorrect granule count for type". FDI framing cannot make a message longer or shorter than its type apart from a stray MsgStart (9.16); the reserved DLENGTH is the one granule count a sender can get wrong.'
 
 - id: '9.5'
   section: '2.9'
@@ -1695,10 +1707,10 @@
 - id: '10.15'
   section: '2.10'
   section_title: Performance Tests
-  title: 'Back-pressure on every AXI channel and on FDI trdy: throughput and correctness under stall'
+  title: 'Back-pressure on every AXI channel and on FDI trdy: correctness and progress under stall'
   priority: P2
   added: AXI4 A3.2.1; UCIe r1.1 8.2.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. The title said "throughput and correctness"; backpressure tests correctness and progress, and throughput is judged only under ideal stimulus (the performance windows), so nothing judges it here.'
 
 - id: '11.1'
   section: '2.11'
@@ -1995,9 +2007,11 @@
 - id: '12.19'
   section: '2.12'
   section_title: Multi-Resource Plane Tests
-  title: Verify per-RP counters and statistics
+  title: 'Per-RP message accounting: one request message per AXI transaction on its RP, and an idle RP sends nothing'
   priority: P2
   old_test: aou_rp_stats_test
+  old_title: Verify per-RP counters and statistics
+  note: 'Was "verify per-RP counters and statistics". The DUT has no counter or statistics registers; the evidence is the bench''s per-RP message accounting (T1-M01).'
 
 - id: '12.20'
   section: '2.12'
@@ -2142,9 +2156,11 @@
 - id: '13.17'
   section: '2.13'
   section_title: QoS Arbitration Tests
-  title: Verify QoS arbitration on W channel
+  title: 'WriteData follows the QoS order of the granted WriteReqs; the W channel is not arbitrated by QoS (MAS 3.2, RDL ARB_MODE)'
   priority: P1
   old_test: aou_qos_w_channel_test
+  old_title: Verify QoS arbitration on W channel
+  note: 'Was "verify QoS arbitration on W channel". MAS 3.2 sends W data in the order of the granted AWs; the QoS order checker judges WriteData that way.'
 
 - id: '13.18'
   section: '2.13'
@@ -2711,6 +2727,8 @@
   priority: P1
   old_test: aou_agg_enabled_test
   old_status: '100%'
+  merged_into: '17.2'
+  note: 'Was "rp*_axi_aggregator_en=1; narrow to full width", the same behaviour as 17.2 (its read side is 17.7).'
 
 - id: '18.1'
   section: '2.18'
@@ -2751,9 +2769,11 @@
 - id: '18.6'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: '`pl_valid=1, pl_flit_cancel=1`; verify phase decrements'
+  title: 'A flit cancelled with pl_valid high in the cancel cycle is dropped, and its resent copy is delivered once'
   priority: P1
   old_test: aou_flit_cancel_retrans_test
+  old_title: '`pl_valid=1, pl_flit_cancel=1`; verify phase decrements'
+  note: 'Was "pl_valid=1, pl_flit_cancel=1; verify phase decrements", an RTL internal. Evidence: the scoreboard and the RX granule and header-credit checks (nothing delivered or credited twice), and l1.cg_fdi_cancel with_valid.'
 
 - id: '18.7'
   section: '2.18'
@@ -2761,13 +2781,17 @@
   title: Partial chunk valid; verify correct data forwarded
   priority: P1
   old_test: aou_flit_cancel_partial_test
+  merged_into: '18.24'
+  note: 'Was "Partial chunk valid; verify correct data forwarded", which has no defined meaning at the FDI. Its one observable reading, a flit whose first half is kept while the second half is cancelled, is the cancel of the second half in 18.24.'
 
 - id: '18.8'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: '`pl_valid=0, pl_flit_cancel=1`; verify full rollback'
+  title: 'A flit cancelled with pl_valid low in the cancel cycle is dropped, and its resent copy is delivered once'
   priority: P1
   old_test: aou_flit_cancel_full_test
+  old_title: '`pl_valid=0, pl_flit_cancel=1`; verify full rollback'
+  note: 'Was "pl_valid=0, pl_flit_cancel=1; verify full rollback", an RTL internal. Evidence as for 18.6, and l1.cg_fdi_cancel idle.'
 
 - id: '18.9'
   section: '2.18'
@@ -2796,11 +2820,11 @@
 - id: '18.12'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: RX keeps a partly received flit correct across pl_trdy gaps and flit cancels
+  title: RX keeps a partly received flit correct across pl_valid bubbles inside a flit and flit cancels
   priority: P1
   old_test: aou_rx_staging_buf_test
   old_title: 'Verify `AOU_RX_FDI_IF` staging buffer operation'
-  note: 'Was "AOU_RX_FDI_IF staging buffer operation", an RTL internal. Evidence: end-to-end data checks under the default flit-cancel rate, and l1.cg_fdi_cancel.'
+  note: 'Was "AOU_RX_FDI_IF staging buffer operation", an RTL internal, then "across pl_trdy gaps": pl_trdy is the TX ready, and the DUT''s RX has no backpressure; the gaps the Adapter may leave are pl_valid bubbles (FDI-R03). Evidence: end-to-end data checks under the default flit-cancel and bubble rates, and l1.cg_fdi_cancel.'
 
 - id: '18.13'
   section: '2.18'

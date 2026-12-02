@@ -14,6 +14,9 @@ Checks, for each bench's aggregate (the [testlist] of its sim config):
   - the `all` group holds every scenario that is not blocked;
   - plan_ids.yaml names only scenarios, and every T1-area and register scenario
     has plan IDs (the sanity scenario of all.toml is the gate, not plan coverage);
+  - every plan ID there is an item of docs/test_plan_items.yaml and not dropped. A
+    merged item is accepted: a scenario that reaches its own case lists it, and
+    plan_status.py counts it for the item it is merged into as well;
 Exit 1 with one line per problem.
 """
 
@@ -23,6 +26,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import listyaml  # noqa: E402
 import sim_cfg  # noqa: E402
 import testlist  # noqa: E402
 
@@ -116,6 +120,17 @@ def check_bench(tb, side, problems):
           f"{sum(1 for t in tests.values() if 'blocked' in t.get('tags', []))} blocked")
 
 
+def check_plan_ids(side, problems, items_path=os.path.join(UVM_ROOT, "docs", "test_plan_items.yaml")):
+    items = {i["id"]: i for i in listyaml.load(items_path)}
+    for name, ids in side["plan_ids"].items():
+        for pid in testlist.ids(ids):
+            it = items.get(pid)
+            if it is None:
+                problems.append(f"plan_ids.yaml: {name}: plan ID {pid} is not an item of the plan")
+            elif it.get("dropped"):
+                problems.append(f"plan_ids.yaml: {name}: plan ID {pid} is dropped ({it['dropped']})")
+
+
 def main():
     problems = []
     try:
@@ -125,6 +140,7 @@ def main():
         return 1
     for tb in ("t1", "reg", "l3_unit", "axi_selftest"):
         check_bench(tb, side, problems)
+    check_plan_ids(side, problems)
     for p in problems:
         print(f"check_testlists: {p}", file=sys.stderr)
     return 1 if problems else 0

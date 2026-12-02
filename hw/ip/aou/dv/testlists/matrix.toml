@@ -757,6 +757,37 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+mrp_scn=crd_rr"]
 
+# Header MsgCredit round-robin with two and three RPs owed.
+[[tests]]
+name = "aou_mrp_test.mrp_scn-crd_rr.2x512-tp32_64"
+module = { uvm = "aou_mrp_test" }
+target = "2x512-tp32_64"
+seed = 1
+reseed = 3
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+mrp_scn=crd_rr"]
+
+[[tests]]
+name = "aou_mrp_test.mrp_scn-crd_rr.2xmix41-sp128"
+module = { uvm = "aou_mrp_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 3
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+mrp_scn=crd_rr"]
+
+[[tests]]
+name = "aou_mrp_test.mrp_scn-crd_rr.3x512-sp64"
+module = { uvm = "aou_mrp_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 3
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+mrp_scn=crd_rr"]
+
 # TX_NXT_PACKING_EN 1 (target -nxt): the TX packer's registered output stage,
 # the other value of the AOU_TX_CORE parameter (default 0 everywhere else).
 # The link gate, mixed-direction traffic, the flit packing scenarios and
@@ -1411,7 +1442,7 @@ args = ["+attr_excl=1", "+remote_max_burst=1", "+remote_bytes=32"]
 
 [[groups]]
 name = "matrix"
-expected_count = 138
+expected_count = 141
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_dp_random_test.small_size_pct-5.remote_bytes-32_128_64_32",
@@ -1494,6 +1525,9 @@ tests = [
   "aou_perf_test.perf_mode-drain.2x512-tp32_64",
   "aou_mrp_test.mrp_scn-crd_rr.4x512-sp64",
   "aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128",
+  "aou_mrp_test.mrp_scn-crd_rr.2x512-tp32_64",
+  "aou_mrp_test.mrp_scn-crd_rr.2xmix41-sp128",
+  "aou_mrp_test.mrp_scn-crd_rr.3x512-sp64",
   "aou_sanity_test.1x512-sp64-nxt",
   "aou_dp_random_test.dp_dir-both.1x512-sp64-nxt",
   "aou_pack_test.pk-crossflit.1x512-sp64-nxt",

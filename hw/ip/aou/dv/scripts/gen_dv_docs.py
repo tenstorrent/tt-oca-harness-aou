@@ -253,7 +253,9 @@ def gen_matrix(benches, items):
         for it in its:
             pid = it["id"]
             if it.get("merged_into"):
-                sc = f"merged into {it['merged_into']}"
+                own = sorted({e["name"] for e in covered.get(pid, [])})
+                sc = f"merged into {it['merged_into']}" + \
+                    (f"; its own case: {', '.join(f'`{n}`' for n in own)}" if own else "")
             elif it.get("dropped"):
                 sc = f"dropped: {it['dropped']}"
             else:

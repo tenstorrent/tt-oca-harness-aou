@@ -36,8 +36,9 @@ layout and the collateral flow (`scripts/gen_collateral.sh`).
   before working there, and [hw/ip/aou/dv/docs/DECISIONS.md](hw/ip/aou/dv/docs/DECISIONS.md)
   before changing its structure or policy.
 - There is no other testbench. The GitHub workflow `uvm-smoke.yml` runs the UVM
-  bench's `ci` group (smoke, the short lists and the datapath area) on Verilator
-  as the check-in qualification.
+  bench's `ci` group (one cheap scenario for each behaviour, from every area) on
+  Verilator, on the default build and two multi-RP builds, as the check-in
+  qualification.
 
 ## Bugs
 

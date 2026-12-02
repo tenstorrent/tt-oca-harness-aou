@@ -56,7 +56,10 @@ make lint                                    # check-config, Verible and Verilat
 `g1b`, `t1_api`, `fdi`, `datapath`, `features`, `stress`, `link`, `errors`,
 `err_int`, `lifecycle`, `matrix`, `perf`, `assertions`, and `functional`,
 `all`); `--tb reg` selects the register bench and its testlist. `make help`
-lists every make target and variable.
+lists every make target and variable. GitHub CI (`.github/workflows/uvm-smoke.yml`) runs
+the `ci` group on Verilator at seed 1 (`--reseed 1`) on three builds, `1x512-sp64`,
+`4xmix4211-sp128` and `2x512-tp32_64`, plus the `registers` group on the first; the
+group's comment in `testlists/all.toml` says how it was chosen.
 
 ### Run everything
 
@@ -75,6 +78,7 @@ python3 scripts/regress.py --sim vcs --rid full1        # every CONFIG, every be
 python3 scripts/regress.py --sim verilator --rid full1v # the same on Verilator
 python3 scripts/regress.py --sim vcs --rid pr1 --configs "1x512-sp64 2x512-tp32_64" --items "smoke ci assertions"
 python3 scripts/regress.py --sim vcs --rid nop1 --lists all,-perf  # every testlist but perf
+python3 scripts/regress.py --sim vcs --rid fast1 --lists all,-perf --reseed 1 --fresh-seeds  # the fast tier
 python3 scripts/regress.py --sim vcs --rid full1 --dry-run   # the plan and the run counts only
 make regress SIM=vcs RID=full1                          # the same as the second line
 ```
@@ -111,6 +115,16 @@ well under an hour of wall time when LSF grants the slots (up to about 200 at on
 Verilator run costs about twice the CPU of a VCS run, and a Verilator T1 build takes
 several minutes (four or more); `COV=1` costs about three and a half times the CPU of
 a plain VCS run. `build/metrics.jsonl` records every job, so your own numbers are there.
+
+**Fast tier.** `--reseed 1 --fresh-seeds --lists all,-perf` runs one run of every scenario
+except the throughput list, each with a new random seed, for about 40% of the full
+regression's CPU. Two such runs over every configuration each kept 97-99.7% of the
+functional bins the full regression reaches on that configuration, and came within about
+a point of its line, condition and branch coverage, some configurations above it: new seeds
+draw new RP mappings, so they cover a little different code each time.
+Use it for quick turnaround; the full regression, with every seed, stays the sign-off.
+`run_list.py --fresh-seeds` prints the key that drew the seeds, and `--seed-key <key>`
+draws the same seeds again; each run's seed is in the results either way.
 
 Logs (one per build and per `run_list.py`), the exact commands (`commands.sh`) and
 `summary.md` go to `out/regress/<RID>/`; the run directories and the results CSVs
@@ -429,7 +443,7 @@ included list with `--per-list`); the RID in the name means a later regression
 of the same lists never overwrites an earlier one's results. `--items <group|scenario>...` picks groups (`smoke`, `ci`, `g1a`,
 `functional`, ...) or scenario names; `--target <CONFIG>` picks the build and
 skips scenarios pinned to another target; `--reseed N` caps the seeds per
-scenario. `python3 scripts/check_testlists.py` validates the lists against the
+scenario, and `--fresh-seeds` replaces the testlists' seeds by new random ones. `python3 scripts/check_testlists.py` validates the lists against the
 sim configs and the test classes (part of `make lint`).
 Several lists in one call share a single pool of `-j` runs. It does not build:
 run `make build` for the same SIM/TB/CONFIG first, and again after any testbench

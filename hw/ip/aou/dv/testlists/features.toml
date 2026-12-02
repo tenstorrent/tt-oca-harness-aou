@@ -440,12 +440,14 @@ args = []
 
 # The count restarted by AW handshakes T-3..T idle cycles after the last one,
 # the last in the cycle that would have expired (no early expiry at the edge).
+# Eight seeds: a seed places the last handshake on the edge cycle itself only now
+# and then.
 [[tests]]
 name = "aou_wdt_test.wdt_case-near_miss.wdt_thr-64"
 module = { uvm = "aou_wdt_test" }
 target = "1x512-sp64"
 seed = 1
-reseed = 2
+reseed = 8
 tags = ["features"]
 run_modes = ["features"]
 args = ["+wdt_case=near_miss", "+wdt_thr=64"]

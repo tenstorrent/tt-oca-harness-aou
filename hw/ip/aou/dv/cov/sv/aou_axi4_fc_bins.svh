@@ -42,7 +42,7 @@
   // aou_fc_point::mark pattern over the names fc_report.py gives them (a cross
   // bin "A,B"); <cp> "*" is every point of <cg>. Every port has the same items.
   // check-config checks every ID.
-  localparam int N_PLAN = 44;
+  localparam int N_PLAN = 74;
   localparam string FC_PLAN[N_PLAN] = '{
     "cg_aw cp_aw_size * 4.1",
     "cg_aw cp_aw_len beat_1 11.13",
@@ -87,7 +87,40 @@
     "cg_r cp_r_resp exokay 5.23",
     "cg_b cp_b_resp exokay 4.25",
     "cg_os * * 8.1",
-    "cg_bp * * 10.15"
+    "cg_bp * * 10.15",
+    // Merged items, each beside the item it is merged into, for its own case:
+    // a single beat of each size, each burst length, and the outstanding
+    // depths (2 and 4 are in 2-15) and limits of 8.1's family.
+    "cg_aw cx_size_x_len bytes_1,beat_1 4.1 4.2",
+    "cg_ar cx_size_x_len bytes_1,beat_1 5.1 5.2",
+    "cg_aw cx_size_x_len bytes_2,beat_1 4.1 4.3",
+    "cg_ar cx_size_x_len bytes_2,beat_1 5.1 5.3",
+    "cg_aw cx_size_x_len bytes_3,beat_1 4.1 4.4",
+    "cg_ar cx_size_x_len bytes_3,beat_1 5.1 5.4",
+    "cg_aw cx_size_x_len bytes_4,beat_1 4.1 4.5",
+    "cg_ar cx_size_x_len bytes_4,beat_1 5.1 5.5",
+    "cg_aw cx_size_x_len bytes_5,beat_1 4.1 4.6",
+    "cg_ar cx_size_x_len bytes_5,beat_1 5.1 5.6",
+    "cg_aw cx_size_x_len bytes_6,beat_1 4.1 4.7",
+    "cg_ar cx_size_x_len bytes_6,beat_1 5.1 5.7",
+    "cg_aw cx_size_x_len bytes_7,beat_1 4.1 4.8",
+    "cg_ar cx_size_x_len bytes_7,beat_1 5.1 5.8",
+    "cg_aw cp_aw_len beat_4 4.9 4.10",
+    "cg_ar cp_ar_len beat_4 5.9 5.10",
+    "cg_aw cp_aw_len beat_8 4.9 4.11",
+    "cg_ar cp_ar_len beat_8 5.9 5.11",
+    "cg_aw cp_aw_len beat_16 4.9 4.12",
+    "cg_ar cp_ar_len beat_16 5.9 5.12",
+    "cg_aw cp_aw_len beat_32 4.9 4.13",
+    "cg_ar cp_ar_len beat_32 5.9 5.13",
+    "cg_aw cp_aw_len beat_64 4.9 4.14",
+    "cg_ar cp_ar_len beat_64 5.9 5.14",
+    "cg_aw cp_aw_len beat_256 4.9 4.15",
+    "cg_ar cp_ar_len beat_256 5.9 5.15",
+    "cg_os cp_wr_outstanding os_few 8.1 8.2",
+    "cg_os cp_wr_outstanding os_max 8.1 8.3",
+    "cg_os cp_rd_outstanding os_few 8.1 8.4 8.5",
+    "cg_os cp_rd_outstanding os_max 8.1 8.6"
   };
 
   // ---- value -> bin-name classifiers ("" => value falls in no counted bin) ----

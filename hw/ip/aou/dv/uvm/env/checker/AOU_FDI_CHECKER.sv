@@ -790,6 +790,12 @@ logic [DIR_CNT-1:0]                     r_deact_ack;
 // may act on it before the second half arrives. Opens the consume window the
 // same way a consumed ActivateAck flit does, nothing else.
 logic [DIR_CNT-1:0]                     r_act_ack_half;
+// The same for a request: an ActivateReq or DeactivateReq in a committed first
+// half has been received by the die it travels to, even though its flit
+// completes later (a cancelled second half is resent). It only makes that die's
+// acknowledge solicited; the request's own event still waits for its flit.
+logic [DIR_CNT-1:0]                     r_act_req_half;
+logic [DIR_CNT-1:0]                     r_deact_req_half;
 
 // ONE STATE FOR THE LINK AS THE OBSERVATION POINT SEES IT. 8.2's conditions --
 // ENABLED once an ActivateAck has been sent and received, DISABLED once a
@@ -836,22 +842,46 @@ logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_act_believed;
 // request terms of w_act_believed (a request is never unsolicited).
 logic [DIR_CNT-1:0]                     w_flit_act_req_now;
 logic [DIR_CNT-1:0]                     w_flit_deact_req_now;
+// A request at granule 0 of a first half committing on this edge (UCIe 3.0
+// 10.2): the receiving die may consume that half now, so from this edge on its
+// answer is solicited, also when the answer completes on this same edge.
+logic [DIR_CNT-1:0]                     w_half_act_req_now;
+logic [DIR_CNT-1:0]                     w_half_deact_req_now;
+logic [DIR_CNT-1:0]                     w_act_req_rcvd;
+logic [DIR_CNT-1:0]                     w_deact_req_rcvd;
+logic [DIR_CNT-1:0]                     w_act_req_now;
+logic [DIR_CNT-1:0]                     w_deact_req_now;
 
 always_comb begin
     for (int unsigned d = 0; d < DIR_CNT; d++) begin
         w_flit_act_req_now[d]   = 1'b0;
         w_flit_deact_req_now[d] = 1'b0;
+        w_half_act_req_now[d]   = 1'b0;
+        w_half_deact_req_now[d] = 1'b0;
         for (int unsigned g = 0; g < GRANULE_CNT; g++) begin
-            if (w_chk_go[d] & w_starts_activation[d][g] & w_actop_legal[d][g] &
+            if (w_starts_activation[d][g] & w_actop_legal[d][g] &
                 ~w_msgstart_forbidden[d][g]) begin
                 if ((w_chk_actop[d][g] == ACTOP_ACTIVATE_REQ) &
-                    ((w_link_state == ACT_ST_DISABLED) | (w_link_state == ACT_ST_ACTIVATE)))
-                    w_flit_act_req_now[d] = 1'b1;
+                    ((w_link_state == ACT_ST_DISABLED) | (w_link_state == ACT_ST_ACTIVATE))) begin
+                    w_flit_act_req_now[d] = w_flit_act_req_now[d] | w_chk_go[d];
+                    w_half_act_req_now[d] = w_half_act_req_now[d] |
+                                            (w_half0_commit[d] & ~w_flit_nop[d] & (g == 0));
+                end
                 if ((w_chk_actop[d][g] == ACTOP_DEACTIVATE_REQ) &
-                    ((w_link_state == ACT_ST_ENABLED) | (w_link_state == ACT_ST_DEACTIVATE)))
-                    w_flit_deact_req_now[d] = 1'b1;
+                    ((w_link_state == ACT_ST_ENABLED) | (w_link_state == ACT_ST_DEACTIVATE))) begin
+                    w_flit_deact_req_now[d] = w_flit_deact_req_now[d] | w_chk_go[d];
+                    w_half_deact_req_now[d] = w_half_deact_req_now[d] |
+                                              (w_half0_commit[d] & ~w_flit_nop[d] & (g == 0));
+                end
             end
         end
+
+        // A request on stream d the die it travels to has received: before this
+        // edge, and on it.
+        w_act_req_rcvd[d]   = r_act_req[d]   | r_act_req_half[d];
+        w_deact_req_rcvd[d] = r_deact_req[d] | r_deact_req_half[d];
+        w_act_req_now[d]    = w_flit_act_req_now[d]   | w_half_act_req_now[d];
+        w_deact_req_now[d]  = w_flit_deact_req_now[d] | w_half_deact_req_now[d];
     end
 end
 
@@ -888,8 +918,8 @@ always_comb begin
             w_act_unsolicited[d][g] =
                 w_act_msg[d][g] & w_actop_is_ack[d][g] &
                 ~(w_actop_is_activate[d][g] ?
-                      (r_act_req[1-d] | (w_chk_go[d] & w_flit_act_req_now[1-d])) :
-                      (r_deact_req[1-d] | (w_chk_go[d] & w_flit_deact_req_now[1-d])));
+                      (w_act_req_rcvd[1-d] | (w_chk_go[d] & w_act_req_now[1-d])) :
+                      (w_deact_req_rcvd[1-d] | (w_chk_go[d] & w_deact_req_now[1-d])));
 
             w_act_believed[d][g] = w_act_msg[d][g] &
                                    ~w_act_wrong_phase[d][g] &
@@ -951,22 +981,28 @@ end
 // I_ERR_CLEAR does not alter protocol-model state.
 always_ff @(posedge I_CLK or negedge I_RESETN) begin
     if (~I_RESETN) begin
-        r_act_req      <= '0;
-        r_act_ack      <= '0;
-        r_deact_req    <= '0;
-        r_deact_ack    <= '0;
-        r_act_ack_half <= '0;
+        r_act_req        <= '0;
+        r_act_ack        <= '0;
+        r_deact_req      <= '0;
+        r_deact_ack      <= '0;
+        r_act_ack_half   <= '0;
+        r_act_req_half   <= '0;
+        r_deact_req_half <= '0;
     end else if (I_LINK_RESET || w_teardown_done) begin
-        r_act_req      <= '0;
-        r_act_ack      <= '0;
-        r_deact_req    <= '0;
-        r_deact_ack    <= '0;
-        r_act_ack_half <= '0;
+        r_act_req        <= '0;
+        r_act_ack        <= '0;
+        r_deact_req      <= '0;
+        r_deact_ack      <= '0;
+        r_act_ack_half   <= '0;
+        r_act_req_half   <= '0;
+        r_deact_req_half <= '0;
     end else if (w_act_model_en) begin
         r_act_req   <= w_act_req_nxt;
         r_act_ack   <= w_act_ack_nxt;
         r_deact_req <= w_deact_req_nxt;
         r_deact_ack <= w_deact_ack_nxt;
+        r_act_req_half   <= r_act_req_half   | w_half_act_req_now;
+        r_deact_req_half <= r_deact_req_half | w_half_deact_req_now;
         for (int unsigned d = 0; d < DIR_CNT; d++) begin
             if (w_half0_commit[d] & ~w_flit_nop[d] & w_act_believed[d][0] &
                 (w_chk_actop[d][0] == ACTOP_ACTIVATE_ACK)) begin

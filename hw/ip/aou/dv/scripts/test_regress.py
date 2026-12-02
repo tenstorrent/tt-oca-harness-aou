@@ -145,6 +145,13 @@ class Regress(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("without ITEMS", p.stdout + p.stderr)
 
+    def test_fast_tier_options(self):
+        p = self.regress("--sim", "vcs", "--rid", "d5", "--lists=all,-perf", "--reseed", "1", "--fresh-seeds",
+                         "--dry-run")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--reseed 1 --fresh-seeds", p.stdout)
+        self.assertNotIn("perf.toml", p.stdout)
+
     def test_run_summary_resume_rerun(self):
         items = ("--items", "smoke assertions")
         p = self.regress("--sim", "vcs", "--rid", "r1", *items,

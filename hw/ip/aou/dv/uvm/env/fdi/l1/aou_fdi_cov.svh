@@ -127,8 +127,8 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
       fc_fdi_cancel.plan("18.8", "cp_kind", "idle");
       fc_fdi_cancel.plan("18.6", "x_half_kind", "*,with_valid");
       fc_fdi_cancel.plan("18.8", "x_half_kind", "*,idle");
-      fc_fdi_cancel.plan("18.24", "cp_half", "h1");
-      fc_fdi_cancel.plan("18.24", "x_half_kind", "h1,*");
+      fc_fdi_cancel.plan("18.24 18.7", "cp_half", "h1");
+      fc_fdi_cancel.plan("18.24 18.7", "x_half_kind", "h1,*");
       fc_fdi_cancel.plan("18.24", "cp_repeat", "second|more");
       fc_fdi_cancel.plan("18.24", "cp_stalled", "tx_stalled");
     end

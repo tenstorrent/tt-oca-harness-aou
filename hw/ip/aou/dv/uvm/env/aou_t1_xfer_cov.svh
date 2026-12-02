@@ -37,8 +37,9 @@ class aou_t1_xfer_cov extends uvm_component;
   localparam string WIDTH_PAIRS[9] = '{"w512,w256", "w1024,w256", "w1024,w512",
                                        "w256,w512", "w256,w1024", "w512,w1024",
                                        "w256,w256", "w512,w512", "w1024,w1024"};
+  // The same-width pairs also name the merged items 12.15-12.17 (an RP of that width).
   localparam string WIDTH_PAIR_IDS[9] = '{"14.1", "14.2", "14.3", "14.4", "14.5", "14.6",
-                                          "14.7", "14.8", "14.9"};
+                                          "14.7 12.15", "14.8 12.16", "14.9 12.17"};
 
   typedef enum int {EV_W_LEAD = 0, EV_W_EARLY = 1, EV_M_ILV = 2, EV_MSG_ILV = 3,
                     EV_S_ILV = 4} ev_e;

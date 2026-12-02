@@ -11,7 +11,9 @@ The testlists are the harness-schema TOML of testlists/ (scripts/testlist.py):
 of its sim config: all.toml for TB=t1, registers.toml for TB=reg, ...) is read;
 --items names the groups or scenarios to run (default: every scenario the
 lists define). A scenario carries seeds seed..seed+reseed-1 (--reseed N caps
-that at N). A scenario whose target differs from --target is skipped (TB=t1 and
+that at N). --fresh-seeds keeps the number of runs and replaces their seeds by
+new random ones, drawn from a key it prints; --seed-key <key> draws the same
+seeds again. Each run's seed is in the results either way. A scenario whose target differs from --target is skipped (TB=t1 and
 reg), as is one tagged `blocked` (its reason is in testlists/plan_ids.yaml).
 Each run is judged by scripts/check_run.py (make run calls it); results go to
 out/<build>/results_rid.<rid>.csv with the scenario name, its test class and
@@ -32,6 +34,7 @@ import csv
 import json
 import os
 import queue
+import random
 import re
 import shlex
 import shutil
@@ -433,6 +436,12 @@ def main():
                          "a --target ending in -assert")
     ap.add_argument("--reseed", type=int, default=None,
                     help="run at most N seeds of each scenario (default: its reseed)")
+    ap.add_argument("--fresh-seeds", action="store_true",
+                    help="replace the testlists' seeds by random ones, as many runs as without it; "
+                         "the key that drew them is printed")
+    ap.add_argument("--seed-key", default="", metavar="KEY",
+                    help="with --fresh-seeds: draw the seeds from this key, which gives the same "
+                         "seeds again for the same lists, items and target")
     ap.add_argument("--axi4pc", default="", choices=["", "0", "1"],
                     help="make AXI4PC for the build (default: make's, on when .deps/BP063/ is there)")
     ap.add_argument("--rtl-patch", default="", help="run on the RTL_PATCH=<absolute path> build")
@@ -477,6 +486,13 @@ def main():
     else:
         args.target = args.config = "default"
 
+    rng = None
+    if args.seed_key and not args.fresh_seeds:
+        ap.error("--seed-key needs --fresh-seeds")
+    if args.fresh_seeds:
+        key = args.seed_key or str(random.SystemRandom().randrange(1, 2**31))
+        print(f"fresh seeds: key {key} (--fresh-seeds --seed-key {key} draws them again)")
+        rng = random.Random(key)
     runs = []
     lists_of = {}
     try:
@@ -493,6 +509,9 @@ def main():
                     print(f"skip   {e['name']}: target {e['target']} (running {args.target})")
                 else:
                     seeds = e["seeds"][:args.reseed] if args.reseed else e["seeds"]
+                    if rng:
+                        # Simulators take a 32-bit seed; stay in the positive half.
+                        seeds = [rng.randrange(1, 2**31) for _ in seeds]
                     for s in seeds:
                         runs.append(Run(len(runs), lst, e["test"], str(s), e["plusargs"], e["plan_ids"], e["name"]))
     except testlist.TestlistError as e:
