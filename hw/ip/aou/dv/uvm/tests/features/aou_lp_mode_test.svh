@@ -3,13 +3,15 @@
 
 // TX low-power mode (plan 21.1-21.6; old F7). +lp_mode=0|1 and +lp_thr=T
 // (default: random 1..255 when +lp_mode=1) are programmed before activation;
-// +lp_reset=1 leaves both at their reset values (FEAT-R31) and takes no other LP plusarg.
+// +lp_reset=1 leaves both at their reset values (FEAT-R31) and takes no other LP plusarg;
+// the seed's feature draw then leaves low-power mode alone too.
 // aou_lp_mode_vseq counts idle flits from the L1 monitor. Traffic both ways
 // before and after the idle window, so credits are returned in LP mode (21.6).
 class aou_lp_mode_test extends aou_dp_base_test;
   `uvm_component_utils(aou_lp_mode_test)
 
   aou_flit_counter cnt;
+  int              lp_reset;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -19,7 +21,6 @@ class aou_lp_mode_test extends aou_dp_base_test;
   function void set_knobs();
     int lp = 0;
     int thr = -1;
-    int lp_reset = 0;
     bit lp_set;
     bit thr_set;
     lp_set = $value$plusargs("lp_mode=%d", lp) != 0;
@@ -41,6 +42,18 @@ class aou_lp_mode_test extends aou_dp_base_test;
     k.lens = '{0, 1, 3};
     k.wr_pct = 50;
     k.n = 32;
+  endfunction
+
+  // With +lp_reset=1 the knobs leave both fields unset, which would let the
+  // seed's feature draw program them. Pinning them at their reset values
+  // (RDL: TX_LP_MODE 1, threshold 0) keeps the draw out and writes nothing.
+  function void configure_test();
+    aou_t1_feature_cfg f;
+    if (lp_reset == 0) return;
+    f = aou_t1_feature_cfg::type_id::create("f");
+    f.lp_mode = 1;
+    f.lp_threshold = 0;
+    cfg.pin(f);
   endfunction
 
   function void build_phase(uvm_phase phase);
