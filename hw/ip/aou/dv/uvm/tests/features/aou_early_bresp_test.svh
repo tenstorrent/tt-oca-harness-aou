@@ -116,13 +116,8 @@ class aou_early_bresp_test extends aou_dp_base_test;
     super.end_of_elaboration_phase(phase);
     // Some RP answers early in some phase (a toggle turns every RP on in one).
     for (int unsigned r = 0; r < cfg.n_rp; r++) any_on |= early_en[r] || early_toggle != 0;
-    if (any_on) begin
-      // The early OKAY replaces the remote error the scoreboard expects.
-      if (n_err > 0) env.expects.add("AXI-S01", n_err, n_err);
-      // TB gap: the scoreboard compares remote memory when B arrives, which an
-      // early B precedes; the end-of-test memory comparison still applies.
-      env.expects.add("AXI-S02", 0, 100000);
-    end
+    // The early OKAY replaces the remote error the scoreboard expects.
+    if (any_on && n_err > 0) env.expects.add("AXI-S01", n_err, n_err);
     if (n_err > 0) env.expects.add("INT_EARLY_RESP_ERR", err_rounds, n_err);
   endfunction
 endclass

@@ -304,8 +304,8 @@ per burst), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
 `aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
 when early response is on or set by the test, `aou_early_bresp_chk`. On an RP
 where the draw (or the test) sets early response, the scoreboard does not compare
-local read data; writes are still compared strictly (scoreboard rule, "Early
-response").
+local read data; writes are still compared strictly, each when it has landed
+(scoreboard rule, "Early response").
 `env.cg_feat` covers the features in effect at each activation and deactivation.
 
 With phases on (`stress`, or `+phases=1`) `aou_t1_stim_ctl` alternates phases of
@@ -763,8 +763,11 @@ aggregation and width conversion inside the DUT:
 from an `aou_mem` (sparse, random initial contents, seeded). The scoreboard keeps
 a golden copy of each.
 * *Local to remote.* A write entering the DUT's S port must change the remote
-memory at exactly the bytes AXI4 addressing and WSTRB select; when its B returns
-OKAY, those bytes must match golden. Read data returned at the S port must equal
+memory at exactly the bytes AXI4 addressing and WSTRB select; once it has reached
+the remote memory, those bytes must match the write (AXI-S02). That is checked at
+its B, except where early response may be on: there the early-response checker
+reports when the remote die has executed each write, and the scoreboard compares
+the write then, which for a write answered early is after its B. Read data returned at the S port must equal
 golden remote memory, beat by beat and lane by lane.
 * *Remote to local.* The same, for traffic L4a originates through L3 towards
 the DUT's M port and local memory.
@@ -774,10 +777,10 @@ the remote die and does not hold a later overlapping read behind it (MAS 3.7), s
 the read may return the bytes from before the write. Read responses, the beat
 count and the end-of-test memory comparison are still checked, and the remote
 die's reads keep their data check; `env.cg_early_tbl` counts the reads let through.
-Only reads are relaxed. Writes on such an RP are compared strictly, in response
-order, at their B and at the end of the test: if a later write overlapping a write
-answered early ends up under the earlier write's data at the remote die, the
-scoreboard reports it. The bench keeps the integrator's side of that contract for
+Only reads are relaxed. Every write on such an RP is compared strictly: its bytes
+when it lands at the remote die (above), and the memory in response order at the
+end of the test. If a later write overlapping a write answered early ends up under
+the earlier write's data at the remote die, the scoreboard reports it. The bench keeps the integrator's side of that contract for
 writes: when early response may be on, the random local managers keep a written
 4 KB page reserved after its B until the remote die has executed the write
 (`aou_axi_landing`, told by the L4a adapter), so they issue no later access that

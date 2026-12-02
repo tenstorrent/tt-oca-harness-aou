@@ -79,11 +79,4 @@ class aou_wdt_test extends aou_dp_base_test;
     // remote die is done with the write, not held back for a batch.
     cfg.l3_cfg.pol.wresp_batch = 0;
   endfunction
-
-  function void end_of_elaboration_phase(uvm_phase phase);
-    super.end_of_elaboration_phase(phase);
-    // TB gap: the scoreboard compares remote memory when B arrives, which an
-    // early B precedes; the end-of-test memory comparison still applies.
-    if (early_en != 0) env.expects.add("AXI-S02", 0, 100000);
-  endfunction
 endclass

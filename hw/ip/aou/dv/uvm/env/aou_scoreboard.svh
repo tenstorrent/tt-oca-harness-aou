@@ -13,10 +13,14 @@
 // remote_mem and local_mem are the memories the remote model and the local
 // subordinates answer from (all local subordinates share one aou_mem). The
 // scoreboard keeps a golden copy of each, taken at start of simulation. For
-// every write it applies the strobed bytes to golden and checks the response
-// and the real memory; for every read it checks each beat's response and,
-// for OKAY/EXOKAY beats, every active lane against golden. At the end the real
-// and golden memories must agree on every written byte.
+// every write it applies the strobed bytes to golden in response order and
+// checks the response, and checks that the real memory holds the written
+// bytes once the write has reached it (AXI-S02): at its B, or, while
+// track_landing is set, for a local write when landed() reports it executed at
+// the remote die, which for a write answered early (MAS 3.7) comes after its
+// B. For every read it checks each beat's response and, for OKAY/EXOKAY beats,
+// every active lane against golden. At the end the real and golden memories
+// must agree on every written byte (AXI-S05).
 //
 // Reset rule. A transaction a reset aborted (abort()) counts as aborted, and
 // so does a write on the bus when AOU_SW_RESET was requested (reset_outstanding),
@@ -49,9 +53,10 @@
 // beat count, each beat's response, and, at the end, that every write reached
 // the remote memory. The remote die's reads of the local memory and reads on
 // other RPs keep their data check.
-// The relaxation is for reads only: writes are compared strictly, in response
-// order. If the remote die ends with an earlier write's data on top of a later
-// overlapping write answered after it, that is reported (AXI-S02, AXI-S05).
+// The relaxation is for reads only: every write is compared strictly, each
+// when it has landed, and in response order at the end. If the remote die ends
+// with an earlier write's data on top of a later overlapping write answered
+// after it, that is reported (AXI-S02, AXI-S05).
 class aou_scoreboard extends uvm_scoreboard;
   `uvm_component_utils(aou_scoreboard)
 
@@ -76,7 +81,8 @@ class aou_scoreboard extends uvm_scoreboard;
   int unsigned n_rd_nodata;   // local reads whose data rd_filter excluded (early response)
 
   // Set by the env when a checker reports remote completions through landed()
-  // (the early response checker; only built when early response may be on).
+  // (the early response checker; only built when early response may be on):
+  // local writes are then compared with the remote memory at their landing.
   bit track_landing = 1'b0;
 
   // Local reads whose data is not compared with golden (early response rule,
@@ -95,10 +101,12 @@ class aou_scoreboard extends uvm_scoreboard;
 
   // Applied local writes not yet seen landing at the remote die (only while
   // track_landing is set), oldest first, and per kept write the values each
-  // strobed byte could hold before it (bit v set: v is allowed).
+  // strobed byte could hold before it (bit v set: v is allowed) and the value
+  // the remote memory must hold once it lands.
   protected aou_axi_txn  kept_wr[$];
   protected int unsigned kept_key[$];
   protected bit [255:0]  kept_old[int unsigned][bit [63:0]];
+  protected bit [7:0]    kept_exp[int unsigned][bit [63:0]];
   protected int unsigned kept_next;
 
   protected aou_mem golden_remote;
@@ -164,12 +172,16 @@ class aou_scoreboard extends uvm_scoreboard;
     make_unknown(t.local_side ? golden_remote : golden_local, t);
   endfunction
 
-  // The local write t completed at the remote die: it is no longer at risk
-  // from a reset.
+  // The local write t completed at the remote die: the remote memory must now
+  // hold its bytes, and it is no longer at risk from a reset.
   function void landed(aou_axi_txn t);
+    bit [7:0] e[bit [63:0]];
     foreach (kept_wr[i]) begin
       if (kept_wr[i] != t) continue;
+      e = kept_exp[kept_key[i]];
+      if (remote_mem != null) cmp_written(t, e, remote_mem, "local->remote", "where it landed");
       kept_old.delete(kept_key[i]);
+      kept_exp.delete(kept_key[i]);
       kept_wr.delete(i);
       kept_key.delete(i);
       return;
@@ -196,6 +208,7 @@ class aou_scoreboard extends uvm_scoreboard;
     kept_wr.delete();
     kept_key.delete();
     kept_old.delete();
+    kept_exp.delete();
   endfunction
 
   // Keeps local write t, about to be applied to golden, until it lands.
@@ -269,8 +282,6 @@ class aou_scoreboard extends uvm_scoreboard;
     bit [1:0] exp = gold.txn_resp(t);
     bit apply = 1'b1;
     bit [7:0] b[bit [63:0]];
-    int unsigned bad = 0;
-    bit [63:0] first_bad;
     if (t.data.size() != t.beats() || t.strb.size() != t.beats()) begin
       fail("AXI-S01", $sformatf("write has %0d data beats for len %0d", t.data.size(), t.len),
            t, path);
@@ -305,17 +316,27 @@ class aou_scoreboard extends uvm_scoreboard;
     if (track_landing && gold == golden_remote) keep(t, b);
     gold.write_txn(t);
     forget_unknown(gold, t);
-    if (actual == null) return;
-    foreach (b[a]) begin
-      if (actual.read_byte(a) != gold.read_byte(a)) begin
+    foreach (b[a]) b[a] = gold.read_byte(a);
+    // A kept write is compared when it lands (landed()).
+    if (track_landing && gold == golden_remote) kept_exp[kept_key[$]] = b;
+    else if (actual != null) cmp_written(t, b, actual, path, "at B");
+  endfunction
+
+  // AXI-S02: memory actual holds value exp[a] at each byte a write t wrote.
+  protected function void cmp_written(aou_axi_txn t, bit [7:0] exp[bit [63:0]], aou_mem actual,
+                                      string path, string at);
+    int unsigned bad = 0;
+    bit [63:0] first_bad;
+    foreach (exp[a]) begin
+      if (actual.read_byte(a) != exp[a]) begin
         if (bad == 0) first_bad = a;
         bad++;
       end
     end
     if (bad > 0)
-      fail("AXI-S02", $sformatf("%0d written bytes differ, first at %0h: %0h, expected %0h",
-                                bad, first_bad, actual.read_byte(first_bad),
-                                gold.read_byte(first_bad)), t, path);
+      fail("AXI-S02", $sformatf("%0d written bytes differ %s, first at %0h: %0h, expected %0h",
+                                bad, at, first_bad, actual.read_byte(first_bad), exp[first_bad]),
+           t, path);
   endfunction
 
   // data_chk 0: every check but the comparison of the data with golden.

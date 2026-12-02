@@ -8,6 +8,8 @@
 // end with SLVERR beats (MAS 7.3.6 defines no response for it); anything else is still an error.
 // A write answered early (MAS 3.7.1) that had not landed at the remote die when
 // the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
+// With landing reports a local write's bytes are compared when it lands, not at
+// its B; without them, at its B.
 // The read filter (early response, MAS 3.7): a local read it names is checked
 // for everything but its data; the remote die's reads and the local reads it
 // does not name keep their data check.
@@ -87,6 +89,7 @@ class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
     bit [7:0] third;
     aou_axi_txn w2;
     aou_axi_txn l;
+    aou_axi_txn x;
     phase.raise_objection(this);
 
     // Outstanding at the request, ended with SLVERR: aborted, bytes unknown.
@@ -164,8 +167,8 @@ class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
     expect_rules("OKAY write outstanding at the request", 1, 0, 2, 3, 0);
 
     // Answered early, then lost by a core reset before reaching the remote
-    // die: two overlapping writes (the remote memory has neither, so each B
-    // finds it differing: AXI-S02) and one beside them seen landing.
+    // die: two overlapping writes (the remote memory has neither, which is no
+    // error at their B) and one beside them seen landing.
     sb.track_landing = 1'b1;
     old_b = rmem.read_byte(BASE + 64'h600);
     w = mk(AOU_AXI_WR, BASE + 64'h600);
@@ -179,9 +182,24 @@ class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
     rmem.write_txn(l);
     sb.write_local_mgr(l);
     sb.landed(l);
-    expect_rules("writes answered early", 1, 2, 2, 3, 0);
+    expect_rules("writes answered early", 1, 0, 2, 3, 0);
+    // A write answered early is compared where it lands: wrong data there is
+    // an error.
+    x = mk(AOU_AXI_WR, BASE + 64'h680);
+    x.bresp = AOU_AXI_OKAY;
+    sb.write_local_mgr(x);
+    rmem.write_txn(x);
+    rmem.write_byte(BASE + 64'h680, 8'(x.data[0][7:0] + 1));
+    sb.landed(x);
+    rmem.write_byte(BASE + 64'h680, x.data[0][7:0]);
+    expect_rules("write compared where it landed", 1, 1, 2, 3, 0);
     sb.reset_flush();
     sb.track_landing = 1'b0;
+    // Without landing reports a write is compared at its B.
+    x = mk(AOU_AXI_WR, BASE + 64'h6c0);
+    x.bresp = AOU_AXI_OKAY;
+    sb.write_local_mgr(x);
+    rmem.write_txn(x);
     // The lost writes' bytes may hold the old value or either write's.
     sb.write_local_mgr(mk(AOU_AXI_RD, BASE + 64'h600));
     rmem.write_txn(w);

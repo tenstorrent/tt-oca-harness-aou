@@ -80,11 +80,4 @@ class aou_attr_test extends aou_dp_base_test;
     // A new USER value on every W and R beat; +user_mode= still overrides.
     if (user != 0) cfg.user_mode = AOU_AXI_USER_PER_BEAT;
   endfunction
-
-  // TB gap, as in aou_early_bresp_test: the scoreboard compares remote memory
-  // when B arrives, which an early B precedes; the end-of-test comparison stays.
-  function void end_of_elaboration_phase(uvm_phase phase);
-    super.end_of_elaboration_phase(phase);
-    if (early != 0) env.expects.add("AXI-S02", 0, 100000);
-  endfunction
 endclass

@@ -451,8 +451,10 @@ interrupt and software handling. The early-table and watchdog checkers model
 both from what they observe. The DUT does not order a read behind a write it
 answered early, so on an RP with early response on the scoreboard does not
 compare local read data; responses and the end-of-test memory comparison are
-still checked. Writes are compared strictly: a later write that overlaps a write
-answered early and is overtaken by it at the remote die is reported. Evidence for the shapes: `cg_early_tbl`,
+still checked. Writes are compared strictly: each write's bytes when it has landed
+at the remote die (after its B, for a write answered early), and the memory at the
+end of the test, so a later write that overlaps a write answered early and is
+overtaken by it at the remote die is reported. Evidence for the shapes: `cg_early_tbl`,
 `cg_wdt`. Lists: `features`, `err_int`.
 
 include::gen/vplan_matrix.adoc[tag=early]
