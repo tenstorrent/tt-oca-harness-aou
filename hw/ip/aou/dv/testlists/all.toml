@@ -406,7 +406,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 544
+expected_count = 561
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -952,4 +952,21 @@ tests = [
   "aou_t1_slice_test.rtl_asserts-1.1x1024-sp256-assert",
   "aou_dp_random_test.dp_dir-both.rtl_asserts-1.1x1024-sp256-assert",
   "aou_dw_test.remote_bytes-32.rtl_asserts-1.1x1024-sp256-assert",
+  "aou_link_act_deact_test.profile-stress.1x512-sp64",
+  "aou_link_act_deact_test.profile-stress.3x512-sp64",
+  "aou_act_after_deact_test.profile-stress.2xmix41-sp128",
+  "aou_deact_ctrl_test.mode-tov.profile-stress.3x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.1x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.2xmix41-sp128",
+  "aou_dp_random_test.dp_dir-both.profile-stress.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_on",
+  "aou_zero_credit_test.credit-rdata.feat-tmo_on",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_on",
+  "aou_act_after_deact_test.feat-tmo_on",
 ]
