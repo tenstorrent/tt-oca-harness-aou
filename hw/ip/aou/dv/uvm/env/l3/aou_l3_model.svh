@@ -33,6 +33,9 @@ class aou_l3_model extends uvm_object;
   int unsigned    our_rd_out[AOU_RP_MAX];
   // ARSIZE of our ReadReqs per (RP, ID), for AOU-R13.
   bit [2:0]       our_rd_size[int][$];
+  // ARSIZE of the DUT's ReadReqs per (RP, ID), for coverage of the ReadData
+  // we answer with (cg_rd_size); kept only with coverage on.
+  bit [2:0]       dut_rd_size[int][$];
   // DUT requests we still owe a response for, per RP (AOU-R33).
   int unsigned    dut_wr_out[AOU_RP_MAX];
   int unsigned    dut_rd_out[AOU_RP_MAX];
@@ -158,6 +161,7 @@ class aou_l3_model extends uvm_object;
     tx_flit_q.delete();
     rx_q.delete();
     our_rd_size.delete();
+    dut_rd_size.delete();
     foreach (our_wr_out[r]) begin
       our_wr_out[r] = 0;
       our_rd_out[r] = 0;
@@ -237,8 +241,16 @@ class aou_l3_model extends uvm_object;
     end
     if (cov != null) begin
       cov.sample_flit(f, misc_in_half(f, 0), misc_in_half(f, 1));
+      cov.sample_grant_slots(f, cfg.fdi_bytes);
       sample_grants(f, AOU_L3_TX);
       sample_overgrant();
+      // Our credited messages while we are in DEACTIVATE (8.4): after the
+      // DUT's DeactivateReq only, or after our own.
+      if (lnk.state == AOU_LS_DEACTIVATE && (lnk.dreq_sent || lnk.dreq_rcvd)) begin
+        foreach (f.msgs[i])
+          if (f.msgs[i].cred_class() != AOU_CC_NONE)
+            cov.sample_deact_traffic(f.msgs[i].cred_class(), lnk.dreq_sent, AOU_L3_TX);
+      end
       if (pk.credit_stalls != 0) begin
         foreach (pk.q[i]) begin
           if (pk.q[i].size() > 0 && !pk.eligible(pk.q[i][0]))
@@ -274,6 +286,11 @@ class aou_l3_model extends uvm_object;
       end
       AOU_MT_RDATA: begin
         if ($cast(rd, m) && rd.last) begin
+          int key = int'(p) * 1024 + int'(rd.id);
+          if (cov != null && dut_rd_size.exists(key) && dut_rd_size[key].size() > 0) begin
+            cov.sample_rd_size(dut_rd_size[key][0], rd.dlength, AOU_L3_TX);
+            void'(dut_rd_size[key].pop_front());
+          end
           if (dut_rd_out[p] > 0) dut_rd_out[p]--;
           if (dut_rd_late[p] > 0) dut_rd_late[p]--;
         end
@@ -310,6 +327,20 @@ class aou_l3_model extends uvm_object;
     bit has_grant = 1'b0;
     aou_msg_crdtgrant cg;
     aou_credit_mgr::hdr_decode(f.msg_credit, hr, hn);
+    // Every credit field as encoded (cg_crd_enc): the header's, when it
+    // carries credit for an RP both dies have, and each CrdtGrant's.
+    if (f.msg_credit != 0 && hr < cfg.eff_rp_count()) begin
+      for (int unsigned c = 0; c < AOU_CC_NUM; c++)
+        cov.sample_crd_enc(aou_cred_class_e'(c),
+                           aou_cred_enc_floor(aou_cred_class_e'(c), hn[c]), dir);
+    end
+    foreach (f.msgs[i]) begin
+      if ($cast(cg, f.msgs[i])) begin
+        for (int unsigned r = 0; r < cfg.eff_rp_count(); r++)
+          for (int unsigned c = 0; c < AOU_CC_NUM; c++)
+            cov.sample_crd_enc(aou_cred_class_e'(c), cg.enc[r][c], dir);
+      end
+    end
     foreach (f.msgs[i]) begin
       if ($cast(cg, f.msgs[i])) begin
         has_grant = 1'b1;
@@ -587,6 +618,12 @@ class aou_l3_model extends uvm_object;
         viol("T1-C45", $sformatf("DUT WriteData at flit#%0d G%0d after its DeactivateReq (%s)",
                                  f.seq, pos, "MAS 7.3.1"));
     end
+    // The DUT's credited messages while we are in DEACTIVATE (8.4): after its
+    // own DeactivateReq (this flit's or an earlier one), or after ours only.
+    // Not after the DeactivateReq a DEACTIVATE_FORCE write sends.
+    if (cov != null && lnk.state == AOU_LS_DEACTIVATE && !dut_dreq_forced &&
+        (lnk.dreq_sent || dut_dreq_done || dut_dreq_flit))
+      cov.sample_deact_traffic(c, dut_dreq_done || dut_dreq_flit, AOU_L3_RX);
     // A DUT message within a few flits of the grant that ended its zero
     // credit: the DUT was waiting for that credit.
     if (crd.rx_starved[r][c]) begin
@@ -623,8 +660,11 @@ class aou_l3_model extends uvm_object;
           if (deact_committed()) dut_wr_late[m.rp]++;
         end
         AOU_MT_RREQ: begin
+          aou_msg_req rq;
           dut_rd_out[m.rp]++;
           if (deact_committed()) dut_rd_late[m.rp]++;
+          if (cov != null && $cast(rq, m))
+            dut_rd_size[int'(m.rp) * 1024 + int'(rq.id)].push_back(rq.size);
         end
         AOU_MT_WRESP: if (our_wr_out[m.rp] > 0) our_wr_out[m.rp]--;
         AOU_MT_RDATA: if ($cast(rd, m)) rx_rdata(rd);
@@ -645,7 +685,10 @@ class aou_l3_model extends uvm_object;
         viol("AOU-R13", $sformatf("DUT ReadData%0d for RP%0d ID %0h, ARSIZE %0d needs ReadData%0d",
                                   aou_dl_bits(rd.dlength), rd.rp, rd.id, our_rd_size[key][0],
                                   aou_dl_bits(exp)));
-      if (rd.last) void'(our_rd_size[key].pop_front());
+      if (rd.last) begin
+        if (cov != null) cov.sample_rd_size(our_rd_size[key][0], rd.dlength, AOU_L3_RX);
+        void'(our_rd_size[key].pop_front());
+      end
     end
     if (rd.last && our_rd_out[rd.rp] > 0) our_rd_out[rd.rp]--;
   endfunction

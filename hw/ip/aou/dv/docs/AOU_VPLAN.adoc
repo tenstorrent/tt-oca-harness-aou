@@ -151,18 +151,12 @@ handful of bench additions, and coverage closure.
 *Coverage closure (deferred, to follow up).* Spec behaviours with no bin, or
 holes that point at a real gap (<<aou-fcov-gaps>> has the detail):
 
-. *ReadData size against its ReadReq.* Nothing crosses a ReadReq's size with
-  the DLENGTH of the ReadData that answers it (an AoU v0.8 rule).
-. *Traffic in DEACTIVATE.* No bins for responses sent after a side's own
-  DeactivateReq, for who deactivated first, or for activation order.
 . *ERROR entered from DISABLED* (an inconsistent request or acknowledge) has no
   bin.
 . *Link events with traffic in flight.* No bin combines a link event (Retrain,
   LinkError, L1, reset) with traffic in flight or the activation state; only
   directed tests cover it.
 . *AoU v0.8 profiles and FLEX/USER fields* have no bins; they need a v0.8 DUT.
-. *Credit encodings.* No bin records which credit encodings each class sent or
-  received (plan item 3.3).
 
 Also carried from the coverage-closure review of 2026-10-14 (recheck each
 before starting): functional groups for the features that have none
@@ -370,8 +364,9 @@ CrdtGrant, credit returned in the flit header and in CrdtGrant messages, the
 round-robin return over RPs, zero credit and saturation. Both models keep
 credit accounts and report any message sent without credit; the T1 credit
 checkers hold the DUT to RP independence and round-robin return. Evidence for
-the shapes: `cg_credit`, `cg_crd`, `cg_crd_rr`; credit encodings have no bin
-(item 3.3). Lists: `link`, `g1a`, `stress`.
+the shapes: `cg_credit`, `cg_crd`, `cg_crd_rr`, `cg_crd_enc` (credit
+encodings, item 3.3) and `cg_grant_slot` (CrdtGrants with credit in every Misc
+slot of a flit). Lists: `link`, `g1a`, `stress`.
 
 include::gen/vplan_matrix.adoc[tag=credits]
 

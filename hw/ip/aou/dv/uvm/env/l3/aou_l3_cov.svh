@@ -34,6 +34,7 @@ class aou_l3_cov extends uvm_object;
   int unsigned s_misc0, s_misc1, s_carry, s_ev, s_cls, s_nwresp, s_wf_ahead, s_wf_others;
   int unsigned s_act_layout, s_flex;
   int unsigned s_pid;
+  int unsigned s_slot, s_fdi, s_enc, s_arsize, s_dlen, s_when, s_hs, s_who;
   bit s_prev_nz, s_popt_nz, s_present;
   bit          s_legal, s_span, s_credit_only, s_wf_whole;
   // cg_wr_order, from the messages the model sends: per RP, the WriteData
@@ -234,6 +235,82 @@ class aou_l3_cov extends uvm_object;
     x_dir_present: cross cp_dir, cp_present;
   endgroup
 
+  // Each CrdtGrant with credit the model sent, by the Misc slot it took and
+  // the FDI (#165): stimulus quality for aou_packer_policy::grant_spread_pct.
+  // The receiver's credit accounting is checked by the DUT's credit checks,
+  // not here.
+  covergroup cg_grant_slot;
+    cp_slot: coverpoint s_slot {
+      `AOU_L3_FC_GRANT_SLOT(AOU_FC_CG)
+    }
+    cp_fdi: coverpoint s_fdi {
+      `AOU_L3_FC_FDI(AOU_FC_CG)
+    }
+    x_slot_fdi: cross cp_slot, cp_fdi;
+  endgroup
+
+  // Every credit field each side sent, as encoded, by class and direction:
+  // the header MsgCredit of a flit that carries one, and every field of every
+  // CrdtGrant for the RPs both dies have. The credit accounting checks judge
+  // the decode.
+  covergroup cg_crd_enc;
+    cp_cls: coverpoint s_cls {
+      `AOU_L3_FC_CLS(AOU_FC_CG)
+    }
+    cp_enc: coverpoint s_enc {
+      `AOU_L3_FC_CRD_ENC(AOU_FC_CG)
+    }
+    cp_dir: coverpoint s_dir {
+      `AOU_FC_DIR_BINS(AOU_FC_CG)
+    }
+    x_cls_enc_dir: cross cp_cls, cp_enc, cp_dir;
+  endgroup
+
+  // Each read, once its last ReadData arrived: its ARSIZE against the DLENGTH
+  // of the ReadData that answered it, by the direction of the ReadData (rx:
+  // the DUT answering the model, tx: the model answering the DUT). Paired by
+  // RP and ID.
+  covergroup cg_rd_size;
+    cp_arsize: coverpoint s_arsize {
+      `AOU_L3_FC_ARSIZE(AOU_FC_CG)
+    }
+    cp_dlen: coverpoint s_dlen {
+      `AOU_L3_FC_DLEN(AOU_FC_CG)
+    }
+    cp_dir: coverpoint s_dir {
+      `AOU_FC_DIR_BINS(AOU_FC_CG)
+    }
+    x_size_dlen_dir: cross cp_arsize, cp_dlen, cp_dir;
+  endgroup
+
+  // Each credited message started while the sender's link was in DEACTIVATE
+  // (AoU v0.8 8.4), by class, by whose DeactivateReq it follows, and by
+  // direction.
+  covergroup cg_deact_traffic;
+    cp_cls: coverpoint s_cls {
+      `AOU_L3_FC_DEACT_CLS(AOU_FC_CG)
+    }
+    cp_when: coverpoint s_when {
+      `AOU_L3_FC_DEACT_WHEN(AOU_FC_CG)
+    }
+    cp_dir: coverpoint s_dir {
+      `AOU_FC_DIR_BINS(AOU_FC_CG)
+    }
+    x_cls_when_dir: cross cp_cls, cp_when, cp_dir;
+  endgroup
+
+  // Who started each activation and deactivation: the DUT, the remote die, or
+  // both before either saw the other's request.
+  covergroup cg_act_order;
+    cp_hs: coverpoint s_hs {
+      `AOU_L3_FC_HS(AOU_FC_CG)
+    }
+    cp_who: coverpoint s_who {
+      `AOU_L3_FC_WHO(AOU_FC_CG)
+    }
+    x_hs_who: cross cp_hs, cp_who;
+  endgroup
+
   // The service's copies of the covergroups above.
   aou_fc_group fc_act_fsm;
   aou_fc_group fc_act_op;
@@ -247,6 +324,11 @@ class aou_l3_cov extends uvm_object;
   aou_fc_group fc_wr_order;
   aou_fc_group fc_flex;
   aou_fc_group fc_act_profile;
+  aou_fc_group fc_grant_slot;
+  aou_fc_group fc_crd_enc;
+  aou_fc_group fc_rd_size;
+  aou_fc_group fc_deact_traffic;
+  aou_fc_group fc_act_order;
 
   function new(string name = "aou_l3_cov");
     super.new(name);
@@ -262,6 +344,11 @@ class aou_l3_cov extends uvm_object;
     cg_wr_order = new();
     cg_flex = new();
     cg_act_profile = new();
+    cg_grant_slot = new();
+    cg_crd_enc = new();
+    cg_rd_size = new();
+    cg_deact_traffic = new();
+    cg_act_order = new();
     fc_declare();
   endfunction
 
@@ -468,6 +555,60 @@ class aou_l3_cov extends uvm_object;
       void'(fc_act_profile.add_cross("x_dir_present", "cp_dir cp_present"));
       fc_act_profile.plan("1.14 11.14");
     end
+    fc_grant_slot = db.group("l3.cg_grant_slot", fresh);
+    if (fresh) begin
+      p = fc_grant_slot.cp("cp_slot"); `AOU_L3_FC_GRANT_SLOT(AOU_FC_REG)
+      p = fc_grant_slot.cp("cp_fdi"); `AOU_L3_FC_FDI(AOU_FC_REG)
+      void'(fc_grant_slot.add_cross("x_slot_fdi", "cp_slot cp_fdi"));
+      fc_grant_slot.plan("6.21");
+    end
+    fc_crd_enc = db.group("l3.cg_crd_enc", fresh);
+    if (fresh) begin
+      p = fc_crd_enc.cp("cp_cls"); `AOU_L3_FC_CLS(AOU_FC_REG)
+      p = fc_crd_enc.cp("cp_enc"); `AOU_L3_FC_CRD_ENC(AOU_FC_REG)
+      p = fc_crd_enc.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
+      p = fc_crd_enc.add_cross("x_cls_enc_dir", "cp_cls cp_enc cp_dir");
+      `AOU_L3_FC_X_CRD_ENC(AOU_FC_REG)
+      fc_crd_enc.plan("3.3");
+      // Merged items: one class each (3.4-3.7) and incremental returns (3.17).
+      fc_crd_enc.plan("3.3 3.17", "x_cls_enc_dir", "*,e1|e4|e8|e16|e32|e64|e128,*");
+      fc_crd_enc.plan("3.3 3.4", "x_cls_enc_dir", "c[1],*,*");
+      fc_crd_enc.plan("3.3 3.5", "x_cls_enc_dir", "c[2],*,*");
+      fc_crd_enc.plan("3.3 3.6", "x_cls_enc_dir", "c[3],*,*");
+      fc_crd_enc.plan("3.3 3.7", "x_cls_enc_dir", "c[4],*,*");
+    end
+    fc_rd_size = db.group("l3.cg_rd_size", fresh);
+    if (fresh) begin
+      p = fc_rd_size.cp("cp_arsize"); `AOU_L3_FC_ARSIZE(AOU_FC_REG)
+      p = fc_rd_size.cp("cp_dlen"); `AOU_L3_FC_DLEN(AOU_FC_REG)
+      p = fc_rd_size.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
+      p = fc_rd_size.add_cross("x_size_dlen_dir", "cp_arsize cp_dlen cp_dir");
+      `AOU_L3_FC_X_RD_SIZE(AOU_FC_REG)
+      fc_rd_size.plan("5.1");
+      // Merged items: one ReadData size each (5.6-5.8).
+      fc_rd_size.plan("5.1 5.6", "x_size_dlen_dir", "b32,d256,*");
+      fc_rd_size.plan("5.1 5.7", "x_size_dlen_dir", "b64,d512,*");
+      fc_rd_size.plan("5.1 5.8", "x_size_dlen_dir", "b128,d1024,*");
+    end
+    fc_deact_traffic = db.group("l3.cg_deact_traffic", fresh);
+    if (fresh) begin
+      p = fc_deact_traffic.cp("cp_cls"); `AOU_L3_FC_DEACT_CLS(AOU_FC_REG)
+      p = fc_deact_traffic.cp("cp_when"); `AOU_L3_FC_DEACT_WHEN(AOU_FC_REG)
+      p = fc_deact_traffic.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
+      p = fc_deact_traffic.add_cross("x_cls_when_dir", "cp_cls cp_when cp_dir");
+      `AOU_L3_FC_X_DEACT(AOU_FC_REG)
+      fc_deact_traffic.plan("2.9", "cp_cls", "rdata|wresp");
+      fc_deact_traffic.plan("2.9", "x_cls_when_dir", "rdata|wresp,after_own,*");
+      fc_deact_traffic.plan("2.14", "x_cls_when_dir", "wreq|rreq|wdata,after_peer,*");
+    end
+    fc_act_order = db.group("l3.cg_act_order", fresh);
+    if (fresh) begin
+      p = fc_act_order.cp("cp_hs"); `AOU_L3_FC_HS(AOU_FC_REG)
+      p = fc_act_order.cp("cp_who"); `AOU_L3_FC_WHO(AOU_FC_REG)
+      void'(fc_act_order.add_cross("x_hs_who", "cp_hs cp_who"));
+      fc_act_order.plan("1.2", "x_hs_who", "activate,*");
+      fc_act_order.plan("2.1", "x_hs_who", "deactivate,*");
+    end
   endfunction
 
   static function int unsigned msg_kind(aou_msg m);
@@ -627,6 +768,65 @@ class aou_l3_cov extends uvm_object;
       wf_sent[r] = 0;
       wf_owed[r] = 0;
     end
+  endfunction
+
+  // Every CrdtGrant with credit that flit f of ours carries, by its Misc slot
+  // (half * 2 + the Misc messages other than Activation before it in that
+  // half). fdi_bytes: the FDI's beat width (0: unknown).
+  function void sample_grant_slots(aou_flit f, int unsigned fdi_bytes);
+    aou_msg_crdtgrant g;
+    foreach (f.msgs[i]) begin
+      int unsigned h;
+      int unsigned k = 0;
+      if (!$cast(g, f.msgs[i]) || !g.any_nonzero() || g.start_flit != int'(f.seq)) continue;
+      h = g.start_granule / AOU_HALF_G;
+      foreach (f.msgs[j]) begin
+        aou_msg_act a;
+        if (j != i && f.msgs[j].is_misc() && !$cast(a, f.msgs[j]) &&
+            f.msgs[j].start_flit == int'(f.seq) && f.msgs[j].start_granule / AOU_HALF_G == h &&
+            f.msgs[j].start_granule < g.start_granule)
+          k++;
+      end
+      s_slot = h * 2 + k;
+      s_fdi = fdi_bytes;
+      cg_grant_slot.sample();
+      fc_grant_slot.sample(int'(s_slot), int'(s_fdi));
+    end
+  endfunction
+
+  function void sample_crd_enc(aou_cred_class_e cls, bit [2:0] enc, aou_l3_dir_e dir);
+    s_cls = int'(cls);
+    s_enc = int'(enc);
+    s_dir = int'(dir);
+    cg_crd_enc.sample();
+    fc_crd_enc.sample(int'(s_cls), int'(s_enc), int'(s_dir));
+  endfunction
+
+  // dir: of the ReadData.
+  function void sample_rd_size(bit [2:0] arsize, bit [1:0] dlength, aou_l3_dir_e dir);
+    s_arsize = int'(arsize);
+    s_dlen = int'(dlength);
+    s_dir = int'(dir);
+    cg_rd_size.sample();
+    fc_rd_size.sample(int'(s_arsize), int'(s_dlen), int'(s_dir));
+  endfunction
+
+  // after_own: the sender's own DeactivateReq went before the message.
+  function void sample_deact_traffic(aou_cred_class_e cls, bit after_own, aou_l3_dir_e dir);
+    s_cls = int'(cls);
+    s_when = int'(after_own);
+    s_dir = int'(dir);
+    cg_deact_traffic.sample();
+    fc_deact_traffic.sample(int'(s_cls), int'(s_when), int'(s_dir));
+  endfunction
+
+  // deact: a deactivation (else an activation); who: 0 the DUT first, 1 the
+  // remote die first, 2 crossing.
+  function void sample_act_order(bit deact, int unsigned who);
+    s_hs = int'(deact);
+    s_who = who;
+    cg_act_order.sample();
+    fc_act_order.sample(int'(s_hs), int'(s_who));
   endfunction
 
   function void sample_credit(int unsigned ev, aou_cred_class_e cls, aou_l3_dir_e dir);
