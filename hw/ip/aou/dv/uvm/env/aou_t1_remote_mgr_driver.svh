@@ -147,6 +147,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     aou_msg_wreq wq = aou_msg_wreq::type_id::create("wreq");
     int unsigned mb = (t.beat_bytes() < 32) ? 32 : t.beat_bytes();
     bit [127:0] all;
+    int unsigned epoch;
     if (wreq_mode == AOU_RWREQ_DUT_LIKE) mb = cfg.data_bytes;
     if (wreq_mode == AOU_RWREQ_UPSIZE && !t.lock && t.cache[1] &&
         t.beat_bytes() < cfg.data_bytes) begin
@@ -155,6 +156,12 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
     all = {128{1'b1}} >> (128 - mb);
     fill_req(wq, t);
+    // The link model's reset generation: a core reset during a WriteData gap
+    // drops the WriteReq with the link's queues, and WriteData sent after it
+    // would join the next write on this RP (AoU WriteData carries no ID). An
+    // abort without a reset leaves the WriteReq with the DUT, which still
+    // waits for its data, so that case keeps sending.
+    epoch = l3.resp_epoch;
     l3.send(wq);
     for (int unsigned i = 0; i < t.beats(); i++) begin
       aou_msg_wdata wd = aou_msg_wdata::type_id::create("wdata");
@@ -176,7 +183,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
         end
       end
       if (wd.strb == all && $urandom_range(99) < full_pct) wd.set_full(1'b1);
-      if (wdata_gap != 0 && i != 0) repeat (wdata_gap) @(clk_vif.mon_cb);
+      if (wdata_gap != 0 && i != 0) begin
+        repeat (wdata_gap) @(clk_vif.mon_cb);
+        if (l3.resp_epoch != epoch) return;
+      end
       l3.send(wd);
     end
   endtask
