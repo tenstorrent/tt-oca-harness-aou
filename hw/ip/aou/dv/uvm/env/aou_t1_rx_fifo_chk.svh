@@ -45,7 +45,12 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   protected bit              crd_off;
   protected bit              req_seen;
   protected longint          last_msg = -1;
-  protected int unsigned     n_grant;      // DUT CrdtGrants since its last ActivateReq
+  // DUT CrdtGrants in the current activation. Credits may be sent only after
+  // the endpoint's own ActivateAck (AoU v0.8 8.2, 8.4), and the DUT sends its
+  // initial grant with that ActivateAck, which precedes its own ActivateReq
+  // when the remote die starts the activation; so an activation starts at the
+  // DUT's ActivateAck (and the count restarts at a reset).
+  protected int unsigned     n_grant;
 
   protected int cv_grant;
   protected int cv_tov;
@@ -120,6 +125,7 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     end
     req_seen = 1'b0;
     last_msg = -1;
+    n_grant = 0;
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -197,13 +203,13 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   function void write(aou_msg m);
     aou_msg_act a;
     aou_msg_crdtgrant g;
+    if ($cast(a, m) && a.op == AOU_ACT_ACK) n_grant = 0;
     if ($cast(g, m)) begin
       cv_grant = (n_grant == 0) ? 0 : 1;
       n_grant++;
       cg_crdtgrant.sample();
       fc_grant.sample(cv_grant);
     end
-    if ($cast(a, m) && a.op == AOU_ACT_REQ) n_grant = 0;
     if (m.cred_class() != AOU_CC_NONE) begin
       last_msg = longint'(cycle);
       retire(m);
