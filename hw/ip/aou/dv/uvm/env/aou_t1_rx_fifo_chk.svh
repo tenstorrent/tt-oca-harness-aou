@@ -184,7 +184,9 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       p = fc_link_event.cp("cp_out"); `AOU_T1_LINK_FC_OUT(AOU_FC_REG)
       p = fc_link_event.add_cross("x_act", "cp_event cp_act");
       `AOU_T1_LINK_FC_X_ACT_TAG(AOU_FC_REG)
-      void'(fc_link_event.add_cross("x_out", "cp_event cp_out"));
+      `AOU_T1_LINK_FC_X_ACT_L1(AOU_FC_REG)
+      p = fc_link_event.add_cross("x_out", "cp_event cp_out");
+      `AOU_T1_LINK_FC_X_OUT_L1(AOU_FC_REG)
       foreach (xs[i]) begin
         fc_link_event.plan("18.13", xs[i], "retrain,*");
         fc_link_event.plan("18.14", xs[i], "linkerror,*");

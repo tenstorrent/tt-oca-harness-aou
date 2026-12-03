@@ -60,3 +60,10 @@
 `define AOU_T1_LINK_FC_X_ACT_TAG(B) `B``_TAG("*,error", "v0.8")
 `define AOU_T1_LINK_FC_OUT(B) \
   `B``_BIN(none, 0, 0) `B``_BIN(s_only, 1, 1) `B``_BIN(m_only, 2, 2) `B``_BIN(s_and_m, 3, 3)
+// L1 is entered only from DISABLED with nothing outstanding: MAS 7.3.6
+// documents PM entry only after software has deactivated AoU and both
+// SLV_TR_COMPLETE and MST_TR_COMPLETE are set, and the project takes that as
+// its rule, with no exceptions. L1 in ACTIVATE, ENABLED or DEACTIVATE, or with
+// a transaction outstanding, is outside it, so those cells are ignored.
+`define AOU_T1_LINK_FC_X_ACT_L1(B) `B``_XIGN("l1,activate|enabled|deactivate")
+`define AOU_T1_LINK_FC_X_OUT_L1(B) `B``_XIGN("l1,s_only|m_only|s_and_m")
