@@ -101,7 +101,7 @@
 | `aou_small_size_test.remote_bytes-32_128_64_128` | `aou_small_size_test` | `+remote_bytes=32,128,64,128` | 1-2 | `4xmix4211-sp128` | 4.1,5.1,14.10,14.11 | 
 | `aou_dp_random_test.dp_dir-both.small_size_pct-5` | `aou_dp_random_test` | `+dp_dir=both +small_size_pct=5` | 1-3 |  | 4.1,5.1,14.10,14.11 | 
 |===
-===== `testlists/features.toml` (48 scenarios)
+===== `testlists/features.toml` (49 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -118,6 +118,7 @@
 | `aou_early_bresp_test.early_en-1.dp_buf_pct-50` | `aou_early_bresp_test` | `+early_en=1 +dp_buf_pct=50` | 1-3 |  | 16.2,16.3 | 
 | `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same` | `aou_early_bresp_test` | `+early_en=1 +dp_buf_pct=50 +dp_ids=same` | 1-2 |  | 16.8,16.9,16.10 | 
 | `aou_early_bresp_test.early_en-1.early_err-1` | `aou_early_bresp_test` | `+early_en=1 +early_err=1` | 1-2 |  | 16.4,16.5,16.6,16.7,16.13 | 
+| `aou_early_bresp_test.early_en-1.early_overlap-1` | `aou_early_bresp_test` | `+early_en=1 +early_overlap=1` | 1-2 |  | 16.2 | 
 | `aou_qos_test.arb_mode-0` | `aou_qos_test` | `+arb_mode=0` | 1-2 |  |  | 
 | `aou_qos_test.arb_mode-1` | `aou_qos_test` | `+arb_mode=1` | 1-2 |  |  | 
 | `aou_qos_test.arb_mode-2.qos_bounds-1` | `aou_qos_test` | `+arb_mode=2 +qos_bounds=1` | 1-3 |  | 13.12,13.13 | 
@@ -391,7 +392,7 @@
 | `aou_axi_err_resp_test.part-fifo.1x256-sp32` | `aou_axi_err_resp_test` | `+part=fifo` | 1-3 | `1x256-sp32` | 9.19 | 
 | `aou_axi_err_resp_test.part-fifo.4xmix4211-sp128` | `aou_axi_err_resp_test` | `+part=fifo` | 1-2 | `4xmix4211-sp128` | 9.19 | 
 |===
-===== `testlists/lifecycle.toml` (35 scenarios)
+===== `testlists/lifecycle.toml` (38 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -405,6 +406,9 @@
 | `aou_link_event_test.event-l1_act` | `aou_link_event_test` | `+event=l1_act` | 1-2 |  | 22.1,2.4,18.15 | 
 | `aou_link_event_test.event-retrain_act` | `aou_link_event_test` | `+event=retrain_act` | 1-2 |  | 22.1,18.13 | 
 | `aou_link_event_test.event-l1_traffic` | `aou_link_event_test` | `+event=l1_traffic` | 1-2 |  | 22.1,2.4,18.15,18.20 | 
+| `aou_link_event_test.event-retrain.event_at-activate` | `aou_link_event_test` | `+event=retrain +event_at=activate` | 1-2 |  | 18.13 | 
+| `aou_link_event_test.event-retrain.event_at-deactivate` | `aou_link_event_test` | `+event=retrain +event_at=deactivate` | 1-2 |  | 18.13 | 
+| `aou_link_event_test.event-link_reset.event_at-activate` | `aou_link_event_test` | `+event=link_reset +event_at=activate` | 1-2 |  | 22.1,22.4,18.17 | 
 | `aou_link_event_test` | `aou_link_event_test` |  | 1-2 |  | 22.1,22.4,22.6 | 
 | `aou_lp_mode_traffic_test.threshold-0` | `aou_lp_mode_traffic_test` | `+threshold=0` | 1 |  | 21.2,21.4,21.6,21.7 | 
 | `aou_lp_mode_traffic_test` | `aou_lp_mode_traffic_test` |  | 1-3 |  | 21.2,21.3,21.5,21.6,21.7 | 
