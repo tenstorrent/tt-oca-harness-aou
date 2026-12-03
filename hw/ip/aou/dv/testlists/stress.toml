@@ -778,24 +778,28 @@ run_modes = ["stress"]
 args = ["+st_bp=all", "+small_size_pct=5"]
 
 # Coverage of feature and stimulus combinations that the per-seed draw reaches
-# only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Each entry pins its
-# build and its seeds: the draw is a function of the seed and the test's class
-# (uvm/env/aou_t1_draw.svh), so a seed names what it draws, and the seeds below
-# were chosen for the combination the comment gives. If the draw code changes,
-# the combination may move to other seeds; the coverage report then shows the
-# bin empty again.
+# only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Where explicit
+# controls (+feat, +remote_wts, a test's pins) reach the combination, an entry
+# uses them. The rest pin their build and seeds: the draw is a function of the
+# seed, the test's class and the build configuration
+# (uvm/env/aou_t1_draw.svh), so a seed names what it draws on its build, and
+# the seeds below were chosen for the combination the comment gives. Seeds are
+# only stable across small changes: if the draw code changes, the combination
+# may move to other seeds, and the coverage report then shows the bin empty
+# again.
 #
 # The stress profile on the activation and deactivation tests: odd stimulus on
 # every knob group and stress phases across repeated activations and
 # deactivations. On builds of 1 to 3 RPs these seeds draw a remote die with
 # more RPs than the DUT (and on the 3-RP build also one with fewer), which only
 # the stress profile draws often (env.cg_stim_draw stress,more; 4-RP builds
-# cannot have it).
+# cannot have it). A +remote_wts override can't stand in for the seed: with
+# any group override env.cg_stim_draw leaves the profile unsampled.
 [[tests]]
 name = "aou_link_act_deact_test.profile-stress.1x512-sp64"
 module = { uvm = "aou_link_act_deact_test" }
 target = "1x512-sp64"
-seed = 18
+seed = 3
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
@@ -815,7 +819,7 @@ args = ["+profile=stress"]
 name = "aou_act_after_deact_test.profile-stress.2xmix41-sp128"
 module = { uvm = "aou_act_after_deact_test" }
 target = "2xmix41-sp128"
-seed = 12
+seed = 26
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
@@ -825,7 +829,7 @@ args = ["+profile=stress"]
 name = "aou_deact_ctrl_test.mode-tov.profile-stress.3x512-sp64"
 module = { uvm = "aou_deact_ctrl_test" }
 target = "3x512-sp64"
-seed = 26
+seed = 2
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
@@ -837,7 +841,7 @@ args = ["+mode=tov", "+profile=stress"]
 name = "aou_dp_random_test.dp_dir-both.profile-stress.1x512-sp64"
 module = { uvm = "aou_dp_random_test" }
 target = "1x512-sp64"
-seed = 10
+seed = 26
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
@@ -847,7 +851,7 @@ args = ["+dp_dir=both", "+profile=stress"]
 name = "aou_dp_random_test.dp_dir-both.profile-stress.2xmix41-sp128"
 module = { uvm = "aou_dp_random_test" }
 target = "2xmix41-sp128"
-seed = 2
+seed = 25
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
@@ -857,7 +861,7 @@ args = ["+dp_dir=both", "+profile=stress"]
 name = "aou_dp_random_test.dp_dir-both.profile-stress.3x512-sp64"
 module = { uvm = "aou_dp_random_test" }
 target = "3x512-sp64"
-seed = 20
+seed = 33
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
@@ -928,17 +932,17 @@ args = ["+agg_en=per_rp", "+feat=split:off", "+remote_wts=0,0,0,1,0"]
 # with them (env.cg_feat x_early_event, x_lp_event): the zero-credit test's
 # traffic runs one way only (local to remote for WriteReq credit, remote to
 # local for ReadData credit), and the time-out sweep's traffic is remote to
-# local. +feat=lp:on draws a heartbeat threshold; these seeds draw one over 4
-# flits (seed 2 of the zero-credit entry, seed 3 of the sweep).
+# local. +feat=lp:long sets a long heartbeat threshold (8 or 255 flits) and
+# +feat=lp:mode0 turns low-power mode off, on every seed.
 [[tests]]
-name = "aou_zero_credit_test.credit-wreq.feat-always_on_lp_on"
+name = "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long"
 module = { uvm = "aou_zero_credit_test" }
 target = "1x512-sp64"
 seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+credit=wreq", "+feat=always:on,lp:on"]
+args = ["+credit=wreq", "+feat=always:on,lp:long"]
 
 [[tests]]
 name = "aou_zero_credit_test.credit-rdata.feat-tmo_on"
@@ -951,32 +955,63 @@ run_modes = ["stress"]
 args = ["+credit=rdata", "+feat=tmo:on"]
 
 [[tests]]
-name = "aou_deact_ctrl_test.mode-tov.feat-lp_on"
+name = "aou_deact_ctrl_test.mode-tov.feat-lp_long"
 module = { uvm = "aou_deact_ctrl_test" }
 target = "1x512-sp64"
-seed = 2
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+mode=tov", "+feat=lp:on"]
+args = ["+mode=tov", "+feat=lp:long"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-wreq.feat-lp_mode0"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=wreq", "+feat=lp:mode0"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rdata.feat-lp_mode0"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=rdata", "+feat=lp:mode0"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.feat-lp_mode0"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+feat=lp:mode0"]
 
 # A deactivation after a long idle at DEACTIVATE_TIME_OUT_VALUE 5 (env.cg_quiet
 # x_tov_quiet v[5],long_quiet: quiet for over four 256-cycle windows). The test
 # deactivates some 60 times, with traffic or without at random, so a loop
 # without traffic deactivates long after the DUT last sent a credited message;
-# +feat=tmo:on draws the time-out values, and seed 5 draws 5.
+# +feat=tmo:on draws the time-out values, and seed 18 draws 5 (no plusarg sets
+# the deactivation time-out alone in a random test).
 [[tests]]
 name = "aou_act_after_deact_test.feat-tmo_on"
 module = { uvm = "aou_act_after_deact_test" }
 target = "1x512-sp64"
-seed = 5
+seed = 18
 tags = ["stress"]
 run_modes = ["stress"]
 args = ["+feat=tmo:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 95
+expected_count = 98
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -1069,8 +1104,11 @@ tests = [
   "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
   "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
-  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_on",
+  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long",
   "aou_zero_credit_test.credit-rdata.feat-tmo_on",
-  "aou_deact_ctrl_test.mode-tov.feat-lp_on",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_long",
+  "aou_zero_credit_test.credit-wreq.feat-lp_mode0",
+  "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
   "aou_act_after_deact_test.feat-tmo_on",
 ]

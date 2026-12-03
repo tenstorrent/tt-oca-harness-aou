@@ -408,7 +408,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 564
+expected_count = 567
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -969,9 +969,12 @@ tests = [
   "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
   "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
-  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_on",
+  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long",
   "aou_zero_credit_test.credit-rdata.feat-tmo_on",
-  "aou_deact_ctrl_test.mode-tov.feat-lp_on",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_long",
+  "aou_zero_credit_test.credit-wreq.feat-lp_mode0",
+  "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
   "aou_act_after_deact_test.feat-tmo_on",
   "aou_agg_progress_test",
 ]
