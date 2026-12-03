@@ -150,6 +150,13 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=act"]
 
+# Credit returned only in CrdtGrants, spread over both halves of half the flits
+# that carry credit (+grant_spread_pct=50, on every seed rather than on the
+# seeds that draw it): three or four Misc messages in one flit, a credited
+# CrdtGrant among the third or fourth (l3.cg_grant_slot x_ord_fdi), which a
+# 256-byte receiver decodes at once (#165). The end-of-test usable-credit check
+# then shows the DUT took every grant: CrdtGrant credit for every class
+# (plan 3.1) in any of a flit's Misc slots (plan 6.21, AoU v0.8 4.4).
 [[tests]]
 name = "aou_pack_test.pk-crdt"
 module = { uvm = "aou_pack_test" }
@@ -157,7 +164,7 @@ seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+pk=crdt"]
+args = ["+pk=crdt", "+grant_spread_pct=50"]
 
 [[tests]]
 name = "aou_pack_test.pk-b2b"

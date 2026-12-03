@@ -140,7 +140,7 @@ plan_ids:
   aou_pack_test.pk-rp.4xmix2144-sp64: '6.19,12.9'
   aou_pack_test.pk-rp.4xmix-sp256: '6.19,12.9'
   aou_pack_test.pk-act: '6.20,6.21'
-  aou_pack_test.pk-crdt: '11.5'
+  aou_pack_test.pk-crdt: '11.5,6.21,3.1'
   aou_pack_test.pk-b2b: '11.1,11.2'
   aou_pack_test.pk-prof: '4.30'
   aou_pack_test.pk-edge.pk_start-23: '6.9,6.4,6.5,6.6,6.7,6.8,11.3'
