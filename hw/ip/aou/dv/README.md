@@ -394,14 +394,16 @@ The profile stays the main steer; two plusargs refine it:
 
 Same seed, one thing changed: an override changes only what it names. Every knob group, and
 inside the feature group every feature, draws from a random stream of its own, seeded from the
-run's seed, the test's name and the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them
-touches the simulator's own random state that the traffic draws from. So a failing seed rerun with
+run's seed, the test's name, the build configuration (`+aou_config`, which `make run` passes) and
+the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them touches the simulator's own random
+state that the traffic draws from. So each build draws its own configuration for a given seed, and
+"same seed, one thing changed" holds within one build. So a failing seed rerun with
 `+feat=early:off` or `+fdi_wts=stress` keeps its remote die and every other group's and feature's
 values, and the draw leaves the traffic's random choices alone;
 only the named group or feature differs (and whatever depends on it by rule: the aggregator caps
 the write split, a forced `always:on` turns early response on). The streams are `fdi`, `axi`,
-`resp`, `remote`, `remote.profile`, `rp_map`, `phase`, `sw_restart` and `feat.<name>` for each
-`+feat` name. A new choice is drawn after a stream's existing values or from a stream of its own,
+`resp`, `remote`, `remote.profile`, `remote.grants`, `rp_map`, `phase`, `sw_restart`, `aw_ahead`
+and `feat.<name>` for each `+feat` name. A new choice is drawn after a stream's existing values or from a stream of its own,
 so adding it leaves every earlier choice of the same seed as it was.
 
 An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,

@@ -288,12 +288,16 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
 
 Same seed, one thing changed: an override changes only what it names. Each knob
 group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
-delay as `sw_restart`), the remote die's profiles (`remote.profile`) and each DUT feature (`feat.split`, `feat.agg`, ...,
-`feat.narrow`) draws from its own stream (`aou_t1_draw`), seeded from the run's
-seed (`+aou_seed`, which the Makefile passes on every simulator, else
-`+ntb_random_seed` or `+verilator+seed+`), the test's name and the
-stream's name. The test's name is hashed in because a regression's seeds are
-small and shared by every scenario. A stream draws a fixed number of values
+delay as `sw_restart`), the remote die's profiles (`remote.profile`) and credit
+grants (`remote.grants`), the S ports' AW-ahead hold (`aw_ahead`) and each DUT
+feature (`feat.split`, `feat.agg`, ..., `feat.narrow`) draws from its own stream
+(`aou_t1_draw`), seeded from the run's seed (`+aou_seed`, which the Makefile
+passes on every simulator, else `+ntb_random_seed` or `+verilator+seed+`), the
+test's name, the build configuration (`+aou_config`) and the stream's name. The
+test's name and the build configuration are hashed in because a regression's
+seeds are small and shared by every scenario and every build: each build meets
+its own draws for a seed, and "same seed, one thing changed" holds within one
+build. A stream draws a fixed number of values
 wherever that is cheap, and a new choice is drawn after a stream's existing
 values or from a stream of its own, so it leaves the earlier choices of a seed
 as they were. No stream touches the simulator's own random state,
