@@ -425,9 +425,9 @@ were hit in passing runs and which fired in negative runs
   `UVM_ERROR`/`UVM_FATAL` and a UVM report summary, `XFAIL` when every error
   matches an entry of `expected_fail.yaml` tied to a bug's GitHub issue, `FAIL`
   otherwise; an entry that matched nothing is reported `XPASS` for review.
-  `scripts/judge_run.py` applies the same grader to harness runs. The
-  testlists carry `expect_fail` / `expect_fail_match` for the entries whose
-  failure is deterministic, so the harness runner grades them the same way.
+  `scripts/judge_run.py` applies the same grader to harness runs. No
+  testlist entry carries the harness schema's `expect_fail` /
+  `expect_fail_match`.
 * *RTL assertions.* The `<target>-assert` targets compile the RTL's
   `ASSERTION_ON` checks; `testlists/assertions.toml` runs a representative set
   with `+rtl_asserts=1`.
@@ -489,10 +489,11 @@ Differences from the pattern, and why:
   `all.toml` and raise each group's `expected_count`, and add its plan
   items under its name in `testlists/plan_ids.yaml`.
   `python3 scripts/check_testlists.py` (in `make lint`) validates all of it.
-. A failure on a known DUT bug is tied to it by the bug's existing
-  `expected_fail.yaml` entries (its GitHub issue, AGENTS.md "Reporting bugs");
-  a new failure is triaged and reported, not given a new entry to keep a
-  regression green.
+. A scenario that fails on a known DUT bug stays a FAIL. Cite the bug's
+  GitHub issue in a comment on its testlist entry, and keep the scenario out of
+  the `ci` group until the fix merges. `expected_fail.yaml` takes no new entries
+  (`docs/DECISIONS.md` D6). A new failure is triaged and reported (AGENTS.md
+  "Reporting bugs").
 . Run it (`make build`, `make run TEST=<class> PLUSARGS="..."` or
   `scripts/run_list.py --items <name>`), then `make docs` so
   `AOU_VPLAN.adoc`'s generated summary, procedures and per-area item tables

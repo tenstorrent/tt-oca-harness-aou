@@ -36,6 +36,8 @@ tests = [
 # (--reseed 1) on the default target and on two multi-RP builds (four mixed-width RPs on
 # a 128 B FDI, two RPs on a two-PHY 32/64 B FDI): no bug the regressions have found
 # so far showed on the default build. Scenarios pinned to a build run only there.
+# The group must pass: a scenario that fails on a known DUT bug stays out of it until
+# the fix merges, and its testlist entry cites the issue.
 [[groups]]
 name = "ci"
 expected_count = 87

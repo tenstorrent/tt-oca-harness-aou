@@ -44,12 +44,15 @@ layout and the collateral flow (`scripts/gen_collateral.sh`).
 
 DUT bugs, RTL/documentation mismatches and unspecified behaviour are reported as
 GitHub issues on `tenstorrent/tt-oca-harness-aou`; the issue is the record. A test
-failure caused by one is tied to it by an entry in
-`hw/ip/aou/dv/expected_fail.yaml` (`bug: tenstorrent/tt-oca-harness-aou#<n>` plus the
-exact failing check), so the run is judged XFAIL instead of FAIL. Findings are
+failure caused by one stays a FAIL until the fix merges, so the bug stays in
+view. A comment on the test or its testlist entry cites the issue
+(`tenstorrent/tt-oca-harness-aou#<n>`). The `ci` group must pass, so a scenario
+that fails on a known bug is kept out of it. `hw/ip/aou/dv/expected_fail.yaml`
+takes no new entries, except for a fault injected on purpose. Findings are
 drafted and triaged first in `BUGS/` at the repository root, a git-ignored staging
 area that is never committed; until a draft is filed the bench cites it as
-`BUGS/<NNN>`, and `make check-config` lists those. The procedure, the template and
+`BUGS/<NNN>`, and `hw/ip/aou/dv/scripts/bugs/rewrite_refs.py --dry-run` lists
+those. The procedure, the template and
 the filing tool are in `hw/ip/aou/dv/AGENTS.md` "Reporting bugs" and
 `hw/ip/aou/dv/scripts/bugs/`.
 

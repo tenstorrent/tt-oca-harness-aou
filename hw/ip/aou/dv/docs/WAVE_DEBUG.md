@@ -113,8 +113,8 @@ Expectations still come from the AXI4/UCIe/AoU specs and the MAS
   affected testlist.
 - **DUT bug or unspecified behaviour**: add or update the draft in the staging
   area, or comment on the GitHub issue once it is filed (see
-  [AGENTS.md](../AGENTS.md), "Reporting bugs"), with the wave evidence, and tie
-  the failure to it in `expected_fail.yaml`.
+  [AGENTS.md](../AGENTS.md), "Reporting bugs"), with the wave evidence, and cite
+  it in a comment on the test or its testlist entry. The failure stays a FAIL.
 - **Evidence** (required in the context of commit messages, reports and bug drafts):
   the waves run directory, the signals, and the times or cycles that explain
   the failure, for example "`s_axi[0].bvalid` rises at cycle 704, `bready`

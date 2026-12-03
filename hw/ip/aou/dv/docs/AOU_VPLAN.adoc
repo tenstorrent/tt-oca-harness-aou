@@ -260,9 +260,10 @@ integrator-replaced cells excluded (`docs/DECISIONS.md` D10).
 `scripts/check_run.py` gives every run a verdict: PASS (no errors), XFAIL
 (every error matches an `expected_fail.yaml` entry naming a filed issue), FAIL
 (anything else) or XPASS (an entry stopped matching: review it, the bug may be
-fixed). The file gets no new entries: a new failure is triaged and reported,
-and existing entries only shrink as bugs are fixed. A DUT finding is listed in
-this plan once it is a GitHub issue.
+fixed). The file gets no new entries except for faults injected on purpose: a
+failure from a known bug stays a FAIL and cites its issue (`docs/DECISIONS.md`
+D6). Existing entries are narrowed, or removed as bugs are fixed. A DUT finding
+is listed in this plan once it is a GitHub issue.
 
 ==== Regressions
 
