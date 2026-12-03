@@ -325,6 +325,17 @@
       fc_bump($sformatf("cg_bp|cp_b_stall_at_max_os|%s", ATMAX_BINS[b_stall_at_max_r]));
   end
 
+  // 0 when a FC_PLAN entry names a size this port has no bin for (bytes_7 on a
+  // port narrower than 128 bytes): the entry does not apply to the port.
+  function automatic bit fc_plan_fits(input string e);
+    for (int sz = MAX_SIZE_CODE + 1; sz <= 7; sz++) begin
+      string b = $sformatf("bytes_%0d,", sz);
+      for (int i = 0; i + b.len() <= e.len(); i++)
+        if (e.substr(i, i + b.len() - 1) == b) return 1'b0;
+    end
+    return 1'b1;
+  endfunction
+
   // Build the machine-readable bin-data section consumed by the union-merge step.
   function automatic string fc_build_bin_section();
     string s;
@@ -334,7 +345,7 @@
     s = {s, $sformatf("#STAT total_wr=%0d total_rd=%0d max_wr_os=%0d max_rd_os=%0d\n",
                       total_wr_cmds, total_rd_cmds, max_wr_os_seen, max_rd_os_seen)};
     foreach (cov_hit[k]) s = {s, $sformatf("BIN %s %0d\n", k, cov_hit[k])};
-    foreach (FC_PLAN[i]) s = {s, "PLAN ", FC_PLAN[i], "\n"};
+    foreach (FC_PLAN[i]) if (fc_plan_fits(FC_PLAN[i])) s = {s, "PLAN ", FC_PLAN[i], "\n"};
     s = {s, "#ENDIFACE\n"};
     return s;
   endfunction

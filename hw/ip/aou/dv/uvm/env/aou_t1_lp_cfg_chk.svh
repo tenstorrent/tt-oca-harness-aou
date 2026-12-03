@@ -21,6 +21,11 @@
 // view, which reset_flush() clears until its next sample: a reset request
 // write can complete in the core cycle right after the flush, while the DUT
 // still reports DISABLED.
+// Coverage (plan 21.7): env.cg_lp_switch, at each activation after the first
+// since the last core reset, how the setting in effect changed since the
+// previous activation (aou_t1_lp_cfg_fc_bins.svh). The setting in effect is
+// the last written, else the reset value; the activation is the DUT's
+// ACTIVATE_STATE_ENABLED rising, as aou_t1_status reports it.
 class aou_t1_lp_cfg_chk extends uvm_component;
   `uvm_component_utils(aou_t1_lp_cfg_chk)
 
@@ -34,14 +39,64 @@ class aou_t1_lp_cfg_chk extends uvm_component;
   protected bit            have_last;
   protected uvm_reg_data_t last_mode;
   protected uvm_reg_data_t last_thr;
+  // The setting at the previous activation since the last core reset.
+  protected bit            have_act;
+  protected uvm_reg_data_t act_mode;
+  protected uvm_reg_data_t act_thr;
+
+  protected int cv_switch;
+  covergroup cg_lp_switch;
+    cp_switch: coverpoint cv_switch {
+      `AOU_T1_LP_FC_SWITCH(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_switch;
 
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
     apb_imp = new("apb_imp", this);
+    cg_lp_switch = new();
+    db = aou_fc_db::get();
+    fc_switch = db.group("env.cg_lp_switch", fresh);
+    if (fresh) begin
+      p = fc_switch.cp("cp_switch"); `AOU_T1_LP_FC_SWITCH(AOU_FC_REG)
+      fc_switch.plan("21.7", "cp_switch", "on_to_off|off_to_on|thr_changed");
+    end
   endfunction
 
   function void reset_flush();
     have_last = 1'b0;
+    have_act = 1'b0;
+  endfunction
+
+  // At each activation: the setting in effect against the previous
+  // activation's.
+  task run_phase(uvm_phase phase);
+    int unsigned n_en = 0;
+    if (status == null || rm == null) return;
+    forever begin
+      status.state_ev.wait_trigger();
+      if (status.n_enabled != n_en) sample_switch();
+      n_en = status.n_enabled;
+    end
+  endtask
+
+  protected function void sample_switch();
+    uvm_reg_data_t mode = have_last ? last_mode : rm.aou_con0.tx_lp_mode.get_reset();
+    uvm_reg_data_t thr = have_last ? last_thr : rm.aou_con0.tx_lp_mode_threshold.get_reset();
+    if (have_act) begin
+      cv_switch = (act_mode != 0 && mode == 0) ? 1 :
+                  (act_mode == 0 && mode != 0) ? 2 :
+                  (mode != 0 && thr != act_thr) ? 3 : 0;
+      cg_lp_switch.sample();
+      fc_switch.sample(cv_switch);
+    end
+    have_act = 1'b1;
+    act_mode = mode;
+    act_thr = thr;
   endfunction
 
   protected function uvm_reg_data_t field_of(uvm_reg_field f, uvm_reg_data_t v);

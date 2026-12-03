@@ -23,7 +23,13 @@
 // +early_toggle=1 (16.14): two traffic phases; between them, with every write
 // done and WRITE_RESP_DONE = 1 on every RP (MAS 3.7.8), each RP's
 // EARLY_BRESP_EN is inverted, and the second phase must follow the new setting.
-// Writes only, so no read races a write that was answered early.
+// +early_overlap=1 (plan 16.1): after the traffic every RP writes and at once
+// reads back the same bytes without waiting for the write to land, while the
+// remote die completes each write +early_lat cycles (default 300) late, so
+// each read overlaps a write answered early and not yet landed. AXI allows
+// the read; the DUT need not order it behind the write (MAS 3.7), so the
+// scoreboard leaves its data unchecked and env.cg_early_tbl counts it.
+// Otherwise writes only, so no read races a write that was answered early.
 class aou_early_bresp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_early_bresp_test)
 
@@ -32,6 +38,7 @@ class aou_early_bresp_test extends aou_dp_base_test;
   int                 early_full;
   int                 early_over;
   int                 early_toggle;
+  int                 early_overlap;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -61,6 +68,9 @@ class aou_early_bresp_test extends aou_dp_base_test;
     if (err_rounds > 0 && !all_on()) `uvm_fatal(get_type_name(), "+early_err needs +early_en=1")
     void'($value$plusargs("early_toggle=%d", early_toggle));
     void'($value$plusargs("early_over=%d", early_over));
+    void'($value$plusargs("early_overlap=%d", early_overlap));
+    if (early_overlap != 0 && !all_on())
+      `uvm_fatal(get_type_name(), "+early_overlap needs +early_en=1")
     k.feat = aou_t1_feature_cfg::type_id::create("feat");
     for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.early_resp[r] = int'(early_en[r]);
     k.dir = AOU_T1_L2R;
@@ -89,6 +99,7 @@ class aou_early_bresp_test extends aou_dp_base_test;
     uvm_config_db#(int unsigned)::set(null, "*", "early_err_rounds", err_rounds);
     uvm_config_db#(int)::set(null, "*", "early_full", early_full);
     uvm_config_db#(int)::set(null, "*", "early_toggle", early_toggle);
+    uvm_config_db#(int)::set(null, "*", "early_overlap", early_overlap);
   endfunction
 
   function void configure_test();

@@ -58,6 +58,17 @@
   `B``_XIGN("linkerror,active|l1|retrain|linkreset|disabled") \
   `B``_XIGN("linkreset,active|l1|retrain|linkreset|disabled") \
   `B``_XIGN("disabled,active|l1|retrain|linkreset|disabled")
+// Every transition the bring-up model can make has a bin. Besides the
+// bring-up sequence, its link-loss exits and L1: the Adapter abandoning a
+// bring-up or an L1 exit part-way (LinkError from any other state; LinkReset
+// or Disabled from any state but LinkError and link-down itself; UCIe r1.1
+// 8.3.3), and pl_inband_pres dropping again while the DUT waits for
+// pl_wake_ack or has requested Active (back to Reset, UCIe r3.0 10.2.3). L1
+// straight to Reset is ignored: the model would take it on pl_state_sts =
+// Reset in L1, but UCIe has no such arc (r3.0 §10.2.9 and §10.3.3.1: L1 exits
+// through Retrain, and Reset is entered only from LinkReset, Disabled,
+// LinkError or L2), so a conforming Adapter never produces it; the code
+// coverage of the same transition is excluded in cov_exclude.el.
 `define AOU_LSM_FC_BRG_TR(B) \
   `AOU_LSM_FC_TR(B, reset_wait, BRG_RESET, BRG_WAIT_PRESENCE) \
   `AOU_LSM_FC_TR(B, wait_reset, BRG_WAIT_PRESENCE, BRG_RESET) \
@@ -76,4 +87,23 @@
   `AOU_LSM_FC_TR(B, linkdown_reset, BRG_LINKDOWN, BRG_RESET) \
   `AOU_LSM_FC_TR(B, l1_clkwake, BRG_L1, BRG_L1_CLK_WAKE) \
   `AOU_LSM_FC_TR(B, l1_wake, BRG_L1, BRG_WAKE_ASSERT) \
-  `AOU_LSM_FC_TR(B, clkwake_wake, BRG_L1_CLK_WAKE, BRG_WAKE_ASSERT)
+  `AOU_LSM_FC_TR(B, clkwake_wake, BRG_L1_CLK_WAKE, BRG_WAKE_ASSERT) \
+  `AOU_LSM_FC_TR(B, waitack_reset, BRG_WAKE_WAIT_ACK, BRG_RESET) \
+  `AOU_LSM_FC_TR(B, req_reset, BRG_REQ_ACTIVE, BRG_RESET) \
+  `AOU_LSM_FC_TR_IGN(B, l1_reset, BRG_L1, BRG_RESET) \
+  `AOU_LSM_FC_TR(B, reset_linkerr, BRG_RESET, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, wait_linkerr, BRG_WAIT_PRESENCE, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, wake_linkerr, BRG_WAKE_ASSERT, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, waitack_linkerr, BRG_WAKE_WAIT_ACK, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, req_linkerr, BRG_REQ_ACTIVE, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, l1_linkerr, BRG_L1, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, clkwake_linkerr, BRG_L1_CLK_WAKE, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, linkdown_linkerr, BRG_LINKDOWN, BRG_LINKERROR) \
+  `AOU_LSM_FC_TR(B, reset_linkdown, BRG_RESET, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, wait_linkdown, BRG_WAIT_PRESENCE, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, wake_linkdown, BRG_WAKE_ASSERT, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, waitack_linkdown, BRG_WAKE_WAIT_ACK, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, req_linkdown, BRG_REQ_ACTIVE, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, retrain_linkdown, BRG_RETRAIN, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, l1_linkdown, BRG_L1, BRG_LINKDOWN) \
+  `AOU_LSM_FC_TR(B, clkwake_linkdown, BRG_L1_CLK_WAKE, BRG_LINKDOWN)

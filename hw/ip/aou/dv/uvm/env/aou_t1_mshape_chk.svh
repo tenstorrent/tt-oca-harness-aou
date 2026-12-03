@@ -59,6 +59,7 @@ class aou_t1_mshape_chk extends uvm_component;
     bit        last;     // the request's last burst
     int        agg;      // what the aggregator does with it (fc bins AGG)
     bit        exact;    // compare the address exactly (else at its size)
+    bit        aw_seen;  // its AW has been accepted (aw_taken())
   } exp_t;
   protected exp_t exp_q[4][2][int][$];   // [rp][rd][id]
   // Bursts of the request in progress completed, per [rp][rd][id]; 0 between
@@ -129,7 +130,6 @@ class aou_t1_mshape_chk extends uvm_component;
       fc_split.plan("15.7", "x_split", "rd,b16,two");
       fc_split.plan("15.8", "x_split", "wr,b8,two");
       fc_split.plan("15.9", "x_split", "rd,b8,two");
-      fc_split.plan("15.16", "cp_limit");
       fc_split.plan("17.1", "cp_agg", "off");
       fc_split.plan("17.2 17.4", "x_agg", "wr,promoted");
       fc_split.plan("17.7 17.8", "x_agg", "rd,promoted");
@@ -205,6 +205,7 @@ class aou_t1_mshape_chk extends uvm_component;
       int unsigned cb = (i == subs - 1) ? n - i * per : per;
       bit [63:0] a = (i == 0) ? start : align(start, s) + 64'(i * per) * (64'd1 << s);
       e.last = i == subs - 1;
+      e.aw_seen = 1'b0;
       e.nsize = 3'(s);
       e.agg = !on ? 0 : !elig ? 4 : (s >= wsz) ? 3 : (cb == 1) ? 2 : 1;
       if (e.agg == 1) begin
@@ -283,6 +284,51 @@ class aou_t1_mshape_chk extends uvm_component;
       string k = $sformatf("%0d->%0d", 1 << e.nsize, rp_bytes[x]);
       n_promoted[k] = n_promoted.exists(k) ? n_promoted[k] + 1 : 1;
     end
+  endfunction
+
+  // Read-only view of this checker's model for the port coverage, which needs
+  // it at the M-port AW handshake, before the burst completes: what the
+  // aggregator does with the queued burst of RP x, direction rd and ID id that
+  // has this M-port geometry (fc bins AGG: 0 off, 1 promoted, 2-4 passed
+  // through), or -1 when none queued matches (a debug window access, or a
+  // burst after a reset). last: it is its request's last burst. It never
+  // changes the queues.
+  function int verdict(int unsigned x, bit rd, int id, bit [63:0] addr, bit [2:0] size,
+                       bit [7:0] len, output bit last);
+    int k = find(x, rd, id, addr, size, len, 1'b0);
+    last = (k < 0) ? 1'b0 : exp_q[x][rd][id][k].last;
+    return (k < 0) ? -1 : exp_q[x][rd][id][k].agg;
+  endfunction
+
+  // verdict() for the burst whose AW is accepted now, marking the entry it
+  // returns. Pieces the splitter cuts from one narrow request and the
+  // aggregator promotes into the same bus-wide window have the same geometry,
+  // and an entry leaves its queue only when its burst completes (at the B for
+  // a write), so a later piece's AW can come while an earlier one is still
+  // queued: the AW takes the first matching entry whose AW has not been seen.
+  // Call it once per AW (the write-progress check owns it).
+  function int aw_taken(int unsigned x, bit rd, int id, bit [63:0] addr, bit [2:0] size,
+                        bit [7:0] len, output bit last);
+    int k = find(x, rd, id, addr, size, len, 1'b1);
+    last = 1'b0;
+    if (k < 0) return -1;
+    exp_q[x][rd][id][k].aw_seen = 1'b1;
+    last = exp_q[x][rd][id][k].last;
+    return exp_q[x][rd][id][k].agg;
+  endfunction
+
+  // Index of the first queued entry of RP x, direction rd and ID id with this
+  // M-port geometry (unseen: skip entries whose AW was seen), or -1.
+  protected function int find(int unsigned x, bit rd, int id, bit [63:0] addr, bit [2:0] size,
+                              bit [7:0] len, bit unseen);
+    if (x >= 4 || !exp_q[x][rd].exists(id)) return -1;
+    foreach (exp_q[x][rd][id][k]) begin
+      exp_t e = exp_q[x][rd][id][k];
+      if (!(unseen && e.aw_seen) && size == e.size && len == e.len &&
+          (e.exact ? addr == e.addr : align(addr, 32'(e.size)) == align(e.addr, 32'(e.size))))
+        return k;
+    end
+    return -1;
   endfunction
 
   // Reset contract: requests in service are lost with the core.

@@ -133,7 +133,9 @@ class aou_credit_return_vseq extends aou_link_base_vseq;
     end
   endtask
 
-  // Grants up to 8 x 128 extra credits on random classes mid-traffic.
+  // Grants up to 8 x 128 extra credits on random classes mid-traffic, on RPs
+  // both dies have: the remote-die model sends no grant for an RP it lacks
+  // (MAS 3.10.1), so one picked there would never reach the DUT.
   task overgrant();
     int unsigned k = $urandom_range(8, 1);
     for (int unsigned i = 0; i < k; i++) begin
@@ -141,7 +143,7 @@ class aou_credit_return_vseq extends aou_link_base_vseq;
       wait_cycles($urandom_range(300, 10));
       s.cls = aou_cred_class_e'($urandom_range(AOU_CC_NUM - 1));
       s.n = (s.cls == AOU_CC_WRESP) ? 8 : 128;
-      s.rp = 2'($urandom_range(cfg.n_rp - 1));
+      s.rp = 2'($urandom_range(cfg.l3_cfg.eff_rp_count() - 1));
       s.start(p_sequencer.l3_sqr);
     end
   endtask

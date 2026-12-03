@@ -80,6 +80,15 @@ class aou_packer_policy extends uvm_object;
   // in the flit. 4.4 lets any message continue in G0 of the next flit; no DUT
   // layout puts a Misc message there.
   int unsigned      grant_span_pct;
+  // Percent of flits with credit to return whose credit goes out only in
+  // CrdtGrant messages spread over both 128-byte halves: 0 to 2 in the first
+  // half and 1 or 2 in the second, each but the last carrying part of what is
+  // due, the last the rest (no header MsgCredit in such a flit). 4.4 allows two
+  // Misc messages per half-flit, so a flit may carry four CrdtGrants with
+  // credit, and a receiver must take credit from every one of them (#165: a
+  // 256-byte FDI receiver once kept only the first two). -1: the env draws it
+  // per seed (aou_t1_env_cfg::draw_remote()); the set_*() presets set 0.
+  int               grant_spread_pct = -1;
   // Percent of WriteReqs held back until wdata_first_beats of their own
   // WriteData messages have gone first. AoU v0.8 5.7 does not order a
   // WriteReq against its WriteData, and another die may send the data first;
@@ -127,6 +136,7 @@ class aou_packer_policy extends uvm_object;
     prof_pct = 0;
     zero_grants = 0;
     grant_span_pct = 0;
+    grant_spread_pct = 0;
     best_fit = 1'b0;
     wdata_first_pct = 5;
     wdata_first_beats = 0;
@@ -168,12 +178,13 @@ class aou_packer_policy extends uvm_object;
   virtual function string convert2string();
     return $sformatf({"max_msgs=%0d/pair=%0d hole=%0d%%/%0d start=%0d split=%0d span=%0d rand=%0d ",
                       "cred_only=%0d empty=%0d%% cred=%0d misc_half=%0d hold=%0d ",
-                      "prof=%0d%% zero_grants=%0d grant_span=%0d%% best_fit=%0d ",
+                      "prof=%0d%% zero_grants=%0d grant_span=%0d%% grant_spread=%0d%% ",
+                      "best_fit=%0d ",
                       "wdata_first=%0d%%/%0d hold_wreq=%b bulk_last=%0d wresp_batch=%0d/%0d"},
                      max_msgs_per_flit, wreq_wdata_pair, hole_pct, max_hole, start_granule,
                      split_at, allow_span, random_order, credit_only_flits, empty_flit_pct,
                      cred_method, misc_per_half_max, hold_credited, prof_pct,
-                     zero_grants, grant_span_pct, best_fit, wdata_first_pct, wdata_first_beats,
-                     hold_wreq_rps, bulk_last, wresp_batch, wresp_batch_wait);
+                     zero_grants, grant_span_pct, grant_spread_pct, best_fit, wdata_first_pct,
+                     wdata_first_beats, hold_wreq_rps, bulk_last, wresp_batch, wresp_batch_wait);
   endfunction
 endclass

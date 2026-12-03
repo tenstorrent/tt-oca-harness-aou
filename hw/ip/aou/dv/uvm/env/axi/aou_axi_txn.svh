@@ -158,6 +158,19 @@ class aou_axi_txn extends uvm_sequence_item;
     return m;
   endfunction
 
+  // Lowest and highest byte address the burst covers (AXI4 A3.4.1): the wrap
+  // container of a WRAP burst, the first transfer's container of a FIXED one.
+  function void span(output bit [63:0] lo, output bit [63:0] hi);
+    bit [63:0] nb      = 64'd1 << size;
+    bit [63:0] aligned = addr & ~(nb - 64'd1);
+    bit [63:0] total   = nb * (64'(len) + 64'd1);
+    case (burst)
+      AOU_AXI_FIXED: begin lo = addr; hi = aligned + nb - 64'd1; end
+      AOU_AXI_WRAP:  begin lo = addr & ~(total - 64'd1); hi = lo + total - 64'd1; end
+      default:       begin lo = addr; hi = aligned + total - 64'd1; end
+    endcase
+  endfunction
+
   // INCR bursts must not cross a 4KB boundary (AXI4 A3.4.1).
   function bit crosses_4k();
     bit [63:0] nb = 64'd1 << size;

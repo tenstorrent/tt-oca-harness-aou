@@ -33,6 +33,12 @@
 // but the interrupt stays low until the mask is cleared (interrupt = status &
 // ~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). Write 1
 // clears the error, its INFO and the interrupt.
+// Before each M-port orphan software reads the RP's ERROR_INFO, which must
+// show no mismatch yet. When the DUT does not take the orphan, software still
+// clears the error with write 1 before the hard reset: the response stays
+// presented and is never accepted, so the bit is set again after the clear
+// (MAS software-operation, AXI ID Mismatch Error: "the error bit is set again
+// after every W1C").
 // +detect_only=1 (M port only): after the orphan it checks the status, INFO,
 // interrupt and mask, then always ends the scenario with a hard reset instead
 // of the write-1 clear and more traffic.
@@ -160,6 +166,8 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     int unsigned n = 0;
     string what = $sformatf("RP%0d M-port %s with ID %0h", rp, rd ? "R" : "B", id);
     drain();
+    check_field(rpf("error_info", rp, rd ? "split_rid_mismatch_err" : "split_bid_mismatch_err"),
+                0, "T1-E04", {what, ": no mismatch before the orphan"});
     `uvm_info(get_type_name(), {"orphan ", what}, UVM_LOW)
     drv.orphan_hold = 32'hFFFF_FFFF;
     drv.inject_orphan(rd, id, AOU_AXI_OKAY);
@@ -207,6 +215,11 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
                 {what, ": mask cleared with the error pending"});
       wr(mask, 1);
       check_pin("INT_MI0_ID_MISMATCH", 1'b0, "T1-E06", {what, ": masked again"});
+    end
+    if (!detect_only) begin
+      wr(err, 1);
+      check_field(err, 1, "T1-E04",
+                  {what, ": set again after write 1 (the response is still presented)"});
     end
     load_blocked(AOU_T1_L2R);
     contain(side);

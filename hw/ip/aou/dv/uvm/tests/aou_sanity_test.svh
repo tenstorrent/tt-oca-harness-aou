@@ -22,6 +22,7 @@ class aou_sanity_test extends aou_base_test;
     phase.raise_objection(this, {get_type_name(), " running"});
     run_single_scenario();
     repeat (100) @(env.lsm_vif.mon_cb);
+    check_cred_usable();
     check_cred_return();
     phase.drop_objection(this, {get_type_name(), " done"});
   endtask

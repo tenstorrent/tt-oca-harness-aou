@@ -11,7 +11,8 @@ Checks, for each bench's aggregate (the [testlist] of its sim config):
     its `run_modes` are run modes of the sim config;
   - `expect_fail_match` compiles and comes with `expect_fail`;
   - a scenario tagged `blocked` is in no group and has its reason in plan_ids.yaml;
-  - the `all` group holds every scenario that is not blocked;
+  - the `all` group holds every scenario that is not blocked, and an area list's group of
+    the same name (features.toml's `features`) every scenario of that list that is not;
   - plan_ids.yaml names only scenarios, and every T1-area and register scenario
     has plan IDs (the sanity scenario of all.toml is the gate, not plan coverage);
   - every plan ID there is an item of docs/test_plan_items.yaml and not dropped. A
@@ -105,6 +106,9 @@ def check_bench(tb, side, problems):
             problems.append(f"{src}: {name}: blocked without a reason in plan_ids.yaml")
         if not blocked and "all" in groups and name not in groups["all"]:
             problems.append(f"{src}: {name}: not in the `all` group")
+        area = os.path.splitext(os.path.basename(src))[0]
+        if not blocked and area != "all" and area in groups and name not in groups[area]:
+            problems.append(f"{src}: {name}: not in its list's `{area}` group")
         is_gate = t["_source"] == path and tb == "t1"
         if tb in ("t1", "reg") and not is_gate and name not in side["plan_ids"]:
             problems.append(f"{src}: {name}: not in plan_ids.yaml (give it plan IDs, or '' for none)")

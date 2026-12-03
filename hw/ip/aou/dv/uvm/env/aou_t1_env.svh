@@ -274,9 +274,10 @@ class aou_t1_env extends uvm_env;
     rx_align.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
     l3.ap_tx_msg.connect(early_tbl.rem_msg_imp);
     early_tbl.rm = regs.model;
-    // Reads on an RP with early response on are not data-checked (the
-    // scoreboard's early response rule).
+    // A read that overlaps a write answered early and not yet landed is not
+    // data-checked (the scoreboard's early response rule).
     sb.rd_filter = early_tbl;
+    early_tbl.sb = sb;
     if (attr_chk != null) attr_chk.early = early_tbl;
     wdt_chk.rm = regs.model;
     irq_chk.rm = regs.model;
@@ -302,6 +303,8 @@ class aou_t1_env extends uvm_env;
     wprog.vif = new[cfg.n_rp];
     foreach (m_sub[r]) wprog.vif[r] = m_sub[r].cfg.vif;
     wprog.model = l3.model;
+    wprog.mshape = mshape;
+    l3.ap_tx_msg.connect(wprog.rem_msg_imp);
     l3.ap_rx_msg.connect(dest_chk.dut_fifo.analysis_export);
     l3.ap_tx_msg.connect(dest_chk.tb_fifo.analysis_export);
     dest_chk.rp_map = rp_map;
@@ -334,6 +337,7 @@ class aou_t1_env extends uvm_env;
     l3.ap_rx_msg.connect(mo_chk.dut_msg_imp);
     mo_chk.l3_cfg = cfg.l3_cfg;
     xfer_cov.rm = regs.model;
+    xfer_cov.mshape = mshape;
     xfer_cov.s_vif = new[cfg.n_rp];
     xfer_cov.m_vif = new[cfg.n_rp];
     foreach (s_mgr[r]) xfer_cov.s_vif[r] = s_mgr[r].cfg.vif;
@@ -380,6 +384,15 @@ class aou_t1_env extends uvm_env;
       rx_fifo_chk.status = status;
       rx_fifo_chk.rm = regs.model;
       rx_fifo_chk.dbg = dbg_chk;
+      rx_fifo_chk.s_vif = new[cfg.n_rp];
+      foreach (s_mgr[r]) rx_fifo_chk.s_vif[r] = s_mgr[r].cfg.vif;
+      rx_fifo_chk.wdt = wdt_chk;
+      rx_fifo_chk.brg = fdi_layer.model;
+      rx_fifo_chk.apb_vif = apb.cfg.vif;
+      foreach (fdi[p]) begin
+        rx_fifo_chk.mb_vif[p] = fdi[p].vif;
+        fdi[p].mon.ap_tx.connect(rx_fifo_chk.tx_flit_imp);
+      end
       l3.ap_rx_msg.connect(rx_fifo_chk.dut_imp);
     end
     sw_isr.status = status;
@@ -535,6 +548,7 @@ class aou_t1_env extends uvm_env;
     wr_order.reset_flush();
     early_tbl.reset_flush();
     mshape.reset_flush();
+    wprog.reset_flush();
     dest_chk.reset_flush();
     mrp.reset_flush();
     sb.reset_flush();

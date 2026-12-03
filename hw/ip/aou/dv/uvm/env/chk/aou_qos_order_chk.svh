@@ -21,6 +21,11 @@
 // WriteData carries no address: the k-th WriteData on a wire RP belongs to the k-th
 // WriteReq on it (single-beat writes). It can precede its WriteReq, in the
 // same flit, so it is matched when the round is checked, not on arrival.
+// Coverage (cg_qos_order, plan 13.1, 13.4, 13.11, 13.19): each class whose check
+// passed records the outcome the send order showed (tier order held, the
+// lowest tier promoted, round-robin alternation) with the ARB_MODE in effect,
+// read from the register mirror (rm, set by the test). It records what the
+// FDI showed; it never predicts the arbiter's pick from internal state.
 class aou_qos_order_chk extends uvm_component;
   `uvm_component_utils(aou_qos_order_chk)
 
@@ -44,9 +49,44 @@ class aou_qos_order_chk extends uvm_component;
   protected bit [63:0] wreq_addr[4][$];
   protected int unsigned n_wdata[4];
 
+  aou_core     rm;
+  int unsigned s_result;
+  covergroup cg_qos_order;
+    cp_result: coverpoint s_result {
+      `AOU_QOS_ORDER_FC_RESULT(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_qos;
+
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
     fifo = new("fifo", this);
+    cg_qos_order = new();
+    db = aou_fc_db::get();
+    fc_qos = db.group("env.cg_qos_order", fresh);
+    if (fresh) begin
+      p = fc_qos.cp("cp_result"); `AOU_QOS_ORDER_FC_RESULT(AOU_FC_REG)
+      fc_qos.plan("13.1", "cp_result", "rr_alternation");
+      fc_qos.plan("13.4", "cp_result", "port_*");
+      fc_qos.plan("13.11", "cp_result", "axi_*");
+      fc_qos.plan("13.19", "cp_result", "rsvd_alternation");
+    end
+  endfunction
+
+  function void end_of_elaboration_phase(uvm_phase phase);
+    super.end_of_elaboration_phase(phase);
+    if (rm == null) `uvm_fatal(get_type_name(), "rm (register model) not set")
+  endfunction
+
+  // One passing check: outcome 0 tier order, 1 promoted, 2 alternation.
+  protected function void sample_result(int unsigned outcome);
+    uvm_reg_field f = rm.prior_rp_axi.arb_mode;
+    s_result = 4 * int'(f.get_mirrored_value()) + outcome;
+    cg_qos_order.sample();
+    fc_qos.sample(int'(s_result));
   endfunction
 
   function int local_rp(bit [63:0] a);
@@ -130,8 +170,11 @@ class aou_qos_order_chk extends uvm_component;
       end
       if (lrp < 0) continue;
       n_checked[c]++;
-      if (exp == QOS_RR) check_rr(s, q, hrp, lrp, tag, classes[c]);
-      else check_tiers(s, q, qd, tier, exp, hi, lo, tag, classes[c]);
+      if (exp == QOS_RR) begin
+        if (check_rr(s, q, hrp, lrp, tag, classes[c])) sample_result(2);
+      end else if (check_tiers(s, q, qd, tier, exp, hi, lo, tag, classes[c])) begin
+        sample_result(exp == QOS_PROMOTE ? 1 : 0);
+      end
     end
   endfunction
 
@@ -162,20 +205,21 @@ class aou_qos_order_chk extends uvm_component;
   endfunction
 
   // qd: q narrowed for FEAT-R11 (see the header; equal to q except for WriteData).
-  protected function void check_tiers(ent_t s[$], bit q[$], bit qd[$], int tier[4],
+  // Returns 1 when the round showed what exp asks for.
+  protected function bit check_tiers(ent_t s[$], bit q[$], bit qd[$], int tier[4],
                                       expect_e exp, int hi, int lo, string tag, bit [3:0] mt);
     string seq = seq2string(s, q, tier);
     int a, b, n_between;
     bit backlog = 1'b0;
     bounds(s, q, tier, hi, a, b);
-    if (a < 0) return;
+    if (a < 0) return 1'b0;
     for (int i = a + 1; i < s.size(); i++) if (q[i] && tier[s[i].rp] == lo) backlog = 1'b1;
     if (!backlog) begin
       `uvm_error(get_type_name(), $sformatf(
           {"FEAT-R13: %s %s: no tier-%0d request still waiting after the first tier-%0d one; ",
            "tiers in send order (' = after release):%s"},
           tag, cname(mt), lo, hi, seq))
-      return;
+      return 1'b0;
     end
     n_between = 0;
     for (int i = a + 1; i < b; i++) if (tier[s[i].rp] == lo) n_between++;
@@ -185,7 +229,7 @@ class aou_qos_order_chk extends uvm_component;
             {"FEAT-R12: %s %s: tier-%0d requests not promoted past the starvation timer; ",
              "tiers in send order (' = after release):%s"},
             tag, cname(mt), lo, seq))
-      return;
+      return n_between != 0;
     end
     // Every pair of tiers, not just the extremes.
     for (int t1 = hi; t1 > 0; t1--) begin
@@ -198,14 +242,15 @@ class aou_qos_order_chk extends uvm_component;
               {"FEAT-R11: %s %s: tier-%0d request sent while tier-%0d requests were queued; ",
                "tiers in send order (' = after release):%s"},
               tag, cname(mt), tier[s[i].rp], t1, seq))
-          return;
+          return 1'b0;
         end
       end
     end
     `uvm_info(get_type_name(), $sformatf("%s %s: order ok:%s", tag, cname(mt), seq), UVM_LOW)
+    return 1'b1;
   endfunction
 
-  protected function void check_rr(ent_t s[$], bit q[$], int hrp, int lrp, string tag,
+  protected function bit check_rr(ent_t s[$], bit q[$], int hrp, int lrp, string tag,
                                    bit [3:0] mt);
     int tier[4] = '{0, 0, 0, 0};
     string seq;
@@ -216,14 +261,14 @@ class aou_qos_order_chk extends uvm_component;
     tier[lrp] = 1;
     seq = seq2string(s, q, tier);
     bounds(s, q, tier, 2, a, b);
-    if (a < 0) return;
+    if (a < 0) return 1'b0;
     for (int i = a + 1; i < s.size(); i++) if (q[i] && s[i].rp == lrp) backlog = 1'b1;
     if (!backlog) begin
       `uvm_error(get_type_name(), $sformatf(
           {"FEAT-R13: %s %s: RP%0d had nothing waiting after RP%0d's first request; ",
            "RPs in send order:%s"},
           tag, cname(mt), lrp, hrp, seq))
-      return;
+      return 1'b0;
     end
     for (int i = a; i <= b; i++) begin
       if (s[i].rp != hrp) begin
@@ -238,12 +283,13 @@ class aou_qos_order_chk extends uvm_component;
               {"FEAT-R14: %s %s: RP%0d granted twice in a row while RP%0d was waiting ",
                "(round-robin); RPs (2 = RP%0d) in send order:%s"},
               tag, cname(mt), hrp, lrp, hrp, seq))
-          return;
+          return 1'b0;
         end
       end
       prev = i;
     end
     `uvm_info(get_type_name(), $sformatf("%s %s: round-robin ok:%s", tag, cname(mt), seq), UVM_LOW)
+    return 1'b1;
   endfunction
 
   function void report_phase(uvm_phase phase);

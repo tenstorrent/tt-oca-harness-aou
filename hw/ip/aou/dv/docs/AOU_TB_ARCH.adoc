@@ -232,15 +232,20 @@ weights struct (`uvm/env/aou_t1_profile.svh`):
   flit cancel, bubble and gap rates;
 * AXI port timing (`aou_t1_axi_wts_t`): weights of the agents' five timing profiles,
   BREADY/RREADY fill holds, W before AW, R interleave;
-* remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share);
+* remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share), and
+  the share of seeds on which it announces non-basic profiles (5% in `default`,
+  15% in `stress`, none in `perf`);
 * remote-die responses (`aou_t1_resp_wts_t`): latency bound, WriteResp batches, a
-  concurrent responder, WriteData ahead of the WriteReq;
+  concurrent responder, WriteData ahead of the WriteReq, and the remote managers'
+  USER pattern (random, or none, all ones or a walking one);
 * stress phases (`aou_t1_phase_wts_t`);
 * DUT features and random traffic shape (`aou_t1_feat_wts_t`): per RP the split
   length (`MAX_AxBURSTLEN`, every legal value, in every profile), the aggregator,
   early response with `EARLY_ALWAYS_EN`; per seed QoS arbitration, a `DEST_RP`
-  permutation, low-power mode, the time-out values, and for the plain random
-  traffic profile bursts up to 256 beats, an exclusive share and a narrow share.
+  permutation, low-power mode (with a share of it turned off), the time-out
+  values, the check of the remote die's response IDs, and for the plain random traffic profile bursts up to 256 beats (on a
+  share of those seeds with narrow bursts of 16 to 256 beats), an exclusive share
+  and a narrow share.
 
 A profile (`aou_t1_profile_t`) is one weight set per group. A test names it in its
 constructor (`profile = "perf"`; the base test's default is `default`),
@@ -264,15 +269,23 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
   RP-mapping share), `resp`, `phase` (which also turns the phases on or off) and
   `feat`. `+profile=default +fdi_wts=stress` keeps default traffic on a stressed
   FDI. `+remote_wts` keeps its explicit-weights form.
+* `+remote_kind=matched|width|fewer|more|mixed` sets the kind of remote die on
+  every seed (`aou_t1_env_cfg::set_remote_kind()`), its count and widths still
+  drawn within the kind. It is not a group override: the profile stays in
+  charge of every other choice, so `env.cg_stim_draw` still samples the
+  profile. Entries that need an odd remote die under a profile use it instead
+  of a seed picked for its draw, since seeds keep their draws only across small
+  changes.
 * `+feat=<name>:on|off,...` forces single features in the feature draw
   (`aou_t1_env_cfg::set_feat()`): `split`, `agg`, `early`, `always`, `qos`,
-  `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`. It only rewrites the feature
+  `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`, `idchk`. It only rewrites the feature
   group's weights: `off` sets a feature's share to zero, so the feature stays at
   its reset value and nothing is written for it; `on` sets it to every seed (every
   RP), its value still drawn but never the reset value where the configuration
   allows another (`qos` draws port or AXI QoS with a non-zero starvation
   threshold, `dest` a permutation other than the identity, `lp` a non-zero
   heartbeat threshold, as low-power mode with threshold 0 is the reset value;
+  `lp` also takes `mode0`, `short` or `long`, a setting on every seed;
   `tmo` never all three time-outs at reset). Only a feature forced on changes
   the draw (`feat_on`), so a run without `+feat` draws as before. On an RP with
   the aggregator, `split:on` can leave the write split at 16 beats, and `dest`
@@ -283,13 +296,19 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
 
 Same seed, one thing changed: an override changes only what it names. Each knob
 group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
-delay as `sw_restart`) and each DUT feature (`feat.split`, `feat.agg`, ...,
-`feat.narrow`) draws from its own stream (`aou_t1_draw`), seeded from the run's
-seed (`+aou_seed`, which the Makefile passes on every simulator, else
-`+ntb_random_seed` or `+verilator+seed+`), the test's name and the
-stream's name. The test's name is hashed in because a regression's seeds are
-small and shared by every scenario. A stream draws a fixed number of values
-wherever that is cheap, and no stream touches the simulator's own random state,
+delay as `sw_restart`), the remote die's profiles (`remote.profile`) and credit
+grants (`remote.grants`), the S ports' AW-ahead hold (`aw_ahead`) and each DUT
+feature (`feat.split`, `feat.agg`, ..., `feat.narrow`, `feat.idchk`) draws from its own stream
+(`aou_t1_draw`), seeded from the run's seed (`+aou_seed`, which the Makefile
+passes on every simulator, else `+ntb_random_seed` or `+verilator+seed+`), the
+test's name, the build configuration (`+aou_config`) and the stream's name. The
+test's name and the build configuration are hashed in because a regression's
+seeds are small and shared by every scenario and every build: each build meets
+its own draws for a seed, and "same seed, one thing changed" holds within one
+build. A stream draws a fixed number of values
+wherever that is cheap, and a new choice is drawn after a stream's existing
+values or from a stream of its own, so it leaves the earlier choices of a seed
+as they were. No stream touches the simulator's own random state,
 so `+feat=early:off` or `+fdi_wts=stress` on a failing seed leaves the remote
 die and every other group and feature as they were, and the draw consumes none
 of the random state the traffic draws from. What differs is
@@ -465,8 +484,9 @@ Differences from the pattern, and why:
   `uvm/env/chk/`), never in the test.
 . Add a `[[tests]]` entry to `testlists/<area>.toml` (`name`,
   `module = { uvm = "<class>" }`, `args`, `seed`/`reseed`, `target` when
-  pinned, `tags`, `run_modes = ["<area>"]`), list the name in every group it
-  joins in `all.toml` and raise each group's `expected_count`, and add its plan
+  pinned, `tags`, `run_modes = ["<area>"]`), list the name in the area's own
+  group (the one named after the file) and in every group it joins in
+  `all.toml` and raise each group's `expected_count`, and add its plan
   items under its name in `testlists/plan_ids.yaml`.
   `python3 scripts/check_testlists.py` (in `make lint`) validates all of it.
 . A failure on a known DUT bug is tied to it by the bug's existing
@@ -800,12 +820,16 @@ has still not landed at the end of the test is an error. Read data returned at t
 golden remote memory, beat by beat and lane by lane.
 * *Remote to local.* The same, for traffic L4a originates through L3 towards
 the DUT's M port and local memory.
-* *Early response.* While an RP's `EARLY_BRESP_EN` is set, the data of local reads
-on that RP is not compared with golden: the DUT answers a write before it reaches
-the remote die and does not hold a later overlapping read behind it (MAS 3.7), so
-the read may return the bytes from before the write. Read responses, the beat
-count and the end-of-test memory comparison are still checked, and the remote
-die's reads keep their data check; `env.cg_early_tbl` counts the reads let through.
+* *Early response.* The DUT answers a write before it reaches the remote die and
+does not hold a later overlapping read behind it (MAS 3.7), so a local read whose
+AR comes after the B of an overlapping write that has not yet landed at the remote
+die may return the bytes from before the write. The data of exactly those reads is
+not compared with golden: the early-response table checker asks the scoreboard at
+each AR whether the read covers a byte of such a write. Read responses, the beat
+count and the end-of-test memory comparison are still checked; every other read,
+on an RP with early response on or not, keeps its data check, and so do the remote
+die's reads. `env.cg_early_tbl` `rd_data_unchecked` counts the reads let through;
+the early response test's overlap mode reaches it on purpose.
 Only reads are relaxed. Every write on such an RP is compared strictly: its bytes
 when it lands at the remote die (above), and the memory in response order at the
 end of the test. If a later write overlapping a write answered early ends up under

@@ -38,6 +38,9 @@ cross-checked against pulp's `AXI_BUS_DV` assertion list. No pulp code is copied
 
 - Manager: `*_valid` is the idle gap before each AW, W beat or AR. `b_ready` and
   `r_ready` are the cycles that ready stays low after each handshake.
+  `aw_ahead` (0: off) holds each burst's W until that many later AWs have been
+  accepted, or `aw_ahead_wait` cycles pass without one, so several W bursts are
+  open while new AWs go; `+aw_ahead=n` fixes it on every manager.
 - Subordinate: `*_ready` is the cycles ready stays low after each handshake.
   `b_lat` counts from the write's last AW/W handshake to BVALID, `r_lat` from the
   AR handshake to the first RVALID, and `r_beat` is the gap between R beats.

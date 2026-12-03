@@ -160,7 +160,10 @@
 // ActivateReq profile fields per RP (cg_act_profile; AoU v0.8 Ch. 11): on rx
 // the DUT's, always the Basic Profile (PROFILE_CFG_RPn read-only 0/0/0), on
 // tx the model's cfg.profile_*. An RP the sender does not have carries 0 (its
-// fields are reserved); the non-zero bins are reached on tx only.
+// fields are reserved); the non-zero bins are reached on tx only. The Basic
+// Profile with a non-zero Rev or Opt is ignored: AoU v0.8 11.1 requires every
+// profile field to be 0 when the interface initializes with the Basic Profile,
+// so no legal sender produces it.
 `define AOU_L3_FC_PROFILE_ID(B) `B``_BIN(basic, 0, 0) `B``_BIN(low, 1, 15) `B``_BIN(high, 16, 31)
 `define AOU_L3_FC_PROFILE_NZ(B) `B``_BIN(zero, 0, 0) `B``_BIN(nonzero, 1, 1)
 `define AOU_L3_FC_PRESENT(B) `B``_BIN(absent, 0, 0) `B``_BIN(present, 1, 1)
@@ -168,4 +171,92 @@
   `B``_XIGN("*,low|high,*,*,absent") \
   `B``_XIGN("*,*,nonzero,*,absent") \
   `B``_XIGN("*,*,*,nonzero,absent") \
-  `B``_XIGN("rp[0],*,*,*,absent")
+  `B``_XIGN("rp[0],*,*,*,absent") \
+  `B``_XIGN("*,basic,nonzero,*,present") `B``_XIGN("*,basic,zero,nonzero,present")
+// A CrdtGrant with credit that the model sent (cg_grant_slot), by the Misc
+// slot it took: AoU v0.8 4.4 allows two Misc messages other than Activation
+// per half-flit, so a flit has four (s0, s1 in G0-23; s2, s3 in G24-47), and
+// a receiver must take the credit of a CrdtGrant in any of them. Crossed with
+// the FDI: a 256-byte FDI moves the whole flit in one beat, and its receiver
+// decodes the Misc slots of both halves at once (#165). The model fills the
+// later slots with credit on the seeds that draw
+// aou_packer_policy::grant_spread_pct.
+`define AOU_L3_FC_GRANT_SLOT(B) `B``_VALS(s, 0, 3)
+// The same grant by its place among every Misc message that starts in the
+// flit, Activation messages included: first to fourth (v0.8 4.4 allows at most
+// four). A 256-byte receiver that decodes the whole flit at once must take a
+// third or fourth one too (#165); a grant that starts in the last granule
+// (G47) is taken with the next flit whatever its place, so it is left out
+// (aou_l3_cov::GRANT_AT_G47, apart from any place a flit can hold).
+`define AOU_L3_FC_GRANT_ORD(B) \
+  `B``_BIN(first, 0, 0) `B``_BIN(second, 1, 1) `B``_BIN(third, 2, 2) `B``_BIN(fourth, 3, 3) \
+  `B``_IGN(at_g47, 15, 15)
+`define AOU_L3_FC_FDI(B) \
+  `B``_IGN(unknown, 0, 0) `B``_BIN(narrow, 32, 128) `B``_BIN(b256, 256, 256)
+// A credit field as encoded (AoU v0.8 Table 17; cg_crd_enc): 0, 1, 4, 8, ...,
+// 128 credits. WriteResp has a two-bit field (0, 1, 4, 8), so its larger
+// encodings can't occur.
+`define AOU_L3_FC_CRD_ENC(B) \
+  `B``_BIN(e0, 0, 0) `B``_BIN(e1, 1, 1) `B``_BIN(e4, 2, 2) `B``_BIN(e8, 3, 3) \
+  `B``_BIN(e16, 4, 4) `B``_BIN(e32, 5, 5) `B``_BIN(e64, 6, 6) `B``_BIN(e128, 7, 7)
+`define AOU_L3_FC_X_CRD_ENC(B) `B``_XIGN("c[4],e16|e32|e64|e128,*")
+// The ARSIZE of a ReadReq and the DLENGTH of the ReadData that answers it
+// (cg_rd_size). AoU v0.8 5.7: ReadData256 below 256 bits, else the ReadData of
+// the transfer size, so the diagonal is the target. A DUT ReadData of another
+// size is AOU-R13's report; the model always answers with the size 5.7 gives
+// (aou_l3_agent), so its own off-diagonal cells can't occur.
+`define AOU_L3_FC_ARSIZE(B) \
+  `B``_BIN(under32, 0, 4) `B``_BIN(b32, 5, 5) `B``_BIN(b64, 6, 6) `B``_BIN(b128, 7, 7)
+`define AOU_L3_FC_DLEN(B) `B``_BIN(d256, 0, 0) `B``_BIN(d512, 1, 1) `B``_BIN(d1024, 2, 2)
+`define AOU_L3_FC_X_RD_SIZE(B) \
+  `B``_XILL("under32|b32,d512|d1024,rx", "AOU-R13") \
+  `B``_XILL("b64,d256|d1024,rx", "AOU-R13") \
+  `B``_XILL("b128,d256|d512,rx", "AOU-R13") \
+  `B``_XIGN("under32|b32,d512|d1024,tx") \
+  `B``_XIGN("b64,d256|d1024,tx") \
+  `B``_XIGN("b128,d256|d512,tx")
+// A credited message sent while its sender's link is in DEACTIVATE
+// (cg_deact_traffic), by class (aou_cred_class_e order) and by which
+// DeactivateReq it follows: the other side's only (after_peer: the sender may
+// still send requests, AoU v0.8 8.4), or its own (after_own: responses, and
+// WriteData of writes already requested). On rx, after_peer means after the
+// model sent its DeactivateReq: when the DUT received it is not visible.
+`define AOU_L3_FC_DEACT_CLS(B) \
+  `B``_BIN(wreq, 0, 0) `B``_BIN(rreq, 1, 1) `B``_BIN(wdata, 2, 2) `B``_BIN(rdata, 3, 3) \
+  `B``_BIN(wresp, 4, 4)
+`define AOU_L3_FC_DEACT_WHEN(B) `B``_BIN(after_peer, 0, 0) `B``_BIN(after_own, 1, 1)
+// No request after a die's own DeactivateReq (AoU v0.8 8.4): the DUT's is
+// AOU-R34's report, and the model never sends one (aou_link_ctrl::can_send).
+// The DUT's WriteData after its own DeactivateReq is T1-C45's report (MAS
+// 7.3.1 stops it there; not sampled after a DEACTIVATE_FORCE DeactivateReq,
+// which the MAS gives no such rule). The model's WriteData after its own
+// DeactivateReq can't occur: it sends its DeactivateReq only once none of its
+// requests is outstanding, a write counting until its WriteResp, so every
+// WriteData has gone (aou_l3_model::maybe_release_deact()). The one test that
+// releases it with requests still open (aou_act_rx_drain_vseq, deact_own_open)
+// waits for an empty packer queue instead, and sends single-beat writes whose
+// WriteReq and WriteData are queued together.
+// The DUT's ReadData and WriteResp after the remote die's DeactivateReq and
+// before its own are ignored. Under the strict reading of AoU v0.8 8.4 (a
+// DeactivateReq is sent only after every Request message the die issued has
+// been completed, that is, after its responses arrived), a conforming remote
+// die has nothing outstanding when it sends its DeactivateReq, so the DUT owes
+// it no ReadData or WriteResp before its own DeactivateReq. The model follows
+// that rule (aou_l3_model::maybe_release_deact()); the RX-drain test's loop
+// that breaks it is an out-of-protocol peer test.
+`define AOU_L3_FC_X_DEACT(B) \
+  `B``_XILL("wreq|rreq,after_own,rx", "AOU-R34") \
+  `B``_XIGN("wreq|rreq,after_own,tx") \
+  `B``_XILL("wdata,after_own,rx", "T1-C45") \
+  `B``_XIGN("wdata,after_own,tx") \
+  `B``_XIGN("rdata|wresp,after_peer,rx")
+// Who started an activation or a deactivation (cg_act_order), seen from the
+// model when the DUT's ActivateReq or DeactivateReq arrives: the DUT (the
+// model had not decided to send its own), the model (its own was already on
+// the wire), or crossing (the model had decided to send its own, on its own
+// initiative, but it was not on the wire yet: each side decided before it saw
+// the other's). A DeactivateReq the model wants waits for its own requests to
+// complete (AoU v0.8 8.4), and an ActivateReq for the FDI link to come up.
+`define AOU_L3_FC_HS(B) `B``_BIN(activate, 0, 0) `B``_BIN(deactivate, 1, 1)
+`define AOU_L3_FC_WHO(B) `B``_BIN(dut_first, 0, 0) `B``_BIN(remote_first, 1, 1) \
+  `B``_BIN(crossing, 2, 2)

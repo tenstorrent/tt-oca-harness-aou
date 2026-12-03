@@ -22,8 +22,13 @@
 //       Basic Profile as always (AOU-R12) and PROFILE_RMT_RPn take the remote
 //       die's latest values.
 // Every ActivateReq is four granules, the other Activation messages one
-// (T1-L55, aou_unpacker / AOU_FDI_CHECKER). Knobs: +loops=N (default 1) runs
-// (a)+(b) N times before (c); +skip_reset=1 ends after (b).
+// (T1-L55, aou_unpacker / AOU_FDI_CHECKER). The remote die's fields for an RP
+// come from a shuffled deck of the 9 legal field shapes (the Basic Profile,
+// all fields 0, as AoU v0.8 11.1 requires; ProfileID 1-15 or 16-31, each with
+// a zero or non-zero Rev and Opt: the cells of l3.cg_act_profile), values
+// random within the shape, so with the default 6 loops every RP takes every
+// shape in each run. Knobs: +loops=N (default 6) runs (a)+(b) N times
+// before (c); +skip_reset=1 ends after (b).
 class aou_act_profile_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_act_profile_vseq)
 
@@ -34,13 +39,14 @@ class aou_act_profile_vseq extends aou_link_base_vseq;
   bit [4:0]  stored_rev[AOU_RP_MAX];
   bit [15:0] stored_opt[AOU_RP_MAX];
   bit        stored_rcvd;
+  int unsigned deck[AOU_RP_MAX][$];  // field shapes still to deal, per RP
 
   function new(string name = "aou_act_profile_vseq");
     super.new(name);
   endfunction
 
   task body();
-    int loops = arg_int("loops", 1);
+    int loops = arg_int("loops", 6);
     bit skip_reset = arg_int("skip_reset", 0) != 0;
     link_up();
     check_rmt("T1-L54", "after reset, before any activation");
@@ -57,16 +63,16 @@ class aou_act_profile_vseq extends aou_link_base_vseq;
     sw_deactivate(AOU_T1_BY_RANDOM);
   endtask
 
-  // Random fields on the remote die for every RP; a write to the DUT's
-  // read-only PROFILE_CFG_RPn, which must change nothing.
+  // Random fields on the remote die for every RP, of the next shape in that
+  // RP's deck; a write to the DUT's read-only PROFILE_CFG_RPn, which must
+  // change nothing.
   task program_remote(string why);
     for (int unsigned r = 0; r < AOU_RP_MAX; r++) begin
-      rmt_id[r] = 5'($urandom);
-      rmt_rev[r] = 5'($urandom);
-      rmt_opt[r] = 16'($urandom);
-      // Some RPs keep the Basic Profile, so zero fields are seen beside
-      // non-zero ones.
-      if ($urandom_range(3) == 0) {rmt_id[r], rmt_rev[r], rmt_opt[r]} = '0;
+      if (deck[r].size() == 0) begin
+        for (int unsigned k = 0; k < AOU_T1_PROFILE_SHAPES; k++) deck[r].push_back(k);
+        deck[r].shuffle();
+      end
+      aou_t1_profile_fields(deck[r].pop_front(), $urandom, rmt_id[r], rmt_rev[r], rmt_opt[r]);
       remote_profile(r, rmt_id[r], rmt_rev[r], rmt_opt[r]);
       `uvm_info(get_type_name(), $sformatf(
                 "%s: RP%0d remote %0d/%0d/0x%04h%s", why, r, rmt_id[r], rmt_rev[r], rmt_opt[r],

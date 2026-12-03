@@ -52,6 +52,10 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   protected int unsigned fh_idle[2];
   protected int unsigned fh_seen[2];
   protected int unsigned fh_gap[2];
+  // AW handshakes so far, for the AW-ahead hold (timing.aw_ahead), and its
+  // depth fixed by +aw_ahead=n (-1: none).
+  protected int unsigned n_aw_hs;
+  protected int          aw_ahead_fixed = -1;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -62,6 +66,8 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   endfunction
 
   function void end_of_elaboration_phase(uvm_phase phase);
+    int n;
+    if ($value$plusargs("aw_ahead=%d", n)) aw_ahead_fixed = n;
     vif       = cfg.vif;
     wr_tok    = new(cfg.max_wr_outstanding);
     rd_tok    = new(cfg.max_rd_outstanding);
@@ -348,7 +354,37 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       do @(vif.mgr_cb); while (vif.mgr_cb.awready !== 1'b1);
       it.txn.t_addr = $time;
       it.addr_done  = 1'b1;
+      n_aw_hs++;
       vif.mgr_cb.awvalid <= 1'b0;
+    end
+  endtask
+
+  // The AW-ahead hold of a write burst: once its AW is accepted, wait for
+  // timing.aw_ahead (or +aw_ahead) more AW handshakes, or for
+  // timing.aw_ahead_wait cycles with none. The wait for its own AW is bounded
+  // by aw_ahead_wait too, after which W goes without it: a manager must not
+  // wait for AWREADY before asserting WVALID, and a subordinate may wait for
+  // WVALID before asserting AWREADY (AXI4 A3.3.1).
+  protected task aw_ahead_hold(aou_axi_mgr_item it);
+    int unsigned want;
+    int unsigned seen;
+    int unsigned quiet = 0;
+    int unsigned depth = (aw_ahead_fixed >= 0) ? aw_ahead_fixed : cfg.timing.aw_ahead;
+    if (depth == 0) return;
+    while (!it.addr_done && quiet < cfg.timing.aw_ahead_wait) begin
+      @(vif.mgr_cb);
+      quiet++;
+    end
+    if (!it.addr_done) return;
+    quiet = 0;
+    want = n_aw_hs + depth;
+    seen = n_aw_hs;
+    while (n_aw_hs < want && quiet < cfg.timing.aw_ahead_wait && !hold_new) begin
+      @(vif.mgr_cb);
+      if (n_aw_hs != seen) begin
+        seen = n_aw_hs;
+        quiet = 0;
+      end else quiet++;
     end
   endtask
 
@@ -389,6 +425,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       void'(w_mb.try_get(it));
       it.w_started = 1'b1;
       if (!cfg.w_before_aw_en) while (!it.addr_done) @(vif.mgr_cb);
+      aw_ahead_hold(it);
       for (int unsigned i = 0; i < it.txn.beats(); i++) begin
         d = cfg.timing.w_valid.next();
         if (d > 0) begin

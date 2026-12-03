@@ -48,12 +48,15 @@
 // that no read overlaps such a write. AXI4 A6.5 lets a manager rely on a read
 // issued after a write's response observing that write, so a read may return
 // the bytes from before a write that was answered early, and the bench does
-// not check what it returns. The env's rd_filter names those reads (on the T1
-// bench: local reads on an RP with EARLY_BRESP_EN set at any time from the
-// read's AR on). For them the scoreboard checks everything but the data: the
-// beat count, each beat's response, and, at the end, that every write reached
-// the remote memory. The remote die's reads of the local memory and reads on
-// other RPs keep their data check.
+// not check what it returns. That applies only where the race can happen: a
+// local read whose AR came after the B of an overlapping local write (on any
+// RP) that had not landed at the remote die by then. early_overlap() answers
+// that at the AR from the writes kept for their landing, and the env's
+// rd_filter names those reads when they complete. For them the scoreboard
+// checks everything but the data: the beat count, each beat's response, and,
+// at the end, that every write reached the remote memory. Every other read,
+// on an RP with early response on or not, keeps its data check, and so do the
+// remote die's reads of the local memory (nothing answers them early).
 // The relaxation is for reads only: every write is compared strictly, each
 // when it has landed, and in response order at the end. If the remote die ends
 // with an earlier write's data on top of a later overlapping write answered
@@ -79,7 +82,7 @@ class aou_scoreboard extends uvm_scoreboard;
   int unsigned n_reset_err;   // reset_outstanding: writes (lost or landed), reads with SLVERR
   int unsigned n_unchecked;   // in an add_unchecked() window
   int unsigned n_unlanded;    // answered but not landed at a core reset (reset_flush())
-  int unsigned n_rd_nodata;   // local reads whose data rd_filter excluded (early response)
+  int unsigned n_rd_nodata;   // local reads whose data rd_filter excluded (an unlanded early write)
 
   // Set by the env when a checker reports remote completions through landed()
   // (the early response checker; only built when early response may be on):
@@ -87,7 +90,8 @@ class aou_scoreboard extends uvm_scoreboard;
   bit track_landing = 1'b0;
 
   // Local reads whose data is not compared with golden (early response rule,
-  // header); null: every read's data is compared.
+  // header: those early_overlap() named at their AR); null: every read's data
+  // is compared.
   aou_sb_rd_filter rd_filter;
 
   // Windows that are not memory (the DUT's error-information debug address):
@@ -108,6 +112,8 @@ class aou_scoreboard extends uvm_scoreboard;
   protected int unsigned kept_key[$];
   protected bit [255:0]  kept_old[int unsigned][bit [63:0]];
   protected bit [7:0]    kept_exp[int unsigned][bit [63:0]];
+  protected bit [63:0]   kept_lo[int unsigned];   // the write's byte span (early_overlap())
+  protected bit [63:0]   kept_hi[int unsigned];
   protected int unsigned kept_next;
 
   protected aou_mem golden_remote;
@@ -183,6 +189,8 @@ class aou_scoreboard extends uvm_scoreboard;
       if (remote_mem != null) cmp_written(t, e, remote_mem, "local->remote", "where it landed");
       kept_old.delete(kept_key[i]);
       kept_exp.delete(kept_key[i]);
+      kept_lo.delete(kept_key[i]);
+      kept_hi.delete(kept_key[i]);
       kept_wr.delete(i);
       kept_key.delete(i);
       return;
@@ -210,6 +218,34 @@ class aou_scoreboard extends uvm_scoreboard;
     kept_key.delete();
     kept_old.delete();
     kept_exp.delete();
+    kept_lo.delete();
+    kept_hi.delete();
+  endfunction
+
+  // Early response rule (header): local read rd, whose AR was accepted at
+  // rd.t_addr, reads a byte that a local write answered before then (its B)
+  // writes and that write had not landed at the remote die by then. Only
+  // writes kept for their landing qualify; a write answered after it landed
+  // stops being kept in the cycle of its B, so it never does. Kept writes are
+  // bounded by the writes in flight; the bytes are compared only for a write
+  // whose span overlaps the read's.
+  function bit early_overlap(aou_axi_txn rd);
+    bit [63:0] lo, hi, base;
+    int unsigned k;
+    if (kept_wr.size() == 0) return 1'b0;
+    rd.span(lo, hi);
+    foreach (kept_wr[i]) begin
+      k = kept_key[i];
+      if (kept_wr[i].t_done >= rd.t_addr || !kept_exp.exists(k) || hi < kept_lo[k] ||
+          lo > kept_hi[k])
+        continue;
+      for (int unsigned b = 0; b < rd.beats(); b++) begin
+        base = rd.beat_base(b);
+        for (int unsigned l = rd.lane_lo(b); l <= rd.lane_hi(b); l++)
+          if (kept_exp[k].exists(base + 64'(l))) return 1'b1;
+      end
+    end
+    return 1'b0;
   endfunction
 
   // Keeps local write t, about to be applied to golden, until it lands.
@@ -217,6 +253,7 @@ class aou_scoreboard extends uvm_scoreboard;
     foreach (b[a])
       kept_old[kept_next][a] = unknown_remote.exists(a) ? unknown_remote[a] :
                                256'd1 << golden_remote.read_byte(a);
+    t.span(kept_lo[kept_next], kept_hi[kept_next]);
     kept_wr.push_back(t);
     kept_key.push_back(kept_next);
     kept_next++;

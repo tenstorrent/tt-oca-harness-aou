@@ -32,15 +32,16 @@
 // Controller), while AXI4 A6.5 lets a manager count on a read issued after a
 // write's response seeing that write. Integrators who enable early response
 // guarantee that no read overlaps such a write, so the bench does not check the
-// data of a local read on an RP whose EARLY_BRESP_EN was set at any time from
-// the read's AR to its last R beat. Taking the whole span, not only the AR
-// cycle, keeps the rule right across a change of the enable in mid-read
-// (software changes it only while WRITE_RESP_DONE reads 1, MAS 3.7.8): a read
-// that saw early writes before EARLY_BRESP_EN was cleared stays unchecked, and
-// one in flight while it was set is skipped too, which costs a few reads at the
-// switch. The rest of the read, the remote die's reads and every other RP's
-// reads are checked as usual; each read let through counts as cp_ev
-// rd_data_unchecked.
+// data of a local read that does: one whose AR was accepted after the B of a
+// local write it overlaps (on any RP) that had not landed at the remote die by
+// then. That is decided at the AR handshake, from the writes the scoreboard
+// keeps for their landing (aou_scoreboard::early_overlap()), since the write
+// may land while the read is in flight and the read may still have seen the
+// bytes from before it. Every other read is checked as usual, on an RP with
+// early response on or not; each read let through counts as cp_ev
+// rd_data_unchecked. The local managers keep a write's page reserved until it
+// lands (aou_axi_landing), so random traffic does not reach it; the early
+// response test's overlap mode does.
 class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   `uvm_component_utils(aou_t1_early_tbl_chk)
 
@@ -49,6 +50,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   aou_t1_env_cfg cfg;
   aou_core       rm;
   aou_t1_rp_map_chk rp_map;   // the port a WriteResp is for; null: the RP it names
+  aou_scoreboard sb;          // asked at each local AR (early_overlap()); null: no reads skipped
   aou_axi_vif_t  vif[];
   int unsigned   wr_mo_cnt = AOU_T1_S_MO_CNT;   // S_WR_MO_CNT
   int unsigned   free_bound = 1000;
@@ -70,9 +72,12 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   protected virtual aou_irq_if irq_vif;
   protected int unsigned n_wdt[AOU_RP_MAX];       // INT_EARLY_WDT_ERR cycles, AW at the limit
   protected int unsigned n_attempt[AOU_RP_MAX];   // cycles an AW waited at the limit
-  // Last S-port clock at which RP r's EARLY_BRESP_EN was set, if ever (watch()).
-  protected time         t_en[AOU_RP_MAX];
-  protected bit          en_seen[AOU_RP_MAX];
+  // Reads whose AR overlapped an unlanded early-answered write, until they
+  // complete: ID, address and AR time, per RP. At most the reads in flight.
+  protected bit [9:0]    ovl_id[AOU_RP_MAX][$];
+  protected bit [63:0]   ovl_addr[AOU_RP_MAX][$];
+  protected time         ovl_t[AOU_RP_MAX][$];
+  protected aou_axi_txn  ar_t[AOU_RP_MAX];   // the AR being looked at (allocated once)
   protected int unsigned n_rd_nodata[AOU_RP_MAX];
 
   function new(string name, uvm_component parent);
@@ -119,14 +124,37 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     return (wlast[r] > freed[r]) ? wlast[r] - freed[r] : 0;
   endfunction
 
-  // aou_sb_rd_filter: local read t is on an RP whose EARLY_BRESP_EN was set at
-  // some time from its AR on (header), so its data is not compared.
+  // aou_sb_rd_filter: local read t overlapped, at its AR, a write answered
+  // early that had not landed (header), so its data is not compared.
   virtual function bit rd_data_unchecked(aou_axi_txn t);
     if (t.dir != AOU_AXI_RD || !t.local_side || t.rp >= AOU_RP_MAX) return 1'b0;
-    if (!early_en(t.rp) && !(en_seen[t.rp] && t_en[t.rp] >= t.t_addr)) return 1'b0;
-    n_rd_nodata[t.rp]++;
-    sample(2);
-    return 1'b1;
+    foreach (ovl_t[t.rp][i]) begin
+      if (ovl_t[t.rp][i] != t.t_addr || ovl_id[t.rp][i] != t.id || ovl_addr[t.rp][i] != t.addr)
+        continue;
+      ovl_t[t.rp].delete(i);
+      ovl_id[t.rp].delete(i);
+      ovl_addr[t.rp].delete(i);
+      n_rd_nodata[t.rp]++;
+      sample(2);
+      return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
+  // An AR was accepted on RP r this cycle: is it a read the early response
+  // rule lets through? The time matches the monitor's t_addr for the read.
+  protected function void note_ar(int unsigned r);
+    aou_axi_txn t = ar_t[r];
+    t.id     = vif[r].mon_cb.arid;
+    t.addr   = vif[r].mon_cb.araddr;
+    t.len    = vif[r].mon_cb.arlen;
+    t.size   = vif[r].mon_cb.arsize;
+    t.burst  = vif[r].mon_cb.arburst;
+    t.t_addr = $time;
+    if (!sb.early_overlap(t)) return;
+    ovl_id[r].push_back(t.id);
+    ovl_addr[r].push_back(t.addr);
+    ovl_t[r].push_back(t.t_addr);
   endfunction
 
   // Both counts are indexed by the DUT's own RP. WLAST is counted at that RP's
@@ -143,11 +171,15 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     if (x >= 0) freed[x]++;
   endfunction
 
-  // Reset contract: the table empties with the core.
+  // Reset contract: the table empties with the core, and the reads in
+  // flight end; the scoreboard makes the bytes of unlanded writes unknown.
   function void reset_flush();
     foreach (wlast[r]) begin
       wlast[r] = 0;
       freed[r] = 0;
+      ovl_id[r].delete();
+      ovl_addr[r].delete();
+      ovl_t[r].delete();
     end
   endfunction
 
@@ -162,6 +194,10 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       `uvm_fatal(get_type_name(), "no aou_irq_if under config_db key irq")
     foreach (vif[r]) begin
       automatic int unsigned rr = r;
+      ar_t[r] = aou_axi_txn::type_id::create($sformatf("ar%0d", r));
+      ar_t[r].dir = AOU_AXI_RD;
+      ar_t[r].rp = r;
+      ar_t[r].data_bytes = cfg.s_mgr_cfg[r].data_bytes;
       fork
         watch(rr);
       join_none
@@ -190,10 +226,9 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       bit en;
       @(vif[r].mon_cb);
       en = early_en(r);
-      if (en) begin
-        t_en[r] = $time;
-        en_seen[r] = 1'b1;
-      end
+      if (sb != null && sb.track_landing && vif[r].mon_cb.resetn === 1'b1 &&
+          vif[r].mon_cb.arvalid === 1'b1 && vif[r].mon_cb.arready === 1'b1)
+        note_ar(r);
       if (vif[r].mon_cb.resetn !== 1'b1 || !en) begin
         stalled = 1'b0;
         continue;

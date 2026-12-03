@@ -38,7 +38,7 @@ tests = [
 # so far showed on the default build. Scenarios pinned to a build run only there.
 [[groups]]
 name = "ci"
-expected_count = 88
+expected_count = 87
 tests = [
   "aou_sanity_test",
   "aou_fdi_t1_bringup_test",
@@ -122,7 +122,10 @@ tests = [
   "aou_dw_test.remote_bytes-128.remote_max_burst_rand-1",
   "aou_dw_test.remote_bytes-32.1x512-sp64",
   "aou_dw_test.remote_bytes-32.2x512-tp32_64",
-  "aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128",
+  # The credit round-robin scenario (aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128) is out
+  # of this gate until the DUT stops advertising credit for RPs a remote die with fewer
+  # RPs lacks (tenstorrent/tt-oca-harness-aou#196): its seeds draw such a die and its
+  # credit check then fails. It stays in the matrix and all groups.
   "aou_mrp_test.remote_rp_count-2.rp_map_pct-100.4xmix4211-sp128",
   "aou_mrp_test.remote_rp_count-3",
   "aou_mrp_test.remote_rp_count-4",
@@ -133,7 +136,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 266
+expected_count = 272
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -176,7 +179,7 @@ tests = [
   "aou_dp_burst_test.dp_len-1_3_7_15",
   "aou_dp_burst_test.dp_len-31_63_255",
   "aou_dp_burst_test.dp_len-31_63_255.wdata_first_pct-100.wdata_first_beats-256",
-  "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.4x512-sp64",
+  "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.remote_kind-matched.4x512-sp64",
   "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-1_31_63_127_255.remote_max_burst_rand-1",
   "aou_dp_wstrb_test.dp_strb-sparse",
   "aou_dp_unaligned_test",
@@ -236,7 +239,7 @@ tests = [
   "aou_split_test.split_aw-per_rp.split_ar-per_rp.dp_len-7_15_31.dp_batch-1",
   "aou_split_test.split_aw-15.split_ar-15.dp_len-7_15_31_63",
   "aou_split_test.split_aw-sweep.split_ar-sweep.dp_len-15_31_63",
-  "aou_split_test.split_aw-255.split_ar-255.dp_full_size-0.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.dp_ids-high.4x512-sp64",
+  "aou_split_test.split_aw-255.split_ar-255.dp_full_size-0.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.dp_ids-high.remote_kind-matched.4x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.4x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.4xmix4211-sp128",
   "aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50",
@@ -244,6 +247,7 @@ tests = [
   "aou_early_bresp_test.early_en-per_rp.early_toggle-1.dp_buf_pct-50",
   "aou_early_bresp_test.early_en-per_rp.dp_buf_pct-50",
   "aou_early_bresp_test.early_en-1.early_full-1.early_over-1",
+  "aou_early_bresp_test.early_en-1.early_overlap-1",
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
   "aou_link_act_deact_test.who-remote.deact_who-remote.busy-1",
@@ -297,6 +301,7 @@ tests = [
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
+  "aou_deact_decision_test",
   "aou_act_flit_test.mode-act_req.v0p9draft",
   "aou_act_flit_test.mode-deact_rsp.v0p9draft",
   "aou_invalid_actmsg_test.state-all.op-all",
@@ -370,6 +375,9 @@ tests = [
   "aou_link_event_test.event-l1_act",
   "aou_link_event_test.event-retrain_act",
   "aou_link_event_test.event-l1_traffic",
+  "aou_link_event_test.event-retrain.event_at-activate",
+  "aou_link_event_test.event-retrain.event_at-deactivate",
+  "aou_link_event_test.event-link_reset.event_at-activate",
   "aou_link_event_test",
   "aou_lp_mode_traffic_test.threshold-0",
   "aou_lp_mode_traffic_test",
@@ -401,12 +409,13 @@ tests = [
   "aou_wdt_test.wdt_case-masked",
   "aou_wdt_test.wdt_case-multi_rp.4x512-sp64",
   "aou_wdt_test.wdt_case-multi_rp.4xmix4211-sp128",
+  "aou_agg_progress_test",
 ]
 
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 544
+expected_count = 572
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -459,7 +468,7 @@ tests = [
   "aou_dp_burst_test.dp_len-1_3_7_15",
   "aou_dp_burst_test.dp_len-31_63_255",
   "aou_dp_burst_test.dp_len-31_63_255.wdata_first_pct-100.wdata_first_beats-256",
-  "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.4x512-sp64",
+  "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.remote_kind-matched.4x512-sp64",
   "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-1_31_63_127_255.remote_max_burst_rand-1",
   "aou_dp_wstrb_test.dp_strb-sparse",
   "aou_dp_unaligned_test",
@@ -519,7 +528,7 @@ tests = [
   "aou_split_test.split_aw-per_rp.split_ar-per_rp.dp_len-7_15_31.dp_batch-1",
   "aou_split_test.split_aw-15.split_ar-15.dp_len-7_15_31_63",
   "aou_split_test.split_aw-sweep.split_ar-sweep.dp_len-15_31_63",
-  "aou_split_test.split_aw-255.split_ar-255.dp_full_size-0.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.dp_ids-high.4x512-sp64",
+  "aou_split_test.split_aw-255.split_ar-255.dp_full_size-0.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.dp_ids-high.remote_kind-matched.4x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.4x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.4xmix4211-sp128",
   "aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50",
@@ -527,6 +536,7 @@ tests = [
   "aou_early_bresp_test.early_en-per_rp.early_toggle-1.dp_buf_pct-50",
   "aou_early_bresp_test.early_en-per_rp.dp_buf_pct-50",
   "aou_early_bresp_test.early_en-1.early_full-1.early_over-1",
+  "aou_early_bresp_test.early_en-1.early_overlap-1",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
   "aou_pack_test.pk-crossflit",
   "aou_pack_test.pk-crossflit.remote_bytes-128",
@@ -657,6 +667,7 @@ tests = [
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
+  "aou_deact_decision_test",
   "aou_act_flit_test.mode-act_req.v0p9draft",
   "aou_act_flit_test.mode-deact_rsp.v0p9draft",
   "aou_invalid_actmsg_test.state-all.op-all",
@@ -716,6 +727,7 @@ tests = [
   "aou_int_test.mode-multi",
   "aou_int_test.mode-multi.4x512-sp64",
   "aou_int_test.mode-race",
+  "aou_int_test.mode-idle",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq.dbg_on-5",
   "aou_axi_err_resp_test.part-fifo.1x256-sp32",
@@ -730,6 +742,9 @@ tests = [
   "aou_link_event_test.event-l1_act",
   "aou_link_event_test.event-retrain_act",
   "aou_link_event_test.event-l1_traffic",
+  "aou_link_event_test.event-retrain.event_at-activate",
+  "aou_link_event_test.event-retrain.event_at-deactivate",
+  "aou_link_event_test.event-link_reset.event_at-activate",
   "aou_link_event_test",
   "aou_lp_mode_traffic_test.threshold-0",
   "aou_lp_mode_traffic_test",
@@ -952,4 +967,26 @@ tests = [
   "aou_t1_slice_test.rtl_asserts-1.1x1024-sp256-assert",
   "aou_dp_random_test.dp_dir-both.rtl_asserts-1.1x1024-sp256-assert",
   "aou_dw_test.remote_bytes-32.rtl_asserts-1.1x1024-sp256-assert",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long",
+  "aou_zero_credit_test.credit-rdata.feat-tmo_on",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_long",
+  "aou_zero_credit_test.credit-wreq.feat-lp_mode0",
+  "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
+  "aou_act_after_deact_test.feat-tmo_on",
+  "aou_dp_random_test.feat-idchk_on.4x512-sp64",
+  "aou_agg_progress_test",
 ]

@@ -421,6 +421,17 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+mode=race"]
 
+# Nothing pending: status reads with the masks clear and all set, and a write of 1
+# to every clear W1C status bit, which leaves it clear and raises nothing.
+[[tests]]
+name = "aou_int_test.mode-idle"
+module = { uvm = "aou_int_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+mode=idle"]
+
 # 9.18: debug address programmed with RPn_ERROR_INFO_ACCESS_EN=0 is ordinary memory
 # (scoreboard); on 4x512-sp64 RPs 0 and 2 keep the window and run the FIFO checks.
 [[tests]]
@@ -468,7 +479,7 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 42
+expected_count = 43
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
@@ -508,6 +519,7 @@ tests = [
   "aou_int_test.mode-multi",
   "aou_int_test.mode-multi.4x512-sp64",
   "aou_int_test.mode-race",
+  "aou_int_test.mode-idle",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq.dbg_on-5",
   "aou_axi_err_resp_test.part-fifo.1x256-sp32",

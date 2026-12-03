@@ -371,10 +371,21 @@ The profile stays the main steer; two plusargs refine it:
   - `dest`: on, a `DEST_RP` permutation other than the identity (the reset value).
   - `lp`: `TX_LP_MODE` resets to 1 with threshold 0, i.e. low-power mode with no heartbeat
     flits. On, mode 1 with a non-zero threshold (the heartbeat, threshold drawn); off, left at
-    reset (still low-power mode, no heartbeat).
+    reset (still low-power mode, no heartbeat). It also takes a setting, on every seed:
+    `lp:mode0` (low-power mode off, `TX_LP_MODE` 0: the DUT sends flits continuously),
+    `lp:short` (a heartbeat threshold of 1 to 4 cycles) or `lp:long` (8 or 255). Without
+    `+feat`, about one in eight of the seeds that draw low-power mode turn it off (mode 0).
   - `tmo`: on, the time-out values drawn, never all three at their reset values.
   - `excl` (exclusives in random traffic), `long` (random bursts up to 256 beats), `narrow`
-    (requests narrower than 32 bytes).
+    (requests narrower than 32 bytes). On a share of the seeds with long bursts (40% in
+    `default`), a tenth of the random requests are also narrow bursts of 16 to 256 beats: at
+    32 bytes or more a burst stays within a 4 KB page only up to 128 beats, so only these reach
+    the splitter's many-sub-burst cases at splits of 8 to 64 beats. `narrow:off` turns them off
+    too.
+  - `idchk`: the DUT's check of the remote die's response IDs (`AXI_SLV_ID_MISMATCH_EN` on every
+    RP, written while the DUT is DISABLED, MAS 7.2.2). Without `+feat`, on one seed in five in
+    `default` (two in five in `stress`, never in `perf`), so random traffic runs with the check on
+    as well as off; a conforming remote die never trips it.
 
   The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
   within 16 beats, so `split:on` can leave that RP's write split at 16; the remote die's
@@ -387,13 +398,17 @@ The profile stays the main steer; two plusargs refine it:
 
 Same seed, one thing changed: an override changes only what it names. Every knob group, and
 inside the feature group every feature, draws from a random stream of its own, seeded from the
-run's seed, the test's name and the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them
-touches the simulator's own random state that the traffic draws from. So a failing seed rerun with
+run's seed, the test's name, the build configuration (`+aou_config`, which `make run` passes) and
+the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them touches the simulator's own random
+state that the traffic draws from. So each build draws its own configuration for a given seed, and
+"same seed, one thing changed" holds within one build. So a failing seed rerun with
 `+feat=early:off` or `+fdi_wts=stress` keeps its remote die and every other group's and feature's
 values, and the draw leaves the traffic's random choices alone;
 only the named group or feature differs (and whatever depends on it by rule: the aggregator caps
 the write split, a forced `always:on` turns early response on). The streams are `fdi`, `axi`,
-`resp`, `remote`, `rp_map`, `phase`, `sw_restart` and `feat.<name>` for each `+feat` name.
+`resp`, `remote`, `remote.profile`, `remote.grants`, `rp_map`, `phase`, `sw_restart`, `aw_ahead`
+and `feat.<name>` for each `+feat` name. A new choice is drawn after a stream's existing values or from a stream of its own,
+so adding it leaves every earlier choice of the same seed as it was.
 
 An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
 `+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
@@ -427,10 +442,24 @@ Traffic and remote-die knobs (run time, any T1 test):
   widths instead of drawing them).
 - `+remote_rp_count=N`: the remote die's RP count, 1 to 4 (fixes it instead of
   drawing it).
+- `+remote_kind=matched|width|fewer|more|mixed`: the kind of remote die on every seed; its RP
+  count and widths are still drawn within the kind. Unlike `+remote_wts` it overrides nothing
+  else, so `env.cg_stim_draw` still counts the run under its profile (a stress-profile entry
+  that needs a remote die with more RPs than the DUT uses `+profile=stress +remote_kind=more`
+  rather than a seed that happens to draw one). A kind the build cannot have is fatal.
 - `+remote_wreq=awsize|upsize|dut_like`: how the remote die sizes its
   WriteReqs and WriteData; all three are legal.
 - `+remote_max_burst=2^n`: the remote splitter's longest burst (default 256).
   `+remote_max_burst_rand=1` re-picks it whenever the remote is idle.
+- The remote die's AXI managers send random USER (their FLEX, AoU v0.8 5.2) on most seeds;
+  on a share of them (the `resp` group: 9% in `default`, 30% in `stress`) no USER, all ones
+  or a walking one instead, a third each. The `stimulus:` line shows it as `user=`.
+- `+remote_profile_pct=N`: on N% of the seeds the remote die announces a profile other than
+  the Basic Profile for each of its RPs in every ActivateReq (AoU v0.8 Ch. 11; the DUT
+  stores it in `PROFILE_RMT_RPn` and nothing acts on it), each RP's ProfileID, Rev and Opt
+  of a field shape drawn from its own stream. The `remote` group's `profile_pct` sets the
+  share: 5% in `default`, 15% in `stress`, none in `perf`; the `stimulus:` line shows
+  `profiles=1` when drawn.
 - `+wresp_batch=N` (16-48), `+wresp_batch_wait=C`: the remote die returns its
   WriteResps in batches, holding them until N are queued or C cycles have passed,
   so they leave up to 48 in one flit. About an eighth of the seeds do this in the

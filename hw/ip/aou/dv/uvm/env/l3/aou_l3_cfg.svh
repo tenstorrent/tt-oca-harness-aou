@@ -13,6 +13,10 @@ class aou_l3_cfg extends uvm_object;
   // DUT cannot be configured down, so its extra-RP credits are ignored here.
   int unsigned       peer_rp_count = 0;
   bit [1:0]          fdid = 2'd0;
+  // Bytes per FDI beat of the link the model talks over (32, 64, 128 or 256);
+  // 0 when not known. Coverage only (cg_grant_slot): a 256-byte FDI moves a
+  // whole flit per beat, and its receiver decodes both halves at once.
+  int unsigned       fdi_bytes;
   // FH byte 0 placed in every TX flit (Protocol Identifier in [7:6]); L1 may
   // overwrite the adapter bytes.
   bit [7:0]          fh_byte0 = 8'hC0;
@@ -104,6 +108,13 @@ class aou_l3_cfg extends uvm_object;
   // flit for pending MsgCredit-header credits).
   bit                chk_cred_return = 1'b1;
   int unsigned       cred_return_cycles = 4000;
+  // T1-C47: every credit we granted is credit the DUT can use. At end of test
+  // the T1 bench holds back one class's credit at a time and offers the DUT
+  // more work of that class than it holds credit for (aou_crd_usable_vseq);
+  // an RP whose T1-C43 wait for the class reaches cred_usable_quiet cycles
+  // (+crd_usable_quiet) must hold less than one message's worth.
+  bit                chk_cred_usable = 1'b1;
+  int unsigned       cred_usable_quiet = 400;
 
   // Responder: DUT requests go to l4a. With resp_fork each request runs in
   // its own thread: requests with different IDs execute concurrently and their

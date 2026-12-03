@@ -134,6 +134,10 @@ class aou_t1_irq_chk extends uvm_component;
       fc_irq.plan("19.6", "x_state", "linkreset,s1m0p1");
       fc_irq.plan("19.7", "x_state", "si0_id,s1m1p0");
       fc_irq.plan("19.8", "x_state", "mi0_id,s1m1p0");
+      // The M-port ID mismatch needs a response that answers no request,
+      // which only aou_id_mismatch_test injects (MAS 7.2.2 detection); its
+      // states and clears are that test's evidence for the interrupt.
+      fc_irq.plan("9.9 19.4", "x_state", "mi0_id,*");
       fc_irq.plan("19.9", "x_state", "early_resp,s1m1p0");
       fc_irq.plan("19.10", "x_state", "linkreset,s1m1p0");
       fc_irq.plan("16.21", "x_state", "early_wdt,s1m1p0");
@@ -151,6 +155,7 @@ class aou_t1_irq_chk extends uvm_component;
       // link recovery per trial.
       `AOU_FC_REG_XIGN("linkreset|mi0_id|act_start|deact_start|link_down|early_wdt,clear_race")
       fc_w1c.plan("19.11");
+      fc_w1c.plan("9.9 19.4", "x_w1c", "mi0_id,clear_none|clear_set");
     end
   endfunction
 

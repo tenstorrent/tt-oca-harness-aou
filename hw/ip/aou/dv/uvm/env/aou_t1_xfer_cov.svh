@@ -30,12 +30,17 @@
 //   from the same requester samples as width_cg; 1-, 2- and 16-byte bins are
 //   tagged "rare".
 // - wprog_cg: write-data progress on every S and M port, from the pins: the
-//   cycles from each AW handshake to its burst's first WVALID, the longest
+//   cycles from each AW handshake (or the end of the W burst before it, if
+//   later) to its burst's first WVALID, the longest
 //   run of WVALID low inside a multi-beat burst, and the W bursts still open
 //   when an AW is accepted; on an M port crossed with the RP's aggregator
-//   enable and split length (register mirror). Coverage only: AXI allows any
-//   of these, and progress itself is judged by the drain time-out and the
-//   credit-flow checker.
+//   enable and split length (register mirror), and the AW-to-W delay and the
+//   gaps also with what the aggregator did with the burst (merged or passed
+//   through, aou_t1_mshape_chk's verdict at the AW). Coverage only: AXI allows
+//   any of these, and progress itself is judged by aou_t1_wprog_chk, the drain
+//   time-out and the credit-flow checker.
+typedef class aou_t1_mshape_chk;
+
 class aou_t1_xfer_cov extends uvm_component;
   `uvm_component_utils(aou_t1_xfer_cov)
 
@@ -59,6 +64,7 @@ class aou_t1_xfer_cov extends uvm_component;
   aou_axi_vif_t s_vif[];
   aou_axi_vif_t m_vif[];
   aou_core      rm;      // aggregator enable and split length of an M port's RP
+  aou_t1_mshape_chk mshape;   // what the aggregator did with an M-port burst
 
   protected int       cv_path;
   protected int       cv_dir;
@@ -81,9 +87,14 @@ class aou_t1_xfer_cov extends uvm_component;
   // Write-data progress per port, [0: S, 1: M][port]: AW handshake cycles of
   // bursts whose first WVALID is still to come (bounded by the port's
   // outstanding writes), AWs owed to bursts whose WVALID came first, AW and
-  // WLAST handshakes, and the burst in progress.
+  // WLAST handshakes, and the burst in progress. On an M port also the
+  // aggregator's verdict (MBURST bins) of each burst with its AW, in AW order,
+  // and the bursts finished before their AW.
   typedef struct {
     longint      aw_cyc[$];
+    int          vq[$];
+    int unsigned wl_ahead;
+    longint      wl_cyc;     // the cycle of the last WLAST handshake
     int unsigned skip_aw;
     int unsigned n_aw;
     int unsigned n_wl;
@@ -101,6 +112,7 @@ class aou_t1_xfer_cov extends uvm_component;
   protected int     cv_aw2w;
   protected int     cv_gap;
   protected int     cv_open;
+  protected int     cv_mb;
 
   covergroup attr_cg;
     cp_path: coverpoint cv_path {
@@ -212,11 +224,14 @@ class aou_t1_xfer_cov extends uvm_component;
     cp_open: coverpoint cv_open {
       `AOU_XFER_FC_OPEN(AOU_FC_CG)
     }
+    cp_mburst: coverpoint cv_mb {
+      `AOU_XFER_FC_MBURST(AOU_FC_CG)
+    }
     x_aw2w: cross cp_port, cp_aw2w;
     x_gap: cross cp_port, cp_gap;
     x_open: cross cp_port, cp_open;
-    x_m_aw2w: cross cp_agg, cp_split, cp_aw2w;
-    x_m_gap: cross cp_agg, cp_split, cp_gap;
+    x_m_aw2w: cross cp_mburst, cp_split, cp_aw2w;
+    x_m_gap: cross cp_mburst, cp_split, cp_gap;
     x_m_open: cross cp_agg, cp_split, cp_open;
   endgroup
 
@@ -356,17 +371,21 @@ class aou_t1_xfer_cov extends uvm_component;
       p = fc_wprog.cp("cp_aw2w"); `AOU_XFER_FC_AW2W(AOU_FC_REG)
       p = fc_wprog.cp("cp_gap"); `AOU_XFER_FC_GAP(AOU_FC_REG)
       p = fc_wprog.cp("cp_open"); `AOU_XFER_FC_OPEN(AOU_FC_REG)
+      `AOU_XFER_FC_OPEN_TAG(AOU_FC_REG)
+      p = fc_wprog.cp("cp_mburst"); `AOU_XFER_FC_MBURST(AOU_FC_REG)
       void'(fc_wprog.add_cross("x_aw2w", "cp_port cp_aw2w"));
       void'(fc_wprog.add_cross("x_gap", "cp_port cp_gap"));
-      void'(fc_wprog.add_cross("x_open", "cp_port cp_open"));
-      p = fc_wprog.add_cross("x_m_aw2w", "cp_agg cp_split cp_aw2w");
-      `AOU_XFER_FC_X_AGG_TAG(AOU_FC_REG)
-      p = fc_wprog.add_cross("x_m_gap", "cp_agg cp_split cp_gap");
-      `AOU_XFER_FC_X_GAP_TAG(AOU_FC_REG)
-      void'(fc_wprog.add_cross("x_m_open", "cp_agg cp_split cp_open"));
+      p = fc_wprog.add_cross("x_open", "cp_port cp_open");
+      `AOU_XFER_FC_X_OPEN_TAG(AOU_FC_REG)
+      p = fc_wprog.add_cross("x_m_aw2w", "cp_mburst cp_split cp_aw2w");
+      `AOU_XFER_FC_X_M_AW2W_TAG(AOU_FC_REG)
+      void'(fc_wprog.add_cross("x_m_gap", "cp_mburst cp_split cp_gap"));
+      p = fc_wprog.add_cross("x_m_open", "cp_agg cp_split cp_open");
+      `AOU_XFER_FC_X_M_OPEN_TAG(AOU_FC_REG)
       fc_wprog.plan("4.31", "x_aw2w", "s,w_first");
-      fc_wprog.plan("17.2", "x_m_aw2w", "on,*,*");
-      fc_wprog.plan("17.2", "x_m_gap", "on,*,*");
+      // 17.2 (write aggregation): the merged bursts' W timing at the M port.
+      fc_wprog.plan("17.2", "x_m_aw2w", "agg,*,*");
+      fc_wprog.plan("17.2", "x_m_gap", "agg,*,*");
       fc_wprog.plan("15.2 15.3", "x_m_open", "*,short,one|two|three_up");
     end
     fc_split = db.group("xfer.split_cg", fresh);
@@ -450,7 +469,7 @@ class aou_t1_xfer_cov extends uvm_component;
   endfunction
 
   // One wprog_cg sample; na where a point does not apply.
-  protected function void sample_wprog(int k, int r, int aw2w, int gap, int open);
+  protected function void sample_wprog(int k, int r, int aw2w, int gap, int open, int mb = 3);
     cv_port = k;
     cv_agg = 2;
     cv_splen = 3;
@@ -464,12 +483,23 @@ class aou_t1_xfer_cov extends uvm_component;
     cv_aw2w = aw2w;
     cv_gap = gap;
     cv_open = open;
+    cv_mb = mb;
     wprog_cg.sample();
-    fc_wprog.sample(cv_port, cv_agg, cv_splen, cv_aw2w, cv_gap, cv_open);
+    fc_wprog.sample(cv_port, cv_agg, cv_splen, cv_aw2w, cv_gap, cv_open, cv_mb);
   endfunction
 
   static function int aw2w_bin(longint d);
     return (d <= 0) ? 1 : (d == 1) ? 2 : (d <= 3) ? 3 : (d <= 15) ? 4 : (d <= 63) ? 5 : 6;
+  endfunction
+
+  // MBURST bin of the burst whose AW port r (an M port) accepts this cycle.
+  protected function int mburst_bin(int r, aou_axi_vif_t v);
+    bit last;
+    int agg;
+    if (mshape == null) return 3;
+    agg = mshape.verdict(r, 1'b0, int'(v.mon_cb.awid), v.mon_cb.awaddr, v.mon_cb.awsize,
+                         v.mon_cb.awlen, last);
+    return (agg < 0) ? 3 : (agg == 0) ? 0 : (agg == 1) ? 1 : 2;
   endfunction
 
   static function int gap_bin(int unsigned g);
@@ -486,6 +516,9 @@ class aou_t1_xfer_cov extends uvm_component;
     cyc[k][r]++;
     if (v.mon_cb.resetn !== 1'b1) begin
       wp[k][r].aw_cyc.delete();
+      wp[k][r].vq.delete();
+      wp[k][r].wl_ahead = 0;
+      wp[k][r].wl_cyc = 0;
       wp[k][r].skip_aw = 0;
       wp[k][r].n_aw = 0;
       wp[k][r].n_wl = 0;
@@ -498,19 +531,28 @@ class aou_t1_xfer_cov extends uvm_component;
     end
     if (aw) begin
       int unsigned open = (wp[k][r].n_aw > wp[k][r].n_wl) ? wp[k][r].n_aw - wp[k][r].n_wl : 0;
+      int mb = (k == 1) ? mburst_bin(r, v) : 3;
       sample_wprog(k, r, 7, 5, (open > 3) ? 3 : int'(open));
       wp[k][r].n_aw++;
-      if (wp[k][r].skip_aw != 0) wp[k][r].skip_aw--;
-      else wp[k][r].aw_cyc.push_back(cyc[k][r]);
+      if (wp[k][r].wl_ahead != 0) wp[k][r].wl_ahead--;
+      else wp[k][r].vq.push_back(mb);
+      // A burst whose W came first is sampled at its AW, when its verdict is known.
+      if (wp[k][r].skip_aw != 0) begin
+        wp[k][r].skip_aw--;
+        sample_wprog(k, r, 0, 5, 4, mb);
+      end else wp[k][r].aw_cyc.push_back(cyc[k][r]);
     end
     if (wv && !wp[k][r].started) begin
       wp[k][r].started = 1'b1;
-      if (wp[k][r].aw_cyc.size() != 0)
-        sample_wprog(k, r, aw2w_bin(cyc[k][r] - wp[k][r].aw_cyc.pop_front()), 5, 4);
-      else begin
-        wp[k][r].skip_aw++;
-        sample_wprog(k, r, 0, 5, 4);
+      if (wp[k][r].aw_cyc.size() != 0) begin
+        // Counted from when the W channel was free for it: its AW, or the
+        // cycle after the previous burst's WLAST if that came later.
+        longint from = wp[k][r].aw_cyc.pop_front();
+        if (wp[k][r].wl_cyc + 1 > from) from = wp[k][r].wl_cyc + 1;
+        sample_wprog(k, r, aw2w_bin(cyc[k][r] - from), 5, 4,
+                     (wp[k][r].vq.size() != 0) ? wp[k][r].vq[0] : 3);
       end
+      else wp[k][r].skip_aw++;
     end
     if (wp[k][r].in_burst && !wv) wp[k][r].run++;
     if (wh) begin
@@ -520,8 +562,12 @@ class aou_t1_xfer_cov extends uvm_component;
       wp[k][r].in_burst = !wl;
     end
     if (wl) begin
-      if (wp[k][r].beats > 1) sample_wprog(k, r, 7, gap_bin(wp[k][r].gmax), 4);
+      int mb = 3;
+      if (wp[k][r].vq.size() != 0) mb = wp[k][r].vq.pop_front();
+      else wp[k][r].wl_ahead++;
+      if (wp[k][r].beats > 1) sample_wprog(k, r, 7, gap_bin(wp[k][r].gmax), 4, mb);
       wp[k][r].n_wl++;
+      wp[k][r].wl_cyc = cyc[k][r];
       wp[k][r].started = 1'b0;
       wp[k][r].beats = 0;
       wp[k][r].gmax = 0;

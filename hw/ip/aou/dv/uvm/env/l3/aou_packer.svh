@@ -8,7 +8,9 @@
 //      act_share_pct asks for: the initial CrdtGrant after an ActivateAck (or
 //      an ActivateReq that follows our Ack), responses after a DeactivateReq;
 //   3. returned credits: the initial CrdtGrant after our ActivateAck, then
-//      header MsgCredit and/or CrdtGrant per the policy;
+//      header MsgCredit and/or CrdtGrant per the policy, or (grant_spread_pct)
+//      CrdtGrants spread over both halves of the flit, placed between the
+//      messages of step 4;
 //   4. credited messages whose class has credit for every granule (consumed
 //      at the start) and whose class the link state allows, oldest first
 //      with requests and responses ahead of ReadData/WriteData (bulk_last),
@@ -252,6 +254,30 @@ class aou_packer extends uvm_object;
     else if (m.msg_type == AOU_MT_WREQ && $cast(r, m)) wd_owed[m.rp] += int'(r.len) + 1;
   endfunction
 
+  // A CrdtGrant of a spread flit (pol.grant_spread_pct) at granule gp: part
+  // of the credit due, or all of it when last (the flit's last one). Returns 0,
+  // and places nothing, when no credit is left to carry.
+  function bit place_spread(aou_flit f, int unsigned gp, bit last);
+    aou_msg_crdtgrant g = aou_msg_crdtgrant::type_id::create("g");
+    bit req_ok = lnk.can_advertise(1'b0);
+    bit rsp_ok = lnk.can_advertise(1'b1);
+    if (!(last ? crd.take_grant(g, req_ok, rsp_ok) : crd.take_grant_part(g, req_ok, rsp_ok)))
+      return 1'b0;
+    place(f, g, gp);
+    return 1'b1;
+  endfunction
+
+  // A spread CrdtGrant goes at sg, in a half that still wants one (left) and
+  // has a Misc slot free (misc), before the next message of len granules: on a
+  // coin flip, or when that message would leave it no room in this half. It
+  // stays inside its half.
+  function bit spread_here(int unsigned sg, int unsigned len, int unsigned left,
+                           int unsigned misc);
+    int unsigned hend = (sg / AOU_HALF_G + 1) * AOU_HALF_G;
+    if (left == 0 || misc >= cfg.pol.misc_per_half_max || sg + 2 > hend) return 1'b0;
+    return sg + len + 2 > hend || $urandom_range(0, 1) == 0;
+  endfunction
+
   function aou_msg_crdtgrant mk_grant();
     aou_msg_crdtgrant g = aou_msg_crdtgrant::type_id::create("g");
     if (!crd.take_grant(g, lnk.can_advertise(1'b0), lnk.can_advertise(1'b1))) return null;
@@ -269,6 +295,8 @@ class aou_packer extends uvm_object;
     bit first_new = 1'b1;
     int last_wreq_rp = -1;   // RP of a WriteReq just placed, else -1
     bit span_grant;     // this flit's CrdtGrant goes at G47 (pol.grant_span_pct)
+    bit spread;         // this flit's credit goes in CrdtGrants over both halves
+    int unsigned spread_left[2];   // ... still to place in each half
     aou_cred_method_e meth = cfg.pol.cred_method;
     f.seq = flit_cnt++;
     f.dir = AOU_L3_TX;
@@ -311,6 +339,22 @@ class aou_packer extends uvm_object;
     if (meth == AOU_CRM_MIXED) meth = aou_cred_method_e'($urandom_range(0, 2));
     span_grant = cfg.pol.grant_span_pct != 0 && !alone &&
                  $urandom_range(0, 99) < int'(cfg.pol.grant_span_pct);
+    // Spread flits only once the initial CrdtGrant has gone (it stays one
+    // message), and only with credit due; the random draws are made only then,
+    // so a seed without the policy builds its flits as before.
+    if (cfg.pol.grant_spread_pct > 0 && !alone && !lnk.grant_due && adv_any() &&
+        crd.rx_has_pending(lnk.can_advertise(1'b0), lnk.can_advertise(1'b1)) &&
+        $urandom_range(0, 99) < cfg.pol.grant_spread_pct) begin
+      int unsigned room0 = cfg.pol.misc_per_half_max;
+      spread = 1'b1;
+      span_grant = 1'b0;
+      // A carry from the previous flit may fill most of the first half.
+      if (gp + 2 > AOU_HALF_G) room0 = 0;
+      spread_left[0] = $urandom_range(0, 2);
+      spread_left[1] = $urandom_range(1, 2);
+      if (spread_left[0] > room0) spread_left[0] = room0;
+      if (spread_left[1] > cfg.pol.misc_per_half_max) spread_left[1] = cfg.pol.misc_per_half_max;
+    end
     if (adv_any() && (!alone || share_grant) && lnk.grant_due && gp + 2 <= AOU_GRANULES) begin
       aou_msg_crdtgrant g = mk_grant();
       lnk.grant_due = 1'b0;
@@ -321,7 +365,7 @@ class aou_packer extends uvm_object;
         misc_half[(gp - 2) / AOU_HALF_G]++;
       end
     end
-    if (adv_any() && !lnk.grant_due) begin
+    if (adv_any() && !lnk.grant_due && !spread) begin
       bit [15:0] mc;
       if (meth != AOU_CRM_GRANT &&
           crd.take_hdr(mc, lnk.can_advertise(1'b0), lnk.can_advertise(1'b1)))
@@ -360,6 +404,17 @@ class aou_packer extends uvm_object;
       // Its RP's next WriteData (the model sends an RP's write data in order).
       if (at_max && (m.cred_class() != AOU_CC_WDATA || int'(m.rp) != last_wreq_rp)) break;
       len = m.num_granules();
+      if (spread && spread_here(sg, len, spread_left[sg / AOU_HALF_G],
+                                misc_half[sg / AOU_HALF_G])) begin
+        int unsigned h = sg / AOU_HALF_G;
+        if (place_spread(f, sg, spread_left[0] + spread_left[1] == 1)) begin
+          spread_left[h]--;
+          misc_half[h]++;
+          gp = sg + 2;
+          continue;
+        end
+        spread = 1'b0;   // nothing left to carry
+      end
       if (cfg.pol.best_fit && sg + len > AOU_GRANULES) begin
         int alt = pick_fit(misc_half[sg / AOU_HALF_G], AOU_GRANULES - sg);
         if (alt >= 0) begin
@@ -388,6 +443,20 @@ class aou_packer extends uvm_object;
       last_wreq_rp = (m.msg_type == AOU_MT_WREQ) ? int'(m.rp) : -1;
     end
     rsp_only = 1'b0;
+    // Spread CrdtGrants still to place: after the last message, or in an empty
+    // stretch of their half (4.4 allows empty granules before a message).
+    for (int unsigned h = 0; h < 2; h++) begin
+      while (spread && spread_left[h] > 0 && carry_g.size() == 0 &&
+             misc_half[h] < cfg.pol.misc_per_half_max) begin
+        int unsigned at = (gp > h * AOU_HALF_G) ? gp : h * AOU_HALF_G + $urandom_range(0, 8);
+        if (at + 2 > (h + 1) * AOU_HALF_G ||
+            !place_spread(f, at, spread_left[0] + spread_left[1] == 1))
+          break;
+        spread_left[h]--;
+        misc_half[h]++;
+        gp = at + 2;
+      end
+    end
     // The flit's CrdtGrant at G47, continuing in G0 of the next flit.
     if (span_grant && adv_any() && !lnk.grant_due && carry_g.size() == 0 &&
         gp < AOU_GRANULES && misc_half[1] < cfg.pol.misc_per_half_max) begin

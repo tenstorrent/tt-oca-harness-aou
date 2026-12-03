@@ -9,7 +9,9 @@
 //       occupancy = received granules still in the modelled buffer;
 //       pending = freed granules not yet advertised again. Freeing follows
 //       the class's return policy; a DUT message needing more than
-//       outstanding is an overflow (AOU-R16).
+//       outstanding is an overflow (AOU-R16). hold() stops a class's
+//       advertisements outright, so the DUT can spend only what it holds
+//       (the end-of-test usable-credit step, aou_crd_usable_vseq).
 class aou_credit_mgr extends uvm_object;
   `uvm_object_utils(aou_credit_mgr)
 
@@ -31,6 +33,13 @@ class aou_credit_mgr extends uvm_object;
   int unsigned rx_late_held[AOU_RP_MAX][AOU_CC_NUM];
   int unsigned rx_returned[AOU_RP_MAX][AOU_CC_NUM];
   int unsigned rx_overflows;
+  // Classes whose credit is not advertised at all while set (hold()); what is
+  // freed meanwhile stays pending.
+  bit          rx_hold[AOU_CC_NUM];
+  // Credit advertised beyond our buffer since the link last entered DISABLED
+  // (inject_overgrant()): the DUT's counter may have saturated (6.4), so
+  // outstanding can exceed what it holds.
+  bit          rx_over[AOU_RP_MAX][AOU_CC_NUM];
   // Coverage of the DUT side: exhausted when the DUT used up what we granted,
   // starved when we granted from that state (at tick starved_tick).
   bit          rx_exhausted[AOU_RP_MAX][AOU_CC_NUM];
@@ -63,6 +72,7 @@ class aou_credit_mgr extends uvm_object;
         rx_withheld[r][c] = 0;
         rx_exhausted[r][c] = 1'b0;
         rx_starved[r][c] = 1'b0;
+        rx_over[r][c] = 1'b0;
         rx_pending[r][c] = (d > rx_occupancy[r][c]) ? d - rx_occupancy[r][c] : 0;
         rx_late_held[r][c] = 0;
         if (c != AOU_CC_RDATA && c != AOU_CC_WRESP) begin
@@ -175,6 +185,24 @@ class aou_credit_mgr extends uvm_object;
   // saturation and its use of extra credit).
   function void inject_overgrant(int unsigned r, aou_cred_class_e c, int unsigned n);
     rx_pending[r][c] += n;
+    rx_over[r][c] = 1'b1;
+  endfunction
+
+  // Stops (on = 1) or resumes advertising class c on every RP. On release the
+  // DUT's exhaustion of c is forgotten, so the grant that ends it is not
+  // covered as a zero-credit stall the test reached (EV_DUT_ZERO_STALL).
+  function void hold(aou_cred_class_e c, bit on);
+    rx_hold[c] = on;
+    if (on) return;
+    foreach (rx_exhausted[r]) begin
+      rx_exhausted[r][c] = 1'b0;
+      rx_starved[r][c] = 1'b0;
+    end
+  endfunction
+
+  function bit held_any();
+    foreach (rx_hold[c]) if (rx_hold[c]) return 1'b1;
+    return 1'b0;
   endfunction
 
   // Time for AOU_RET_DELAYED, counted in flits sent and received (and, in T1,
@@ -198,7 +226,7 @@ class aou_credit_mgr extends uvm_object;
   function bit rx_has_pending(bit req_ok = 1'b1, bit rsp_ok = 1'b1);
     for (int unsigned r = 0; r < cfg.rp_count; r++) begin
       for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
-        if (rx_pending[r][c] != 0 && cls_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) return 1'b1;
+        if (rx_pending[r][c] != 0 && adv_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) return 1'b1;
       end
     end
     return 1'b0;
@@ -208,8 +236,19 @@ class aou_credit_mgr extends uvm_object;
     return (c inside {AOU_CC_RDATA, AOU_CC_WRESP}) ? rsp_ok : req_ok;
   endfunction
 
+  // Class c may be advertised now: the link allows it and it is not held.
+  function bit adv_ok(aou_cred_class_e c, bit req_ok, bit rsp_ok);
+    return !rx_hold[c] && cls_ok(c, req_ok, rsp_ok);
+  endfunction
+
   function bit [2:0] take(int unsigned r, aou_cred_class_e c);
-    bit [2:0] e = aou_cred_enc_floor(c, rx_pending[r][c]);
+    return take_upto(r, c, rx_pending[r][c]);
+  endfunction
+
+  // Advertises up to n of the pending credits (never more than are pending),
+  // as much as encodes; returns the encoding.
+  function bit [2:0] take_upto(int unsigned r, aou_cred_class_e c, int unsigned n_max);
+    bit [2:0] e = aou_cred_enc_floor(c, (n_max < rx_pending[r][c]) ? n_max : rx_pending[r][c]);
     int unsigned n = aou_cred_dec3(e);
     rx_pending[r][c] -= n;
     if (n != 0 && rx_exhausted[r][c]) begin
@@ -229,12 +268,12 @@ class aou_credit_mgr extends uvm_object;
       int unsigned r = (hdr_rr + k) % cfg.rp_count;
       bit any = 1'b0;
       for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
-        if (rx_pending[r][c] != 0 && cls_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) any = 1'b1;
+        if (rx_pending[r][c] != 0 && adv_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) any = 1'b1;
       end
       if (any) begin
         bit [2:0] e[AOU_CC_NUM];
         foreach (e[c]) begin
-          e[c] = cls_ok(aou_cred_class_e'(c), req_ok, rsp_ok) ? take(r, aou_cred_class_e'(c)) : '0;
+          e[c] = adv_ok(aou_cred_class_e'(c), req_ok, rsp_ok) ? take(r, aou_cred_class_e'(c)) : '0;
         end
         mc = {2'(r), e[AOU_CC_WRESP][1:0], e[AOU_CC_RDATA], e[AOU_CC_WDATA], e[AOU_CC_RREQ],
               e[AOU_CC_WREQ]};
@@ -250,8 +289,25 @@ class aou_credit_mgr extends uvm_object;
     bit any = 1'b0;
     for (int unsigned r = 0; r < cfg.rp_count; r++) begin
       for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
-        if (cls_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) begin
+        if (adv_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) begin
           g.enc[r][c] = take(r, aou_cred_class_e'(c));
+          if (g.enc[r][c] != 0) any = 1'b1;
+        end
+      end
+    end
+    return any;
+  endfunction
+
+  // A CrdtGrant carrying part of what is pending (aou_packer_policy::
+  // grant_spread_pct): every class with credit pending gets 1 to all of it,
+  // rounded down to what encodes, so a later CrdtGrant of the same flit still
+  // has credit to carry. The accounting is the same as for a full grant.
+  function bit take_grant_part(aou_msg_crdtgrant g, bit req_ok = 1'b1, bit rsp_ok = 1'b1);
+    bit any = 1'b0;
+    for (int unsigned r = 0; r < cfg.rp_count; r++) begin
+      for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
+        if (adv_ok(aou_cred_class_e'(c), req_ok, rsp_ok) && rx_pending[r][c] != 0) begin
+          g.enc[r][c] = take_upto(r, aou_cred_class_e'(c), $urandom_range(rx_pending[r][c], 1));
           if (g.enc[r][c] != 0) any = 1'b1;
         end
       end

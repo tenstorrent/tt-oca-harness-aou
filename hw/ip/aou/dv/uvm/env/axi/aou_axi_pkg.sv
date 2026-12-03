@@ -81,5 +81,6 @@ package aou_axi_pkg;
   `include "aou_axi_base_seq.svh"
   `include "aou_axi_rand_seq.svh"
   `include "aou_axi_unaligned_wr_seq.svh"
+  `include "aou_axi_early_readback_seq.svh"
   `include "aou_axi_b_zero_seq.svh"
 endpackage

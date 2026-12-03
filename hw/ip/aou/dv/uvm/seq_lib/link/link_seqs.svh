@@ -14,3 +14,5 @@
 `include "link/aou_remote_react_vseq.svh"
 `include "link/aou_act_flit_vseq.svh"
 `include "link/aou_act_profile_vseq.svh"
+`include "link/aou_deact_decision_vseq.svh"
+`include "link/aou_crd_usable_vseq.svh"

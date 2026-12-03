@@ -22,14 +22,21 @@
 // time-out alone the interrupt stays pending, and since it can only rise
 // again once cleared, software still clears it when the state arrives later
 // by another path (the test's own activation, say), as 7.3.5 asks.
-// On INT_MI0_ID_MISMATCH software clears every RP's SPLIT_RID/BID_MISMATCH_ERR
-// with write 1 (MAS 7.2.2), which also ends the DUT's TX credit block on an ID
-// mismatch (937a8a8). service_id_mismatch = 0 leaves it to the test.
+// On INT_MI0_ID_MISMATCH software reads every RP's ERROR_INFO to find the
+// mismatch, clears the SPLIT_RID/BID_MISMATCH_ERR bits it read set with write 1
+// and reads the registers it cleared again (MAS software-operation, AXI ID
+// Mismatch Error: software reads ERROR_INFO for the ID and clears each error
+// with write 1; interrupts-errors 4, INT_MI0_ID_MISMATCH). The clear also ends
+// the DUT's TX credit block on an ID mismatch. service_id_mismatch = 0 leaves
+// it to the test.
 // On INT_FDI_LINK_DOWN (the link lost with AoU in use; the DUT is DISABLED
-// by then) software reads AOU_INIT and clears the sticky bit with write 1
-// (MAS 7.3.6). The rest of the recovery, AOU_SW_RESET while the link is down
-// and the link restart, is the system's (aou_base_test_seq::sys_reset, D18),
-// not this ISR's. service_link_down = 0 leaves the bit to the test.
+// by then) software reads AOU_INIT first, since AOU_SW_RESET clears the status
+// with every other register, then clears the sticky bit with write 1 (MAS
+// interrupts-errors 4, INT_FDI_LINK_DOWN; software-operation, LinkReset
+// sequence: "read AOU_INIT, AOU_SW_RESET, ..."). The rest of the recovery,
+// AOU_SW_RESET while the link is down and the link restart, is the system's
+// (aou_base_test_seq::sys_reset, D18), not this ISR's. service_link_down = 0
+// leaves the bit to the test.
 class aou_t1_sw_isr extends uvm_component;
   `uvm_component_utils(aou_t1_sw_isr)
 
@@ -128,6 +135,13 @@ class aou_t1_sw_isr extends uvm_component;
     s.start(null);
   endtask
 
+  task read_reg(uvm_reg rg, output uvm_reg_data_t v);
+    aou_reg_base_seq s = aou_reg_base_seq::type_id::create("s");
+    s.rm = rm;
+    s.apb_sqr = apb_sqr;
+    s.rd_reg(rg, v);
+  endtask
+
   // The DUT has been ENABLED (en=1) or DISABLED since the service began
   // (entries counted from n0). DISABLED can last only a few cycles when the
   // remote die re-activates at once (AoU 8.4), less than the APB write that
@@ -203,36 +217,52 @@ class aou_t1_sw_isr extends uvm_component;
     done();
   endtask
 
-  // Clears the manager-side ID-mismatch errors of every RP until the
-  // interrupt stays low (bounded: a response the DUT keeps presenting re-sets
-  // the error after every clear).
+  // Reads every RP's ERROR_INFO and clears the manager-side ID-mismatch errors
+  // it read set, then reads the cleared registers again, until the interrupt
+  // stays low (bounded: a response the DUT keeps presenting re-sets the error
+  // after every clear, MAS software-operation, AXI ID Mismatch Error).
   protected task service_id_mismatch_irq();
     int unsigned n = 0;
     while (service_id_mismatch && status.vif.mon_cb.int_mi0_id_mismatch === 1'b1 && n++ < 16) begin
+      bit cleared[$];
       n_id_mismatch++;
-      `uvm_info(get_type_name(), "INT_MI0_ID_MISMATCH: clearing SPLIT_RID/BID_MISMATCH_ERR",
+      `uvm_info(get_type_name(), "INT_MI0_ID_MISMATCH: reading ERROR_INFO, clearing what is set",
                 UVM_LOW)
       for (int unsigned r = 0; r < n_rp; r++) begin
         uvm_reg rg = rm.get_reg_by_name($sformatf("error_info_rp%0d", r));
-        write_field(rg.get_field_by_name("split_rid_mismatch_err"), 1);
-        write_field(rg.get_field_by_name("split_bid_mismatch_err"), 1);
+        uvm_reg_field fr = rg.get_field_by_name("split_rid_mismatch_err");
+        uvm_reg_field fb = rg.get_field_by_name("split_bid_mismatch_err");
+        uvm_reg_data_t v;
+        read_reg(rg, v);
+        cleared.push_back(v[fr.get_lsb_pos()] || v[fb.get_lsb_pos()]);
+        if (v[fr.get_lsb_pos()]) write_field(fr, 1);
+        if (v[fb.get_lsb_pos()]) write_field(fb, 1);
+      end
+      foreach (cleared[r]) begin
+        uvm_reg_data_t v;
+        if (cleared[r]) read_reg(rm.get_reg_by_name($sformatf("error_info_rp%0d", r)), v);
       end
       repeat (4) @(status.vif.mon_cb);
     end
   endtask
 
   // Software's first step on a link loss (MAS 7.3.6): read AOU_INIT, clear
-  // the sticky INT_FDI_LINK_DOWN with write 1. Bounded like the ID-mismatch
-  // service; the pin stays high only while the bit is set.
+  // the sticky INT_FDI_LINK_DOWN with write 1 (not when a reset came between
+  // the two). Bounded like the ID-mismatch service; the pin stays high only
+  // while the bit is set.
   protected task service_link_down_irq();
     int unsigned g = gen;
     int unsigned n = 0;
     busy++;
     while (service_link_down && g == gen && status.vif.mon_cb.int_fdi_link_down === 1'b1 &&
            n++ < 4) begin
+      uvm_reg_data_t v;
       n_link_down++;
-      `uvm_info(get_type_name(), "INT_FDI_LINK_DOWN: FDI link lost, clearing the interrupt",
+      `uvm_info(get_type_name(),
+                "INT_FDI_LINK_DOWN: FDI link lost, reading AOU_INIT and clearing the interrupt",
                 UVM_LOW)
+      read_reg(rm.aou_init, v);
+      if (g != gen) break;
       write_field(rm.aou_init.int_fdi_link_down, 1);
       repeat (4) @(status.vif.mon_cb);
     end

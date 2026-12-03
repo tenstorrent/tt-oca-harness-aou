@@ -30,13 +30,32 @@ class aou_mrp_test extends aou_dp_base_test;
     end
   endfunction
 
-  // crd_rr runs remote-die requests only. indep and crd_rr compare RPs, so the
-  // remote die has at least two: with one and the RP mapping off, only one DUT
-  // RP has a route to it. Remote dies of 2 and 3 RPs stay in the draw.
+  // An RP named in +mrp_rps must reach the remote die both ways, so the remote
+  // die has every RP up to the highest one listed: a remote die with fewer RPs
+  // answers nothing on a lane it lacks (MAS 3.10.1) and originates nothing on a
+  // plane it lacks, so with the RP mapping off a high RP would carry no traffic.
+  // The default (all RPs) keeps the smaller remote dies in the draw: the RPs
+  // that reach them carry the traffic, except in interleave, whose arbitration
+  // window should cover every DUT RP: there a remote die with fewer RPs than
+  // the DUT gets the asymmetric RP mapping enabled with its ports merged onto
+  // the lanes that die has (MAS 3.10.4), so every S port has a route.
+  // crd_rr runs remote-die requests only.
+  // indep and crd_rr compare RPs, so the remote die has at least two: with one
+  // and the RP mapping off, only one DUT RP has a route to it. Remote dies of 2
+  // and 3 RPs stay in the draw.
   function void configure_test();
-    string scn;
-    if (!$value$plusargs("mrp_scn=%s", scn)) return;
+    string s;
+    string scn = "interleave";
+    int unsigned rps[$];
+    void'($value$plusargs("mrp_scn=%s", scn));
+    if ($value$plusargs("mrp_rps=%s", s) && aou_dp_knobs::parse_list(s, rps) > 0) begin
+      int unsigned top = 0;
+      foreach (rps[i]) if (rps[i] > top) top = rps[i];
+      cfg.remote_rp_min = top + 1;
+    end else if (scn == "interleave") begin
+      cfg.rp_map_merge_fewer = 1'b1;
+    end
     if (scn == "crd_rr") min_l2r = 0;
-    if (scn == "indep" || scn == "crd_rr") cfg.remote_rp_min = 2;
+    if ((scn == "indep" || scn == "crd_rr") && cfg.remote_rp_min < 2) cfg.remote_rp_min = 2;
   endfunction
 endclass

@@ -24,6 +24,9 @@ class aou_link_ctrl extends uvm_object;
   int unsigned dack_hold;       // received flits left before our DeactivateAck
   bit grant_due;       // initial CrdtGrant owed after our ActivateAck
   bit want_deact;      // DeactivateReq wanted once our requests complete
+  // We decided to send our ActivateReq / DeactivateReq on our own, before the
+  // DUT's arrived (coverage of who started it, cg_act_order).
+  bit own_act, own_deact;
   int unsigned enabled_cnt;
   int unsigned epoch;           // activation epochs, bumped on every return to DISABLED
   int unsigned illegal_rcvd;
@@ -78,11 +81,19 @@ class aou_link_ctrl extends uvm_object;
 
   function void request_activate();
     if (state == AOU_LS_ERROR) return;
+    if (!req_sent && !req_rcvd) own_act = 1'b1;
     if (!req_sent) queue_op(AOU_ACT_REQ);
   endfunction
 
   function void request_deactivate();
+    if (!dreq_rcvd) own_deact = 1'b1;
     want_deact = 1'b1;
+  endfunction
+
+  // Who started the handshake, as the DUT's Req arrives: 1 we did (ours is on
+  // the wire), 2 both (ours was decided but not sent yet), 0 the DUT.
+  static function int unsigned order_of(bit sent, bit own);
+    return sent ? 1 : (own ? 2 : 0);
   endfunction
 
   // Called by the model once our own requests have completed (8.4).
@@ -187,6 +198,7 @@ class aou_link_ctrl extends uvm_object;
     end
     case (m.op)
       AOU_ACT_REQ: begin
+        if (cov != null) cov.sample_act_order(1'b0, order_of(req_sent, own_act));
         req_rcvd = 1'b1;
         if (cfg.ack_first && cfg.auto_ack) queue_op(AOU_ACT_ACK);
         if (cfg.auto_activate && !req_sent) queue_op(AOU_ACT_REQ);
@@ -194,6 +206,7 @@ class aou_link_ctrl extends uvm_object;
       end
       AOU_ACT_ACK:   ack_rcvd = 1'b1;
       AOU_DEACT_REQ: begin
+        if (cov != null) cov.sample_act_order(1'b1, order_of(dreq_sent, own_deact));
         dreq_rcvd = 1'b1;
         if (cfg.deact_ack_hold != 0) dack_hold = cfg.deact_ack_hold;
         else answer_deact_req();
@@ -236,6 +249,7 @@ class aou_link_ctrl extends uvm_object;
     {dreq_sent, dreq_rcvd, dack_sent, dack_rcvd} = 4'b0;
     grant_due = 1'b0;
     want_deact = 1'b0;
+    {own_act, own_deact} = 2'b0;
     dack_hold = 0;
     stray_dack_enabled = 1'b0;
     epoch++;

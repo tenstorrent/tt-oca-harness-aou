@@ -150,6 +150,13 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=act"]
 
+# Credit returned only in CrdtGrants, spread over both halves of half the flits
+# that carry credit (+grant_spread_pct=50, on every seed rather than on the
+# seeds that draw it): three or four Misc messages in one flit, a credited
+# CrdtGrant among the third or fourth (l3.cg_grant_slot x_ord_fdi), which a
+# 256-byte receiver decodes at once (#165). The end-of-test usable-credit check
+# then shows the DUT took every grant: CrdtGrant credit for every class
+# (plan 3.1) in any of a flit's Misc slots (plan 6.21, AoU v0.8 4.4).
 [[tests]]
 name = "aou_pack_test.pk-crdt"
 module = { uvm = "aou_pack_test" }
@@ -157,7 +164,7 @@ seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+pk=crdt"]
+args = ["+pk=crdt", "+grant_spread_pct=50"]
 
 [[tests]]
 name = "aou_pack_test.pk-b2b"
@@ -777,9 +784,254 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+st_bp=all", "+small_size_pct=5"]
 
+# Coverage of feature and stimulus combinations that the per-seed draw reaches
+# only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Each entry reaches
+# its combination with explicit controls (+feat, +remote_kind, +remote_wts, a
+# test's pins), not with a seed chosen for what it draws: the draw is a
+# function of the seed, the test's class and the build configuration
+# (uvm/env/aou_t1_draw.svh), and a seed keeps its draw only across small
+# changes. The one exception says so.
+#
+# The stress profile on the activation and deactivation tests: odd stimulus on
+# every knob group and stress phases across repeated activations and
+# deactivations, against a remote die with more RPs than the DUT on builds of
+# 1 to 3 RPs (env.cg_stim_draw stress,more; 4-RP builds cannot have it).
+# +remote_kind=more sets only the kind of remote die and leaves the rest of the
+# draw to the profile, so env.cg_stim_draw still samples it under stress (a
+# +remote_wts override would leave the profile unsampled).
+[[tests]]
+name = "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64"
+module = { uvm = "aou_link_act_deact_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64"
+module = { uvm = "aou_link_act_deact_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128"
+module = { uvm = "aou_act_after_deact_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+profile=stress", "+remote_kind=more"]
+
+# Random traffic both ways under the stress profile against a remote die with
+# more RPs than the DUT, on a 1-, a 2- and a 3-RP build.
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128"
+module = { uvm = "aou_dp_random_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
+
+# Aggregator and split settings against a remote die with fewer or more RPs
+# than the DUT (env.cg_feat x_agg_split_remote), each fixed rather than drawn:
+# the split test pins every RP's split, +feat=agg:on turns the aggregator on on
+# every RP, the aggregator test's per_rp on some, and +remote_wts the kind of
+# remote die (weights of a matched die, other widths, fewer RPs, more RPs,
+# both). Splits of 64 beats keep the aggregator off (its write split stays
+# within 16 beats).
+[[tests]]
+name = "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=63", "+split_ar=63", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=63", "+split_ar=63", "+remote_wts=0,0,0,1,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=7", "+split_ar=7", "+feat=agg:on", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=15", "+split_ar=15", "+feat=agg:on", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=15", "+split_ar=15", "+feat=agg:on", "+remote_wts=0,0,0,1,0"]
+
+[[tests]]
+name = "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_aggregator_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+agg_en=per_rp", "+feat=split:off", "+remote_wts=0,0,0,1,0"]
+
+# Deactivations after one-way traffic with features the draw rarely combines
+# with them (env.cg_feat x_early_event, x_lp_event): the zero-credit test's
+# traffic runs one way only (local to remote for WriteReq credit, remote to
+# local for ReadData credit), and the time-out sweep's traffic is remote to
+# local. +feat=lp:long sets a long heartbeat threshold (8 or 255 flits) and
+# +feat=lp:mode0 turns low-power mode off, on every seed.
+[[tests]]
+name = "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=wreq", "+feat=always:on,lp:long"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rdata.feat-tmo_on"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=rdata", "+feat=tmo:on"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.feat-lp_long"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+feat=lp:long"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-wreq.feat-lp_mode0"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=wreq", "+feat=lp:mode0"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rdata.feat-lp_mode0"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=rdata", "+feat=lp:mode0"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.feat-lp_mode0"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+feat=lp:mode0"]
+
+# A deactivation after a long idle at DEACTIVATE_TIME_OUT_VALUE 5 (env.cg_quiet
+# x_tov_quiet v[5],long_quiet: quiet for over four 256-cycle windows). The test
+# deactivates some 60 times, with traffic or without at random, so a loop
+# without traffic deactivates long after the DUT last sent a credited message;
+# +feat=tmo:on draws the time-out values, and seed 18 draws 5 (no plusarg sets
+# the deactivation time-out alone in a random test). The exception above: the
+# bin is also reached in some 25 other runs of the regression, so this entry
+# only adds to them.
+[[tests]]
+name = "aou_act_after_deact_test.feat-tmo_on"
+module = { uvm = "aou_act_after_deact_test" }
+target = "1x512-sp64"
+seed = 18
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+feat=tmo:on"]
+
+# Random traffic both ways with the DUT's check of the remote die's response IDs
+# on, on every RP (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2; env.cg_feat cp_idchk on);
+# the rest of the regression runs it off on most seeds. A conforming remote die
+# never trips it, so the interrupt watcher must see no INT_SI0_ID_MISMATCH.
+[[tests]]
+name = "aou_dp_random_test.feat-idchk_on.4x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+feat=idchk:on"]
+
 [[groups]]
 name = "stress"
-expected_count = 78
+expected_count = 99
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -859,4 +1111,25 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
   "aou_qos_order_test.arb_mode-3.4xmix-sp256",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long",
+  "aou_zero_credit_test.credit-rdata.feat-tmo_on",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_long",
+  "aou_zero_credit_test.credit-wreq.feat-lp_mode0",
+  "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
+  "aou_act_after_deact_test.feat-tmo_on",
+  "aou_dp_random_test.feat-idchk_on.4x512-sp64",
 ]

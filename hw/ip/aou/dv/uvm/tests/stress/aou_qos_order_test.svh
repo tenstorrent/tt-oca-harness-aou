@@ -55,5 +55,6 @@ class aou_qos_order_test extends aou_dp_base_test;
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
     env.l3.ap_rx_msg.connect(chk.fifo.analysis_export);
+    chk.rm = env.regs.model;
   endfunction
 endclass

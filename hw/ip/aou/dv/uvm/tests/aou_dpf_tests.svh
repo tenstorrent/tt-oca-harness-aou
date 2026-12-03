@@ -17,6 +17,7 @@
 `include "datapath/aou_chan_test.svh"
 `include "features/aou_split_test.svh"
 `include "features/aou_aggregator_test.svh"
+`include "features/aou_agg_progress_test.svh"
 `include "features/aou_early_bresp_test.svh"
 `include "features/aou_wdt_test.svh"
 `include "features/aou_qos_test.svh"

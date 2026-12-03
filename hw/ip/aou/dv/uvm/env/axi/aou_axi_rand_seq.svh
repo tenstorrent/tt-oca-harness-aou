@@ -15,7 +15,10 @@
 // drawn from +small_size_wt=w0,w1,w2,w3,w4 (weights of AxSIZE 0..4; default
 // 2,4,45,45,4: 4- and 8-byte accesses common, 1-, 2- and 16-byte rare). They
 // are single-beat INCR, except +small_burst_pct=N% of them (default 10) are
-// 2-4 beats. aou_dp_seq extends this sequence and takes the same knobs.
+// 2-4 beats. small_long_pct% of all requests (default 0, set by the T1 env's
+// draw) are small requests of 16 to 256 beats instead, within the 4 KB page and
+// the agent's length limits: past 128 beats only a narrow burst fits a page.
+// aou_dp_seq extends this sequence and takes the same knobs.
 class aou_axi_rand_seq extends aou_axi_base_seq;
   `uvm_object_utils(aou_axi_rand_seq)
 
@@ -35,6 +38,7 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
   int unsigned small_size_pct  = 0;
   int unsigned small_size_wt[5] = '{2, 4, 45, 45, 4};
   int unsigned small_burst_pct = 10;
+  int unsigned small_long_pct  = 0;
 
   protected bit [63:0] slot_base[$];
   protected bit        slot_busy[$];
@@ -80,13 +84,16 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
   endfunction
 
   // A small request, small_size_pct% of the time: its AxSIZE (0..4, weighted)
-  // and length (one beat, or 2-4 beats small_burst_pct% of the time).
+  // and length (one beat, or 2-4 beats small_burst_pct% of the time); or,
+  // small_long_pct% of the time first, one of 16 to 256 beats.
   function bit pick_small(output bit [2:0] sz, output bit [7:0] ln);
     int unsigned tot = 0;
     int unsigned r;
+    bit long_b;
     sz = 3'd0;
     ln = 8'd0;
-    if (small_size_pct == 0 || $urandom_range(99) >= small_size_pct) return 1'b0;
+    long_b = small_long_pct != 0 && $urandom_range(99) < small_long_pct;
+    if (!long_b && (small_size_pct == 0 || $urandom_range(99) >= small_size_pct)) return 1'b0;
     foreach (small_size_wt[i]) tot += small_size_wt[i];
     if (tot == 0) return 1'b0;
     r = $urandom_range(tot - 1);
@@ -97,7 +104,8 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
       end
       r -= small_size_wt[i];
     end
-    if ($urandom_range(99) < small_burst_pct) ln = 8'($urandom_range(3, 1));
+    if (long_b) ln = 8'($urandom_range(255, 15));
+    else if ($urandom_range(99) < small_burst_pct) ln = 8'($urandom_range(3, 1));
     return 1'b1;
   endfunction
 
@@ -210,6 +218,10 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
     if (is_small) begin
       b = AOU_AXI_INCR;
       full_size = 1'b0;
+      // A long small burst (small_long_pct) within the sequence's and the
+      // agent's length limits.
+      if (sln > max_len) sln = max_len;
+      if (sln > p_sequencer.cfg.max_len(wr)) sln = p_sequencer.cfg.max_len(wr);
     end
     if (l) begin
       `AOU_RANDOMIZE_WITH(t, {

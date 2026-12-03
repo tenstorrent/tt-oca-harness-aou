@@ -35,6 +35,9 @@
 // drawn per seed otherwise (+remote_wts=default|perf|stress|<matched>,<width>,
 // <fewer>,<more>,<mixed>[,<merge>]: the weights of that draw;
 // aou_t1_env_cfg::remote_wts), over the profile's choice and the test's;
+// +remote_kind=matched|width|fewer|more|mixed the kind of remote die on every
+// seed, the rest of the profile's draw left as it is, so coverage still counts
+// the run under its profile (aou_t1_env_cfg::set_remote_kind());
 // +feat_draw=0 leaves every DUT feature at its reset value instead of drawing
 // it from the profile (aou_t1_env_cfg::draw_features());
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
@@ -56,12 +59,18 @@
 // +v0p9draft holds the DUT to the expectations added after AoU v0.7.1, pegged
 // to the v0.9 draft (aou_t1_env_cfg::v0p9draft; today AOU-R6/AOU-R7, the 4.4
 // Misc placement);
+// +crd_usable=0 skips the end-of-test step of T1-C47 (aou_crd_usable_vseq):
+// every credit granted to the DUT is credit it can use; +crd_usable_quiet=N
+// its bound (aou_l3_cfg::cred_usable_quiet, default 400 counted cycles);
 // +rx_fifo_slack=N messages aou_t1_rx_fifo_chk allows past an RX FIFO;
 // +wdata_first_pct=N, +wdata_first_beats=N the share of the remote die's writes
 // that send WriteData ahead of their WriteReq, and how much of it
 // (aou_packer_policy; default 5% and 1 to the whole burst), over what the test sets;
 // +act_share_pct=N the share of the remote die's Activation flits that carry the
 // company 4.4 permits (aou_packer_policy::act_share_pct; default 50);
+// +grant_spread_pct=N the share of the remote die's flits with credit to return
+// that carry it in CrdtGrants over both halves (aou_packer_policy::
+// grant_spread_pct; default: drawn per seed, aou_t1_env_cfg::draw_grant_spread);
 // +wresp_batch=N, +wresp_batch_wait=C the remote die returns its WriteResps in
 // batches of up to N (16-48), holding them at most C cycles
 // (aou_packer_policy::wresp_batch; 0 turns it off; default: an eighth of the
@@ -135,6 +144,8 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("l3_ack_first=%d", cfg.l3_cfg.ack_first));
     void'($value$plusargs("l3_late_adv=%d", cfg.l3_cfg.late_adv));
     void'($value$plusargs("l3_late_adv_hold=%d", cfg.l3_cfg.late_adv_hold));
+    void'($value$plusargs("crd_usable=%d", cfg.l3_cfg.chk_cred_usable));
+    void'($value$plusargs("crd_usable_quiet=%d", cfg.l3_cfg.cred_usable_quiet));
     if ($value$plusargs("remote_bytes=%s", rb)) cfg.set_remote_bytes(rb);
     void'($value$plusargs("remote_max_burst_rand=%d", cfg.remote_max_burst_rand));
     if ($value$plusargs("remote_wreq=%s", rb)) begin
@@ -160,6 +171,7 @@ class aou_base_test extends ocah_test;
     configure();
     // The remote die's weights; the plusarg wins over the test's configure().
     if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
+    if ($value$plusargs("remote_kind=%s", rb)) cfg.set_remote_kind(rb);
     if ($value$plusargs("phases=%s", rb)) cfg.phases_en = (rb != "0");
     // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
     // 5.2 / 11.1); the plusarg wins over the test's configure().
@@ -170,6 +182,7 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("wdata_first_pct=%d", cfg.l3_cfg.pol.wdata_first_pct));
     void'($value$plusargs("wdata_first_beats=%d", cfg.l3_cfg.pol.wdata_first_beats));
     void'($value$plusargs("act_share_pct=%d", cfg.l3_cfg.pol.act_share_pct));
+    void'($value$plusargs("grant_spread_pct=%d", cfg.l3_cfg.pol.grant_spread_pct));
     void'($value$plusargs("l3_bulk_last=%d", cfg.l3_cfg.pol.bulk_last));
     void'($value$plusargs("wresp_batch=%d", cfg.l3_cfg.pol.wresp_batch));
     void'($value$plusargs("wresp_batch_wait=%d", cfg.l3_cfg.pol.wresp_batch_wait));
@@ -219,8 +232,19 @@ class aou_base_test extends ocah_test;
     `uvm_info(get_type_name(), {"running ", vseq_type}, UVM_LOW)
     start_seq(vseq);
     repeat (100) @(env.lsm_vif.mon_cb);
+    check_cred_usable();
     check_cred_return();
     phase.drop_objection(this);
+  endtask
+
+  // T1-C47 (every credit granted to the DUT is usable): the closing step that
+  // offers the DUT more work than its credit with the remote die's returns
+  // held, one class at a time (aou_crd_usable_vseq; skipped where it can't
+  // judge, e.g. a test that ends with the link down).
+  task check_cred_usable();
+    aou_crd_usable_vseq s = aou_crd_usable_vseq::type_id::create("crd_usable");
+    s.env = env;
+    s.start(env.vseqr);
   endtask
 
   // AOU-R31 (credits are sent in ENABLED): with nothing outstanding anywhere,
