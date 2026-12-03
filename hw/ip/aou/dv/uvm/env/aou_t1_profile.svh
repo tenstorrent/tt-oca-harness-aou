@@ -52,6 +52,12 @@ typedef struct {
   // ports of equal width, so every port is alone on its lane and the remote
   // RP it reaches is as wide as the port in both directions.
   bit          merge;
+  // Seeds on which the remote die announces a profile other than the Basic
+  // Profile in its ActivateReq (AoU v0.8 Ch. 11; the DUT stores it in
+  // PROFILE_RMT_RPn and nothing acts on it): each RP's ProfileID, Rev and Opt
+  // drawn (aou_t1_env_cfg::draw_remote_profile()). 0 in every profile for now;
+  // +remote_profile_pct=N sets it.
+  int unsigned profile_pct;
 } aou_t1_remote_wts_t;
 typedef enum {
   AOU_T1_REMOTE_MATCHED, AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_FEWER, AOU_T1_REMOTE_MORE,
@@ -61,12 +67,16 @@ typedef enum {
 // Remote die response behaviour: the bound of its B and R latency (drawn per
 // seed in [lat_lo, lat_hi]), WriteResp batches, a responder that serves
 // requests concurrently, and writes that send WriteData ahead of the WriteReq.
+// user_odd_pct: seeds on which the remote die's AXI managers send no USER
+// (FLEX 0), all ones or a walking one instead of random USER, each a third of
+// them (FLEX is AXI USER[15:0] in the Basic Profile, AoU v0.8 5.2).
 typedef struct {
   int unsigned lat_lo;
   int unsigned lat_hi;
   int unsigned wresp_batch_pct;
   int unsigned resp_fork_pct;
   int unsigned wdata_first_pct;
+  int unsigned user_odd_pct;
 } aou_t1_resp_wts_t;
 
 // Phases of stimulus that alternate through the test (aou_t1_stim_ctl): the
@@ -91,7 +101,12 @@ typedef struct {
 // time-out values, exclusive accesses in random traffic, random bursts up to
 // 256 beats (64 otherwise) and a share of requests narrower than 32 bytes.
 // Each *_pct is the share of seeds (or RPs) that draw the feature away from
-// its reset value.
+// its reset value. Two refine a feature already drawn: lp_off_pct, of the
+// seeds that draw low-power mode, those that turn it off (TX_LP_MODE 0, the
+// DUT then sends flits continuously); narrow_long_pct, of the seeds with
+// bursts up to 256 beats, those whose random traffic also has narrow requests
+// of 16 to 256 beats (rand_small_long_pct), the only requests longer than 128
+// beats at the M port, which cut into many sub-bursts at a split of 8 to 64.
 typedef struct {
   int unsigned split_wt[9];
   int unsigned agg_pct;
@@ -104,6 +119,8 @@ typedef struct {
   int unsigned excl_pct;
   int unsigned long_pct;
   int unsigned narrow_pct;
+  int unsigned lp_off_pct;
+  int unsigned narrow_long_pct;
 } aou_t1_feat_wts_t;
 
 typedef enum {AOU_T1_PROF_PERF, AOU_T1_PROF_DEFAULT, AOU_T1_PROF_STRESS} aou_t1_prof_e;
@@ -125,10 +142,14 @@ typedef struct {
 // matched.
 function automatic aou_t1_remote_wts_t aou_t1_remote_wts(string name);
   case (name)
-    "default": return '{matched: 80, width: 8, fewer: 5, more: 3, mixed: 4, merge: 1'b1};
-    "perf":    return '{matched: 100, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0};
-    "stress":  return '{matched: 40, width: 20, fewer: 15, more: 10, mixed: 15, merge: 1'b1};
-    default:   return '{matched: 0, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0};
+    "default": return '{matched: 80, width: 8, fewer: 5, more: 3, mixed: 4, merge: 1'b1,
+                        profile_pct: 0};
+    "perf":    return '{matched: 100, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0,
+                        profile_pct: 0};
+    "stress":  return '{matched: 40, width: 20, fewer: 15, more: 10, mixed: 15, merge: 1'b1,
+                        profile_pct: 0};
+    default:   return '{matched: 0, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0,
+                        profile_pct: 0};
   endcase
 endfunction
 
@@ -148,14 +169,15 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.axi = '{timing: '{1, 0, 0, 0, 0}, fill_hold_pct: 0, w_before_aw_pct: 100,
                 interleave_pct: 0};
       p.rp_map_pct = 50;
-      p.resp = '{lat_lo: 0, lat_hi: 0, wresp_batch_pct: 0, resp_fork_pct: 0, wdata_first_pct: 0};
+      p.resp = '{lat_lo: 0, lat_hi: 0, wresp_batch_pct: 0, resp_fork_pct: 0, wdata_first_pct: 0,
+                 user_odd_pct: 0};
       p.phase = '{calm: 0, base: 0, heavy: 0, min_cycles: 0, max_cycles: 0};
       // Throughput is measured with splits of 16 beats or more (the reset
       // value and longer, which never cut a burst shorter), every other
       // feature at its reset value.
       p.feat = '{split_wt: '{0, 0, 0, 0, 4, 1, 1, 1, 1}, agg_pct: 0, early_pct: 0,
                  always_pct: 0, qos_pct: 0, dest_pct: 0, lp_pct: 0, tmo_pct: 0, excl_pct: 0,
-                 long_pct: 0, narrow_pct: 0};
+                 long_pct: 0, narrow_pct: 0, lp_off_pct: 0, narrow_long_pct: 0};
     end
     "stress": begin
       p.id = AOU_T1_PROF_STRESS;
@@ -165,11 +187,12 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
                 interleave_pct: 50};
       p.rp_map_pct = 70;
       p.resp = '{lat_lo: 0, lat_hi: 60, wresp_batch_pct: 40, resp_fork_pct: 50,
-                 wdata_first_pct: 15};
+                 wdata_first_pct: 15, user_odd_pct: 30};
       p.phase = '{calm: 3, base: 3, heavy: 4, min_cycles: 100, max_cycles: 1500};
       p.feat = '{split_wt: '{2, 2, 2, 2, 4, 2, 2, 1, 1}, agg_pct: 40, early_pct: 40,
                  always_pct: 50, qos_pct: 50, dest_pct: 40, lp_pct: 30, tmo_pct: 50,
-                 excl_pct: 50, long_pct: 50, narrow_pct: 40};
+                 excl_pct: 50, long_pct: 50, narrow_pct: 40, lp_off_pct: 30,
+                 narrow_long_pct: 60};
     end
     default: begin
       p.id = AOU_T1_PROF_DEFAULT;
@@ -179,13 +202,14 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
                 interleave_pct: 50};
       p.rp_map_pct = 50;
       p.resp = '{lat_lo: 0, lat_hi: 30, wresp_batch_pct: 12, resp_fork_pct: 50,
-                 wdata_first_pct: 5};
+                 wdata_first_pct: 5, user_odd_pct: 9};
       p.phase = '{calm: 0, base: 0, heavy: 0, min_cycles: 0, max_cycles: 0};
       // Half of the RPs keep the reset split of 16 beats; every other feature
       // stays at reset on most seeds.
       p.feat = '{split_wt: '{1, 1, 1, 1, 9, 1, 1, 1, 1}, agg_pct: 15, early_pct: 15,
                  always_pct: 30, qos_pct: 20, dest_pct: 15, lp_pct: 10, tmo_pct: 20,
-                 excl_pct: 20, long_pct: 25, narrow_pct: 20};
+                 excl_pct: 20, long_pct: 25, narrow_pct: 20, lp_off_pct: 12,
+                 narrow_long_pct: 40};
     end
   endcase
   p.remote = aou_t1_remote_wts(name);
@@ -219,4 +243,20 @@ function automatic int unsigned aou_t1_pick9(int unsigned w[9], int unsigned rnd
     d -= w[i];
   end
   return 4;
+endfunction
+
+// The ProfileID, Rev and Opt the remote die announces for one RP, of field
+// shape `shape` (0 to 11) with values from the random word rnd. The shapes
+// cross the three classes of ProfileID (0, the Basic Profile; 1 to 15; 16 to
+// 31) with a zero or non-zero Rev and a zero or non-zero Opt, the cells of
+// l3.cg_act_profile x_profile, so a draw over the shapes reaches each of them
+// at 1 in 12 where uniform fields made a zero Rev or Opt with a non-zero ID 1 in
+// 32 or rarer.
+function automatic void aou_t1_profile_fields(int unsigned shape, int unsigned rnd,
+                                              output bit [4:0] id, output bit [4:0] rev,
+                                              output bit [15:0] opt);
+  int unsigned c = shape % 3;
+  id = (c == 0) ? 5'd0 : (c == 1) ? 5'(1 + rnd % 15) : 5'(16 + (rnd >> 4) % 16);
+  rev = ((shape / 3) % 2 == 0) ? 5'd0 : 5'(1 + (rnd >> 8) % 31);
+  opt = (shape / 6 == 0) ? 16'd0 : 16'(1 + (rnd >> 13) % 65535);
 endfunction

@@ -60,6 +60,15 @@ class aou_t1_env_cfg extends uvm_object;
   // The features +feat forces on (set_feat()): their draw never lands on the
   // reset value. Only these change the draw; without +feat it is as before.
   bit              feat_on[string];
+  // The low-power setting +feat=lp asks for: "on" (a heartbeat), "mode0"
+  // (low-power mode off), "short" (a heartbeat threshold of 1 to 4 cycles) or
+  // "long" (8 or 255); empty: drawn.
+  string           lp_want = "";
+  // The remote die's AXI managers' USER pattern this seed (randomize_knobs()):
+  // random, zero (no USER), ones or walk.
+  string           r_user = "random";
+  // The remote die announces non-basic profiles this seed (draw_remote_profile()).
+  bit              remote_profile_on;
   // The burst-length caps in effect, for the log (cap_m_lens()).
   protected string cap_note = "";
 
@@ -80,6 +89,10 @@ class aou_t1_env_cfg extends uvm_object;
   int unsigned       rand_max_len = 63;
   int unsigned       rand_lock_pct = 0;
   int unsigned       rand_small_pct = 0;
+  // The share of random requests that are narrow (under 32 bytes) and 16 to
+  // 256 beats long (aou_axi_rand_seq small_long_pct), on a share of the seeds
+  // with bursts up to 256 beats (narrow_long_pct).
+  int unsigned       rand_small_long_pct = 0;
   // Lifts the interim rule that keeps the remote die's exclusives off DUT RPs
   // with the aggregator on (excl_rules(), GitHub issue #193); +excl_with_agg=1.
   bit                excl_with_agg = 1'b0;
@@ -292,7 +305,9 @@ class aou_t1_env_cfg extends uvm_object;
   //   dest    on: a DEST_RP permutation other than the identity (reset)
   //   lp      TX_LP_MODE resets to 1 with threshold 0 (low power, no
   //           heartbeat). on: mode 1 with a non-zero threshold drawn (the
-  //           heartbeat); off: left at reset
+  //           heartbeat); off: left at reset. It also takes a setting:
+  //           mode0 (low-power mode off, TX_LP_MODE 0), short (a heartbeat
+  //           threshold of 1 to 4) or long (8 or 255), on every seed
   //   tmo     on: the time-out values drawn, never all three at reset
   //   excl    exclusives in random traffic
   //   long    random bursts up to 256 beats
@@ -321,8 +336,15 @@ class aou_t1_env_cfg extends uvm_object;
       foreach (item[k]) if (item[k] == ":") c = k;
       name = (c > 0) ? item.substr(0, c - 1) : item;
       val = (c >= 0 && c + 1 < item.len()) ? item.substr(c + 1, item.len() - 1) : "";
+      if (name == "lp" && val inside {"mode0", "short", "long"}) begin
+        lp_want = val;
+        val = "on";
+      end else if (name == "lp") begin
+        lp_want = (val == "on") ? "on" : "";
+      end
       if (!(val inside {"on", "off"}))
-        `uvm_fatal(get_type_name(), {"+feat: \"", item, "\" is not <name>:on or <name>:off"})
+        `uvm_fatal(get_type_name(), {"+feat: \"", item, "\" is not <name>:on or <name>:off ",
+                                     "(lp also takes mode0, short and long)"})
       on = val == "on";
       pct = on ? 100 : 0;
       if (on) feat_on[name] = 1'b1;
@@ -353,7 +375,10 @@ class aou_t1_env_cfg extends uvm_object;
         "tmo":    prof.feat.tmo_pct = pct;
         "excl":   prof.feat.excl_pct = pct;
         "long":   prof.feat.long_pct = pct;
-        "narrow": prof.feat.narrow_pct = pct;
+        "narrow": begin
+          prof.feat.narrow_pct = pct;
+          if (!on) prof.feat.narrow_long_pct = 0;
+        end
         default:
           `uvm_fatal(get_type_name(), {"+feat: no feature \"", name, "\"; the features are ",
                                        "split, agg, early, always, qos, dest, lp, tmo, excl, ",
@@ -405,6 +430,7 @@ class aou_t1_env_cfg extends uvm_object;
       if (rp_remote_bytes[r] > AOU_T1_PEER_MAX_BYTES) rp_remote_bytes[r] = AOU_T1_PEER_MAX_BYTES;
     l3_cfg.spec_rev = spec_rev;
     l3_cfg.error_state_en = error_state_en;
+    draw_remote_profile();
     if (rp_map == -2) draw_rp_map();
     draw_features();
     excl_rules();
@@ -749,6 +775,7 @@ class aou_t1_env_cfg extends uvm_object;
     rand_max_len = 63;
     rand_lock_pct = 0;
     rand_small_pct = 0;
+    rand_small_long_pct = 0;
     if (!feat_draw) return;
     // Each feature from its own stream, with a fixed number of values drawn,
     // so forcing one feature on or off (+feat) or a test setting it leaves
@@ -812,12 +839,26 @@ class aou_t1_env_cfg extends uvm_object;
     end
     begin
       // +feat=lp:on: a non-zero threshold, as mode 1 with 0 is the reset value.
+      // Low-power mode off (mode 0) leaves the threshold at reset: the DUT
+      // then sends flits whatever it is.
       aou_t1_draw d = new("feat.lp");
       bit draw = d.pct(w.lp_pct);
       int unsigned thr = d.word();
+      bit off = d.pct(w.lp_off_pct);
       if (!lp_pin && draw) begin
-        feat.lp_mode = 1;
-        feat.lp_threshold = feat_on.exists("lp") ? thr_q[1 + thr % 7] : thr_q[thr % 8];
+        int t = thr_q[thr % 8];
+        case (lp_want)
+          "on":    t = thr_q[1 + thr % 7];
+          "short": t = thr_q[1 + thr % 4];
+          "long":  t = thr_q[6 + thr % 2];
+          default: ;
+        endcase
+        if (lp_want == "mode0" || (lp_want == "" && off)) begin
+          feat.lp_mode = 0;
+        end else begin
+          feat.lp_mode = 1;
+          feat.lp_threshold = t;
+        end
       end
     end
     begin
@@ -837,7 +878,12 @@ class aou_t1_env_cfg extends uvm_object;
       aou_t1_draw d_long = new("feat.long");
       aou_t1_draw d_excl = new("feat.excl");
       aou_t1_draw d_narrow = new("feat.narrow");
-      if (d_long.pct(w.long_pct)) rand_max_len = 255;
+      bit long_d = d_long.pct(w.long_pct);
+      bit nl = d_long.pct(w.narrow_long_pct);
+      if (long_d) rand_max_len = 255;
+      // Narrow long bursts: a narrow request may be 16 to 256 beats, the only
+      // way past 128 beats at 32 bytes or more inside a 4 KB page.
+      if (long_d && nl) rand_small_long_pct = 10;
       if (d_excl.pct(w.excl_pct)) rand_lock_pct = 3;
       if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
     end
@@ -951,7 +997,7 @@ class aou_t1_env_cfg extends uvm_object;
     end
     return $sformatf({"%sdest %s | qos mode %0d prior %s hp/np %0d/%0d timer res/thr %0d/%0d ",
                       "| lp mode %0d thr %0d | tmo ack/crd/deact %0d/%0d/%0d ",
-                      "| traffic len<=%0d excl %0d%% small %0d%%%s"}, s, dst,
+                      "| traffic len<=%0d excl %0d%% small %0d%% small_long %0d%%%s"}, s, dst,
                      eff(p.arb_mode, d.arb_mode, aou_t1_feature_cfg::RST_ARB_MODE), pri,
                      eff(p.qos_to_hp, d.qos_to_hp, aou_t1_feature_cfg::RST_QOS_TO_HP),
                      eff(p.qos_to_np, d.qos_to_np, aou_t1_feature_cfg::RST_QOS_TO_NP),
@@ -966,7 +1012,7 @@ class aou_t1_env_cfg extends uvm_object;
                          aou_t1_feature_cfg::RST_MSGCREDIT_TIMEOUT),
                      eff(p.deactivate_timeout, d.deactivate_timeout,
                          aou_t1_feature_cfg::RST_DEACTIVATE_TIMEOUT),
-                     rand_max_len + 1, rand_lock_pct, rand_small_pct,
+                     rand_max_len + 1, rand_lock_pct, rand_small_pct, rand_small_long_pct,
                      (feat_note == "") ? "" : {" | +feat=", feat_note});
   endfunction
 
@@ -1029,11 +1075,36 @@ class aou_t1_env_cfg extends uvm_object;
         `uvm_fatal(get_type_name(),
                    {"+remote_wts: default, perf, stress or 5-6 numbers, not ", s})
       remote_wts = '{matched: q[0], width: q[1], fewer: q[2], more: q[3], mixed: q[4],
-                     merge: (q.size() == 5) ? remote_wts.merge : (q[5] != 0)};
+                     merge: (q.size() == 5) ? remote_wts.merge : (q[5] != 0),
+                     profile_pct: remote_wts.profile_pct};
       wts_note = {wts_note, (wts_note == "") ? "" : " ", "remote=", s};
       return;
     end
     remote_wts = aou_t1_remote_wts(s);
+  endfunction
+
+  // On remote_wts.profile_pct of the seeds (+remote_profile_pct=N), the remote
+  // die announces a profile for each of its RPs in every ActivateReq, of a
+  // field shape drawn per RP (aou_t1_profile_fields()); otherwise the Basic
+  // Profile (0/0/0). The DUT stores it in PROFILE_RMT_RPn and nothing acts on
+  // it (AoU v0.8 Ch. 11), so random traffic meets non-basic profiles too. A
+  // test that sets the profile itself (aou_base_test_seq::remote_profile())
+  // does so later and wins. Its own stream: the remote group draws as before.
+  function void draw_remote_profile();
+    aou_t1_draw d = new("remote.profile");
+    int unsigned pct = remote_wts.profile_pct;
+    int unsigned shape[AOU_RP_MAX];
+    int unsigned rnd[AOU_RP_MAX];
+    void'($value$plusargs("remote_profile_pct=%d", pct));
+    remote_profile_on = d.pct(pct);
+    foreach (shape[r]) begin
+      shape[r] = d.below(12);
+      rnd[r] = d.word();
+    end
+    if (!remote_profile_on) return;
+    foreach (shape[r])
+      aou_t1_profile_fields(shape[r], rnd[r], l3_cfg.profile_id[r], l3_cfg.profile_rev[r],
+                            l3_cfg.profile_opt[r]);
   endfunction
 
   // L1 corner knobs from the command line (stall and flit-cancel corners, plan
@@ -1116,11 +1187,30 @@ class aou_t1_env_cfg extends uvm_object;
       l3_cfg.pol.wresp_batch = batch_n;
       l3_cfg.pol.wresp_batch_wait = batch_wait;
     end
+    remote_user(dr);
     fdi_knobs();
     // Software restarts the link this many cycles after a link-down, drawn
     // per run so a DUT that asks anything of the link meanwhile is caught at
     // many delays; +ucie_sw_restart_delay=N (or +sw_restart_delay=N) fixes it.
     lsm_cfg.sw_restart_delay = ds.in_range(1500, 50);
+  endfunction
+
+  // The remote die's AXI managers' USER, which the remote die sends as FLEX
+  // (AoU v0.8 5.2): random on most seeds; on user_odd_pct of them no USER
+  // (FLEX 0), all ones or a walking one, a third each. Drawn after the rest of
+  // the resp group, so the group's other values stay as they were.
+  protected function void remote_user(aou_t1_draw dr);
+    bit          odd = dr.pct(prof.resp.user_odd_pct);
+    int unsigned k = dr.below(3);
+    r_user = !odd ? "random" : (k == 0) ? "zero" : (k == 1) ? "ones" : "walk";
+    foreach (r_mgr_cfg[r]) begin
+      case (r_user)
+        "zero":  r_mgr_cfg[r].set_user(AOU_AXI_USER_ZERO, AOU_AXI_USER_PAT_RANDOM);
+        "ones":  r_mgr_cfg[r].set_user(AOU_AXI_USER_CONST, AOU_AXI_USER_PAT_ONES);
+        "walk":  r_mgr_cfg[r].set_user(AOU_AXI_USER_CONST, AOU_AXI_USER_PAT_WALK);
+        default: r_mgr_cfg[r].set_user(AOU_AXI_USER_CONST, AOU_AXI_USER_PAT_RANDOM);
+      endcase
+    end
   endfunction
 
   // The Adapter's pl_trdy policy and stand-alone stalls (UCIe r3.0 §10.3.2), per
@@ -1170,12 +1260,12 @@ class aou_t1_env_cfg extends uvm_object;
                       "cancel/bubble/gap=%0d/%0d/%0d%% ",
                       "| axi: timing=%s fill_hold b/r=%4b/%4b w_before_aw=%0b ilv=%0b ",
                       "| remote: %s rp_map=%0h | resp: lat<=%0d fork=%0b wdata_first=%0d%% ",
-                      "wresp_batch=%0d%s"}, prof.id.name(), phases_en,
+                      "wresp_batch=%0d user=%s profiles=%0b%s"}, prof.id.name(), phases_en,
                      fdi_cfg[0].trdy_policy.name(), fdi_cfg[0].stall_pct, l1_cancel_pct,
                      l1_bubble_pct, l1_gap_pct, local_timing.name(), bh, rh,
                      s_mgr_cfg[0].w_before_aw_en, m_sub_cfg[0].r_interleave_en,
                      remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
-                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch,
+                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch, r_user, remote_profile_on,
                      (wts_note == "") ? "" : {" | groups from: ", wts_note});
   endfunction
 

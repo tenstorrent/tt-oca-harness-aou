@@ -569,6 +569,7 @@ class aou_base_test_seq extends ocah_sequence;
         s.min_len = p.min_len;
         s.strb_mode = p.strb_mode;
         if (p.small_pct != 0) s.small_size_pct = p.small_pct;
+        s.small_long_pct = p.small_long_pct;
         s.start(sqr);
       end
     endcase
@@ -619,6 +620,7 @@ class aou_base_test_seq extends ocah_sequence;
       p.max_len = 8'(cfg.rand_max_len);
       p.lock_pct = cfg.rand_lock_pct;
       p.small_pct = cfg.rand_small_pct;
+      p.small_long_pct = cfg.rand_small_long_pct;
     end
     `uvm_info(get_type_name(), $sformatf("traffic %s n=%0d: %s", dir.name(), n,
                                          p.convert2string()), UVM_LOW)

@@ -61,6 +61,13 @@ class aou_axi_cfg extends uvm_object;
     timing = aou_axi_timing::type_id::create("timing");
   endfunction
 
+  // Sets the USER mode and pattern (a walking one starts again at bit 0).
+  function void set_user(aou_axi_user_mode_e m, aou_axi_user_pat_e p);
+    user_mode = m;
+    user_pat = p;
+    user_walk = 0;
+  endfunction
+
   // The next USER value for the nonzero modes.
   function bit [15:0] next_user();
     case (user_pat)

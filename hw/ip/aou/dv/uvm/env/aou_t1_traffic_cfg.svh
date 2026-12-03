@@ -20,9 +20,10 @@ class aou_t1_traffic_cfg extends uvm_object;
   bit [7:0]      min_len   = 8'd0;
   aou_axi_strb_e strb_mode = AOU_AXI_STRB_MIXED;
   int unsigned   small_pct = 0;      // requests under 32 bytes (aou_axi_rand_seq small_size_pct)
+  int unsigned   small_long_pct = 0; // of them 16-256 beats (aou_axi_rand_seq small_long_pct)
   // The plain random profile ("rand") takes its longest burst, exclusive share
-  // and small share from the seed's draw (aou_t1_env_cfg::rand_max_len,
-  // rand_lock_pct, rand_small_pct) when the traffic starts.
+  // and small shares from the seed's draw (aou_t1_env_cfg::rand_max_len,
+  // rand_lock_pct, rand_small_pct, rand_small_long_pct) when the traffic starts.
   bit            shape_draw = 1'b0;
   // Address window per RP and direction: base + rp * rp_stride, span bytes.
   bit [63:0]     base      = 64'h0000_0001_0000_0000;
@@ -72,9 +73,10 @@ class aou_t1_traffic_cfg extends uvm_object;
   endfunction
 
   function string convert2string();
-    return $sformatf({"%s wr=%0d%% lock=%0d%% small=%0d%% len=%0d..%0d max_id=%0d base=%0h ",
-                      "rps=%4b timing=%s"},
-                     kind.name(), wr_pct, lock_pct, small_pct, min_len, max_len, max_id, base,
+    return $sformatf({"%s wr=%0d%% lock=%0d%% small=%0d%% small_long=%0d%% len=%0d..%0d ",
+                      "max_id=%0d base=%0h rps=%4b timing=%s"},
+                     kind.name(), wr_pct, lock_pct, small_pct, small_long_pct, min_len, max_len,
+                     max_id, base,
                      rp_mask,
                      keep_timing ? "kept" : timing.name());
   endfunction
