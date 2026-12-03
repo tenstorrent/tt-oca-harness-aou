@@ -812,12 +812,16 @@ has still not landed at the end of the test is an error. Read data returned at t
 golden remote memory, beat by beat and lane by lane.
 * *Remote to local.* The same, for traffic L4a originates through L3 towards
 the DUT's M port and local memory.
-* *Early response.* While an RP's `EARLY_BRESP_EN` is set, the data of local reads
-on that RP is not compared with golden: the DUT answers a write before it reaches
-the remote die and does not hold a later overlapping read behind it (MAS 3.7), so
-the read may return the bytes from before the write. Read responses, the beat
-count and the end-of-test memory comparison are still checked, and the remote
-die's reads keep their data check; `env.cg_early_tbl` counts the reads let through.
+* *Early response.* The DUT answers a write before it reaches the remote die and
+does not hold a later overlapping read behind it (MAS 3.7), so a local read whose
+AR comes after the B of an overlapping write that has not yet landed at the remote
+die may return the bytes from before the write. The data of exactly those reads is
+not compared with golden: the early-response table checker asks the scoreboard at
+each AR whether the read covers a byte of such a write. Read responses, the beat
+count and the end-of-test memory comparison are still checked; every other read,
+on an RP with early response on or not, keeps its data check, and so do the remote
+die's reads. `env.cg_early_tbl` `rd_data_unchecked` counts the reads let through;
+the early response test's overlap mode reaches it on purpose.
 Only reads are relaxed. Every write on such an RP is compared strictly: its bytes
 when it lands at the remote die (above), and the memory in response order at the
 end of the test. If a later write overlapping a write answered early ends up under

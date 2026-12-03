@@ -91,6 +91,7 @@ plan_ids:
   aou_early_bresp_test.early_en-1.dp_buf_pct-50: '16.2,16.3'
   aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same: '16.8,16.9,16.10'
   aou_early_bresp_test.early_en-1.early_err-1: '16.4,16.5,16.6,16.7,16.13'
+  aou_early_bresp_test.early_en-1.early_overlap-1: '16.2'
   aou_qos_test.arb_mode-0: ''
   aou_qos_test.arb_mode-1: ''
   aou_qos_test.arb_mode-2.qos_bounds-1: '13.12,13.13'

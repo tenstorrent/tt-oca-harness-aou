@@ -12,7 +12,9 @@
 // its B; without them, at its B. A write that never lands is reported at the end.
 // The read filter (early response, MAS 3.7): a local read it names is checked
 // for everything but its data; the remote die's reads and the local reads it
-// does not name keep their data check.
+// does not name keep their data check. early_overlap() names a local read
+// whose AR follows the B of a write still kept for its landing and that reads
+// one of the bytes that write strobed.
 // Each step expects an exact set of errors.
 class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
   `uvm_component_utils(aou_axi_sb_reset_test)
@@ -269,8 +271,36 @@ class aou_axi_sb_reset_test extends uvm_test implements aou_sb_rd_filter;
     w.bresp = AOU_AXI_OKAY;
     rmem.write_txn(w);
     sb.write_local_mgr(w);
+
+    // early_overlap() (early response rule): a read whose AR follows the B of
+    // a write still kept for its landing and reads one of its strobed bytes
+    // overlaps it; an AR in the B's cycle, a read beside the write or of a
+    // byte it did not strobe, and a read after it landed do not.
+    w2 = mk(AOU_AXI_WR, BASE + 64'h900);
+    w2.bresp = AOU_AXI_OKAY;
+    w2.strb[0] = 128'h1;
+    w2.t_done = 10;
+    sb.write_local_mgr(w2);
+    expect_overlap("read of the strobed byte", BASE + 64'h900, 3'd0, 20, 1'b1);
+    expect_overlap("burst over the write", BASE + 64'h8c0, 3'd6, 20, 1'b1, 2);
+    expect_overlap("AR in the B's cycle", BASE + 64'h900, 3'd0, 10, 1'b0);
+    expect_overlap("byte the write did not strobe", BASE + 64'h901, 3'd0, 20, 1'b0);
+    expect_overlap("read beside the write", BASE + 64'h940, 3'd6, 20, 1'b0);
+    rmem.write_txn(w2);
+    sb.landed(w2);
+    expect_overlap("read after the write landed", BASE + 64'h900, 3'd0, 20, 1'b0);
     phase.drop_objection(this);
   endtask
+
+  protected function void expect_overlap(string step, bit [63:0] addr, bit [2:0] size, time t_ar,
+                                         bit exp, int unsigned beats = 1);
+    aou_axi_txn r = mk(AOU_AXI_RD, addr, beats);
+    r.size = size;
+    r.t_addr = t_ar;
+    if (sb.early_overlap(r) != exp)
+      `uvm_error(get_type_name(), $sformatf("early_overlap, %s: %0b, expected %0b", step, !exp,
+                                            exp))
+  endfunction
 
   function void report_phase(uvm_phase phase);
     expect_rules("end of test", 1, 3, 3, 7, 2);

@@ -132,6 +132,17 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+early_en=1", "+early_err=1"]
 
+# A read overlapping a write answered early and not yet landed (AXI allows it;
+# the DUT need not order it, MAS 3.7): its data stays unchecked.
+[[tests]]
+name = "aou_early_bresp_test.early_en-1.early_overlap-1"
+module = { uvm = "aou_early_bresp_test" }
+seed = 1
+reseed = 2
+tags = ["features"]
+run_modes = ["features"]
+args = ["+early_en=1", "+early_overlap=1"]
+
 [[tests]]
 name = "aou_qos_test.arb_mode-0"
 module = { uvm = "aou_qos_test" }

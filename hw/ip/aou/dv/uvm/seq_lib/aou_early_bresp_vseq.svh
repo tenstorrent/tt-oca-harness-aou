@@ -11,6 +11,12 @@
 // early_toggle, between the two traffic phases every write is drained,
 // WRITE_RESP_DONE must read 1 on every RP, and each RP's EARLY_BRESP_EN is
 // inverted (MAS 3.7.8); the checker judges the second phase by the new value.
+// With early_overlap, after the traffic each RP's manager writes and at once
+// reads back the same bytes, without waiting for the write to land
+// (aou_axi_early_readback_seq), while the remote die answers each write
+// early_lat cycles late, so every read-back overlaps a write answered early
+// that has not landed: the scoreboard leaves its data unchecked and counts it
+// (env.cg_early_tbl rd_data_unchecked).
 class aou_early_bresp_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_early_bresp_vseq)
 
@@ -21,6 +27,7 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
   int unsigned err_rounds;
   int          early_full;
   int          early_toggle;
+  int          early_overlap;
 
   static function bit [1:0] resp(int unsigned i);
     return (i % 2 == 0) ? AOU_AXI_SLVERR : AOU_AXI_DECERR;
@@ -35,6 +42,7 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
     void'(uvm_config_db#(int unsigned)::get(null, "*", "early_err_rounds", err_rounds));
     void'(uvm_config_db#(int)::get(null, "*", "early_full", early_full));
     void'(uvm_config_db#(int)::get(null, "*", "early_toggle", early_toggle));
+    void'(uvm_config_db#(int)::get(null, "*", "early_overlap", early_overlap));
   endtask
 
   task toggle_en();
@@ -77,6 +85,38 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
       end
     end
     for (int unsigned i = 0; i < err_rounds; i++) err_round(i);
+    if (early_overlap != 0) overlap_rounds();
+  endtask
+
+  // Every RP writes and reads back its own window's pages while the remote
+  // die holds each write's completion back (see the header).
+  task overlap_rounds();
+    aou_t1_traffic_cfg p = make_profile();
+    int unsigned lat = 300;
+    void'($value$plusargs("early_lat=%d", lat));
+    drain();
+    env.stim.own_remote();
+    cfg.remote_cfg.timing.b_lat.set_fixed(lat);
+    fork
+      begin
+        for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+          if (!l2r_reach(r)) continue;
+          fork
+            automatic int unsigned rr = r;
+            begin
+              aou_axi_early_readback_seq s =
+                  aou_axi_early_readback_seq::type_id::create($sformatf("readback%0d", rr));
+              s.base = p.base + 64'(rr) * p.rp_stride;
+              s.start(p_sequencer.s_mgr_sqr[rr]);
+            end
+          join_none
+        end
+        wait fork;
+      end
+    join
+    cfg.remote_cfg.timing.b_lat.set_range(0, cfg.remote_lat_max);
+    env.stim.release_remote();
+    drain();
   endtask
 
   // One bufferable write per RP lands in the error region; every RP's capture
