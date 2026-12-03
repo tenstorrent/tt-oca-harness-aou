@@ -220,11 +220,18 @@
 // AOU-R34's report, and the model never sends one (aou_link_ctrl::can_send).
 // The DUT's WriteData after its own DeactivateReq is T1-C45's report (MAS
 // 7.3.1 stops it there; not sampled after a DEACTIVATE_FORCE DeactivateReq,
-// which the MAS gives no such rule).
+// which the MAS gives no such rule). The model's WriteData after its own
+// DeactivateReq can't occur: it sends its DeactivateReq only once none of its
+// requests is outstanding, a write counting until its WriteResp, so every
+// WriteData has gone (aou_l3_model::maybe_release_deact()). The one test that
+// releases it with requests still open (aou_act_rx_drain_vseq, deact_own_open)
+// waits for an empty packer queue instead, and sends single-beat writes whose
+// WriteReq and WriteData are queued together.
 `define AOU_L3_FC_X_DEACT(B) \
   `B``_XILL("wreq|rreq,after_own,rx", "AOU-R34") \
   `B``_XIGN("wreq|rreq,after_own,tx") \
-  `B``_XILL("wdata,after_own,rx", "T1-C45")
+  `B``_XILL("wdata,after_own,rx", "T1-C45") \
+  `B``_XIGN("wdata,after_own,tx")
 // Who started an activation or a deactivation (cg_act_order), seen from the
 // model when the DUT's ActivateReq or DeactivateReq arrives: the DUT (the
 // model had not decided to send its own), the model (its own was already on

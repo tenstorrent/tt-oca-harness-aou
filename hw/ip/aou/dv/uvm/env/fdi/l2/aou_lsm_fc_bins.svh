@@ -64,8 +64,11 @@
 // or Disabled from any state but LinkError and link-down itself; UCIe r1.1
 // 8.3.3), and pl_inband_pres dropping again while the DUT waits for
 // pl_wake_ack or has requested Active (back to Reset, UCIe r3.0 10.2.3). L1
-// straight to Reset is a bin too: the model takes it on pl_state_sts = Reset
-// in L1.
+// straight to Reset is ignored: the model would take it on pl_state_sts =
+// Reset in L1, but UCIe has no such arc (r3.0 §10.2.9 and §10.3.3.1: L1 exits
+// through Retrain, and Reset is entered only from LinkReset, Disabled,
+// LinkError or L2), so a conforming Adapter never produces it; the code
+// coverage of the same transition is excluded in cov_exclude.el.
 `define AOU_LSM_FC_BRG_TR(B) \
   `AOU_LSM_FC_TR(B, reset_wait, BRG_RESET, BRG_WAIT_PRESENCE) \
   `AOU_LSM_FC_TR(B, wait_reset, BRG_WAIT_PRESENCE, BRG_RESET) \
@@ -87,7 +90,7 @@
   `AOU_LSM_FC_TR(B, clkwake_wake, BRG_L1_CLK_WAKE, BRG_WAKE_ASSERT) \
   `AOU_LSM_FC_TR(B, waitack_reset, BRG_WAKE_WAIT_ACK, BRG_RESET) \
   `AOU_LSM_FC_TR(B, req_reset, BRG_REQ_ACTIVE, BRG_RESET) \
-  `AOU_LSM_FC_TR(B, l1_reset, BRG_L1, BRG_RESET) \
+  `AOU_LSM_FC_TR_IGN(B, l1_reset, BRG_L1, BRG_RESET) \
   `AOU_LSM_FC_TR(B, reset_linkerr, BRG_RESET, BRG_LINKERROR) \
   `AOU_LSM_FC_TR(B, wait_linkerr, BRG_WAIT_PRESENCE, BRG_LINKERROR) \
   `AOU_LSM_FC_TR(B, wake_linkerr, BRG_WAKE_ASSERT, BRG_LINKERROR) \

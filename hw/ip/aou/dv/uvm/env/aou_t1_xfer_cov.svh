@@ -371,15 +371,18 @@ class aou_t1_xfer_cov extends uvm_component;
       p = fc_wprog.cp("cp_aw2w"); `AOU_XFER_FC_AW2W(AOU_FC_REG)
       p = fc_wprog.cp("cp_gap"); `AOU_XFER_FC_GAP(AOU_FC_REG)
       p = fc_wprog.cp("cp_open"); `AOU_XFER_FC_OPEN(AOU_FC_REG)
+      `AOU_XFER_FC_OPEN_TAG(AOU_FC_REG)
       p = fc_wprog.cp("cp_mburst"); `AOU_XFER_FC_MBURST(AOU_FC_REG)
       void'(fc_wprog.add_cross("x_aw2w", "cp_port cp_aw2w"));
       void'(fc_wprog.add_cross("x_gap", "cp_port cp_gap"));
-      void'(fc_wprog.add_cross("x_open", "cp_port cp_open"));
+      p = fc_wprog.add_cross("x_open", "cp_port cp_open");
+      `AOU_XFER_FC_X_OPEN_TAG(AOU_FC_REG)
       p = fc_wprog.add_cross("x_m_aw2w", "cp_mburst cp_split cp_aw2w");
       `AOU_XFER_FC_X_AGG_TAG(AOU_FC_REG)
       p = fc_wprog.add_cross("x_m_gap", "cp_mburst cp_split cp_gap");
       `AOU_XFER_FC_X_GAP_TAG(AOU_FC_REG)
-      void'(fc_wprog.add_cross("x_m_open", "cp_agg cp_split cp_open"));
+      p = fc_wprog.add_cross("x_m_open", "cp_agg cp_split cp_open");
+      `AOU_XFER_FC_X_M_OPEN_TAG(AOU_FC_REG)
       fc_wprog.plan("4.31", "x_aw2w", "s,w_first");
       // 17.2 (write aggregation): the merged bursts' W timing at the M port.
       fc_wprog.plan("17.2", "x_m_aw2w", "agg,*,*");

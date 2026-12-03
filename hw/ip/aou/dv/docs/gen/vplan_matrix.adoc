@@ -435,7 +435,7 @@
 | 19.8 | Set `int_mi0_id_mismatch_mask`; verify interrupt masked | P1 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1`, `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1`, `aou_int_test.mode-idle`
 | 19.9 | Set `int_early_resp_mask`; verify interrupt masked | P1 | `aou_int_test.mode-early.mask-1`, `aou_int_test.mode-idle`
 | 19.10 | Set link reset masks; verify interrupt masked | P1 | `aou_int_test.mode-idle`, `aou_invalid_actmsg_test.mask-1`, `aou_linkreset_timeout_test.mask-1`
-| 19.11 | Write 1 to clear interrupt bits | P0 | `aou_int_test.mode-early`, `aou_int_test.mode-early.4x512-sp64`, `aou_int_test.mode-idle`, `aou_int_test.mode-race`, `aou_int_test.mode-w1c`
+| 19.11 | Write 1 to clear interrupt bits | P0 | `aou_id_mismatch_test.side-mgr.kind-b`, `aou_id_mismatch_test.side-mgr.kind-r`, `aou_int_test.mode-early`, `aou_int_test.mode-early.4x512-sp64`, `aou_int_test.mode-idle`, `aou_int_test.mode-race`, `aou_int_test.mode-w1c`
 | 19.12 | Multiple interrupt sources active; verify all captured | P2 | `aou_int_test.mode-multi`, `aou_int_test.mode-multi.4x512-sp64`
 |===
 // end::errors[]

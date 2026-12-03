@@ -43,6 +43,21 @@
 `define AOU_XFER_FC_OPEN(B) \
   `B``_BIN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(three_up, 3, 3) \
   `B``_IGN(na, 4, 4)
+// Two or more W bursts open at an AW are legal on both sides, and this DUT
+// produces neither, so those cells are tagged rtl-limit (reported apart; a hit
+// shows the RTL changed):
+// - M port: AXI4 A3.3 defines no relationship between AW and W beyond the
+//   handshake dependencies, and A5.3 lets a manager issue further addresses
+//   while earlier write data is outstanding, as long as the data follows
+//   address order. The DUT's M port never issues an AW with two W bursts open.
+// - S port: AXI4 A3.3.1 lets a subordinate wait for WVALID, or anything else,
+//   before it asserts AWREADY. The DUT holds AWREADY until the earlier burst's
+//   W arrives, so a third open burst never forms even when the bench's
+//   managers run AWs ahead of their W (aou_axi_timing aw_ahead).
+`define AOU_XFER_FC_OPEN_TAG(B) `B``_TAG("three_up", "rtl-limit")
+`define AOU_XFER_FC_X_OPEN_TAG(B) \
+  `B``_TAG("m,two|three_up", "rtl-limit") `B``_TAG("s,three_up", "rtl-limit")
+`define AOU_XFER_FC_X_M_OPEN_TAG(B) `B``_TAG("*,*,two|three_up", "rtl-limit")
 // What became of an M-port write burst on its RP (aou_t1_mshape_chk's
 // verdict at its AW): aggregator off, a narrow burst the aggregator merged to
 // the bus width, or a burst it passed through unchanged (one beat, already
