@@ -672,7 +672,10 @@ class aou_t1_crd_flow_chk extends uvm_component;
     fc_crd.sample(int'(c), int'(ev));
   endfunction
 
+  // Not while the remote die holds a class back for T1-C47's end-of-test step,
+  // which starves every RP on purpose: the bins show what the tests reach.
   protected function void cover_rp(int unsigned x, bit any_starved);
+    if (model.crd.held_any()) return;
     for (int c = 0; c < AOU_CC_NUM; c++) begin
       bit st = queued(x, aou_cred_class_e'(c)) && !cred(x, aou_cred_class_e'(c));
       bit bs = any_starved && eligible(x, aou_cred_class_e'(c));
@@ -749,6 +752,13 @@ class aou_t1_crd_flow_chk extends uvm_component;
       sent[c] = 1'b0;
       if (!held) for (int unsigned x = 0; x < cfg.n_rp; x++) rp_progress(x, c);
     end
+  endfunction
+
+  // T1-C43's wait of RP x for class c so far: the cycles counted since the
+  // DUT last sent a message of the class on x's wire RP (aou_crd_usable_vseq
+  // judges a held class on it, T1-C47).
+  function int unsigned rp_wait_of(int unsigned x, aou_cred_class_e c);
+    return rp_wait[x][c];
   endfunction
 
   // One counted cycle of RP x and class c (T1-C43).

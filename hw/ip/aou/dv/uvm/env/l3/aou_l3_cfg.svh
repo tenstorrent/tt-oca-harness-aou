@@ -108,6 +108,13 @@ class aou_l3_cfg extends uvm_object;
   // flit for pending MsgCredit-header credits).
   bit                chk_cred_return = 1'b1;
   int unsigned       cred_return_cycles = 4000;
+  // T1-C47: every credit we granted is credit the DUT can use. At end of test
+  // the T1 bench holds back one class's credit at a time and offers the DUT
+  // more work of that class than it holds credit for (aou_crd_usable_vseq);
+  // an RP whose T1-C43 wait for the class reaches cred_usable_quiet cycles
+  // (+crd_usable_quiet) must hold less than one message's worth.
+  bit                chk_cred_usable = 1'b1;
+  int unsigned       cred_usable_quiet = 400;
 
   // Responder: DUT requests go to l4a. With resp_fork each request runs in
   // its own thread: requests with different IDs execute concurrently and their

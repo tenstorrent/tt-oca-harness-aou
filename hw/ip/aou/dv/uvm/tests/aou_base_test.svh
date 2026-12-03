@@ -56,6 +56,9 @@
 // +v0p9draft holds the DUT to the expectations added after AoU v0.7.1, pegged
 // to the v0.9 draft (aou_t1_env_cfg::v0p9draft; today AOU-R6/AOU-R7, the 4.4
 // Misc placement);
+// +crd_usable=0 skips the end-of-test step of T1-C47 (aou_crd_usable_vseq):
+// every credit granted to the DUT is credit it can use; +crd_usable_quiet=N
+// its bound (aou_l3_cfg::cred_usable_quiet, default 400 counted cycles);
 // +rx_fifo_slack=N messages aou_t1_rx_fifo_chk allows past an RX FIFO;
 // +wdata_first_pct=N, +wdata_first_beats=N the share of the remote die's writes
 // that send WriteData ahead of their WriteReq, and how much of it
@@ -138,6 +141,8 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("l3_ack_first=%d", cfg.l3_cfg.ack_first));
     void'($value$plusargs("l3_late_adv=%d", cfg.l3_cfg.late_adv));
     void'($value$plusargs("l3_late_adv_hold=%d", cfg.l3_cfg.late_adv_hold));
+    void'($value$plusargs("crd_usable=%d", cfg.l3_cfg.chk_cred_usable));
+    void'($value$plusargs("crd_usable_quiet=%d", cfg.l3_cfg.cred_usable_quiet));
     if ($value$plusargs("remote_bytes=%s", rb)) cfg.set_remote_bytes(rb);
     void'($value$plusargs("remote_max_burst_rand=%d", cfg.remote_max_burst_rand));
     if ($value$plusargs("remote_wreq=%s", rb)) begin
@@ -223,8 +228,19 @@ class aou_base_test extends ocah_test;
     `uvm_info(get_type_name(), {"running ", vseq_type}, UVM_LOW)
     start_seq(vseq);
     repeat (100) @(env.lsm_vif.mon_cb);
+    check_cred_usable();
     check_cred_return();
     phase.drop_objection(this);
+  endtask
+
+  // T1-C47 (every credit granted to the DUT is usable): the closing step that
+  // offers the DUT more work than its credit with the remote die's returns
+  // held, one class at a time (aou_crd_usable_vseq; skipped where it can't
+  // judge, e.g. a test that ends with the link down).
+  task check_cred_usable();
+    aou_crd_usable_vseq s = aou_crd_usable_vseq::type_id::create("crd_usable");
+    s.env = env;
+    s.start(env.vseqr);
   endtask
 
   // AOU-R31 (credits are sent in ENABLED): with nothing outstanding anywhere,

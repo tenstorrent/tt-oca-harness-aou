@@ -730,6 +730,29 @@ class aou_l3_model extends uvm_object;
     end
   endfunction
 
+  // T1-C47, once the DUT has gone quiet with credit of class c held back and
+  // more work of that class offered on each RP in rps than the credit we
+  // granted covers: the DUT stopped only because its credit ran out, so what
+  // we advertised and it did not use is less than its largest message of the
+  // class on that RP (need). More left over is credit we granted that the
+  // DUT cannot use: it lost it, e.g. by dropping a CrdtGrant (#165). RPs
+  // whose credit we over-granted are not judged: the DUT's counter may have
+  // saturated (6.4).
+  function void check_cred_usable(aou_cred_class_e c, bit rps[AOU_RP_MAX],
+                                  int unsigned need[AOU_RP_MAX]);
+    for (int unsigned r = 0; r < cfg.rp_count; r++) begin
+      int unsigned left = crd.rx_outstanding[r][c];
+      if (!rps[r] || crd.rx_over[r][c]) continue;
+      ledger_chk("T1-C47");
+      if (left >= need[r])
+        viol("T1-C47", $sformatf({"RP%0d %s: the DUT stopped sending with work offered and %0d ",
+                                  "granules of the credit we granted unused (its largest ",
+                                  "message needs %0d): at least %0d granules of granted credit ",
+                                  "are lost"}, r, aou_cc_name(c), left, need[r],
+                                 left - need[r] + 1));
+    end
+  endfunction
+
   // End-of-test checks: handshakes the DUT left unanswered.
   function void check_end();
     if (!cfg.chk_end_state) return;
