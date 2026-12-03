@@ -182,6 +182,15 @@
 // later slots with credit on the seeds that draw
 // aou_packer_policy::grant_spread_pct.
 `define AOU_L3_FC_GRANT_SLOT(B) `B``_VALS(s, 0, 3)
+// The same grant by its place among every Misc message that starts in the
+// flit, Activation messages included: first to fourth (v0.8 4.4 allows at most
+// four). A 256-byte receiver that decodes the whole flit at once must take a
+// third or fourth one too (#165); a grant that starts in the last granule
+// (G47) is taken with the next flit whatever its place, so it is left out
+// (aou_l3_cov::GRANT_AT_G47, apart from any place a flit can hold).
+`define AOU_L3_FC_GRANT_ORD(B) \
+  `B``_BIN(first, 0, 0) `B``_BIN(second, 1, 1) `B``_BIN(third, 2, 2) `B``_BIN(fourth, 3, 3) \
+  `B``_IGN(at_g47, 15, 15)
 `define AOU_L3_FC_FDI(B) \
   `B``_IGN(unknown, 0, 0) `B``_BIN(narrow, 32, 128) `B``_BIN(b256, 256, 256)
 // A credit field as encoded (AoU v0.8 Table 17; cg_crd_enc): 0, 1, 4, 8, ...,

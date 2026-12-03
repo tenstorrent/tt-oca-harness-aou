@@ -18,6 +18,9 @@ class aou_l3_cov extends uvm_object;
   // zero credit; we advertised more than our buffer holds; we sent without
   // credit (injection).
   localparam int EV_DUT_ZERO_STALL = 7;
+  // cg_grant_slot cp_ord: a grant that starts in G47, apart from any place in
+  // the flit (AOU_L3_FC_GRANT_ORD ignores it).
+  localparam int GRANT_AT_G47 = 15;
   localparam int EV_DUT_SATURATE   = 8;
   localparam int EV_INJ_OVERFLOW   = 9;
   // x_start_size bins of a message that ends exactly at granule 47 (start 48 - size;
@@ -34,7 +37,7 @@ class aou_l3_cov extends uvm_object;
   int unsigned s_misc0, s_misc1, s_carry, s_ev, s_cls, s_nwresp, s_wf_ahead, s_wf_others;
   int unsigned s_act_layout, s_flex;
   int unsigned s_pid;
-  int unsigned s_slot, s_fdi, s_enc, s_arsize, s_dlen, s_when, s_hs, s_who;
+  int unsigned s_slot, s_ord, s_fdi, s_enc, s_arsize, s_dlen, s_when, s_hs, s_who;
   bit s_prev_nz, s_popt_nz, s_present;
   bit          s_legal, s_span, s_credit_only, s_wf_whole;
   // cg_wr_order, from the messages the model sends: per RP, the WriteData
@@ -235,18 +238,23 @@ class aou_l3_cov extends uvm_object;
     x_dir_present: cross cp_dir, cp_present;
   endgroup
 
-  // Each CrdtGrant with credit the model sent, by the Misc slot it took and
-  // the FDI (#165): stimulus quality for aou_packer_policy::grant_spread_pct.
-  // The receiver's credit accounting is checked by the DUT's credit checks,
-  // not here.
+  // Each CrdtGrant with credit the model sent, by the Misc slot it took in
+  // its half flit, by its place among all the Misc messages of the flit, and
+  // by the FDI (#165): stimulus quality for
+  // aou_packer_policy::grant_spread_pct. No check sees a lost grant directly;
+  // T1-C47 (aou_crd_usable_vseq) finds the credit missing at end of test.
   covergroup cg_grant_slot;
     cp_slot: coverpoint s_slot {
       `AOU_L3_FC_GRANT_SLOT(AOU_FC_CG)
+    }
+    cp_ord: coverpoint s_ord {
+      `AOU_L3_FC_GRANT_ORD(AOU_FC_CG)
     }
     cp_fdi: coverpoint s_fdi {
       `AOU_L3_FC_FDI(AOU_FC_CG)
     }
     x_slot_fdi: cross cp_slot, cp_fdi;
+    x_ord_fdi: cross cp_ord, cp_fdi;
   endgroup
 
   // Every credit field each side sent, as encoded, by class and direction:
@@ -558,8 +566,10 @@ class aou_l3_cov extends uvm_object;
     fc_grant_slot = db.group("l3.cg_grant_slot", fresh);
     if (fresh) begin
       p = fc_grant_slot.cp("cp_slot"); `AOU_L3_FC_GRANT_SLOT(AOU_FC_REG)
+      p = fc_grant_slot.cp("cp_ord"); `AOU_L3_FC_GRANT_ORD(AOU_FC_REG)
       p = fc_grant_slot.cp("cp_fdi"); `AOU_L3_FC_FDI(AOU_FC_REG)
       void'(fc_grant_slot.add_cross("x_slot_fdi", "cp_slot cp_fdi"));
+      void'(fc_grant_slot.add_cross("x_ord_fdi", "cp_ord cp_fdi"));
       fc_grant_slot.plan("6.21");
     end
     fc_crd_enc = db.group("l3.cg_crd_enc", fresh);
@@ -772,25 +782,30 @@ class aou_l3_cov extends uvm_object;
 
   // Every CrdtGrant with credit that flit f of ours carries, by its Misc slot
   // (half * 2 + the Misc messages other than Activation before it in that
-  // half). fdi_bytes: the FDI's beat width (0: unknown).
+  // half) and by its place among every Misc message starting in the flit
+  // (0-3; GRANT_AT_G47 when it starts in the last granule, where a receiver
+  // takes it with the next flit). fdi_bytes: the FDI's beat width (0: unknown).
   function void sample_grant_slots(aou_flit f, int unsigned fdi_bytes);
     aou_msg_crdtgrant g;
     foreach (f.msgs[i]) begin
       int unsigned h;
       int unsigned k = 0;
+      int unsigned o = 0;
       if (!$cast(g, f.msgs[i]) || !g.any_nonzero() || g.start_flit != int'(f.seq)) continue;
       h = g.start_granule / AOU_HALF_G;
       foreach (f.msgs[j]) begin
         aou_msg_act a;
-        if (j != i && f.msgs[j].is_misc() && !$cast(a, f.msgs[j]) &&
-            f.msgs[j].start_flit == int'(f.seq) && f.msgs[j].start_granule / AOU_HALF_G == h &&
-            f.msgs[j].start_granule < g.start_granule)
-          k++;
+        if (j == i || !f.msgs[j].is_misc() || f.msgs[j].start_flit != int'(f.seq) ||
+            f.msgs[j].start_granule >= g.start_granule)
+          continue;
+        o++;
+        if (!$cast(a, f.msgs[j]) && f.msgs[j].start_granule / AOU_HALF_G == h) k++;
       end
       s_slot = h * 2 + k;
+      s_ord = (g.start_granule == 2 * AOU_HALF_G - 1) ? GRANT_AT_G47 : o;
       s_fdi = fdi_bytes;
       cg_grant_slot.sample();
-      fc_grant_slot.sample(int'(s_slot), int'(s_fdi));
+      fc_grant_slot.sample(int'(s_slot), int'(s_ord), int'(s_fdi));
     end
   endfunction
 

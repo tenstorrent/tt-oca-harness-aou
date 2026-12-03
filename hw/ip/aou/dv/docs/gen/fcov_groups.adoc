@@ -55,7 +55,7 @@
 | `cg_wr_order` | `l3.cg_wr_order` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_ahead`, `cp_whole`, `cp_rp`, `cp_others` | `x_ahead_whole_others`, `x_ahead_rp`
 | `cg_flex` | `l3.cg_flex` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_flex`, `cp_kind`, `cp_dir` | `x_flex_kind_dir`
 | `cg_act_profile` | `l3.cg_act_profile` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_rp`, `cp_id`, `cp_rev`, `cp_opt`, `cp_dir`, `cp_present` | `x_profile`, `x_dir_present`
-| `cg_grant_slot` | `l3.cg_grant_slot` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_slot`, `cp_fdi` | `x_slot_fdi`
+| `cg_grant_slot` | `l3.cg_grant_slot` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_slot`, `cp_ord`, `cp_fdi` | `x_slot_fdi`, `x_ord_fdi`
 | `cg_crd_enc` | `l3.cg_crd_enc` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_cls`, `cp_enc`, `cp_dir` | `x_cls_enc_dir`
 | `cg_rd_size` | `l3.cg_rd_size` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_arsize`, `cp_dlen`, `cp_dir` | `x_size_dlen_dir`
 | `cg_deact_traffic` | `l3.cg_deact_traffic` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_cls`, `cp_when`, `cp_dir` | `x_cls_when_dir`
