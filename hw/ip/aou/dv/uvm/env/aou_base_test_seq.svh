@@ -128,8 +128,7 @@ class aou_base_test_seq extends ocah_sequence;
     end
     if (!link_ok) `uvm_error(get_type_name(), "T1-V01: FDI link not Active after bringup")
     else `uvm_info(get_type_name(), "FDI link Active", UVM_LOW)
-    program_rp_map();
-    program_features();
+    program_static_cfg();
   endtask
 
   // ---------------------------------------------------------------------
@@ -169,8 +168,7 @@ class aou_base_test_seq extends ocah_sequence;
     who = pick_who(who);
     order = pick_order(order);
     env.sw_isr.wait_idle();
-    program_rp_map();
-    program_features();
+    program_static_cfg();
     if (!link_is_up()) begin
       // A link an earlier event left down (a deactivation never takes it
       // down): the Adapter (L2) resets and brings it up again.
@@ -220,6 +218,21 @@ class aou_base_test_seq extends ocah_sequence;
       `uvm_info(get_type_name(), "activation complete", UVM_LOW)
       env.stim.sample_features(1'b1);
     end
+  endtask
+
+  // Software's static configuration for the seed: the RP mapping and the drawn
+  // features, written at bring-up, after a core reset and before every
+  // activation the test starts, including one started with the link down
+  // (MAS, software operation: the RP mapping must be programmed before
+  // ACTIVATE_START is set; 3.10: both dies' DEST_RP must agree before
+  // activation). The remote model is built from the drawn mapping, so a DUT
+  // left at the reset mapping would disagree with it on the remote RPs. Each
+  // part writes only while the DUT is DISABLED with nothing outstanding, and
+  // only when the registers do not hold the values already, so calling this
+  // again is harmless.
+  task program_static_cfg();
+    program_rp_map();
+    program_features();
   endtask
 
   // The seed's asymmetric RP mapping (cfg.rp_map), written while the DUT is
@@ -888,8 +901,7 @@ class aou_base_test_seq extends ocah_sequence;
   // bring-up. A caller that reprograms itself does so after the reset helper
   // returns and before it activates.
   task reprogram_after_reset(aou_t1_feature_cfg f);
-    program_rp_map();
-    program_features();
+    program_static_cfg();
     if (f != null) program_cfg(f);
   endtask
 
