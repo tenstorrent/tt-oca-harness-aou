@@ -29,12 +29,14 @@ typedef struct {
 
 // AXI port timing of the local agents: the weights of the five timing
 // profiles (aou_axi_timing_e order), the response holds while a port fills
-// (per S port and channel), W before AW and R interleave (per port).
+// (per S port and channel), W before AW and R interleave (per port), and W
+// held behind later AWs (per S port, aou_axi_timing::aw_ahead).
 typedef struct {
   int unsigned timing[5];      // zero, random, stall, slow_sub, slow_mgr
   int unsigned fill_hold_pct;
   int unsigned w_before_aw_pct;
   int unsigned interleave_pct;
+  int unsigned aw_ahead_pct;
 } aou_t1_axi_wts_t;
 
 // Remote die configuration (aou_t1_env_cfg::draw_remote()): how often each kind
@@ -167,7 +169,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.fdi = '{trdy_ideal: 1'b1, trdy_odd_pct: 0, stall_pct: 0, cancel_pct: 0, bubble_pct: 0,
                 gap_pct: 0};
       p.axi = '{timing: '{1, 0, 0, 0, 0}, fill_hold_pct: 0, w_before_aw_pct: 100,
-                interleave_pct: 0};
+                interleave_pct: 0, aw_ahead_pct: 0};
       p.rp_map_pct = 50;
       p.resp = '{lat_lo: 0, lat_hi: 0, wresp_batch_pct: 0, resp_fork_pct: 0, wdata_first_pct: 0,
                  user_odd_pct: 0};
@@ -184,7 +186,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.fdi = '{trdy_ideal: 1'b0, trdy_odd_pct: 50, stall_pct: 50, cancel_pct: 20,
                 bubble_pct: 20, gap_pct: 20};
       p.axi = '{timing: '{1, 1, 3, 2, 2}, fill_hold_pct: 30, w_before_aw_pct: 50,
-                interleave_pct: 50};
+                interleave_pct: 50, aw_ahead_pct: 40};
       p.rp_map_pct = 70;
       p.resp = '{lat_lo: 0, lat_hi: 60, wresp_batch_pct: 40, resp_fork_pct: 50,
                  wdata_first_pct: 15, user_odd_pct: 30};
@@ -199,7 +201,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.fdi = '{trdy_ideal: 1'b0, trdy_odd_pct: 20, stall_pct: 20, cancel_pct: 10,
                 bubble_pct: 10, gap_pct: 10};
       p.axi = '{timing: '{1, 1, 1, 1, 1}, fill_hold_pct: 10, w_before_aw_pct: 50,
-                interleave_pct: 50};
+                interleave_pct: 50, aw_ahead_pct: 15};
       p.rp_map_pct = 50;
       p.resp = '{lat_lo: 0, lat_hi: 30, wresp_batch_pct: 12, resp_fork_pct: 50,
                  wdata_first_pct: 5, user_odd_pct: 9};

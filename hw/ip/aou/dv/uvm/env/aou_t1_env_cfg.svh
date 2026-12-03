@@ -1148,7 +1148,8 @@ class aou_t1_env_cfg extends uvm_object;
   // per S port and channel the manager may hold BREADY or RREADY low while the
   // port fills to its outstanding limit (aou_axi_timing b_fill_hold,
   // r_fill_hold) and may then keep as many requests in flight as the port
-  // accepts; applying a timing profile turns the holds off again. Remote-die
+  // accepts, and may hold W behind later AWs (aw_ahead); applying a timing
+  // profile turns the holds off again. Remote-die
   // response: its latency bound, a responder that serves requests concurrently,
   // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
   // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(); then the
@@ -1163,6 +1164,7 @@ class aou_t1_env_cfg extends uvm_object;
     aou_t1_draw da = new("axi");
     aou_t1_draw dr = new("resp");
     aou_t1_draw ds = new("sw_restart");
+    aou_t1_draw dw = new("aw_ahead");
     bit batch;
     int unsigned batch_n;
     int unsigned batch_wait;
@@ -1177,6 +1179,11 @@ class aou_t1_env_cfg extends uvm_object;
       if (s_mgr_cfg[r].timing.b_fill_hold) s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT;
       if (s_mgr_cfg[r].timing.r_fill_hold) s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT;
     end
+    // W held behind 1 to 3 later AWs on a share of the S ports (stress, so up
+    // to four W bursts are open at an AW), from its own stream so that no
+    // other knob's per-seed value moves.
+    for (int unsigned r = 0; r < n_rp; r++)
+      s_mgr_cfg[r].timing.aw_ahead = dw.pct(a.aw_ahead_pct) ? dw.in_range(3, 1) : 0;
     l3_cfg.resp_fork = dr.pct(q.resp_fork_pct);
     remote_lat_max = dr.in_range(q.lat_hi, q.lat_lo);
     l3_cfg.pol.wdata_first_pct = q.wdata_first_pct;
@@ -1252,19 +1259,22 @@ class aou_t1_env_cfg extends uvm_object;
   function string stim_summary();
     bit [3:0] bh = '0;
     bit [3:0] rh = '0;
+    string    aa = "";   // AW-ahead depth per S port, RP0 last as in bh
     foreach (s_mgr_cfg[r]) begin
       bh[r] = s_mgr_cfg[r].timing.b_fill_hold;
       rh[r] = s_mgr_cfg[r].timing.r_fill_hold;
+      aa = {$sformatf("%0d", s_mgr_cfg[r].timing.aw_ahead), aa};
     end
     return $sformatf({"profile=%s phases=%0b | fdi: trdy=%s stall=%0d%% ",
                       "cancel/bubble/gap=%0d/%0d/%0d%% ",
                       "| axi: timing=%s fill_hold b/r=%4b/%4b w_before_aw=%0b ilv=%0b ",
+                      "aw_ahead=%s ",
                       "| remote: %s rp_map=%0h | resp: lat<=%0d fork=%0b wdata_first=%0d%% ",
                       "wresp_batch=%0d user=%s profiles=%0b%s"}, prof.id.name(), phases_en,
                      fdi_cfg[0].trdy_policy.name(), fdi_cfg[0].stall_pct, l1_cancel_pct,
                      l1_bubble_pct, l1_gap_pct, local_timing.name(), bh, rh,
                      s_mgr_cfg[0].w_before_aw_en, m_sub_cfg[0].r_interleave_en,
-                     remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
+                     aa, remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
                      l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch, r_user, remote_profile_on,
                      (wts_note == "") ? "" : {" | groups from: ", wts_note});
   endfunction
