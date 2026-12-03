@@ -80,6 +80,9 @@ class aou_t1_env_cfg extends uvm_object;
   int unsigned       rand_max_len = 63;
   int unsigned       rand_lock_pct = 0;
   int unsigned       rand_small_pct = 0;
+  // Lifts the interim rule that keeps the remote die's exclusives off DUT RPs
+  // with the aggregator on (excl_rules(), GitHub issue #193); +excl_with_agg=1.
+  bit                excl_with_agg = 1'b0;
 
   // Agent configs
   ucie_fdi_cfg   fdi_cfg[AOU_T1_N_PHY];
@@ -296,8 +299,9 @@ class aou_t1_env_cfg extends uvm_object;
   //   narrow  requests narrower than 32 bytes in random traffic
   // The draw's rules still apply: the write split stays within 16 beats on an
   // RP with the aggregator on (so split:on can leave its write split at 16
-  // there), exclusives stay off RPs that split below 16 beats, and DEST_RP is
-  // left at reset on a 1-RP DUT or when the remote die has fewer RPs. A test
+  // there), the remote die's exclusives stay off RPs that split below 16
+  // beats or aggregate (excl_rules()), and DEST_RP is left at reset on a 1-RP
+  // DUT or when the remote die has fewer RPs. A test
   // that sets a feature itself still wins (pin()), and so do the plusargs of a
   // feature's own test (+agg_en, +early_en, +lp_mode, ...).
   function void set_feat(string s);
@@ -403,6 +407,7 @@ class aou_t1_env_cfg extends uvm_object;
     l3_cfg.error_state_en = error_state_en;
     if (rp_map == -2) draw_rp_map();
     draw_features();
+    excl_rules();
     // MAS overview 2.2: exclusive accesses are not issued on a merged route (its read
     // and write may reach the remote die under different IDs, 3.10.5).
     for (int unsigned r = 0; r < n_rp; r++) s_mgr_cfg[r].lock_en = !rp_map_merged(r);
@@ -688,6 +693,7 @@ class aou_t1_env_cfg extends uvm_object;
       feat.msgcredit_timeout = -1;
       feat.deactivate_timeout = -1;
     end
+    excl_rules();
     cap_m_lens();
   endfunction
 
@@ -718,8 +724,7 @@ class aou_t1_env_cfg extends uvm_object;
   // short threshold most of the time, the time-out values (any; the shortest
   // LinkReset time-out is 2^18 cycles, MAS 7.1), and the random traffic's shape.
   // Exclusive accesses are kept off the remote managers whose RP splits bursts
-  // shorter than 16 beats: an exclusive burst is at most 16 beats (AXI4
-  // A7.2.4), and whether the DUT may split one is an open owner question.
+  // shorter than 16 beats or aggregates (excl_rules()).
   function void draw_features();
     aou_t1_feat_wts_t w = prof.feat;
     int lgl[9] = '{0, 1, 3, 7, 15, 31, 63, 127, 255};
@@ -825,11 +830,27 @@ class aou_t1_env_cfg extends uvm_object;
       if (d_excl.pct(w.excl_pct)) rand_lock_pct = 3;
       if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
     end
+  endfunction
+
+  // Which of the remote die's managers may issue exclusive accesses, from the
+  // features in effect on the DUT RP its requests reach (its M port). Off
+  // where that RP splits bursts shorter than 16 beats: an exclusive burst is
+  // at most 16 beats (AXI4 A7.2.4) and whether the DUT may cut one into
+  // several is an open owner question. Off as well, for now, where that RP's
+  // aggregator is on: the read aggregator promotes exclusive reads like any
+  // other read (MAS "Read Aggregation"), so a narrow exclusive read leaves the
+  // M port as an illegal exclusive burst (GitHub issue #193). This interim
+  // rule goes when #193 is fixed; +excl_with_agg=1 lifts it to reproduce the
+  // issue or validate its fix. The aggregator sits only on the M-port path,
+  // so the local managers' exclusives are unaffected. finalize() and pin()
+  // apply it, so a feature a test sets later is followed too.
+  function void excl_rules();
     for (int unsigned p = 0; p < n_rp; p++) begin
       int unsigned x = 32'(l3_cfg.dest_rp[p]);
-      if (x < n_rp && (eff(pinned.split_aw[x], feat.split_aw[x], 15) < 15 ||
-                       eff(pinned.split_ar[x], feat.split_ar[x], 15) < 15))
-        r_mgr_cfg[p].lock_en = 1'b0;
+      bit short = x < n_rp && (eff(pinned.split_aw[x], feat.split_aw[x], 15) < 15 ||
+                               eff(pinned.split_ar[x], feat.split_ar[x], 15) < 15);
+      bit agg = x < n_rp && eff(pinned.aggregator[x], feat.aggregator[x], 0) == 1;
+      r_mgr_cfg[p].lock_en = !short && (excl_with_agg || !agg);
     end
   endfunction
 

@@ -312,7 +312,11 @@ a feature itself (its `aou_dp_knobs.feat`, or any `program_cfg()`) takes it out 
 the draw (`pin()`; a QoS, low-power or time-out field takes its whole group),
 `+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
 within 16 beats, the aggregator's W FIFO; exclusives stay off the remote die's
-managers whose RP splits below 16 beats; and the remote die's bursts toward an RP
+managers whose RP splits below 16 beats and, until GitHub issue #193 is fixed,
+whose RP has the aggregator on, as the read aggregator promotes a narrow
+exclusive read into an illegal exclusive burst (`excl_rules()`, applied at
+build and whenever a test sets a feature; `+excl_with_agg=1` lifts the
+aggregator part); and the remote die's bursts toward an RP
 with a short split are capped so its M port stays within the outstanding bursts the
 Axi4PC checker tracks (`cap_m_lens()`, README "Optional: Arm AXI4 protocol
 assertions"; a write that loopback reads back is held to the read cap too). The

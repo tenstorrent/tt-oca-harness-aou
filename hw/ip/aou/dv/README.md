@@ -376,8 +376,11 @@ The profile stays the main steer; two plusargs refine it:
     (requests narrower than 32 bytes).
 
   The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
-  within 16 beats, so `split:on` can leave that RP's write split at 16; exclusives stay off RPs
-  that split below 16 beats; the remote die's bursts are capped on RPs that split below 16 beats
+  within 16 beats, so `split:on` can leave that RP's write split at 16; the remote die's
+  exclusives stay off DUT RPs that split below 16 beats and, until GitHub issue #193 (the read
+  aggregator promotes narrow exclusive reads into illegal exclusive bursts) is fixed, off DUT RPs
+  with the aggregator on (`+excl_with_agg=1` lifts that, to reproduce #193 or validate its fix;
+  `aou_attr_test +attr_excl=1` keeps the aggregator off unless it is given); the remote die's bursts are capped on RPs that split below 16 beats
   (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
   has fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
 

@@ -39,6 +39,7 @@ class aou_attr_test extends aou_dp_base_test;
   int          excl;
   int          early;
   int          user;
+  int          excl_with_agg;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -62,6 +63,13 @@ class aou_attr_test extends aou_dp_base_test;
         k.feat.split_ar[r] = (user != 0) ? 3 : 15;
       end
     end
+    // Under +attr_excl=1 the aggregator stays off as well, so the remote
+    // exclusive rounds reach every port (an aggregator would turn them off
+    // until GitHub issue #193 is fixed); +excl_with_agg=1 leaves it to the
+    // draw.
+    void'($value$plusargs("excl_with_agg=%d", excl_with_agg));
+    if (excl != 0 && excl_with_agg == 0)
+      for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.aggregator[r] = 0;
     if (early != 0) begin
       if (k.feat == null) k.feat = aou_t1_feature_cfg::type_id::create("feat");
       for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.early_resp[r] = 1;

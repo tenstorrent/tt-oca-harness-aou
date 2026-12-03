@@ -161,14 +161,15 @@ class aou_attr_vseq extends aou_dp_vseq;
       return;
     end
     // The remote die's plane r issues no exclusive access when the DUT RP it
-    // reaches splits bursts shorter than 16 beats: the DUT would cut the
-    // exclusive into several exclusive pieces, and whether it may is an open
-    // owner question. The env config clears the plane's lock_en for that
-    // (aou_t1_env_cfg::draw_features()), as it does for random traffic.
+    // reaches splits bursts shorter than 16 beats (the DUT would cut the
+    // exclusive into several pieces, an open owner question) or, until GitHub
+    // issue #193 is fixed, has its aggregator on. The env config clears the
+    // plane's lock_en for both (aou_t1_env_cfg::excl_rules()), as it does for
+    // random traffic.
     if (!l2r && !cfg.r_mgr_cfg[r].lock_en) begin
       `uvm_info(get_type_name(), $sformatf({"%s: no exclusive rounds, the DUT port this plane ",
-                                            "reaches splits bursts shorter than 16 beats"}, who),
-                UVM_LOW)
+                                            "reaches splits bursts shorter than 16 beats or ",
+                                            "aggregates"}, who), UVM_LOW)
       return;
     end
     foreach (shapes[i]) begin
