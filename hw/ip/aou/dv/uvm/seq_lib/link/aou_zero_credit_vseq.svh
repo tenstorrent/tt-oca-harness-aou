@@ -264,6 +264,10 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     if (rs >= cfg.n_rp || rl >= cfg.n_rp || rs == rl)
       `uvm_fatal(get_type_name(), $sformatf("+fair_short=%0d +fair_long=%0d on %0d RPs", rs, rl,
                                             cfg.n_rp))
+    // Both streams keep the lengths set here, not the seed's drawn burst shape
+    // (which would also add exclusive and small writes).
+    ps.shape_draw = 1'b0;
+    pl.shape_draw = 1'b0;
     ps.wr_pct = 100;
     ps.max_len = 0;
     ps.num_slots = 32;
