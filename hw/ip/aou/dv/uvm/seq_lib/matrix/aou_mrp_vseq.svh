@@ -17,9 +17,13 @@
 //              them in round 0) leave the DUT owing each of them credit; on
 //              release a window opened on the env's aou_t1_crd_rr_chk has it
 //              check the MsgCredit order (round robin, 3.19)
-// With a remote die of fewer RPs, a listed RP may carry no traffic at all
-// (aou_base_test_seq l2r_reach / r2l_reach); indep and crd_rr choose among the
-// RPs that do.
+// With a remote die of fewer RPs, an RP may have no route to it in one direction
+// or both (aou_base_test_seq l2r_reach / r2l_reach). The test keeps every RP
+// named in +mrp_rps routed, so solo, seq and interleave report a stimulus
+// failure for a listed RP that still lacks a route the scenario needs (only a
+// command-line remote die or mapping can take one away). Without +mrp_rps (all
+// RPs) a smaller remote die is legitimate: the RPs it reaches carry the
+// traffic. indep and crd_rr choose among the listed RPs that carry traffic.
 class aou_mrp_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_mrp_vseq)
 
@@ -78,6 +82,24 @@ class aou_mrp_vseq extends aou_dp_vseq;
     return 1'b0;
   endfunction
 
+  // With +mrp_rps given, every listed RP carries the scenario's traffic in each
+  // of its directions: its S port reaches the remote die, and the remote die
+  // has its plane. The traffic layer would silently skip the RP otherwise.
+  function void check_routes();
+    string s;
+    if (!$value$plusargs("mrp_rps=%s", s)) return;
+    foreach (rps[i]) begin
+      string miss = "";
+      if (k.dir != AOU_T1_R2L && !l2r_reach(rps[i])) miss = "local->remote";
+      if (k.dir != AOU_T1_L2R && !r2l_reach(rps[i]))
+        miss = (miss == "") ? "remote->local" : {miss, " and remote->local"};
+      if (miss != "")
+        `uvm_error(get_type_name(), $sformatf(
+            {"stimulus failure: +mrp_rps lists RP%0d, which has no %s route to the remote ",
+             "die (%0d RPs), so %s sends it nothing"}, rps[i], miss, cfg.l3_cfg.rp_count, scn))
+    end
+  endfunction
+
   // Non-blocking traffic that the DUT's RPs q serve: the S-port managers of q
   // and the remote-die planes whose requests reach q. One launch when those
   // planes are q themselves.
@@ -123,6 +145,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
 
   virtual task scenario();
     `uvm_info(get_type_name(), $sformatf("scenario %s on RPs %p", scn, rps), UVM_LOW)
+    if (scn == "solo" || scn == "seq" || scn == "interleave") check_routes();
     case (scn)
       "solo": traffic(k.dir, num_txns, prof(mask_of(rps)));
       "seq": foreach (rps[i]) traffic(k.dir, num_txns, prof(4'(1 << rps[i])));

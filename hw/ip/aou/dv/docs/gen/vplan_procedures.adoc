@@ -2983,9 +2983,13 @@ on a random subset of the listed RPs the remote die has (all of
 them in round 0) leave the DUT owing each of them credit; on
 release a window opened on the env's aou_t1_crd_rr_chk has it
 check the MsgCredit order (round robin, 3.19)
-With a remote die of fewer RPs, a listed RP may carry no traffic at all
-(aou_base_test_seq l2r_reach / r2l_reach); indep and crd_rr choose among the
-RPs that do.
+With a remote die of fewer RPs, an RP may have no route to it in one direction
+or both (aou_base_test_seq l2r_reach / r2l_reach). The test keeps every RP
+named in +mrp_rps routed, so solo, seq and interleave report a stimulus
+failure for a listed RP that still lacks a route the scenario needs (only a
+command-line remote die or mapping can take one away). Without +mrp_rps (all
+RPs) a smaller remote die is legitimate: the RPs it reaches carry the
+traffic. indep and crd_rr choose among the listed RPs that carry traffic.
 
 *Rules named.* `T1-C03`, `T1-M01`, `T1-M02`, `T1-M03`
 
