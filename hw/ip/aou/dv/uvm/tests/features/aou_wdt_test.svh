@@ -78,5 +78,9 @@ class aou_wdt_test extends aou_dp_base_test;
     // The watchdog's count ends at the response, so it must come when the
     // remote die is done with the write, not held back for a batch.
     cfg.l3_cfg.pol.wresp_batch = 0;
+    // The RP that hangs must reach the remote die: a remote die with fewer RPs
+    // answers nothing on a lane it lacks (MAS 3.10.1), so with the RP mapping
+    // off a high RP would have no route and its hang could not run.
+    cfg.remote_rp_min = cfg.n_rp;
   endfunction
 endclass

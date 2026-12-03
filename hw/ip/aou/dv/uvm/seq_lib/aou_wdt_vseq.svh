@@ -65,6 +65,14 @@ class aou_wdt_vseq extends aou_dp_vseq;
     link_up();
     configure_dut();
     activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
+    // The test keeps every RP routed to the remote die; only a command-line
+    // remote die or mapping can take a route away, and then that RP's hang
+    // is skipped, so say so rather than end on a check that saw no traffic.
+    for (int unsigned r = 0; r < cfg.n_rp; r++)
+      if (rps[r] && !hangs(r))
+        `uvm_error(get_type_name(), $sformatf(
+            "stimulus failure: RP%0d has no route to the remote die (%0d RPs), so it cannot hang",
+            r, cfg.l3_cfg.rp_count))
     wait_cycles(3 * thr + 100);
     hang(wdt_case == "near_miss");
     read_status();
