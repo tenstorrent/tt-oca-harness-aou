@@ -269,6 +269,13 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
   RP-mapping share), `resp`, `phase` (which also turns the phases on or off) and
   `feat`. `+profile=default +fdi_wts=stress` keeps default traffic on a stressed
   FDI. `+remote_wts` keeps its explicit-weights form.
+* `+remote_kind=matched|width|fewer|more|mixed` sets the kind of remote die on
+  every seed (`aou_t1_env_cfg::set_remote_kind()`), its count and widths still
+  drawn within the kind. It is not a group override: the profile stays in
+  charge of every other choice, so `env.cg_stim_draw` still samples the
+  profile. Entries that need an odd remote die under a profile use it instead
+  of a seed picked for its draw, since seeds keep their draws only across small
+  changes.
 * `+feat=<name>:on|off,...` forces single features in the feature draw
   (`aou_t1_env_cfg::set_feat()`): `split`, `agg`, `early`, `always`, `qos`,
   `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`, `idchk`. It only rewrites the feature

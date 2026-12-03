@@ -35,6 +35,9 @@
 // drawn per seed otherwise (+remote_wts=default|perf|stress|<matched>,<width>,
 // <fewer>,<more>,<mixed>[,<merge>]: the weights of that draw;
 // aou_t1_env_cfg::remote_wts), over the profile's choice and the test's;
+// +remote_kind=matched|width|fewer|more|mixed the kind of remote die on every
+// seed, the rest of the profile's draw left as it is, so coverage still counts
+// the run under its profile (aou_t1_env_cfg::set_remote_kind());
 // +feat_draw=0 leaves every DUT feature at its reset value instead of drawing
 // it from the profile (aou_t1_env_cfg::draw_features());
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
@@ -168,6 +171,7 @@ class aou_base_test extends ocah_test;
     configure();
     // The remote die's weights; the plusarg wins over the test's configure().
     if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
+    if ($value$plusargs("remote_kind=%s", rb)) cfg.set_remote_kind(rb);
     if ($value$plusargs("phases=%s", rb)) cfg.phases_en = (rb != "0");
     // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
     // 5.2 / 11.1); the plusarg wins over the test's configure().

@@ -785,94 +785,91 @@ run_modes = ["stress"]
 args = ["+st_bp=all", "+small_size_pct=5"]
 
 # Coverage of feature and stimulus combinations that the per-seed draw reaches
-# only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Where explicit
-# controls (+feat, +remote_wts, a test's pins) reach the combination, an entry
-# uses them. The rest pin their build and seeds: the draw is a function of the
-# seed, the test's class and the build configuration
-# (uvm/env/aou_t1_draw.svh), so a seed names what it draws on its build, and
-# the seeds below were chosen for the combination the comment gives. Seeds are
-# only stable across small changes: if the draw code changes, the combination
-# may move to other seeds, and the coverage report then shows the bin empty
-# again.
+# only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Each entry reaches
+# its combination with explicit controls (+feat, +remote_kind, +remote_wts, a
+# test's pins), not with a seed chosen for what it draws: the draw is a
+# function of the seed, the test's class and the build configuration
+# (uvm/env/aou_t1_draw.svh), and a seed keeps its draw only across small
+# changes. The one exception says so.
 #
 # The stress profile on the activation and deactivation tests: odd stimulus on
 # every knob group and stress phases across repeated activations and
-# deactivations. On builds of 1 to 3 RPs these seeds draw a remote die with
-# more RPs than the DUT (and on the 3-RP build also one with fewer), which only
-# the stress profile draws often (env.cg_stim_draw stress,more; 4-RP builds
-# cannot have it). A +remote_wts override can't stand in for the seed: with
-# any group override env.cg_stim_draw leaves the profile unsampled.
+# deactivations, against a remote die with more RPs than the DUT on builds of
+# 1 to 3 RPs (env.cg_stim_draw stress,more; 4-RP builds cannot have it).
+# +remote_kind=more sets only the kind of remote die and leaves the rest of the
+# draw to the profile, so env.cg_stim_draw still samples it under stress (a
+# +remote_wts override would leave the profile unsampled).
 [[tests]]
-name = "aou_link_act_deact_test.profile-stress.1x512-sp64"
+name = "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64"
 module = { uvm = "aou_link_act_deact_test" }
 target = "1x512-sp64"
-seed = 3
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+profile=stress"]
+args = ["+profile=stress", "+remote_kind=more"]
 
 [[tests]]
-name = "aou_link_act_deact_test.profile-stress.3x512-sp64"
+name = "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64"
 module = { uvm = "aou_link_act_deact_test" }
 target = "3x512-sp64"
-seed = 36
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+profile=stress"]
+args = ["+profile=stress", "+remote_kind=more"]
 
 [[tests]]
-name = "aou_act_after_deact_test.profile-stress.2xmix41-sp128"
+name = "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128"
 module = { uvm = "aou_act_after_deact_test" }
 target = "2xmix41-sp128"
-seed = 26
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+profile=stress"]
+args = ["+profile=stress", "+remote_kind=more"]
 
 [[tests]]
-name = "aou_deact_ctrl_test.mode-tov.profile-stress.3x512-sp64"
+name = "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64"
 module = { uvm = "aou_deact_ctrl_test" }
 target = "3x512-sp64"
-seed = 2
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+mode=tov", "+profile=stress"]
+args = ["+mode=tov", "+profile=stress", "+remote_kind=more"]
 
 # Random traffic both ways under the stress profile against a remote die with
-# more RPs than the DUT (these seeds), on a 1-, a 2- and a 3-RP build.
+# more RPs than the DUT, on a 1-, a 2- and a 3-RP build.
 [[tests]]
-name = "aou_dp_random_test.dp_dir-both.profile-stress.1x512-sp64"
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64"
 module = { uvm = "aou_dp_random_test" }
 target = "1x512-sp64"
-seed = 26
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+dp_dir=both", "+profile=stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
 
 [[tests]]
-name = "aou_dp_random_test.dp_dir-both.profile-stress.2xmix41-sp128"
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128"
 module = { uvm = "aou_dp_random_test" }
 target = "2xmix41-sp128"
-seed = 25
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+dp_dir=both", "+profile=stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
 
 [[tests]]
-name = "aou_dp_random_test.dp_dir-both.profile-stress.3x512-sp64"
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64"
 module = { uvm = "aou_dp_random_test" }
 target = "3x512-sp64"
-seed = 33
+seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+dp_dir=both", "+profile=stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
 
 # Aggregator and split settings against a remote die with fewer or more RPs
 # than the DUT (env.cg_feat x_agg_split_remote), each fixed rather than drawn:
@@ -1006,7 +1003,9 @@ args = ["+mode=tov", "+feat=lp:mode0"]
 # deactivates some 60 times, with traffic or without at random, so a loop
 # without traffic deactivates long after the DUT last sent a credited message;
 # +feat=tmo:on draws the time-out values, and seed 18 draws 5 (no plusarg sets
-# the deactivation time-out alone in a random test).
+# the deactivation time-out alone in a random test). The exception above: the
+# bin is also reached in some 25 other runs of the regression, so this entry
+# only adds to them.
 [[tests]]
 name = "aou_act_after_deact_test.feat-tmo_on"
 module = { uvm = "aou_act_after_deact_test" }
@@ -1016,12 +1015,6 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+feat=tmo:on"]
 
-[[groups]]
-name = "stress"
-expected_count = 99
-tests = [
-  "aou_stress_test.st_bp-all.small_size_pct-5",
-  "aou_pack_test.pk-crossflit.remote_bytes-32",
 # Random traffic both ways with the DUT's check of the remote die's response IDs
 # on, on every RP (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2; env.cg_feat cp_idchk on);
 # the rest of the regression runs it off on most seeds. A conforming remote die
@@ -1036,6 +1029,12 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+feat=idchk:on"]
 
+[[groups]]
+name = "stress"
+expected_count = 99
+tests = [
+  "aou_stress_test.st_bp-all.small_size_pct-5",
+  "aou_pack_test.pk-crossflit.remote_bytes-32",
   "aou_pack_test.pk-crossflit",
   "aou_pack_test.pk-crossflit.remote_bytes-128",
   "aou_pack_test.pk-mixed",
@@ -1112,13 +1111,13 @@ args = ["+feat=idchk:on"]
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
   "aou_qos_order_test.arb_mode-3.4xmix-sp256",
-  "aou_link_act_deact_test.profile-stress.1x512-sp64",
-  "aou_link_act_deact_test.profile-stress.3x512-sp64",
-  "aou_act_after_deact_test.profile-stress.2xmix41-sp128",
-  "aou_deact_ctrl_test.mode-tov.profile-stress.3x512-sp64",
-  "aou_dp_random_test.dp_dir-both.profile-stress.1x512-sp64",
-  "aou_dp_random_test.dp_dir-both.profile-stress.2xmix41-sp128",
-  "aou_dp_random_test.dp_dir-both.profile-stress.3x512-sp64",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64",
   "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64",
   "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64",
   "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
@@ -1132,5 +1131,5 @@ args = ["+feat=idchk:on"]
   "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
   "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
   "aou_act_after_deact_test.feat-tmo_on",
-]
   "aou_dp_random_test.feat-idchk_on.4x512-sp64",
+]

@@ -442,6 +442,11 @@ Traffic and remote-die knobs (run time, any T1 test):
   widths instead of drawing them).
 - `+remote_rp_count=N`: the remote die's RP count, 1 to 4 (fixes it instead of
   drawing it).
+- `+remote_kind=matched|width|fewer|more|mixed`: the kind of remote die on every seed; its RP
+  count and widths are still drawn within the kind. Unlike `+remote_wts` it overrides nothing
+  else, so `env.cg_stim_draw` still counts the run under its profile (a stress-profile entry
+  that needs a remote die with more RPs than the DUT uses `+profile=stress +remote_kind=more`
+  rather than a seed that happens to draw one). A kind the build cannot have is fatal.
 - `+remote_wreq=awsize|upsize|dut_like`: how the remote die sizes its
   WriteReqs and WriteData; all three are legal.
 - `+remote_max_burst=2^n`: the remote splitter's longest burst (default 256).

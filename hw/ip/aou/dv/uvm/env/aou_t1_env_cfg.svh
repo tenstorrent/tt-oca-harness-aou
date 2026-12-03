@@ -22,6 +22,12 @@ class aou_t1_env_cfg extends uvm_object;
   aou_t1_remote_kind_e remote_kind;        // the kind drawn (for the log and coverage)
   bit            remote_count_draw = 1'b1;
   bit            remote_width_draw = 1'b1;
+  // +remote_kind=matched|width|fewer|more|mixed: the kind of remote die on
+  // every seed, its RP count and widths still drawn within the kind. Unlike a
+  // +remote_wts override it leaves the profile in charge of everything else,
+  // so env.cg_stim_draw still samples the profile with the kind
+  // (set_remote_kind()). -1: drawn from remote_wts.
+  int            remote_kind_pin = -1;
   // The fewest RPs the drawn remote die may have: a directed test that works on
   // RP r of both dies sets r + 1 (a remote die with more RPs is still drawn).
   int unsigned   remote_rp_min = 1;
@@ -312,14 +318,14 @@ class aou_t1_env_cfg extends uvm_object;
   //   excl    exclusives in random traffic
   //   long    random bursts up to 256 beats
   //   narrow  requests narrower than 32 bytes in random traffic
+  //   idchk   the check of the remote die's response IDs
+  //           (AXI_SLV_ID_MISMATCH_EN, on every RP)
   // The draw's rules still apply: the write split stays within 16 beats on an
   // RP with the aggregator on (so split:on can leave its write split at 16
   // there), the remote die's exclusives stay off RPs that split below 16
   // beats or aggregate (excl_rules()), and DEST_RP is left at reset on a 1-RP
   // DUT or when the remote die has fewer RPs. A test
   // that sets a feature itself still wins (pin()), and so do the plusargs of a
-  //   idchk   the check of the remote die's response IDs
-  //           (AXI_SLV_ID_MISMATCH_EN, on every RP)
   // feature's own test (+agg_en, +early_en, +lp_mode, ...).
   function void set_feat(string s);
     string item;
@@ -381,13 +387,13 @@ class aou_t1_env_cfg extends uvm_object;
           prof.feat.narrow_pct = pct;
           if (!on) prof.feat.narrow_long_pct = 0;
         end
+        "idchk":  prof.feat.idchk_pct = pct;
         default:
           `uvm_fatal(get_type_name(), {"+feat: no feature \"", name, "\"; the features are ",
                                        "split, agg, early, always, qos, dest, lp, tmo, excl, ",
                                        "long, narrow and idchk"})
       endcase
     end
-        "idchk":  prof.feat.idchk_pct = pct;
     if (early_off && always_on)
       `uvm_fatal(get_type_name(), {"+feat: always:on needs early response, not early:off (", s,
                                    ")"})
@@ -484,6 +490,7 @@ class aou_t1_env_cfg extends uvm_object;
     aou_t1_draw d = new("remote");
     aou_t1_remote_kind_e kind;
     int unsigned cnt;
+    string pin_note = "";
     kind = draw_remote_kind(d);
     remote_kind = kind;
     cnt = draw_remote_count(kind, d);
@@ -492,9 +499,12 @@ class aou_t1_env_cfg extends uvm_object;
     draw_dest_rp();
     if (remote_width_draw) draw_remote_widths(kind, d);
     draw_grant_spread();
+    if (remote_kind_pin >= 0) pin_note = " (+remote_kind)";
     `uvm_info(get_type_name(), $sformatf(
-              "remote die: %s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s), %s %0d%%",
-              kind.name(), remote_rp_count == 0 ? n_rp : remote_rp_count, remote_bytes_of(0),
+              {"remote die: %s%s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s), ",
+               "%s %0d%%"},
+              kind.name(), pin_note,
+              remote_rp_count == 0 ? n_rp : remote_rp_count, remote_bytes_of(0),
               remote_bytes_of(1), remote_bytes_of(2), remote_bytes_of(3),
               remote_count_draw ? "drawn" : "fixed", remote_width_draw ? "drawn" : "fixed",
               "CrdtGrants spread", l3_cfg.pol.grant_spread_pct), UVM_LOW)
@@ -520,6 +530,7 @@ class aou_t1_env_cfg extends uvm_object;
     int unsigned w[5];
     int unsigned sum = 0;
     int unsigned d = rs.word();
+    if (remote_kind_pin >= 0) return aou_t1_remote_kind_e'(remote_kind_pin);
     w = '{remote_wts.matched, remote_wts.width, (n_rp > remote_rp_min) ? remote_wts.fewer : 0,
           (n_rp < AOU_RP_MAX) ? remote_wts.more : 0, remote_wts.mixed};
     foreach (w[i]) sum += w[i];
@@ -717,6 +728,7 @@ class aou_t1_env_cfg extends uvm_object;
       pin1(f.early_always[r], pinned.early_always[r], feat.early_always[r]);
       pin1(f.dest_rp[r], pinned.dest_rp[r], feat.dest_rp[r]);
       pin1(f.rp_prior[r], pinned.rp_prior[r], feat.rp_prior[r]);
+      pin1(f.slv_id_chk[r], pinned.slv_id_chk[r], feat.slv_id_chk[r]);
       if (f.split_aw[r] > 15 && pinned.aggregator[r] < 0) feat.aggregator[r] = -1;
       if (f.aggregator[r] == 1 && pinned.split_aw[r] < 0 && feat.split_aw[r] > 15)
         feat.split_aw[r] = -1;
@@ -728,7 +740,6 @@ class aou_t1_env_cfg extends uvm_object;
     pin1(f.timer_threshold, pinned.timer_threshold, feat.timer_threshold);
     pin1(f.timer_resolution, pinned.timer_resolution, feat.timer_resolution);
     pin1(f.lp_mode, pinned.lp_mode, feat.lp_mode);
-      pin1(f.slv_id_chk[r], pinned.slv_id_chk[r], feat.slv_id_chk[r]);
     pin1(f.lp_threshold, pinned.lp_threshold, feat.lp_threshold);
     pin1(f.ack_timeout, pinned.ack_timeout, feat.ack_timeout);
     pin1(f.msgcredit_timeout, pinned.msgcredit_timeout, feat.msgcredit_timeout);
@@ -895,6 +906,13 @@ class aou_t1_env_cfg extends uvm_object;
       end
     end
     begin
+      // The check of the remote die's response IDs, on every RP or none.
+      aou_t1_draw d = new("feat.idchk");
+      bit on = d.pct(w.idchk_pct);
+      for (int unsigned r = 0; r < n_rp; r++)
+        if (pinned.slv_id_chk[r] < 0 && on) feat.slv_id_chk[r] = 1;
+    end
+    begin
       aou_t1_draw d_long = new("feat.long");
       aou_t1_draw d_excl = new("feat.excl");
       aou_t1_draw d_narrow = new("feat.narrow");
@@ -905,13 +923,6 @@ class aou_t1_env_cfg extends uvm_object;
       // way past 128 beats at 32 bytes or more inside a 4 KB page.
       if (long_d && nl) rand_small_long_pct = 10;
       if (d_excl.pct(w.excl_pct)) rand_lock_pct = 3;
-    begin
-      // The check of the remote die's response IDs, on every RP or none.
-      aou_t1_draw d = new("feat.idchk");
-      bit on = d.pct(w.idchk_pct);
-      for (int unsigned r = 0; r < n_rp; r++)
-        if (pinned.slv_id_chk[r] < 0 && on) feat.slv_id_chk[r] = 1;
-    end
       if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
     end
   endfunction
@@ -1110,6 +1121,29 @@ class aou_t1_env_cfg extends uvm_object;
       return;
     end
     remote_wts = aou_t1_remote_wts(s);
+  endfunction
+
+  // +remote_kind: the kind of remote die on every seed (draw_remote_kind()). A
+  // kind this build or test cannot have is fatal: fewer RPs than a 1-RP DUT
+  // or than remote_rp_min, more than AOU_RP_MAX, or another count (mixed) when
+  // neither is possible.
+  function void set_remote_kind(string s);
+    aou_t1_remote_kind_e k;
+    case (s)
+      "matched": k = AOU_T1_REMOTE_MATCHED;
+      "width":   k = AOU_T1_REMOTE_WIDTH;
+      "fewer":   k = AOU_T1_REMOTE_FEWER;
+      "more":    k = AOU_T1_REMOTE_MORE;
+      "mixed":   k = AOU_T1_REMOTE_MIXED;
+      default:
+        `uvm_fatal(get_type_name(), {"+remote_kind: matched, width, fewer, more or mixed, not ", s})
+    endcase
+    if ((k == AOU_T1_REMOTE_FEWER && n_rp <= remote_rp_min) ||
+        (k == AOU_T1_REMOTE_MORE && n_rp >= AOU_RP_MAX) ||
+        (k == AOU_T1_REMOTE_MIXED && n_rp <= remote_rp_min && n_rp >= AOU_RP_MAX))
+      `uvm_fatal(get_type_name(), $sformatf("+remote_kind=%s: not possible with %0d DUT RPs", s,
+                                            n_rp))
+    remote_kind_pin = int'(k);
   endfunction
 
   // On remote_wts.profile_pct of the seeds (+remote_profile_pct=N), the remote
