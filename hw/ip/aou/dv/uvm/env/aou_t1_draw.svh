@@ -16,14 +16,33 @@
 class aou_t1_draw extends uvm_object;
   `uvm_object_utils(aou_t1_draw)
   protected int unsigned s;
+  protected static bit   seed_warned;
+
+  // The run's seed: +aou_seed, which the Makefile passes on every simulator,
+  // else the VCS or Verilator seed plusarg (a runner that sets only those, such
+  // as the harness's). With none of them every run draws as seed 0, so that is
+  // reported once: on Xcelium or Questa started by hand, the tool's own seed
+  // switch is invisible here, and every seed would draw the same configuration.
+  // It is a note at every verbosity, not an error: the run itself is valid.
+  static function int unsigned run_seed();
+    int unsigned seed = 0;
+    if ($value$plusargs("aou_seed=%d", seed) || $value$plusargs("ntb_random_seed=%d", seed) ||
+        $value$plusargs("verilator+seed+%d", seed))
+      return seed;
+    if (!seed_warned)
+      `uvm_info("aou_t1_draw", {"no seed: no +aou_seed, +ntb_random_seed or +verilator+seed+, ",
+                                "so the per-seed draw uses seed 0, the same for every run"},
+                UVM_NONE)
+    seed_warned = 1'b1;
+    return 0;
+  endfunction
 
   function new(string name = "aou_t1_draw");
     string       test = "";
     string       key;
-    int unsigned seed = 0;
+    int unsigned seed;
     super.new(name);
-    if (!$value$plusargs("ntb_random_seed=%d", seed))
-      void'($value$plusargs("verilator+seed+%d", seed));
+    seed = run_seed();
     void'($value$plusargs("UVM_TESTNAME=%s", test));
     key = {test, "/", name};
     s = seed;

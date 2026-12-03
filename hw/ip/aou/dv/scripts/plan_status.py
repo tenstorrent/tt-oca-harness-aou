@@ -79,7 +79,7 @@ CONFIGS = t1_configs()
 # Plusargs the Makefile adds itself: seed, coverage and wave arguments.
 # Arguments the Makefile and run_list.py add to every run (seed, waves, coverage
 # outputs), not part of what a run-list entry asks for.
-INFRA_ARG = re.compile(r"^\+(UVM_TESTNAME=|ntb_random_seed=|verilator\+|AXI4_FC_|aou_fc_json=|aou_config=|waves\b)")
+INFRA_ARG = re.compile(r"^\+(UVM_TESTNAME=|ntb_random_seed=|aou_seed=|verilator\+|AXI4_FC_|aou_fc_json=|aou_config=|waves\b)")
 VERDICT_RE = re.compile(r"^(PASS|XFAIL|FAIL)\b")
 
 

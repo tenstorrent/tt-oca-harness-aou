@@ -285,7 +285,8 @@ Same seed, one thing changed: an override changes only what it names. Each knob
 group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
 delay as `sw_restart`) and each DUT feature (`feat.split`, `feat.agg`, ...,
 `feat.narrow`) draws from its own stream (`aou_t1_draw`), seeded from the run's
-seed (`+ntb_random_seed` or `+verilator+seed+`), the test's name and the
+seed (`+aou_seed`, which the Makefile passes on every simulator, else
+`+ntb_random_seed` or `+verilator+seed+`), the test's name and the
 stream's name. The test's name is hashed in because a regression's seeds are
 small and shared by every scenario. A stream draws a fixed number of values
 wherever that is cheap, and no stream touches the simulator's own random state,

@@ -31,7 +31,8 @@ harness pattern.
   `seed_scenario_rng()` from the base sequence; the harness's per-scenario seed
   hook is not used. Each simulator takes the seed through its own switch
   (`+ntb_random_seed` on VCS, `+verilator+seed+N` on Verilator), set by the
-  Makefile; the harness runner sets the VCS one.
+  Makefile; the harness runner sets the VCS one. The Makefile also passes
+  `+aou_seed` on every simulator, which the bench's per-seed draw reads first.
 - **`l3_unit` and `axi_selftest` testlists.** New in this migration: one
   scenario per test class, one seed each, no plan items. They had no run list
   before (the Makefile ran the classes by hand), so they carry no baseline.
