@@ -4,7 +4,8 @@
 // Credit manager scenarios (spec chapter 6): zero credit holds a message
 // until a grant covers every granule; over-grant saturates; header MsgCredit
 // and CrdtGrant in one flit add up; return policies; encode-down of large
-// returns; RP round robin; and an overflow by the peer is AOU-R16.
+// returns; RP round robin; an overflow by the peer is AOU-R16; and credit
+// spread over up to four CrdtGrants of a flit, two per half, arrives in full.
 class aou_l3_credit_test extends aou_l3_unit_base_test;
   `uvm_component_utils(aou_l3_credit_test)
 
@@ -20,6 +21,7 @@ class aou_l3_credit_test extends aou_l3_unit_base_test;
     overflow();
     return_policies();
     encode_down();
+    spread_grants();
     phase.drop_objection(this);
   endtask
 
@@ -143,6 +145,52 @@ class aou_l3_credit_test extends aou_l3_unit_base_test;
     expect_true(m.crd.rx_pending[0][AOU_CC_RDATA] == 14, "withheld: released on request");
     expect_true(m.crd.rx_occupancy[0][AOU_CC_WREQ] == 0 && m.crd.rx_occupancy[0][AOU_CC_RREQ] == 0,
                 "buffer empty again");
+  endfunction
+
+  // aou_packer_policy::grant_spread_pct: with credit due, every flit carries it
+  // in CrdtGrants over both halves, never more than two Misc messages in a half
+  // (AoU v0.8 4.4), the later ones still with credit; the receiver gets
+  // exactly what the sender advertised.
+  function void spread_grants();
+    aou_l3_cfg ct = mk_cfg("sg_tx");
+    aou_l3_model t;
+    aou_l3_model r = enabled("sg_rx");
+    int unsigned flits = 0;
+    int unsigned late_half = 0;
+    int unsigned three_up = 0;
+    bit ok = 1'b1;
+    ct.pol.set_dut_like();
+    ct.pol.grant_spread_pct = 100;
+    t = enabled("sg_tx", ct);
+    r.grant_epoch = int'(r.lnk.epoch);   // not the initial grant (AOU-R24)
+    for (int unsigned round = 0; round < 20; round++) begin
+      foreach (t.crd.rx_pending[rp, k]) t.crd.rx_pending[rp][k] = $urandom_range(300);
+      while (t.pk.has_work() && flits < 2000) begin
+        aou_flit f = t.pk.build();
+        int unsigned credited[2];
+        aou_msg_crdtgrant g;
+        t.post_tx(f);
+        r.rx_flit(copy_flit(f));
+        flits++;
+        if (aou_l3_model::misc_in_half(f, 0) > 2 || aou_l3_model::misc_in_half(f, 1) > 2)
+          ok = 1'b0;
+        if (f.msg_credit != 0) ok = 1'b0;
+        foreach (f.msgs[i])
+          if ($cast(g, f.msgs[i]) && g.any_nonzero()) credited[g.start_granule / AOU_HALF_G]++;
+        if (credited[1] != 0) late_half++;
+        if (credited[0] + credited[1] >= 3) three_up++;
+      end
+    end
+    expect_true(ok, "spread flits: at most two Misc per half, no header MsgCredit");
+    expect_true(!t.crd.rx_has_pending(), "all pending credit sent");
+    expect_true(late_half != 0, "CrdtGrants with credit in the second half");
+    expect_true(three_up != 0, "flits with three or four CrdtGrants with credit");
+    foreach (t.crd.rx_returned[rp, k])
+      if (r.crd.tx_granted[rp][k] != t.crd.rx_returned[rp][k]) ok = 1'b0;
+    expect_true(ok, "every credit advertised arrived (sender and receiver agree)");
+    `uvm_info(get_type_name(), $sformatf({"spread: %0d flits, %0d with credit in the second ",
+                                          "half, %0d with three or four credited CrdtGrants"},
+                                         flits, late_half, three_up), UVM_LOW)
   endfunction
 
   // Large returns go out as the largest encodable values, RPs in turn.

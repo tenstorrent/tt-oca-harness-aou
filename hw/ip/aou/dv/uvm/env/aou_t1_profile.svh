@@ -60,6 +60,9 @@ typedef struct {
   // drawn (aou_t1_env_cfg::draw_remote_profile()). 0 in every profile for now;
   // +remote_profile_pct=N sets it.
   int unsigned profile_pct;
+  // Seeds on which the remote die spreads its CrdtGrants with credit over
+  // both halves of a flit (aou_packer_policy::grant_spread_pct), percent.
+  int unsigned grant_spread;
 } aou_t1_remote_wts_t;
 typedef enum {
   AOU_T1_REMOTE_MATCHED, AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_FEWER, AOU_T1_REMOTE_MORE,
@@ -140,18 +143,18 @@ typedef struct {
 
 // The remote die's named weight sets. "default": mostly matched (80%), every
 // other kind drawn too; "perf": always matched, one port per lane (performance
-// is measured under ideal stimulus); "stress": the other kinds as common as
-// matched.
+// is measured under ideal stimulus), credit as the DUT returns it; "stress":
+// the other kinds as common as matched.
 function automatic aou_t1_remote_wts_t aou_t1_remote_wts(string name);
   case (name)
     "default": return '{matched: 80, width: 8, fewer: 5, more: 3, mixed: 4, merge: 1'b1,
-                        profile_pct: 0};
+                        profile_pct: 0, grant_spread: 10};
     "perf":    return '{matched: 100, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0,
-                        profile_pct: 0};
+                        profile_pct: 0, grant_spread: 0};
     "stress":  return '{matched: 40, width: 20, fewer: 15, more: 10, mixed: 15, merge: 1'b1,
-                        profile_pct: 0};
+                        profile_pct: 0, grant_spread: 30};
     default:   return '{matched: 0, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0,
-                        profile_pct: 0};
+                        profile_pct: 0, grant_spread: 0};
   endcase
 endfunction
 

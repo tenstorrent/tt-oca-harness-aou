@@ -62,6 +62,9 @@
 // (aou_packer_policy; default 5% and 1 to the whole burst), over what the test sets;
 // +act_share_pct=N the share of the remote die's Activation flits that carry the
 // company 4.4 permits (aou_packer_policy::act_share_pct; default 50);
+// +grant_spread_pct=N the share of the remote die's flits with credit to return
+// that carry it in CrdtGrants over both halves (aou_packer_policy::
+// grant_spread_pct; default: drawn per seed, aou_t1_env_cfg::draw_grant_spread);
 // +wresp_batch=N, +wresp_batch_wait=C the remote die returns its WriteResps in
 // batches of up to N (16-48), holding them at most C cycles
 // (aou_packer_policy::wresp_batch; 0 turns it off; default: an eighth of the
@@ -170,6 +173,7 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("wdata_first_pct=%d", cfg.l3_cfg.pol.wdata_first_pct));
     void'($value$plusargs("wdata_first_beats=%d", cfg.l3_cfg.pol.wdata_first_beats));
     void'($value$plusargs("act_share_pct=%d", cfg.l3_cfg.pol.act_share_pct));
+    void'($value$plusargs("grant_spread_pct=%d", cfg.l3_cfg.pol.grant_spread_pct));
     void'($value$plusargs("l3_bulk_last=%d", cfg.l3_cfg.pol.bulk_last));
     void'($value$plusargs("wresp_batch=%d", cfg.l3_cfg.pol.wresp_batch));
     void'($value$plusargs("wresp_batch_wait=%d", cfg.l3_cfg.pol.wresp_batch_wait));

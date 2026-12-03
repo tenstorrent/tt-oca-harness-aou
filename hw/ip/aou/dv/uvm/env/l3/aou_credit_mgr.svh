@@ -209,7 +209,13 @@ class aou_credit_mgr extends uvm_object;
   endfunction
 
   function bit [2:0] take(int unsigned r, aou_cred_class_e c);
-    bit [2:0] e = aou_cred_enc_floor(c, rx_pending[r][c]);
+    return take_upto(r, c, rx_pending[r][c]);
+  endfunction
+
+  // Advertises up to n of the pending credits (never more than are pending),
+  // as much as encodes; returns the encoding.
+  function bit [2:0] take_upto(int unsigned r, aou_cred_class_e c, int unsigned n_max);
+    bit [2:0] e = aou_cred_enc_floor(c, (n_max < rx_pending[r][c]) ? n_max : rx_pending[r][c]);
     int unsigned n = aou_cred_dec3(e);
     rx_pending[r][c] -= n;
     if (n != 0 && rx_exhausted[r][c]) begin
@@ -252,6 +258,23 @@ class aou_credit_mgr extends uvm_object;
       for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
         if (cls_ok(aou_cred_class_e'(c), req_ok, rsp_ok)) begin
           g.enc[r][c] = take(r, aou_cred_class_e'(c));
+          if (g.enc[r][c] != 0) any = 1'b1;
+        end
+      end
+    end
+    return any;
+  endfunction
+
+  // A CrdtGrant carrying part of what is pending (aou_packer_policy::
+  // grant_spread_pct): every class with credit pending gets 1 to all of it,
+  // rounded down to what encodes, so a later CrdtGrant of the same flit still
+  // has credit to carry. The accounting is the same as for a full grant.
+  function bit take_grant_part(aou_msg_crdtgrant g, bit req_ok = 1'b1, bit rsp_ok = 1'b1);
+    bit any = 1'b0;
+    for (int unsigned r = 0; r < cfg.rp_count; r++) begin
+      for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
+        if (cls_ok(aou_cred_class_e'(c), req_ok, rsp_ok) && rx_pending[r][c] != 0) begin
+          g.enc[r][c] = take_upto(r, aou_cred_class_e'(c), $urandom_range(rx_pending[r][c], 1));
           if (g.enc[r][c] != 0) any = 1'b1;
         end
       end

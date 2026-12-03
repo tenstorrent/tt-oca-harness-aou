@@ -3494,7 +3494,8 @@ Class `aou_l3_credit_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/a
 *Purpose.* Credit manager scenarios (spec chapter 6): zero credit holds a message
 until a grant covers every granule; over-grant saturates; header MsgCredit
 and CrdtGrant in one flit add up; return policies; encode-down of large
-returns; RP round robin; and an overflow by the peer is AOU-R16.
+returns; RP round robin; an overflow by the peer is AOU-R16; and credit
+spread over up to four CrdtGrants of a flit, two per half, arrives in full.
 
 *Procedure.* The class's own `run_phase` (see the file).
 

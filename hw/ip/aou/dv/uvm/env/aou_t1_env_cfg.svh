@@ -430,6 +430,7 @@ class aou_t1_env_cfg extends uvm_object;
       if (rp_remote_bytes[r] > AOU_T1_PEER_MAX_BYTES) rp_remote_bytes[r] = AOU_T1_PEER_MAX_BYTES;
     l3_cfg.spec_rev = spec_rev;
     l3_cfg.error_state_en = error_state_en;
+    l3_cfg.fdi_bytes = fdi_cfg[lsm_cfg.active_phy].beat_bytes;
     draw_remote_profile();
     if (rp_map == -2) draw_rp_map();
     draw_features();
@@ -487,11 +488,26 @@ class aou_t1_env_cfg extends uvm_object;
     if (rp_map == -2) draw_rp_map();
     draw_dest_rp();
     if (remote_width_draw) draw_remote_widths(kind, d);
+    draw_grant_spread();
     `uvm_info(get_type_name(), $sformatf(
-              "remote die: %s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s)", kind.name(),
-              remote_rp_count == 0 ? n_rp : remote_rp_count, remote_bytes_of(0), remote_bytes_of(1),
-              remote_bytes_of(2), remote_bytes_of(3), remote_count_draw ? "drawn" : "fixed",
-              remote_width_draw ? "drawn" : "fixed"), UVM_LOW)
+              "remote die: %s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s), %s %0d%%",
+              kind.name(), remote_rp_count == 0 ? n_rp : remote_rp_count, remote_bytes_of(0),
+              remote_bytes_of(1), remote_bytes_of(2), remote_bytes_of(3),
+              remote_count_draw ? "drawn" : "fixed", remote_width_draw ? "drawn" : "fixed",
+              "CrdtGrants spread", l3_cfg.pol.grant_spread_pct), UVM_LOW)
+  endfunction
+
+  // On remote_wts.grant_spread percent of the seeds the remote die spreads
+  // the credit it returns over CrdtGrants in both halves of 10 to 50 percent
+  // of its flits (aou_packer_policy::grant_spread_pct; AoU v0.8 4.4 allows two
+  // Misc messages per half-flit). Its own stream, so the rest of the remote
+  // group's draw is as without it. A test or +grant_spread_pct that set the
+  // field keeps its value.
+  function void draw_grant_spread();
+    aou_t1_draw d = new("remote.grants");
+    bit on = d.pct(remote_wts.grant_spread);
+    int unsigned pct = d.in_range(50, 10);
+    if (l3_cfg.pol.grant_spread_pct < 0) l3_cfg.pol.grant_spread_pct = on ? int'(pct) : 0;
   endfunction
 
   // The kind of remote die, from remote_wts. A kind the build or the test
@@ -1076,7 +1092,7 @@ class aou_t1_env_cfg extends uvm_object;
                    {"+remote_wts: default, perf, stress or 5-6 numbers, not ", s})
       remote_wts = '{matched: q[0], width: q[1], fewer: q[2], more: q[3], mixed: q[4],
                      merge: (q.size() == 5) ? remote_wts.merge : (q[5] != 0),
-                     profile_pct: remote_wts.profile_pct};
+                     profile_pct: remote_wts.profile_pct, grant_spread: remote_wts.grant_spread};
       wts_note = {wts_note, (wts_note == "") ? "" : " ", "remote=", s};
       return;
     end

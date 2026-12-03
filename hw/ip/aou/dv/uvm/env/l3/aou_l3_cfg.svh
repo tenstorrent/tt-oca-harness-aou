@@ -13,6 +13,10 @@ class aou_l3_cfg extends uvm_object;
   // DUT cannot be configured down, so its extra-RP credits are ignored here.
   int unsigned       peer_rp_count = 0;
   bit [1:0]          fdid = 2'd0;
+  // Bytes per FDI beat of the link the model talks over (32, 64, 128 or 256);
+  // 0 when not known. Coverage only (cg_grant_slot): a 256-byte FDI moves a
+  // whole flit per beat, and its receiver decodes both halves at once.
+  int unsigned       fdi_bytes;
   // FH byte 0 placed in every TX flit (Protocol Identifier in [7:6]); L1 may
   // overwrite the adapter bytes.
   bit [7:0]          fh_byte0 = 8'hC0;
