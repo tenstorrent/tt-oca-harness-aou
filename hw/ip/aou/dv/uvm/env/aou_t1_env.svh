@@ -64,6 +64,11 @@ class aou_t1_env extends uvm_env;
   virtual ucie_fdi_lsm_if lsm_vif;
   virtual aou_bringup_if  brg_vif;
   int unsigned            n_core_resets;   // reset_flush() calls that reset the core
+  // Progress for the traffic watchdog (aou_base_test_seq::stalled()), per core
+  // cycle (watch_progress()): n_prog counts cycles that moved something, n_idle
+  // cycles that moved nothing while the bench held nothing back.
+  int unsigned            n_prog;
+  int unsigned            n_idle;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -417,8 +422,45 @@ class aou_t1_env extends uvm_env;
     end
     fork
       quiet_credit_tick();
+      watch_progress();
     join_none
   endtask
+
+  // A cycle moves something when an AXI handshake completes on any S or M port
+  // or a message crosses the FDI in either direction. Backpressure is a stress
+  // scenario, not the operating point: a cycle in which the bench holds the DUT
+  // back (an M-port AW, W or AR or an S-port B or R the DUT presents and the
+  // bench does not take, or a flit the DUT presents on an Active link while the
+  // Adapter model holds pl_trdy low) is not idle, so a long run of bench stalls
+  // never reads as a hang.
+  task watch_progress();
+    int unsigned p = cfg.lsm_cfg.active_phy;
+    int unsigned msgs = 0;
+    forever begin
+      int unsigned m;
+      @(lsm_vif.mon_cb);
+      m = l3.model.rx_msgs + l3.model.tx_msgs;
+      if (m != msgs || axi_moved()) n_prog++;
+      else if (!(crd_chk.held_back() ||
+                 fdi[p].vif.mon_cb.lp_valid === 1'b1 && fdi[p].vif.mon_cb.pl_trdy !== 1'b1 &&
+                 fdi_layer.model.st == BRG_ACTIVE))
+        n_idle++;
+      msgs = m;
+    end
+  endtask
+
+  protected function bit axi_moved();
+    foreach (s_mgr[r]) if (handshake(s_mgr[r].cfg.vif) || handshake(m_sub[r].cfg.vif)) return 1'b1;
+    return 1'b0;
+  endfunction
+
+  protected static function bit handshake(aou_axi_vif_t v);
+    return v.mon_cb.awvalid === 1'b1 && v.mon_cb.awready === 1'b1 ||
+           v.mon_cb.wvalid === 1'b1 && v.mon_cb.wready === 1'b1 ||
+           v.mon_cb.bvalid === 1'b1 && v.mon_cb.bready === 1'b1 ||
+           v.mon_cb.arvalid === 1'b1 && v.mon_cb.arready === 1'b1 ||
+           v.mon_cb.rvalid === 1'b1 && v.mon_cb.rready === 1'b1;
+  endfunction
 
   // The remote die holds an AOU_RET_DELAYED credit return for ret_delay ticks,
   // and its model counts a tick per flit sent or received. A link neither side
@@ -538,7 +580,7 @@ class aou_t1_env extends uvm_env;
       s_mgr[r].drv.reset_flush(aborted, 1'b0);
       if (s_mgr[r].mon != null) s_mgr[r].mon.reset_flush(1'b0);
     end
-    rmgr.reset_flush(aborted);
+    rmgr.reset_flush(aborted, 1'b0);
     foreach (aborted[i]) sb.abort(aborted[i]);
     mrp.acct_ok = 1'b0;
     `uvm_info(get_type_name(), $sformatf("traffic stopped: %0d transactions aborted",

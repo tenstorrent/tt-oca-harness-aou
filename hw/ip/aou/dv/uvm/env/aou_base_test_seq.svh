@@ -647,7 +647,9 @@ class aou_base_test_seq extends ocah_sequence;
           begin
             // A DUT that stops responding ends the test with errors, not a hang.
             string why;
-            wait_cycles(cfg.drain_timeout);
+            int unsigned pm = env.n_prog;
+            int unsigned im = env.n_idle;
+            do @(env.lsm_vif.mon_cb); while (stalled(pm, im) < cfg.drain_timeout);
             void'(env.outstanding(why));
             `uvm_error(get_type_name(), {"T1-V08: traffic did not complete:", why})
             stop_traffic();
@@ -671,16 +673,33 @@ class aou_base_test_seq extends ocah_sequence;
     join_none
   endtask
 
-  // Waits for traffic_nb() traffic; after `timeout` cycles (default
-  // cfg.drain_timeout) it reports T1-V08 and stops it (stop_traffic()), so a
-  // DUT that stops responding ends the test with errors instead of a hang.
+  // The traffic watchdog (T1-V08): cycles since the marks (pm, im) in which
+  // nothing moved and the bench held nothing back (aou_t1_env::
+  // watch_progress()). Any progress moves the marks, so the count restarts:
+  // a DUT that keeps moving under backpressure, however slowly, is never
+  // judged hung; one that stops is, once `cfg.drain_timeout` such cycles pass.
+  protected function int unsigned stalled(inout int unsigned pm, inout int unsigned im);
+    if (env.n_prog != pm) begin
+      pm = env.n_prog;
+      im = env.n_idle;
+    end
+    return env.n_idle - im;
+  endfunction
+
+  // Waits for traffic_nb() traffic; once it has made no progress for `timeout`
+  // cycles (default cfg.drain_timeout; stalled()) it reports T1-V08 and stops
+  // it (stop_traffic()), so a DUT that stops responding ends the test with
+  // errors instead of a hang.
   task wait_traffic(int unsigned timeout = 0);
-    int unsigned n = 0;
+    int unsigned pm = env.n_prog;
+    int unsigned im = env.n_idle;
+    bit fired = 1'b0;
     string why;
     if (timeout == 0) timeout = cfg.drain_timeout;
     while (n_traffic != 0) begin
       @(env.lsm_vif.mon_cb);
-      if (++n == timeout) begin
+      if (!fired && stalled(pm, im) >= timeout) begin
+        fired = 1'b1;
         void'(env.outstanding(why));
         `uvm_error(get_type_name(), {"T1-V08: traffic did not complete:", why})
         stop_traffic();

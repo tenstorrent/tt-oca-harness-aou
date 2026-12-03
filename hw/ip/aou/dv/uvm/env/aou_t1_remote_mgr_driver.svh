@@ -53,6 +53,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   protected time         stale_until;
   protected int unsigned n_wr_os;
   protected int unsigned n_rd_os;
+  protected int unsigned n_owed;
   protected uvm_event    done_ev;
 
   function new(string name, uvm_component parent);
@@ -62,8 +63,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     done_ev = new("done_ev");
   endfunction
 
+  // Transactions awaiting a response, including those abort_traffic() ended
+  // whose response the DUT still owes (n_owed).
   function int unsigned outstanding();
-    return n_wr_os + n_rd_os;
+    return n_wr_os + n_rd_os + n_owed;
   endfunction
 
   static function bit [1:0] dl_of(int unsigned bytes);
@@ -237,12 +240,12 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     if ($cast(b, m)) begin
       aou_axi_txn t;
       if (is_stale(1'b0, b.id)) begin
-        stale_b[b.id]--;
+        drop_stale(1'b0, b.id);
         return;
       end
       if (!wr_q.exists(b.id) || wr_q[b.id].size() == 0) begin
         if (owes(1'b0, b.id)) begin
-          stale_b[b.id]--;
+          drop_stale(1'b0, b.id);
           return;
         end
         `uvm_error(get_type_name(), $sformatf("T1-RM01: WriteResp with no write outstanding: %s",
@@ -260,12 +263,12 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
       int unsigned i;
       int unsigned bus = aou_dl_bits(d.dlength) / 8;
       if (is_stale(1'b1, d.id)) begin
-        if (d.last) stale_r[d.id]--;
+        if (d.last) drop_stale(1'b1, d.id);
         return;
       end
       if (!rd_q.exists(d.id) || rd_q[d.id].size() == 0) begin
         if (owes(1'b1, d.id)) begin
-          if (d.last) stale_r[d.id]--;
+          if (d.last) drop_stale(1'b1, d.id);
           return;
         end
         `uvm_error(get_type_name(), $sformatf("T1-RM02: ReadData with no read outstanding: %s",
@@ -304,7 +307,11 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   // Reset contract: in-flight transactions end with aborted = 1 (returned to
   // their sequences and appended to `aborted` for the scoreboard); responses
   // the DUT still sends for them are dropped.
-  function void reset_flush(ref aou_axi_txn aborted[$]);
+  // bus_reset = 0 (abort_traffic(): no reset, the link stays up): the DUT
+  // still answers the aborted transactions, so outstanding() counts them
+  // until it has. A reset takes the link down, and nothing is owed after it.
+  function void reset_flush(ref aou_axi_txn aborted[$], input bit bus_reset = 1'b1);
+    n_owed = bus_reset ? 0 : n_owed + n_wr_os + n_rd_os;
     foreach (wr_q[id]) begin
       foreach (wr_q[id][k]) begin
         stale_b[id] = stale_b.exists(id) ? stale_b[id] + 1 : 1;
@@ -338,6 +345,13 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     return stale_b.exists(id) && stale_b[id] > 0;
   endfunction
 
+  // The response to an aborted transaction on id has come.
+  protected function void drop_stale(bit rd, bit [9:0] id);
+    if (rd) stale_r[id]--;
+    else stale_b[id]--;
+    if (n_owed != 0) n_owed--;
+  endfunction
+
   protected function void abort(aou_axi_txn t, ref aou_axi_txn aborted[$]);
     t.aborted = 1'b1;
     t.t_done = $time;
@@ -348,7 +362,8 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
 
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
-    if (outstanding() != 0)
+    // Responses still owed to aborted transactions are the test's T1-T01.
+    if (n_wr_os + n_rd_os != 0)
       `uvm_error(get_type_name(), $sformatf("T1-RM05: %0d writes and %0d reads outstanding at end",
                                             n_wr_os, n_rd_os))
   endfunction

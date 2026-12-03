@@ -37,6 +37,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   protected aou_axi_mgr_item stale_b[bit [9:0]][$];
   protected aou_axi_mgr_item stale_r[bit [9:0]][$];
   protected int unsigned stale_held;
+  protected int unsigned n_owed;   // responses the DUT owes aborted transactions
   protected time         stale_until;
   protected uvm_event    flush_ev;
   int unsigned           n_aborted;
@@ -101,8 +102,10 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
   endtask
 
+  // Transactions awaiting a response, including those abort_traffic() ended
+  // whose response the DUT still owes (n_owed).
   function int unsigned outstanding();
-    return wr_os.size() + rd_os.size();
+    return wr_os.size() + rd_os.size() + n_owed;
   endfunction
 
   // Transactions whose request has reached the bus and that await a response.
@@ -146,8 +149,12 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       foreach (aw_l[i]) if (!aw_l[i].untouched) void'(aw_mb.try_put(aw_l[i]));
       foreach (w_l[j]) if (!w_l[j].untouched) void'(w_mb.try_put(w_l[j]));
     end
+    // Without a reset the DUT still answers what reached the bus: owed until
+    // it has. A reset drops whatever the DUT had.
+    if (bus_reset) n_owed = 0;
     foreach (wr_os[k]) begin
       it = wr_os[k];
+      if (!bus_reset && !it.untouched) n_owed++;
       if (!it.untouched && (!bus_reset || (it.addr_done && it.w_done))) begin
         if (!bus_reset && !(it.addr_done && it.w_done)) begin
           hold(it, aborted);
@@ -161,6 +168,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
     foreach (rd_os[k]) begin
       it = rd_os[k];
+      if (!bus_reset && !it.untouched) n_owed++;
       if (!it.untouched && (!bus_reset || it.addr_done)) begin
         if (!bus_reset && !it.addr_done) begin
           hold(it, aborted);
@@ -194,6 +202,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   protected function void drop_stale(bit rd, bit [9:0] id);
     aou_axi_mgr_item it = rd ? stale_r[id].pop_front() : stale_b[id].pop_front();
     if (it != null) release_held(it, rd);
+    if (n_owed != 0) n_owed--;
   endfunction
 
   protected function void abort(aou_axi_txn t, ref aou_axi_txn aborted[$]);

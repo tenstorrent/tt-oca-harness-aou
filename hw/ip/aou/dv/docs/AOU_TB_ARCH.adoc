@@ -617,7 +617,13 @@ monitors use no window (the responder is the bench's own driver, reset with the
 port). The remote die (L3
 `reset_flush()`: queues, credits, responder; L1 pump and
 PL driver: flits built before the reset) always drops everything. `traffic()` and
-`wait_traffic()` are bounded by `cfg.drain_timeout` (T1-V08, then `stop_traffic()`).
+`wait_traffic()` end with T1-V08 and `stop_traffic()` once `cfg.drain_timeout` cycles
+pass with no progress: no AXI handshake on any port, no message across the FDI, and
+the bench holding nothing back (`aou_t1_env::watch_progress()`). Backpressure is a
+stress scenario, so cycles in which a bench ready or valid holds the DUT back don't
+count, and any progress restarts the count. After `stop_traffic()` the managers count
+the responses the DUT still owes the aborted transactions as outstanding, so `drain()`
+waits for them.
 
 Reset rule (integration guide 3.1.1): I_RESETN or I_PRESETN is asserted only with the
 APB master idle (PSEL low, nothing waiting on PREADY) and the asynchronous APB bridge's

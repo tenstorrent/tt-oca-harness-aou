@@ -168,7 +168,7 @@ class aou_t1_env_cfg extends uvm_object;
   // Time-outs in core clock cycles
   int unsigned   link_timeout = 20000;
   int unsigned   act_timeout = 20000;
-  int unsigned   drain_timeout = 200000;
+  int unsigned   drain_timeout = 200000;   // also cycles without progress for T1-V08
 
   function new(string name = "aou_t1_env_cfg");
     super.new(name);
