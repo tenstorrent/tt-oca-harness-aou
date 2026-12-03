@@ -186,17 +186,20 @@ class aou_t1_stim_ctl extends uvm_object;
       void'(fc_feat.add_cross("x_early_event", "cp_early cp_event"));
       void'(fc_feat.add_cross("x_qos_map", "cp_qos cp_map"));
       void'(fc_feat.add_cross("x_lp_event", "cp_lp cp_event"));
+      // These bins only show which configuration was in effect, so they
+      // credit plan items about the configuration itself, or items an
+      // always-on checker judges in every run with that configuration (the
+      // splitter and aggregator shape checker, the scoreboard, the RP mapping
+      // checker, the remote die's activation model). Items that ask to verify
+      // an outcome nothing checks in a random run (QoS arbitration order, the
+      // aggregator's promotion, low-power mode switching across sessions)
+      // take their evidence from their own tests and behaviour bins, not from
+      // a feature being set. The shortest split over all RPs says nothing
+      // about RPs having different limits, so it credits no item.
       fc_feat.plan("17.1 17.13", "cp_agg");
-      fc_feat.plan("17.2", "x_agg_split_remote", "some|all,short,*");
-      fc_feat.plan("15.16", "cp_split");
-      fc_feat.plan("16.1", "cp_early", "on|always_en");
+      fc_feat.plan("16.1", "cp_early", "off");
       fc_feat.plan("2.13", "x_early_event", "on|always_en,deact_l2r|deact_both");
-      fc_feat.plan("13.1", "cp_qos", "rr");
-      fc_feat.plan("13.4", "cp_qos", "port");
-      fc_feat.plan("13.11", "cp_qos", "axi");
-      fc_feat.plan("13.19", "cp_qos", "rsvd");
       fc_feat.plan("12.22", "x_qos_map", "port|axi,permute|merged");
-      fc_feat.plan("21.7", "x_lp_event", "thr0|short|long,*");
     end
     fc_phase = db.group("env.cg_stim_phase", fresh);
     if (fresh) begin

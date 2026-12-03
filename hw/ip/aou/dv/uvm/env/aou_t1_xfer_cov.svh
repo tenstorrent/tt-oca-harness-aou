@@ -365,8 +365,6 @@ class aou_t1_xfer_cov extends uvm_component;
       `AOU_XFER_FC_X_GAP_TAG(AOU_FC_REG)
       void'(fc_wprog.add_cross("x_m_open", "cp_agg cp_split cp_open"));
       fc_wprog.plan("4.31", "x_aw2w", "s,w_first");
-      fc_wprog.plan("17.2", "x_m_aw2w", "on,*,*");
-      fc_wprog.plan("17.2", "x_m_gap", "on,*,*");
       fc_wprog.plan("15.2 15.3", "x_m_open", "*,short,one|two|three_up");
     end
     fc_split = db.group("xfer.split_cg", fresh);

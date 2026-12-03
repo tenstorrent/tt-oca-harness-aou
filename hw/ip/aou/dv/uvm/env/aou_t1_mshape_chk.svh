@@ -129,7 +129,6 @@ class aou_t1_mshape_chk extends uvm_component;
       fc_split.plan("15.7", "x_split", "rd,b16,two");
       fc_split.plan("15.8", "x_split", "wr,b8,two");
       fc_split.plan("15.9", "x_split", "rd,b8,two");
-      fc_split.plan("15.16", "cp_limit");
       fc_split.plan("17.1", "cp_agg", "off");
       fc_split.plan("17.2 17.4", "x_agg", "wr,promoted");
       fc_split.plan("17.7 17.8", "x_agg", "rd,promoted");
