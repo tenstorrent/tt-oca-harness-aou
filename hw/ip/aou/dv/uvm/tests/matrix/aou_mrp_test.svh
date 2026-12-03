@@ -14,10 +14,20 @@ class aou_mrp_test extends aou_dp_base_test;
     vseq_type = "aou_mrp_vseq";
   endfunction
 
+  // interleave (the default scenario) checks that every busy RP gets its share
+  // of the link, which is what round-robin arbitration promises; Port QoS and
+  // AXI QoS may legally serve a high-priority RP's backlog first. So it pins
+  // round robin, which takes the whole QoS group out of the seed's draw.
   function void set_knobs();
+    string scn = "interleave";
     k.dir = AOU_T1_BOTH_DIRS;
     k.lens = '{0, 1, 3, 7, 15};
     k.n = 40;
+    void'($value$plusargs("mrp_scn=%s", scn));
+    if (scn == "interleave") begin
+      k.feat = aou_t1_feature_cfg::type_id::create("feat");
+      k.feat.arb_mode = 0;
+    end
   endfunction
 
   // crd_rr runs remote-die requests only. indep and crd_rr compare RPs, so the
