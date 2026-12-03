@@ -18,6 +18,16 @@
 //   the DUT's last credited message. The DeactivateReq that
 //   AOU_CON0.DEACTIVATE_FORCE sends (marked PropertyReq=1, taken from the RTL)
 //   skips the DEACTIVATE_START conditions, so it is exempt.
+//   The bench sees the last message when its flit's last beat crosses the FDI,
+//   but the DUT may start the window as soon as the message is packed into
+//   that flit; no document says which. Backpressure is a stress scenario, so
+//   the cycles the Adapter holds the DUT's TX meanwhile are added to the
+//   allowance: on any PHY, lp_valid high with pl_trdy low, or a stall
+//   handshake (pl_stallreq or lp_stallack high). The packing is not visible
+//   on the ports, so they are counted from the end of the flit before the
+//   message's flit, or from the last cycle the DUT presented nothing and no
+//   stall was under way if that is later (it had no flit ready then), to the
+//   end of the message's flit.
 // The checks other than T1-L46 stop for good once the remote die sends beyond its credit
 // or the DUT requests LinkReset (injection tests: the DUT may drop messages).
 // Coverage (aou_t1_link_obs_fc_bins.svh): env.cg_crdtgrant, each CrdtGrant the
@@ -27,12 +37,17 @@
 // DeactivateReq (from the S ports, the DEACTIVATE_START writes on APB and the
 // DUT's messages); env.cg_link_event, each link event and core reset with the
 // activation state and the S- and M-port transactions outstanding (pins).
+`uvm_analysis_imp_decl(_rxf_flit)
+
 class aou_t1_rx_fifo_chk extends uvm_component;
   `uvm_component_utils(aou_t1_rx_fifo_chk)
 
   uvm_analysis_imp #(aou_msg, aou_t1_rx_fifo_chk) dut_imp;   // DUT -> remote die messages
+  // DUT TX flits, every PHY
+  uvm_analysis_imp_rxf_flit #(ucie_flit_item, aou_t1_rx_fifo_chk) tx_flit_imp;
 
   aou_axi_vif_t  vif[];                        // M ports
+  virtual ucie_fdi_mb_if #(.DATA_W(BUS_W)) mb_vif[AOU_T1_N_PHY];   // FDI backpressure (T1-L46)
   aou_l3_model   model;
   aou_t1_status  status;
   aou_core       rm;
@@ -55,6 +70,17 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   protected bit              crd_off;
   protected bit              req_seen;
   protected longint          last_msg = -1;
+  // FDI backpressure on the DUT's TX, for T1-L46: n_held counts the cycles the
+  // Adapter held it; held_idle is n_held at the last cycle no PHY presented a
+  // beat or had a stall under way; end_t and end_held are the end time and
+  // n_held of the last two flits (one entry per beat on a wide FDI), [0]
+  // newest; msg_bp is the backpressure charged to the last credited message.
+  protected longint unsigned n_held;
+  protected longint unsigned held_idle;
+  protected time             end_t[2];
+  protected longint unsigned end_held[2];
+  protected int unsigned     n_ends;
+  protected longint unsigned msg_bp;
   // DUT CrdtGrants in the current activation. Credits may be sent only after
   // the endpoint's own ActivateAck (AoU v0.8 8.2, 8.4), and the DUT sends its
   // initial grant with that ActivateAck, which precedes its own ActivateReq
@@ -124,6 +150,7 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     super.new(name, parent);
     xs = '{"x_act", "x_out"};
     dut_imp = new("dut_imp", this);
+    tx_flit_imp = new("tx_flit_imp", this);
     cg_crdtgrant = new();
     cg_quiet = new();
     cg_deact_race = new();
@@ -199,6 +226,9 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     req_seen = 1'b0;
     last_msg = -1;
     n_grant = 0;
+    n_ends = 0;
+    held_idle = n_held;
+    msg_bp = 0;
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -208,6 +238,7 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     forever begin
       @(vif[0].mon_cb);
       cycle++;
+      sample_fdi();
       // A core reset (I_RESETN or AOU_SW_RESET, on the AXI ports' reset) is a
       // link event for the coverage, with the counts from before it.
       if (vif[0].mon_cb.resetn !== 1'b1 && rst_prev) sample_event(4);
@@ -230,6 +261,43 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       req_seen = model.lnk.req_rcvd;
     end
   endtask
+
+  // Per cycle: whether the Adapter holds the DUT's TX on any PHY (lp_valid
+  // with pl_trdy low, or a stall handshake), or the TX is idle (no PHY
+  // presenting and none stalled).
+  protected function void sample_fdi();
+    bit held = 1'b0;
+    bit busy = 1'b0;
+    foreach (mb_vif[p]) begin
+      if (mb_vif[p] == null) continue;
+      if (mb_vif[p].mon_cb.pl_stallreq === 1'b1 || mb_vif[p].mon_cb.lp_stallack === 1'b1 ||
+          mb_vif[p].mon_cb.lp_valid === 1'b1 && mb_vif[p].mon_cb.pl_trdy !== 1'b1)
+        held = 1'b1;
+      if (mb_vif[p].mon_cb.lp_valid === 1'b1) busy = 1'b1;
+    end
+    if (held) n_held++;
+    else if (!busy) held_idle = n_held;
+  endfunction
+
+  // A DUT TX flit has ended (FDI monitor, on its last beat). The monitor
+  // publishes it before L3 decodes its messages, so when a credited message
+  // arrives, end_*[0] is its flit and end_*[1] the flit before.
+  function void write_rxf_flit(ucie_flit_item f);
+    if (n_ends != 0 && end_t[0] == $time) return;   // another flit of the same beat
+    end_t[1] = end_t[0];
+    end_held[1] = end_held[0];
+    end_t[0] = $time;
+    end_held[0] = n_held;
+    if (n_ends < 2) n_ends++;
+  endfunction
+
+  // Backpressure between the packing of the message just decoded and the end
+  // of its flit, bounded as the header says.
+  protected function longint unsigned flit_backpressure();
+    longint unsigned from = held_idle;
+    if (n_ends == 2 && end_held[1] > from) from = end_held[1];
+    return n_held - from;
+  endfunction
 
   // Updates the transactions outstanding at S port (is_s) or M port r with
   // this cycle's handshakes. Returns bit 0: a new AW or AR; bit 1: a B or last R.
@@ -421,6 +489,7 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     end
     if (m.cred_class() != AOU_CC_NONE) begin
       last_msg = longint'(cycle);
+      msg_bp = flit_backpressure();
       retire(m);
       return;
     end
@@ -434,22 +503,25 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       int unsigned v = int'(rm.aou_init.deactivate_time_out_value.get_mirrored_value());
       longint gap = longint'(cycle) - last_msg;
       longint win = longint'(1) << (v + 3);
+      longint allow = longint'(tov_slack) + longint'(msg_bp);
       aou_rule_log::check("T1-L46", get_type_name());
       `uvm_info(get_type_name(), $sformatf(
           {"DeactivateReq %0d cycles after the DUT's last credited message ",
-           "(TIME_OUT_VALUE %0d: %0d)"},
-          gap, v, win), UVM_MEDIUM)
-      if (gap + longint'(tov_slack) >= win) begin
+           "(TIME_OUT_VALUE %0d: %0d; FDI backpressure on that message %0d)"},
+          gap, v, win, msg_bp), UVM_MEDIUM)
+      if (gap + allow >= win) begin
         cv_tov = int'(v);
         cv_quiet = (gap <= win + 64) ? 0 : (gap <= 4 * win) ? 1 : 2;
         cg_quiet.sample();
         fc_quiet.sample(cv_tov, cv_quiet);
       end
-      if (gap + longint'(tov_slack) < win) begin
+      if (gap + allow < win) begin
         aou_rule_log::fire("T1-L46", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
             {"T1-L46: DeactivateReq %0d cycles after the DUT's last credited message; ",
-             "DEACTIVATE_TIME_OUT_VALUE=%0d needs %0d idle cycles"}, gap, v, win))
+             "DEACTIVATE_TIME_OUT_VALUE=%0d needs %0d idle cycles, less %0d for the TX ",
+             "pipeline and %0d of FDI backpressure on that message"},
+            gap, v, win, tov_slack, msg_bp))
       end
     end
   endfunction

@@ -388,6 +388,10 @@ class aou_t1_env extends uvm_env;
       rx_fifo_chk.wdt = wdt_chk;
       rx_fifo_chk.brg = fdi_layer.model;
       rx_fifo_chk.apb_vif = apb.cfg.vif;
+      foreach (fdi[p]) begin
+        rx_fifo_chk.mb_vif[p] = fdi[p].vif;
+        fdi[p].mon.ap_tx.connect(rx_fifo_chk.tx_flit_imp);
+      end
       l3.ap_rx_msg.connect(rx_fifo_chk.dut_imp);
     end
     sw_isr.status = status;
