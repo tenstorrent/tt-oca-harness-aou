@@ -30,7 +30,13 @@
 //         cycle wins; the bench requires the set to win). Each trial measures
 //         where the clear and the set landed, and each sweep reports how many
 //         trials landed at each clear-minus-set offset.
-// Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
+//   idle  with nothing pending, while ENABLED: every interrupt status
+//         register read with the masks all clear and again all set (status
+//         clear, every pin low), and a write of 1 to each clear W1C status
+//         bit, which leaves it clear and raises nothing (RDL W1C fields and
+//         AOU_INTERRUPT_MASK; MAS interrupts-errors 4: the mask gates the pin,
+//         not the status).
+// Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 //        +race_extra=<trials>.
 class aou_int_vseq extends aou_err_base_vseq;
   `uvm_object_utils(aou_int_vseq)
@@ -68,7 +74,7 @@ class aou_int_vseq extends aou_err_base_vseq;
     string mode = arg_str("mode", "all");
     masked = arg_int("mask", 0) != 0;
     // Every early OKAY replaces the error the scoreboard expects.
-    if (mode != "w1c") expect_event("AXI-S01", 1, 0);
+    if (mode inside {"all", "early", "multi", "race"}) expect_event("AXI-S01", 1, 0);
     if (mode inside {"all", "early", "multi", "race"}) expect_event("INT_EARLY_RESP_ERR", 1, 0);
     if (mode inside {"all", "multi", "race"}) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
     if (mode inside {"all", "w1c", "multi"}) begin
@@ -84,6 +90,7 @@ class aou_int_vseq extends aou_err_base_vseq;
     if (mode inside {"all", "multi", "race"}) enable_slv_id_check();
     sw_activate();
     check_traffic(num_txns);
+    if (mode inside {"all", "idle"}) idle_part();
     // Early response only around the parts that need it: the scoreboard
     // checks memory when B arrives, which an early B precedes.
     if (mode inside {"all", "early"}) begin
@@ -197,6 +204,117 @@ class aou_int_vseq extends aou_err_base_vseq;
     w1c_check(rm.lp_linkreset.invalid_actmsg_err, "", "LP_LINKRESET.INVALID_ACTMSG_ERR",
               rm.lp_linkreset.invalid_actmsg_info, int'(AOU_ACT_ACK));
     recover(null, 1'b0);   // body() reprograms and activates
+  endtask
+
+  // ---------------------------------------------------------------------
+  // The registers holding interrupt status bits, with those bits: LP_LINKRESET
+  // (INT_REQ_LINKRESET), AOU_INIT (INT_ACTIVATE_START, INT_DEACTIVATE_START,
+  // INT_FDI_LINK_DOWN), and per RP ERROR_INFO (INT_MI0_ID_MISMATCH),
+  // WRITE_EARLY_RESPONSE (INT_EARLY_RESP_ERR, INT_EARLY_WDT_ERR) and
+  // AXI_SLV_ID_MISMATCH_ERR (INT_SI0_ID_MISMATCH).
+  function void status_fields(output uvm_reg_field f[$]);
+    aou_core rm = p_sequencer.regs;
+    f = '{rm.lp_linkreset.act_ack_err, rm.lp_linkreset.deact_ack_err,
+          rm.lp_linkreset.invalid_actmsg_err, rm.lp_linkreset.msgcredit_err,
+          rm.aou_init.int_activate_start, rm.aou_init.int_deactivate_start,
+          rm.aou_init.int_fdi_link_down};
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      f.push_back(rpf("error_info", r, "split_bid_mismatch_err"));
+      f.push_back(rpf("error_info", r, "split_rid_mismatch_err"));
+      f.push_back(rpf("write_early_response", r, "write_resp_err"));
+      f.push_back(rpf("write_early_response", r, "wdt_trans_timeout_err"));
+      f.push_back(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_err"));
+      f.push_back(rpf("axi_slv_id_mismatch_err", r, "axi_slv_rid_mismatch_err"));
+    end
+  endfunction
+
+  // Reads every register of f once; v[i] is field f[i] as read.
+  task read_status(uvm_reg_field f[$], output uvm_reg_data_t v[$]);
+    uvm_reg_data_t rv[string];
+    v.delete();
+    foreach (f[i]) begin
+      uvm_reg rg = f[i].get_parent();
+      if (!rv.exists(rg.get_name())) begin
+        aou_reg_base_seq s = aou_reg_base_seq::type_id::create("s");
+        uvm_reg_data_t d;
+        prep_reg(s);
+        s.rd_reg(rg, d);
+        rv[rg.get_name()] = d;
+      end
+      v.push_back((rv[rg.get_name()] & aou_reg_policy::field_mask(f[i])) >> f[i].get_lsb_pos());
+    end
+  endtask
+
+  task check_pins_low(string rule, string why);
+    for (int unsigned i = 0; i < aou_t1_status::N_INT; i++)
+      check_pin(aou_t1_status::int_name(i), 1'b0, rule, why);
+  endtask
+
+  // Nothing pending: status reads with the masks clear and all set, and a
+  // write-1-to-clear of every clear status bit (see the header, mode idle).
+  // AXI_SLV_ID_MISMATCH_ERR_RPn is read, never written: it also holds
+  // AXI_SLV_ID_MISMATCH_EN, which software writes only while DISABLED (MAS
+  // software-operation, AXI ID Mismatch Error). A W1C to AOU_INIT also writes
+  // its RW fields; the write keeps their values (ACTIVATE_START has
+  // self-cleared in ENABLED; MAS software-operation, LinkReset sequence).
+  task idle_part();
+    aou_core rm = p_sequencer.regs;
+    uvm_reg_field f[$];
+    uvm_reg_field msk[$];
+    uvm_reg_data_t v[$];
+    uvm_reg_data_t v2[$];
+    uvm_reg_data_t m0;
+    aou_reg_base_seq s;
+    drain();
+    env.sw_isr.wait_idle();
+    status_fields(f);
+    `uvm_info(get_type_name(), "idle: status reads and write-1-to-clear with nothing pending",
+              UVM_LOW)
+    begin
+      uvm_reg_field all[$];
+      rm.aou_interrupt_mask.get_fields(all);
+      foreach (all[i]) if (!aou_reg_policy::is_reserved(all[i])) msk.push_back(all[i]);
+    end
+    m0 = rm.aou_interrupt_mask.get_mirrored_value();
+    // Masks clear.
+    s = aou_reg_base_seq::type_id::create("s");
+    prep_reg(s);
+    foreach (msk[i]) s.want_value(msk[i], 0);
+    s.commit();
+    read_status(f, v);
+    check_pins_low("T1-E10", "nothing pending, masks clear");
+    // Write 1 to every clear W1C bit; a bit that reads set is left alone.
+    s = aou_reg_base_seq::type_id::create("s");
+    prep_reg(s);
+    foreach (f[i]) begin
+      if (f[i].get_name().substr(0, 7) == "axi_slv_") continue;
+      if (v[i] != 0) begin
+        `uvm_info(get_type_name(), {"idle: ", f[i].get_full_name(), " reads set, not written"},
+                  UVM_LOW)
+        continue;
+      end
+      s.want_value(f[i], 1);
+    end
+    s.commit();
+    read_status(f, v2);
+    foreach (f[i])
+      if (v[i] == 0 && v2[i] != 0)
+        `uvm_error(get_type_name(), $sformatf(
+            "REG-R04: %s set by a write of 1 while clear", f[i].get_full_name()))
+    check_pins_low("T1-E10", "write 1 to clear status bits");
+    // Masks all set.
+    s = aou_reg_base_seq::type_id::create("s");
+    prep_reg(s);
+    foreach (msk[i]) s.want_value(msk[i], 1);
+    s.commit();
+    read_status(f, v);
+    check_pins_low("T1-E10", "nothing pending, masks set");
+    // Back to the masks the test had.
+    s = aou_reg_base_seq::type_id::create("s");
+    prep_reg(s);
+    foreach (msk[i])
+      s.want_value(msk[i], (m0 & aou_reg_policy::field_mask(msk[i])) >> msk[i].get_lsb_pos());
+    s.commit();
   endtask
 
   // ---------------------------------------------------------------------

@@ -40,8 +40,8 @@ Where the real holes are (details in <<aou-fcov-gaps>>):
 * *The v0.8 behaviour the RTL doesn't implement yet:* the ERROR activation
   state.
 
-Several behaviours have no bins at all: registers, interrupts, QoS arbitration
-outcomes, the DUT's own splitter and aggregator, resets during traffic, and
+Several behaviours have no bins at all: registers, QoS arbitration outcomes,
+the DUT's own splitter and aggregator, resets during traffic, and
 interactions between link events and traffic in flight (<<aou-fcov-not-covered>>).
 
 [[aou-fcov-reading]]
@@ -319,13 +319,17 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 
 These are verified by checks and directed tests and measured by code coverage,
 with no functional group: register fields and access (the register bench has
-no covergroups); interrupt sources, masking and W1C, beyond the watchdog's;
-QoS arbitration outcomes (`attr_cg` only shows that AxQOS values cross the
-link), including the arbitration inside a merge group of the asymmetric RP
-mapping; DEST_RP permutations (the asymmetric mapping has `cg_rp_map_req`
+no covergroups); QoS arbitration outcomes (`attr_cg` only shows that AxQOS
+values cross the link), including the arbitration inside a merge group of the
+asymmetric RP mapping; DEST_RP permutations (the asymmetric mapping has `cg_rp_map_req`
 and `cg_rp_map_cfg`); software and core resets during traffic; and
 performance, which the performance tests check against their own targets.
 Groups for them are open work in the verification plan's road-map.
+
+Interrupts are counted by `env.cg_irq` and `env.cg_irq_w1c`
+(`uvm/env/aou_t1_irq_chk.svh`): at every read of a register holding an
+interrupt's status bits, status × mask × pin, and the write-1-to-clear cases
+(nothing pending, a bit a read showed set, a clear racing a new error).
 
 [[aou-fcov-gaps]]
 === Gaps Against the Specification

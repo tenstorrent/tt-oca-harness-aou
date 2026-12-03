@@ -2657,6 +2657,12 @@ With +mask=1 the interrupt mask is set first: the status bit is still set
 but the interrupt stays low until the mask is cleared (interrupt = status &
 ~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). Write 1
 clears the error, its INFO and the interrupt.
+Before each M-port orphan software reads the RP's ERROR_INFO, which must
+show no mismatch yet. When the DUT does not take the orphan, software still
+clears the error with write 1 before the hard reset: the response stays
+presented and is never accepted, so the bit is set again after the clear
+(MAS software-operation, AXI ID Mismatch Error: "the error bit is set again
+after every W1C").
 
 ----
 +detect_only=1 (M port only): after the orphan it checks the status, INFO,
@@ -2735,7 +2741,13 @@ expectation: no document says whether a set or a clear in the same
 cycle wins; the bench requires the set to win). Each trial measures
 where the clear and the set landed, and each sweep reports how many
 trials landed at each clear-minus-set offset.
-Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
+idle  with nothing pending, while ENABLED: every interrupt status
+register read with the masks all clear and again all set (status
+clear, every pin low), and a write of 1 to each clear W1C status
+bit, which leaves it clear and raises nothing (RDL W1C fields and
+AOU_INTERRUPT_MASK; MAS interrupts-errors 4: the mask gates the pin,
+not the status).
+Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 
 ----
 +race_extra=<trials>.
@@ -2755,6 +2767,7 @@ Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
 | `aou_int_test.mode-multi` | `+mode=multi` | 1-2 |  | 19.12
 | `aou_int_test.mode-multi.4x512-sp64` | `+mode=multi` | 1 | `4x512-sp64` | 19.12
 | `aou_int_test.mode-race` | `+mode=race` | 1-2 |  | 19.11
+| `aou_int_test.mode-idle` | `+mode=idle` | 1-2 |  | 19.7,19.8,19.9,19.10,19.11,16.21
 | `aou_int_test.mode-w1c.pclk_ps-40000` | `+mode=w1c +pclk_ps=40000` | 1 |  | 11.17
 | `aou_int_test.mode-w1c.pclk_ps-600` | `+mode=w1c +pclk_ps=600` | 1 |  | 11.17
 | `aou_int_test.mode-w1c.pclk_ps-1013` | `+mode=w1c +pclk_ps=1013` | 1 |  | 11.17
