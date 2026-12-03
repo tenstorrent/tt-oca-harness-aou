@@ -45,7 +45,7 @@
 // behind it, a later B in particular, may have entered before it. The narrow
 // beats re-expanded from one aggregated M-port beat are presented to the
 // splitter one per cycle at the earliest, so each is timed one cycle after
-// the one before it.
+// the one before it, also across the M-port reads of one split remote read.
 //
 // A B entry's address is resolved from the remote write with the same ID that
 // was in flight over the sub-burst's address when the B returned (rmgr
@@ -463,6 +463,19 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     e.b_sub = b_sub;
     e.late = late;
     n_push++;
+    // The beats of one burst or remote read enter in beat order (MAS 7.2.4;
+    // the splitter returns a read's sub-bursts in order), each a cycle or more
+    // after the one before. The narrow beats re-expanded from the separate
+    // M-port reads of one split remote read are timed from each M-port beat on
+    // its own, and the M port can accept those beats closer together than the
+    // narrow beats they hold, so a later part's first beat can be timed before
+    // an earlier part's last. Such a beat is timed a cycle after the latest
+    // held beat of its read instead, so it stays behind it.
+    for (int i = int'(q[r].size()) - 1; i >= 0; i--)
+      if (same_burst(q[r][i], e)) begin
+        if (q[r][i].tm > e.tm) e.tm = q[r][i].tm + (period_ps == 0 ? 64'd1 : 64'(period_ps));
+        break;
+      end
     // In handshake order; a beat published late goes where its handshake was.
     pos = q[r].size();
     while (pos > (head_known[r] ? 1 : 0) && q[r][pos - 1].tm > e.tm) pos--;
