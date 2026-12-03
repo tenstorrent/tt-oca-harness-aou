@@ -1114,7 +1114,7 @@ class aou_t1_env_cfg extends uvm_object;
     void'($value$plusargs("remote_profile_pct=%d", pct));
     remote_profile_on = d.pct(pct);
     foreach (shape[r]) begin
-      shape[r] = d.below(12);
+      shape[r] = d.below(AOU_T1_PROFILE_SHAPES);
       rnd[r] = d.word();
     end
     if (!remote_profile_on) return;

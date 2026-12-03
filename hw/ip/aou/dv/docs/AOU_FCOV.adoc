@@ -389,8 +389,10 @@ for follow-up.
   bursty `pl_trdy` is 11. The model's side (tx) is covered:
   the remote die returns WriteResps in batches on about one seed in eight.
 . *Profiles and FLEX/USER fields (AoU v0.8).* `cg_act_profile` counts the
-  profile fields exchanged in the ActivateReq and `cg_flex` the FLEX values of
-  the AXI messages; no bin crosses FLEX with the message type or the port.
+  profile fields exchanged in the ActivateReq (the Basic Profile with a non-zero
+  Rev or Opt is ignored: AoU v0.8 11.1 makes every field 0 with the Basic
+  Profile) and `cg_flex` the FLEX values of the AXI messages; no bin crosses
+  FLEX with the message type or the port.
 
 [[aou-fcov-trace]]
 === Plan Traceability

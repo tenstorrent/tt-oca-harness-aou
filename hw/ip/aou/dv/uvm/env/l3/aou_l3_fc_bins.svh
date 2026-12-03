@@ -160,7 +160,10 @@
 // ActivateReq profile fields per RP (cg_act_profile; AoU v0.8 Ch. 11): on rx
 // the DUT's, always the Basic Profile (PROFILE_CFG_RPn read-only 0/0/0), on
 // tx the model's cfg.profile_*. An RP the sender does not have carries 0 (its
-// fields are reserved); the non-zero bins are reached on tx only.
+// fields are reserved); the non-zero bins are reached on tx only. The Basic
+// Profile with a non-zero Rev or Opt is ignored: AoU v0.8 11.1 requires every
+// profile field to be 0 when the interface initializes with the Basic Profile,
+// so no legal sender produces it.
 `define AOU_L3_FC_PROFILE_ID(B) `B``_BIN(basic, 0, 0) `B``_BIN(low, 1, 15) `B``_BIN(high, 16, 31)
 `define AOU_L3_FC_PROFILE_NZ(B) `B``_BIN(zero, 0, 0) `B``_BIN(nonzero, 1, 1)
 `define AOU_L3_FC_PRESENT(B) `B``_BIN(absent, 0, 0) `B``_BIN(present, 1, 1)
@@ -168,7 +171,8 @@
   `B``_XIGN("*,low|high,*,*,absent") \
   `B``_XIGN("*,*,nonzero,*,absent") \
   `B``_XIGN("*,*,*,nonzero,absent") \
-  `B``_XIGN("rp[0],*,*,*,absent")
+  `B``_XIGN("rp[0],*,*,*,absent") \
+  `B``_XIGN("*,basic,nonzero,*,present") `B``_XIGN("*,basic,zero,nonzero,present")
 // A CrdtGrant with credit that the model sent (cg_grant_slot), by the Misc
 // slot it took: AoU v0.8 4.4 allows two Misc messages other than Activation
 // per half-flit, so a flit has four (s0, s1 in G0-23; s2, s3 in G24-47), and

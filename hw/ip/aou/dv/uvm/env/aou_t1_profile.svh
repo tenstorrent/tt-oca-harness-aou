@@ -57,8 +57,9 @@ typedef struct {
   // Seeds on which the remote die announces a profile other than the Basic
   // Profile in its ActivateReq (AoU v0.8 Ch. 11; the DUT stores it in
   // PROFILE_RMT_RPn and nothing acts on it): each RP's ProfileID, Rev and Opt
-  // drawn (aou_t1_env_cfg::draw_remote_profile()). 0 in every profile for now;
-  // +remote_profile_pct=N sets it.
+  // drawn (aou_t1_env_cfg::draw_remote_profile()). Small, as it adds breadth
+  // only: 5% in default, 15% in stress, none in perf; +remote_profile_pct=N
+  // sets it.
   int unsigned profile_pct;
   // Seeds on which the remote die spreads its CrdtGrants with credit over
   // both halves of a flit (aou_packer_policy::grant_spread_pct), percent.
@@ -148,11 +149,11 @@ typedef struct {
 function automatic aou_t1_remote_wts_t aou_t1_remote_wts(string name);
   case (name)
     "default": return '{matched: 80, width: 8, fewer: 5, more: 3, mixed: 4, merge: 1'b1,
-                        profile_pct: 0, grant_spread: 10};
+                        profile_pct: 5, grant_spread: 10};
     "perf":    return '{matched: 100, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0,
                         profile_pct: 0, grant_spread: 0};
     "stress":  return '{matched: 40, width: 20, fewer: 15, more: 10, mixed: 15, merge: 1'b1,
-                        profile_pct: 0, grant_spread: 30};
+                        profile_pct: 15, grant_spread: 30};
     default:   return '{matched: 0, width: 0, fewer: 0, more: 0, mixed: 0, merge: 1'b0,
                         profile_pct: 0, grant_spread: 0};
   endcase
@@ -250,18 +251,30 @@ function automatic int unsigned aou_t1_pick9(int unsigned w[9], int unsigned rnd
   return 4;
 endfunction
 
+// The number of ActivateReq profile field shapes aou_t1_profile_fields() deals.
+localparam int unsigned AOU_T1_PROFILE_SHAPES = 9;
+
 // The ProfileID, Rev and Opt the remote die announces for one RP, of field
-// shape `shape` (0 to 11) with values from the random word rnd. The shapes
-// cross the three classes of ProfileID (0, the Basic Profile; 1 to 15; 16 to
-// 31) with a zero or non-zero Rev and a zero or non-zero Opt, the cells of
+// shape `shape` (0 to AOU_T1_PROFILE_SHAPES - 1) with values from the random
+// word rnd. Shape 0 is the Basic Profile, all three fields 0: AoU v0.8 11.1
+// makes every profile field 0 when the interface initializes with the Basic
+// Profile, so ProfileID 0 never comes with a non-zero Rev or Opt. Shapes 1 to 8
+// cross the two classes of other ProfileID (1 to 15; 16 to 31) with a zero or
+// non-zero Rev and a zero or non-zero Opt, the legal cells of
 // l3.cg_act_profile x_profile, so a draw over the shapes reaches each of them
-// at 1 in 12 where uniform fields made a zero Rev or Opt with a non-zero ID 1 in
+// at 1 in 9 where uniform fields made a zero Rev or Opt with a non-zero ID 1 in
 // 32 or rarer.
 function automatic void aou_t1_profile_fields(int unsigned shape, int unsigned rnd,
                                               output bit [4:0] id, output bit [4:0] rev,
                                               output bit [15:0] opt);
-  int unsigned c = shape % 3;
-  id = (c == 0) ? 5'd0 : (c == 1) ? 5'(1 + rnd % 15) : 5'(16 + (rnd >> 4) % 16);
-  rev = ((shape / 3) % 2 == 0) ? 5'd0 : 5'(1 + (rnd >> 8) % 31);
-  opt = (shape / 6 == 0) ? 16'd0 : 16'(1 + (rnd >> 13) % 65535);
+  int unsigned k = (shape == 0) ? 0 : shape - 1;
+  if (shape == 0) begin
+    id = 5'd0;
+    rev = 5'd0;
+    opt = 16'd0;
+    return;
+  end
+  id = (k % 2 == 0) ? 5'(1 + rnd % 15) : 5'(16 + (rnd >> 4) % 16);
+  rev = ((k / 2) % 2 == 0) ? 5'd0 : 5'(1 + (rnd >> 8) % 31);
+  opt = (k / 4 == 0) ? 16'd0 : 16'(1 + (rnd >> 13) % 65535);
 endfunction

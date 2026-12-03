@@ -448,8 +448,9 @@ Traffic and remote-die knobs (run time, any T1 test):
 - `+remote_profile_pct=N`: on N% of the seeds the remote die announces a profile other than
   the Basic Profile for each of its RPs in every ActivateReq (AoU v0.8 Ch. 11; the DUT
   stores it in `PROFILE_RMT_RPn` and nothing acts on it), each RP's ProfileID, Rev and Opt
-  of a field shape drawn from its own stream. 0 in every profile for now (the `remote`
-  group's `profile_pct`); the `stimulus:` line shows `profiles=1` when drawn.
+  of a field shape drawn from its own stream. The `remote` group's `profile_pct` sets the
+  share: 5% in `default`, 15% in `stress`, none in `perf`; the `stimulus:` line shows
+  `profiles=1` when drawn.
 - `+wresp_batch=N` (16-48), `+wresp_batch_wait=C`: the remote die returns its
   WriteResps in batches, holding them until N are queued or C cycles have passed,
   so they leave up to 48 in one flit. About an eighth of the seeds do this in the

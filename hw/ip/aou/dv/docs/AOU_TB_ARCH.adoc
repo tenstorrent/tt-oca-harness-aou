@@ -233,7 +233,8 @@ weights struct (`uvm/env/aou_t1_profile.svh`):
 * AXI port timing (`aou_t1_axi_wts_t`): weights of the agents' five timing profiles,
   BREADY/RREADY fill holds, W before AW, R interleave;
 * remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share), and
-  the share of seeds on which it announces non-basic profiles (0 for now);
+  the share of seeds on which it announces non-basic profiles (5% in `default`,
+  15% in `stress`, none in `perf`);
 * remote-die responses (`aou_t1_resp_wts_t`): latency bound, WriteResp batches, a
   concurrent responder, WriteData ahead of the WriteReq, and the remote managers'
   USER pattern (random, or none, all ones or a walking one);
