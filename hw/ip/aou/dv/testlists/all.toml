@@ -133,7 +133,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 267
+expected_count = 268
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -297,6 +297,7 @@ tests = [
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
+  "aou_deact_decision_test",
   "aou_act_flit_test.mode-act_req.v0p9draft",
   "aou_act_flit_test.mode-deact_rsp.v0p9draft",
   "aou_invalid_actmsg_test.state-all.op-all",
@@ -407,7 +408,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 563
+expected_count = 564
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -658,6 +659,7 @@ tests = [
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
+  "aou_deact_decision_test",
   "aou_act_flit_test.mode-act_req.v0p9draft",
   "aou_act_flit_test.mode-deact_rsp.v0p9draft",
   "aou_invalid_actmsg_test.state-all.op-all",

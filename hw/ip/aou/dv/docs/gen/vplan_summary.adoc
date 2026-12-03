@@ -254,7 +254,7 @@
 | `aou_deact_ctrl_test.mode-tov.feat-lp_on` | `aou_deact_ctrl_test` | `+mode=tov +feat=lp:on` | 2-3 | `1x512-sp64` | 2.12,21.3 | 
 | `aou_act_after_deact_test.feat-tmo_on` | `aou_act_after_deact_test` | `+feat=tmo:on` | 5 | `1x512-sp64` | 1.6,2.12 | 
 |===
-===== `testlists/link.toml` (56 scenarios)
+===== `testlists/link.toml` (57 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -312,6 +312,7 @@
 | `aou_remote_react_test` | `aou_remote_react_test` |  | 1-3 |  | 1.6,6.20,18.17 | 
 | `aou_act_flit_test.mode-act_req.v0p9draft` | `aou_act_flit_test` | `+mode=act_req +v0p9draft` | 1-3 |  | 1.12 | 
 | `aou_act_flit_test.mode-deact_rsp.v0p9draft` | `aou_act_flit_test` | `+mode=deact_rsp +v0p9draft` | 1-3 |  | 2.14 | 
+| `aou_deact_decision_test` | `aou_deact_decision_test` | `+fdi_trdy=always` | 1-5 |  | 2.3,2.13,1.6 | 
 | `aou_act_profile_test` | `aou_act_profile_test` |  | 1-3 |  | 1.14,11.14 | 
 | `aou_act_profile_test.loops-3.skip_reset-1` | `aou_act_profile_test` | `+loops=3 +skip_reset=1` | 1-2 |  | 1.14,11.14 | 
 |===

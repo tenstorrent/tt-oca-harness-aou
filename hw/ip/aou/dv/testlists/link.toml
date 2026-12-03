@@ -547,9 +547,23 @@ tags = ["link"]
 run_modes = ["link"]
 args = ["+mode=deact_rsp", "+v0p9draft"]
 
+# 2.13: a request on an S port in the cycle the DUT decides its DeactivateReq
+# (software keeps issuing after DEACTIVATE_START, MAS 7.3.3), swept across that
+# cycle; after each reactivation the remote die advertises little request
+# credit and holds its returns, so a request whose credit the DUT lost track of
+# overruns it.
+[[tests]]
+name = "aou_deact_decision_test"
+module = { uvm = "aou_deact_decision_test" }
+seed = 1
+reseed = 5
+tags = ["link"]
+run_modes = ["link"]
+args = ["+fdi_trdy=always"]
+
 [[groups]]
 name = "link"
-expected_count = 55
+expected_count = 56
 tests = [
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
@@ -606,6 +620,7 @@ tests = [
   "aou_rx_credit_test.loops-3.4xmix-sp256-rxf",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
+  "aou_deact_decision_test",
 ]
 
 [[tests]]

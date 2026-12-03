@@ -19,6 +19,8 @@
 | `cg_rp_map_cfg` | `env.cg_rp_map_cfg` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_shape`, `cp_pair`, `cp_merge`, `cp_width`, `cp_wide`, `cp_remote` | `x_pair_merge`
 | `cg_crdtgrant` | `env.cg_crdtgrant` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_grant` | -
 | `cg_quiet` | `env.cg_quiet` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_tov`, `cp_quiet` | `x_tov_quiet`
+| `cg_deact_race` | `env.cg_deact_race` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_race` | -
+| `cg_link_event` | `env.cg_link_event` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_event`, `cp_act`, `cp_out` | `x_act`, `x_out`
 | `cg_stray_dack` | `env.cg_stray_dack` | `aou_t1_status` | `uvm/env/aou_t1_status.svh` | `cp_outcome` | -
 | `cg_stim_draw` | `env.cg_stim_draw` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_profile`, `cp_timing`, `cp_trdy`, `cp_stall`, `cp_fill`, `cp_batch`, `cp_remote` | `x_prof_timing`, `x_prof_trdy`, `x_prof_remote`
 | `cg_feat` | `env.cg_feat` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_event`, `cp_agg`, `cp_split`, `cp_remote`, `cp_early`, `cp_qos`, `cp_map`, `cp_lp` | `x_agg_split_remote`, `x_early_event`, `x_qos_map`, `x_lp_event`
