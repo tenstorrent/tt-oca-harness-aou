@@ -381,6 +381,16 @@ The profile stays the main steer; two plusargs refine it:
   (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
   has fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
 
+Same seed, one thing changed: an override changes only what it names. Every knob group, and
+inside the feature group every feature, draws from a random stream of its own, seeded from the
+run's seed, the test's name and the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them
+touches the simulator's own random state that the traffic draws from. So a failing seed rerun with
+`+feat=early:off` or `+fdi_wts=stress` keeps its remote die and every other group's and feature's
+values, and the draw leaves the traffic's random choices alone;
+only the named group or feature differs (and whatever depends on it by rule: the aggregator caps
+the write split, a forced `always:on` turns early response on). The streams are `fdi`, `axi`,
+`resp`, `remote`, `rp_map`, `phase`, `sw_restart` and `feat.<name>` for each `+feat` name.
+
 An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
 `+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
 the test's specific plusargs (every plusarg below, and a feature test's own such as `+agg_en`,

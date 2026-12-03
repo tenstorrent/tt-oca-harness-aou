@@ -425,52 +425,37 @@ class aou_t1_env_cfg extends uvm_object;
     cap_m_lens();
   endfunction
 
-  // The remote die and the mapping are drawn per test and seed. The
-  // regression's seeds are small and shared by every scenario, and every test
-  // reaches these draws at the same point of its random stream, so the draws
-  // also hash the test's name: each test and seed gets its own remote die and
-  // mapping, and a rerun of the same test and seed the same ones.
-  protected int unsigned draw_rng;
-  protected function void seed_draw();
-    string test = "";
-    void'($value$plusargs("UVM_TESTNAME=%s", test));
-    draw_rng = $urandom | 32'd1;
-    foreach (test[i]) draw_rng = (draw_rng * 32'd31 + int'(test[i])) | 32'd1;
-  endfunction
-
-  // A value in [lo, hi] from the same stream.
-  protected function int unsigned knob(int unsigned hi, int unsigned lo = 0);
-    return lo + draw_rand(hi - lo + 1);
-  endfunction
+  // Every per-seed draw below comes from a stream of its own (aou_t1_draw):
+  // one per knob group (fdi, axi, resp, remote, rp_map, phase, sw_restart) and
+  // one per DUT feature (feat.split, feat.agg, ...), each seeded from the run's
+  // seed, the test's name and the stream's name. An override of one group or
+  // feature (+<group>_wts, +feat, a test's own setting) changes only what it
+  // names: every other stream, and the traffic, draw as without it.
 
   // A seed for a process of this test that should vary with the test as well
   // as the seed (aou_t1_stim_ctl's phases).
   function int unsigned scenario_seed();
-    seed_draw();
-    return draw_rand(32'hFFFF_FFFF);
-  endfunction
-
-  protected function int unsigned draw_rand(int unsigned n);
-    draw_rng ^= draw_rng << 13;
-    draw_rng ^= draw_rng >> 17;
-    draw_rng ^= draw_rng << 5;
-    return draw_rng % n;
+    aou_t1_draw d = new("phase");
+    return d.word();
   endfunction
 
   // The remote die and the asymmetric RP mapping for this test and seed, from
   // remote_wts: the RP count first, which bounds the mapping's lanes; then the
   // mapping (unless the test or +rp_map set it); the widths last, which follow
   // the mapping's lanes. Fields the test fixed (remote_count_draw,
-  // remote_width_draw cleared) are left alone.
+  // remote_width_draw cleared) are left alone, their values still drawn so the
+  // rest of the stream stays put.
   function void draw_remote();
+    aou_t1_draw d = new("remote");
     aou_t1_remote_kind_e kind;
-    seed_draw();
-    kind = draw_remote_kind();
+    int unsigned cnt;
+    kind = draw_remote_kind(d);
     remote_kind = kind;
-    if (remote_count_draw) remote_rp_count = draw_remote_count(kind);
+    cnt = draw_remote_count(kind, d);
+    if (remote_count_draw) remote_rp_count = cnt;
     if (rp_map == -2) draw_rp_map();
     draw_dest_rp();
-    if (remote_width_draw) draw_remote_widths(kind);
+    if (remote_width_draw) draw_remote_widths(kind, d);
     `uvm_info(get_type_name(), $sformatf(
               "remote die: %s, %0d RPs, %0d/%0d/%0d/%0d bytes (count %s, widths %s)", kind.name(),
               remote_rp_count == 0 ? n_rp : remote_rp_count, remote_bytes_of(0), remote_bytes_of(1),
@@ -481,15 +466,15 @@ class aou_t1_env_cfg extends uvm_object;
   // The kind of remote die, from remote_wts. A kind the build or the test
   // cannot have (fewer RPs than a 1-RP DUT or than remote_rp_min, more than 4)
   // is never drawn; with no weight left the remote die is matched.
-  function aou_t1_remote_kind_e draw_remote_kind();
+  function aou_t1_remote_kind_e draw_remote_kind(aou_t1_draw rs);
     int unsigned w[5];
     int unsigned sum = 0;
-    int unsigned d;
+    int unsigned d = rs.word();
     w = '{remote_wts.matched, remote_wts.width, (n_rp > remote_rp_min) ? remote_wts.fewer : 0,
           (n_rp < AOU_RP_MAX) ? remote_wts.more : 0, remote_wts.mixed};
     foreach (w[i]) sum += w[i];
     if (sum == 0) return AOU_T1_REMOTE_MATCHED;
-    d = draw_rand(sum);
+    d = d % sum;
     foreach (w[i]) begin
       if (d < w[i]) return aou_t1_remote_kind_e'(i);
       d -= w[i];
@@ -499,8 +484,9 @@ class aou_t1_env_cfg extends uvm_object;
 
   // remote_rp_count for kind k (0: the DUT's count). Any count from 1 to 4 the
   // kind allows is equally likely.
-  function int unsigned draw_remote_count(aou_t1_remote_kind_e k);
+  function int unsigned draw_remote_count(aou_t1_remote_kind_e k, aou_t1_draw rs);
     int unsigned q[$];
+    int unsigned d = rs.word();
     for (int unsigned c = 1; c <= AOU_RP_MAX; c++) begin
       if (c == n_rp || c < remote_rp_min) continue;
       if (k == AOU_T1_REMOTE_FEWER && c > n_rp) continue;
@@ -510,7 +496,7 @@ class aou_t1_env_cfg extends uvm_object;
     if (!(k inside {AOU_T1_REMOTE_FEWER, AOU_T1_REMOTE_MORE, AOU_T1_REMOTE_MIXED}) ||
         q.size() == 0)
       return 0;
-    return q[draw_rand(q.size())];
+    return q[d % q.size()];
   endfunction
 
   // TX lane of port x under rp_map (its own index when the mapping is disabled).
@@ -535,20 +521,24 @@ class aou_t1_env_cfg extends uvm_object;
   // WIDTH and MIXED a width of 256, 512 or 1024 bits drawn at random, with at
   // least one RP that both dies use of another width than its matched one.
   // Any pairing of widths is legal (the width converters handle it).
-  function void draw_remote_widths(aou_t1_remote_kind_e k);
+  function void draw_remote_widths(aou_t1_remote_kind_e k, aou_t1_draw rs);
     int unsigned b[3] = '{32, 64, 128};
     int unsigned eff = (remote_rp_count != 0 && remote_rp_count < n_rp) ? remote_rp_count : n_rp;
     bit differs = 1'b0;
+    int unsigned wd[4];
+    int unsigned fix_rp = rs.word();
+    int unsigned fix_w = rs.below(2);
+    foreach (wd[r]) wd[r] = rs.below(3);
     foreach (rp_remote_bytes[r]) begin
       rp_remote_bytes[r] = matched_bytes(r);
       if (!(k inside {AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_MIXED})) continue;
-      rp_remote_bytes[r] = b[draw_rand(3)];
+      rp_remote_bytes[r] = b[wd[r]];
       if (r < eff && rp_remote_bytes[r] != matched_bytes(r)) differs = 1'b1;
     end
     if (k inside {AOU_T1_REMOTE_WIDTH, AOU_T1_REMOTE_MIXED} && !differs) begin
-      int unsigned r = draw_rand(eff);
-      rp_remote_bytes[r] = b[(draw_rand(2) + 1 + (matched_bytes(r) == 32 ? 0 :
-                                                  matched_bytes(r) == 64 ? 1 : 2)) % 3];
+      int unsigned r = fix_rp % eff;
+      rp_remote_bytes[r] = b[(fix_w + 1 + (matched_bytes(r) == 32 ? 0 :
+                                           matched_bytes(r) == 64 ? 1 : 2)) % 3];
     end
   endfunction
 
@@ -564,22 +554,39 @@ class aou_t1_env_cfg extends uvm_object;
   // are left at reset or drawn at random: the RTL ignores them, the RDL and MAS
   // 3.10.3 can be read as requiring them below RP_COUNT (taken from the RTL).
   function void draw_rp_map();
+    aou_t1_draw d = new("rp_map");
     int unsigned eff = (remote_rp_count != 0 && remote_rp_count < n_rp) ? remote_rp_count : n_rp;
     bit [8:0] v = 9'h1C8;
+    // Every value the mapping may use, drawn up front so a changed share or
+    // RP count only changes which of them are used.
+    bit en = d.pct(rp_map_pct);
+    bit junk = d.below(2) != 0;
+    bit ident = d.below(5) == 0;
+    bit tail = d.below(2) == 0;
+    int unsigned sel[4];
+    int unsigned swp[4];
+    int unsigned mrg[4];
+    int unsigned top[4];
+    foreach (sel[r]) begin
+      sel[r] = d.below(4);
+      swp[r] = d.word();
+      mrg[r] = d.word();
+      top[r] = d.below(4);
+    end
     rp_map = -1;
     if (n_rp < 2) return;
-    if (draw_rand(100) >= rp_map_pct) begin
-      if (draw_rand(2) == 0) return;
-      for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(draw_rand(4));
+    if (!en) begin
+      if (!junk) return;
+      for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(sel[r]);
       v[0] = 1'b0;
     end else begin
-      bit ident = draw_rand(5) == 0 && eff == n_rp;
       int unsigned lane[4] = '{0, 1, 2, 3};
+      ident = ident && eff == n_rp;
       v[0] = 1'b1;
       if (!remote_wts.merge) begin
         // Fisher-Yates over the ports, swapping only ports of equal width.
         for (int unsigned r = n_rp - 1; r > 0 && !ident; r--) begin
-          int unsigned s = draw_rand(r + 1);
+          int unsigned s = swp[r] % (r + 1);
           if (rp_bytes[s] == rp_bytes[r]) begin
             int unsigned t = lane[r];
             lane[r] = lane[s];
@@ -588,9 +595,9 @@ class aou_t1_env_cfg extends uvm_object;
         end
       end
       for (int unsigned r = 0; r < n_rp; r++)
-        v[1 + 2 * r +: 2] = (ident || !remote_wts.merge) ? 2'(lane[r]) : 2'(draw_rand(eff));
-      if (draw_rand(2) == 0)
-        for (int unsigned r = n_rp; r < 4; r++) v[1 + 2 * r +: 2] = 2'(draw_rand(4));
+        v[1 + 2 * r +: 2] = (ident || !remote_wts.merge) ? 2'(lane[r]) : 2'(mrg[r] % eff);
+      if (tail)
+        for (int unsigned r = n_rp; r < 4; r++) v[1 + 2 * r +: 2] = 2'(top[r]);
     end
     rp_map = int'(v);
   endfunction
@@ -606,18 +613,19 @@ class aou_t1_env_cfg extends uvm_object;
   // remote die's map itself. The remote die's map is the inverse, so each
   // die's responses find their requests (MAS 3.10.1: symmetric).
   function void draw_dest_rp();
+    aou_t1_draw d = new("feat.dest");
     int unsigned perm[4] = '{0, 1, 2, 3};
     bit pin = 1'b0;
+    bit on = d.pct(prof.feat.dest_pct);
     foreach (pinned.dest_rp[r]) if (pinned.dest_rp[r] >= 0) pin = 1'b1;
     foreach (l3_cfg.dest_rp[r]) if (l3_cfg.dest_rp[r] != 2'(r)) pin = 1'b1;
     feat.dest_rp = '{-1, -1, -1, -1};
-    if (!feat_draw || pin || n_rp < 2 || (remote_rp_count != 0 && remote_rp_count < n_rp) ||
-        draw_rand(100) >= prof.feat.dest_pct)
+    if (!feat_draw || pin || n_rp < 2 || (remote_rp_count != 0 && remote_rp_count < n_rp) || !on)
       return;
     // +feat=dest:on draws again until the permutation is not the identity.
     do begin
       for (int unsigned r = n_rp - 1; r > 0; r--) begin
-        int unsigned s = draw_rand(r + 1);
+        int unsigned s = d.below(r + 1);
         int unsigned t = perm[r];
         perm[r] = perm[s];
         perm[s] = t;
@@ -726,53 +734,97 @@ class aou_t1_env_cfg extends uvm_object;
     rand_lock_pct = 0;
     rand_small_pct = 0;
     if (!feat_draw) return;
-    for (int unsigned r = 0; r < n_rp; r++) begin
-      int aw = lgl[aou_t1_pick9(w.split_wt, draw_rand(32'hFFFF_FFFF))];
-      int ar = lgl[aou_t1_pick9(w.split_wt, draw_rand(32'hFFFF_FFFF))];
-      bit agg = draw_rand(100) < w.agg_pct;
-      bit early = draw_rand(100) < w.early_pct;
-      bit alw = draw_rand(100) < w.always_pct;
-      if (pinned.aggregator[r] < 0) begin
-        if (eff(pinned.split_aw[r], -1, 15) > 15) agg = 1'b0;
-        feat.aggregator[r] = agg ? 1 : -1;
+    // Each feature from its own stream, with a fixed number of values drawn,
+    // so forcing one feature on or off (+feat) or a test setting it leaves
+    // every other feature's values as they were.
+    begin
+      aou_t1_draw d_split = new("feat.split");
+      aou_t1_draw d_agg = new("feat.agg");
+      aou_t1_draw d_early = new("feat.early");
+      aou_t1_draw d_always = new("feat.always");
+      int unsigned aw_w[4];
+      int unsigned ar_w[4];
+      bit agg_d[4];
+      bit early_d[4];
+      bit alw_d[4];
+      for (int unsigned r = 0; r < 4; r++) begin
+        aw_w[r] = d_split.word();
+        ar_w[r] = d_split.word();
+        agg_d[r] = d_agg.pct(w.agg_pct);
+        early_d[r] = d_early.pct(w.early_pct);
+        alw_d[r] = d_always.pct(w.always_pct);
       end
-      if (eff(pinned.aggregator[r], feat.aggregator[r], 0) == 1 && aw > 15) aw = 15;
-      if (pinned.split_aw[r] < 0 && aw != 15) feat.split_aw[r] = aw;
-      if (pinned.split_ar[r] < 0 && ar != 15) feat.split_ar[r] = ar;
-      if (pinned.early_resp[r] < 0 && early) begin
-        feat.early_resp[r] = 1;
-        if (pinned.early_always[r] < 0 && alw) feat.early_always[r] = 1;
+      for (int unsigned r = 0; r < n_rp; r++) begin
+        int aw = lgl[aou_t1_pick9(w.split_wt, aw_w[r])];
+        int ar = lgl[aou_t1_pick9(w.split_wt, ar_w[r])];
+        bit agg = agg_d[r];
+        if (pinned.aggregator[r] < 0) begin
+          if (eff(pinned.split_aw[r], -1, 15) > 15) agg = 1'b0;
+          feat.aggregator[r] = agg ? 1 : -1;
+        end
+        if (eff(pinned.aggregator[r], feat.aggregator[r], 0) == 1 && aw > 15) aw = 15;
+        if (pinned.split_aw[r] < 0 && aw != 15) feat.split_aw[r] = aw;
+        if (pinned.split_ar[r] < 0 && ar != 15) feat.split_ar[r] = ar;
+        if (pinned.early_resp[r] < 0 && early_d[r]) begin
+          feat.early_resp[r] = 1;
+          if (pinned.early_always[r] < 0 && alw_d[r]) feat.early_always[r] = 1;
+        end
       end
     end
-    if (!qos_pin && draw_rand(100) < w.qos_pct) begin
+    begin
       // +feat=qos:on: port QoS or AXI QoS, not round-robin (0, or 3 which
       // behaves as it), with a starvation threshold that leaves tiers apart.
+      aou_t1_draw d = new("feat.qos");
       bit on = feat_on.exists("qos");
-      feat.arb_mode = on ? 1 + int'(draw_rand(2)) : int'(draw_rand(4));
-      for (int unsigned r = 0; r < n_rp; r++) feat.rp_prior[r] = int'(draw_rand(4));
-      feat.qos_to_hp = bnd[draw_rand(6)];
-      feat.qos_to_np = (draw_rand(2) == 0) ? bnd[draw_rand(6)] :
-                       (feat.qos_to_hp == 0) ? 0 : feat.qos_to_hp - 1;
-      feat.timer_resolution = tres[draw_rand(5)];
-      feat.timer_threshold = on ? tthr[1 + draw_rand(4)] : tthr[draw_rand(5)];
+      bit draw = d.pct(w.qos_pct);
+      int unsigned arb = d.word();
+      int unsigned hp = d.below(6);
+      int unsigned np_next = d.below(2);
+      int unsigned np = d.below(6);
+      int unsigned res = d.below(5);
+      int unsigned thr = d.word();
+      int unsigned pri[4];
+      foreach (pri[r]) pri[r] = d.below(4);
+      if (!qos_pin && draw) begin
+        feat.arb_mode = on ? 1 + int'(arb % 2) : int'(arb % 4);
+        for (int unsigned r = 0; r < n_rp; r++) feat.rp_prior[r] = int'(pri[r]);
+        feat.qos_to_hp = bnd[hp];
+        feat.qos_to_np = (np_next == 0) ? bnd[np] : (feat.qos_to_hp == 0) ? 0 : feat.qos_to_hp - 1;
+        feat.timer_resolution = tres[res];
+        feat.timer_threshold = on ? tthr[1 + thr % 4] : tthr[thr % 5];
+      end
     end
-    if (!lp_pin && draw_rand(100) < w.lp_pct) begin
-      feat.lp_mode = 1;
+    begin
       // +feat=lp:on: a non-zero threshold, as mode 1 with 0 is the reset value.
-      feat.lp_threshold = feat_on.exists("lp") ? thr_q[1 + draw_rand(7)] : thr_q[draw_rand(8)];
+      aou_t1_draw d = new("feat.lp");
+      bit draw = d.pct(w.lp_pct);
+      int unsigned thr = d.word();
+      if (!lp_pin && draw) begin
+        feat.lp_mode = 1;
+        feat.lp_threshold = feat_on.exists("lp") ? thr_q[1 + thr % 7] : thr_q[thr % 8];
+      end
     end
-    if (!tmo_pin && draw_rand(100) < w.tmo_pct) begin
-      // +feat=tmo:on draws again while all three are at reset (4, 4, 0).
-      do begin
-        feat.ack_timeout = int'(draw_rand(8));
-        feat.msgcredit_timeout = int'(draw_rand(8));
-        feat.deactivate_timeout = int'(draw_rand(8));
-      end while (feat_on.exists("tmo") && feat.ack_timeout == 4 && feat.msgcredit_timeout == 4 &&
-                 feat.deactivate_timeout == 0);
+    begin
+      aou_t1_draw d = new("feat.tmo");
+      bit draw = d.pct(w.tmo_pct);
+      if (!tmo_pin && draw) begin
+        // +feat=tmo:on draws again while all three are at reset (4, 4, 0).
+        do begin
+          feat.ack_timeout = int'(d.below(8));
+          feat.msgcredit_timeout = int'(d.below(8));
+          feat.deactivate_timeout = int'(d.below(8));
+        end while (feat_on.exists("tmo") && feat.ack_timeout == 4 &&
+                   feat.msgcredit_timeout == 4 && feat.deactivate_timeout == 0);
+      end
     end
-    if (draw_rand(100) < w.long_pct) rand_max_len = 255;
-    if (draw_rand(100) < w.excl_pct) rand_lock_pct = 3;
-    if (draw_rand(100) < w.narrow_pct) rand_small_pct = 15;
+    begin
+      aou_t1_draw d_long = new("feat.long");
+      aou_t1_draw d_excl = new("feat.excl");
+      aou_t1_draw d_narrow = new("feat.narrow");
+      if (d_long.pct(w.long_pct)) rand_max_len = 255;
+      if (d_excl.pct(w.excl_pct)) rand_lock_pct = 3;
+      if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
+    end
     for (int unsigned p = 0; p < n_rp; p++) begin
       int unsigned x = 32'(l3_cfg.dest_rp[p]);
       if (x < n_rp && (eff(pinned.split_aw[x], feat.split_aw[x], 15) < 15 ||
@@ -978,37 +1030,45 @@ class aou_t1_env_cfg extends uvm_object;
   // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
   // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(); then the
   // link's software restart delay. The remote die's configuration is drawn
-  // later, in finalize(). The draws hash the test's name in (seed_draw()),
-  // like the remote die's: every test at a given seed would otherwise draw the
-  // same values, and a regression's few seeds would reach only a few
-  // combinations of them.
+  // later, in finalize(). Each group draws from its own stream (aou_t1_draw),
+  // which hashes the test's name in: every test at a given seed would
+  // otherwise draw the same values, and a regression's few seeds would reach
+  // only a few combinations of them.
   function void randomize_knobs();
     aou_t1_axi_wts_t  a = prof.axi;
     aou_t1_resp_wts_t q = prof.resp;
-    seed_draw();
-    local_timing = aou_axi_timing_e'(aou_t1_pick(a.timing, draw_rand(32'hFFFF_FFFF)));
+    aou_t1_draw da = new("axi");
+    aou_t1_draw dr = new("resp");
+    aou_t1_draw ds = new("sw_restart");
+    bit batch;
+    int unsigned batch_n;
+    int unsigned batch_wait;
+    local_timing = aou_axi_timing_e'(aou_t1_pick(a.timing, da.word()));
     for (int unsigned r = 0; r < n_rp; r++) begin
       s_mgr_cfg[r].timing.apply(local_timing);
       m_sub_cfg[r].timing.apply(local_timing);
-      s_mgr_cfg[r].w_before_aw_en = knob(99) < a.w_before_aw_pct;
-      m_sub_cfg[r].r_interleave_en = knob(99) < a.interleave_pct;
-      s_mgr_cfg[r].timing.b_fill_hold = knob(99) < a.fill_hold_pct;
-      s_mgr_cfg[r].timing.r_fill_hold = knob(99) < a.fill_hold_pct;
+      s_mgr_cfg[r].w_before_aw_en = da.pct(a.w_before_aw_pct);
+      m_sub_cfg[r].r_interleave_en = da.pct(a.interleave_pct);
+      s_mgr_cfg[r].timing.b_fill_hold = da.pct(a.fill_hold_pct);
+      s_mgr_cfg[r].timing.r_fill_hold = da.pct(a.fill_hold_pct);
       if (s_mgr_cfg[r].timing.b_fill_hold) s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT;
       if (s_mgr_cfg[r].timing.r_fill_hold) s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT;
     end
-    l3_cfg.resp_fork = knob(99) < q.resp_fork_pct;
-    remote_lat_max = knob(q.lat_hi, q.lat_lo);
+    l3_cfg.resp_fork = dr.pct(q.resp_fork_pct);
+    remote_lat_max = dr.in_range(q.lat_hi, q.lat_lo);
     l3_cfg.pol.wdata_first_pct = q.wdata_first_pct;
-    if (knob(99) < q.wresp_batch_pct) begin
-      l3_cfg.pol.wresp_batch = knob(48, 16);
-      l3_cfg.pol.wresp_batch_wait = knob(400, 100);
+    batch = dr.pct(q.wresp_batch_pct);
+    batch_n = dr.in_range(48, 16);
+    batch_wait = dr.in_range(400, 100);
+    if (batch) begin
+      l3_cfg.pol.wresp_batch = batch_n;
+      l3_cfg.pol.wresp_batch_wait = batch_wait;
     end
     fdi_knobs();
     // Software restarts the link this many cycles after a link-down, drawn
     // per run so a DUT that asks anything of the link meanwhile is caught at
     // many delays; +ucie_sw_restart_delay=N (or +sw_restart_delay=N) fixes it.
-    lsm_cfg.sw_restart_delay = knob(1500, 50);
+    lsm_cfg.sw_restart_delay = ds.in_range(1500, 50);
   endfunction
 
   // The Adapter's pl_trdy policy and stand-alone stalls (UCIe r3.0 §10.3.2), per
@@ -1021,14 +1081,16 @@ class aou_t1_env_cfg extends uvm_object;
   // this.
   function void fdi_knobs();
     aou_t1_fdi_wts_t f = prof.fdi;
+    aou_t1_draw    d = new("fdi");
     ucie_fdi_trdy_e pol = f.trdy_ideal ? UCIE_TRDY_ALWAYS : UCIE_TRDY_HOLES;
-    bit            stalls = knob(99) < f.stall_pct;
-    int unsigned   pct = knob(5, 1);
-    int unsigned   mid = knob(90);
-    bit            free = 1'(knob(1));
-    int unsigned   hmin = knob(1);
-    if (knob(99) < f.trdy_odd_pct)
-      pol = (knob(1) == 0) ? UCIE_TRDY_RANDOM : UCIE_TRDY_BURSTY;
+    bit            stalls = d.pct(f.stall_pct);
+    int unsigned   pct = d.in_range(5, 1);
+    int unsigned   mid = d.in_range(90);
+    bit            free = 1'(d.below(2));
+    int unsigned   hmin = d.below(2);
+    bit            odd = d.pct(f.trdy_odd_pct);
+    bit            bursty = d.below(2) != 0;
+    if (odd) pol = bursty ? UCIE_TRDY_BURSTY : UCIE_TRDY_RANDOM;
     l1_cancel_pct = f.cancel_pct;
     l1_bubble_pct = f.bubble_pct;
     l1_gap_pct = f.gap_pct;

@@ -184,6 +184,7 @@ package aou_t1_env_pkg;
   `uvm_analysis_imp_decl(_trd_dut)
 
   `include "aou_t1_profile.svh"
+  `include "aou_t1_draw.svh"
   `include "aou_t1_traffic_cfg.svh"
   `include "aou_t1_feature_cfg.svh"
   `include "aou_t1_env_cfg.svh"
