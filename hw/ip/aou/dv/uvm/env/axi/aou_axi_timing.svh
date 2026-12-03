@@ -15,6 +15,13 @@
 // responses back up while the port fills. One hold in eight lasts at least
 // fill_hold_long cycles. Between holds b_ready/r_ready apply for a random
 // number of responses. apply() turns both holds off.
+// AW ahead of W (stress, never for performance): with aw_ahead = n > 0 the
+// manager holds each write burst's W until n more AWs have been accepted after
+// it, so up to n + 1 W bursts are open while new AWs go (AXI4 A3.3: a manager
+// need not send W with its AW). The hold ends early once aw_ahead_wait cycles
+// pass without another AW being accepted, so a port that wants W first still
+// gets it. apply() turns it off; +aw_ahead=n fixes it on every manager
+// (aou_axi_mgr_driver).
 class aou_axi_timing extends uvm_object;
   `uvm_object_utils(aou_axi_timing)
 
@@ -24,6 +31,8 @@ class aou_axi_timing extends uvm_object;
   bit           r_fill_hold;
   int unsigned  fill_hold_idle = 100;
   int unsigned  fill_hold_long = 1200;
+  int unsigned  aw_ahead;
+  int unsigned  aw_ahead_wait = 16;
 
   function new(string name = "aou_axi_timing");
     super.new(name);
@@ -46,6 +55,7 @@ class aou_axi_timing extends uvm_object;
     foreach (all[i]) all[i].set_zero();
     b_fill_hold = 1'b0;
     r_fill_hold = 1'b0;
+    aw_ahead = 0;
     case (profile)
       AOU_AXI_TIMING_ZERO: ;
       AOU_AXI_TIMING_RANDOM: foreach (all[i]) all[i].set_range(0, 3);
