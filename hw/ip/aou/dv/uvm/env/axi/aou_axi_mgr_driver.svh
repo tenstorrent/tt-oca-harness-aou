@@ -359,16 +359,24 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
   endtask
 
-  // The AW-ahead hold of a burst whose AW was accepted: wait for
+  // The AW-ahead hold of a write burst: once its AW is accepted, wait for
   // timing.aw_ahead (or +aw_ahead) more AW handshakes, or for
-  // timing.aw_ahead_wait cycles with none.
+  // timing.aw_ahead_wait cycles with none. The wait for its own AW is bounded
+  // by aw_ahead_wait too, after which W goes without it: a manager must not
+  // wait for AWREADY before asserting WVALID, and a subordinate may wait for
+  // WVALID before asserting AWREADY (AXI4 A3.3.1).
   protected task aw_ahead_hold(aou_axi_mgr_item it);
     int unsigned want;
     int unsigned seen;
     int unsigned quiet = 0;
     int unsigned depth = (aw_ahead_fixed >= 0) ? aw_ahead_fixed : cfg.timing.aw_ahead;
     if (depth == 0) return;
-    while (!it.addr_done) @(vif.mgr_cb);
+    while (!it.addr_done && quiet < cfg.timing.aw_ahead_wait) begin
+      @(vif.mgr_cb);
+      quiet++;
+    end
+    if (!it.addr_done) return;
+    quiet = 0;
     want = n_aw_hs + depth;
     seen = n_aw_hs;
     while (n_aw_hs < want && quiet < cfg.timing.aw_ahead_wait && !hold_new) begin

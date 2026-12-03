@@ -19,8 +19,8 @@
 // manager holds each write burst's W until n more AWs have been accepted after
 // it, so up to n + 1 W bursts are open while new AWs go (AXI4 A3.3: a manager
 // need not send W with its AW). The hold ends early once aw_ahead_wait cycles
-// pass without another AW being accepted, so a port that wants W first still
-// gets it. apply() turns it off; +aw_ahead=n fixes it on every manager
+// pass without another AW being accepted, or without the burst's own AW being
+// accepted, so a port that wants W first still gets it. apply() turns it off; +aw_ahead=n fixes it on every manager
 // (aou_axi_mgr_driver).
 class aou_axi_timing extends uvm_object;
   `uvm_object_utils(aou_axi_timing)
