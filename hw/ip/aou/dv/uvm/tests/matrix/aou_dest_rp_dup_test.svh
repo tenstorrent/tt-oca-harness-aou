@@ -34,6 +34,12 @@ class aou_dest_rp_dup_test extends aou_dest_rp_test;
     cfg.rp_map_pct = 0;
     cfg.remote_count_draw = 1'b0;
     cfg.remote_width_draw = 1'b0;
+    // No end-of-test check that the DUT can use all the credit it was granted
+    // (T1-C47). That step offers writes on every local port, RP1 included,
+    // whose responses come back to RP0 under this mapping. And with a
+    // duplicate DEST_RP the MAS (3.10.3) leaves the DUT's credit accounting
+    // undefined, so there is nothing to judge.
+    cfg.l3_cfg.chk_cred_usable = 1'b0;
   endfunction
 
   function void start_of_simulation_phase(uvm_phase phase);
