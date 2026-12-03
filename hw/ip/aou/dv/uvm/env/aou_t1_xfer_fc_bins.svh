@@ -65,23 +65,18 @@
 // burst could not be matched.
 `define AOU_XFER_FC_MBURST(B) \
   `B``_BIN(off, 0, 0) `B``_BIN(agg, 1, 1) `B``_BIN(pass, 2, 2) `B``_IGN(na, 3, 3)
-// MAS 3.8.2 issues an aggregated AW only once the W FIFO holds its beats, so
-// its W follows at once and without gaps, once the W channel is free. AXI
-// allows a later W or a gappy one, which this design should not produce for a
-// merged burst (taken from the MAS): those cells are tagged rtl-limit,
-// reported apart; a hit means the aggregator released an AW before its data.
-// A burst the aggregator passes through may see any of them.
+// MAS 3.8.2 holds an aggregated AW only until the W FIFO has room for its
+// burst, not until its beats are there, so a merged burst's W may come late or
+// with gaps, as may a burst the aggregator passes through: those cells are
+// ordinary ones.
 // With the aggregator off, a first WVALID later than the AW handshake is legal
 // (AXI4 A3.3 defines no relationship between AW and W beyond the handshake
 // dependencies), but this RTL has never produced one at the M port. Those
-// cells are tagged rtl-limit too.
+// cells are tagged rtl-limit: reported apart, and a hit shows the RTL changed.
 // Background: MAS 8.1 (PPA appendix, Performance) says AOU_AXI_WLAST_GEN
 // asserts AWVALID "only once the first W beat is available", but that stage
 // sits upstream of the width adapters, so it is no guarantee at the M port.
-`define AOU_XFER_FC_X_AGG_TAG(B) \
-  `B``_TAG("agg,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit") \
-  `B``_TAG("off,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
-`define AOU_XFER_FC_X_GAP_TAG(B) `B``_TAG("agg,*,g1|g2_3|g4_15|g16_up", "rtl-limit")
+`define AOU_XFER_FC_X_M_AW2W_TAG(B) `B``_TAG("off,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
 // Width pairing (aou_t1_xfer_cov::width_cg): an AXI data width in bytes, the
 // requester's AxSIZE, and whether it is its full bus width.
 `define AOU_XFER_FC_WIDTH(B) `B``_BIN(w256, 32, 32) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)
