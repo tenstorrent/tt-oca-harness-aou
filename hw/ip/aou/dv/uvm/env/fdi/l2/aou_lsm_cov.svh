@@ -79,7 +79,7 @@ class aou_lsm_cov extends uvm_object;
                           "reset_wait|wait_wake|wake_waitack|waitack_req|req_active");
       fc_bringup_fsm.plan("18.20", "cp_tr",
                           "wait_wake|wake_waitack|waitack_req|l1_wake|clkwake_wake");
-      fc_bringup_fsm.plan("18.21", "cp_tr", "wait_reset");
+      fc_bringup_fsm.plan("18.21", "cp_tr", "wait_reset|waitack_reset|req_reset");
       fc_bringup_fsm.plan("18.15", "cp_tr", "active_l1|l1_clkwake|l1_wake|clkwake_wake");
       fc_bringup_fsm.plan("22.4", "cp_tr", "*linkerr*|*linkdown*");
     end

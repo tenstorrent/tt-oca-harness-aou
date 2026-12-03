@@ -22,7 +22,11 @@
 // or the DUT requests LinkReset (injection tests: the DUT may drop messages).
 // Coverage (aou_t1_link_obs_fc_bins.svh): env.cg_crdtgrant, each CrdtGrant the
 // DUT sends, initial or later in its activation; env.cg_quiet, each
-// DeactivateReq the DUT sends, its quiet time against the programmed window.
+// DeactivateReq the DUT sends, its quiet time against the programmed window;
+// env.cg_deact_race, an S-port request against the cycle the DUT may decide its
+// DeactivateReq (from the S ports, the DEACTIVATE_START writes on APB and the
+// DUT's messages); env.cg_link_event, each link event and core reset with the
+// activation state and the S- and M-port transactions outstanding (pins).
 class aou_t1_rx_fifo_chk extends uvm_component;
   `uvm_component_utils(aou_t1_rx_fifo_chk)
 
@@ -33,6 +37,12 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   aou_t1_status  status;
   aou_core       rm;
   aou_t1_dbg_fifo_chk dbg;                     // debug-window accesses answered (optional)
+  // Coverage only (each optional): the S ports, the early-response model, the
+  // bring-up model (FDI link state) and APB (DEACTIVATE_START writes).
+  aou_axi_vif_t  s_vif[];
+  aou_t1_wdt_chk wdt;
+  aou_bringup_model brg;
+  virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)) apb_vif;
   int unsigned   slack = 8;                    // messages per RP and class
   int unsigned   tov_slack = 8;                // cycles
 
@@ -51,10 +61,24 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   // when the remote die starts the activation; so an activation starts at the
   // DUT's ActivateAck (and the count restarts at a reset).
   protected int unsigned     n_grant;
+  // Transactions outstanding per port (AW and AR handshakes less B and last-R
+  // handshakes), for the coverage.
+  protected int unsigned     s_out[AOU_RP_MAX];
+  protected int unsigned     m_out[AOU_RP_MAX];
+  protected bit              deact_asked;   // DEACTIVATE_START written, no DeactivateReq yet
+  protected bit              armed;         // the DUT may decide its DeactivateReq ...
+  protected longint unsigned arm_cyc;       // ... from this cycle on
+  protected int unsigned     n_dis;         // status.n_disabled last cycle
+  protected aou_brg_state_e  brg_prev = BRG_RESET;
+  protected bit              rst_prev;      // the AXI ports out of reset last cycle
 
   protected int cv_grant;
   protected int cv_tov;
   protected int cv_quiet;
+  protected int cv_race;
+  protected int cv_event;
+  protected int cv_act;
+  protected int cv_out;
   covergroup cg_crdtgrant;
     cp_grant: coverpoint cv_grant {
       `AOU_T1_LINK_FC_GRANT(AOU_FC_CG)
@@ -69,17 +93,41 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     }
     x_tov_quiet: cross cp_tov, cp_quiet;
   endgroup
+  covergroup cg_deact_race;
+    cp_race: coverpoint cv_race {
+      `AOU_T1_LINK_FC_RACE(AOU_FC_CG)
+    }
+  endgroup
+  covergroup cg_link_event;
+    cp_event: coverpoint cv_event {
+      `AOU_T1_LINK_FC_EVENT(AOU_FC_CG)
+    }
+    cp_act: coverpoint cv_act {
+      `AOU_T1_LINK_FC_ACT(AOU_FC_CG)
+    }
+    cp_out: coverpoint cv_out {
+      `AOU_T1_LINK_FC_OUT(AOU_FC_CG)
+    }
+    x_act: cross cp_event, cp_act;
+    x_out: cross cp_event, cp_out;
+  endgroup
   aou_fc_group fc_grant;
   aou_fc_group fc_quiet;
+  aou_fc_group fc_race;
+  aou_fc_group fc_link_event;
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
     aou_fc_point p;
     bit fresh;
+    string xs[2];
     super.new(name, parent);
+    xs = '{"x_act", "x_out"};
     dut_imp = new("dut_imp", this);
     cg_crdtgrant = new();
     cg_quiet = new();
+    cg_deact_race = new();
+    cg_link_event = new();
     db = aou_fc_db::get();
     fc_grant = db.group("env.cg_crdtgrant", fresh);
     if (fresh) begin
@@ -91,9 +139,32 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     if (fresh) begin
       p = fc_quiet.cp("cp_tov"); `AOU_T1_LINK_FC_TOV(AOU_FC_REG)
       p = fc_quiet.cp("cp_quiet"); `AOU_T1_LINK_FC_QUIET(AOU_FC_REG)
-      void'(fc_quiet.add_cross("x_tov_quiet", "cp_tov cp_quiet"));
+      p = fc_quiet.add_cross("x_tov_quiet", "cp_tov cp_quiet");
+      `AOU_T1_LINK_FC_X_QUIET(AOU_FC_REG)
       fc_quiet.plan("2.12", "cp_tov");
       fc_quiet.plan("2.12", "x_tov_quiet", "*,at_window|long_quiet");
+    end
+    fc_race = db.group("env.cg_deact_race", fresh);
+    if (fresh) begin
+      p = fc_race.cp("cp_race"); `AOU_T1_LINK_FC_RACE(AOU_FC_REG)
+      fc_race.plan("2.3 2.13");
+    end
+    fc_link_event = db.group("env.cg_link_event", fresh);
+    if (fresh) begin
+      p = fc_link_event.cp("cp_event"); `AOU_T1_LINK_FC_EVENT(AOU_FC_REG)
+      p = fc_link_event.cp("cp_act"); `AOU_T1_LINK_FC_ACT(AOU_FC_REG)
+      `AOU_T1_LINK_FC_ACT_TAG(AOU_FC_REG)
+      p = fc_link_event.cp("cp_out"); `AOU_T1_LINK_FC_OUT(AOU_FC_REG)
+      p = fc_link_event.add_cross("x_act", "cp_event cp_act");
+      `AOU_T1_LINK_FC_X_ACT_TAG(AOU_FC_REG)
+      void'(fc_link_event.add_cross("x_out", "cp_event cp_out"));
+      foreach (xs[i]) begin
+        fc_link_event.plan("18.13", xs[i], "retrain,*");
+        fc_link_event.plan("18.14", xs[i], "linkerror,*");
+        fc_link_event.plan("18.15", xs[i], "l1,*");
+        fc_link_event.plan("18.17", xs[i], "linkdown,*");
+        fc_link_event.plan("11.11", xs[i], "core_reset,*");
+      end
     end
   endfunction
 
@@ -115,6 +186,8 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   endfunction
 
   function void reset_flush();
+    deact_asked = 1'b0;
+    armed = 1'b0;
     foreach (hs[r, k]) begin
       aou_cred_class_e c = k == 0 ? AOU_CC_WREQ : AOU_CC_RREQ;
       hs[r][k] = 0;
@@ -131,14 +204,21 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   task run_phase(uvm_phase phase);
     if (vif.size() == 0 || model == null) return;
     reset_flush();
+    if (apb_vif != null && rm != null && status != null) fork watch_apb(); join_none
     forever begin
       @(vif[0].mon_cb);
       cycle++;
+      // A core reset (I_RESETN or AOU_SW_RESET, on the AXI ports' reset) is a
+      // link event for the coverage, with the counts from before it.
+      if (vif[0].mon_cb.resetn !== 1'b1 && rst_prev) sample_event(4);
+      rst_prev = vif[0].mon_cb.resetn === 1'b1;
       foreach (vif[r]) begin
         if (vif[r] == null || r >= AOU_RP_MAX) continue;
         if (vif[r].mon_cb.awvalid === 1'b1 && vif[r].mon_cb.awready === 1'b1) hs[r][0]++;
         if (vif[r].mon_cb.arvalid === 1'b1 && vif[r].mon_cb.arready === 1'b1) hs[r][1]++;
+        void'(count_out(r, 1'b0));
       end
+      observe();
       if (!crd_off && (model.crd.tx_underflows != 0 ||
                        (status != null && status.rises["INT_REQ_LINKRESET"] != 0))) begin
         crd_off = 1'b1;
@@ -150,6 +230,135 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       req_seen = model.lnk.req_rcvd;
     end
   endtask
+
+  // Updates the transactions outstanding at S port (is_s) or M port r with
+  // this cycle's handshakes. Returns bit 0: a new AW or AR; bit 1: a B or last R.
+  protected function bit [1:0] count_out(int unsigned r, bit is_s);
+    aou_axi_vif_t v = is_s ? s_vif[r] : vif[r];
+    int unsigned n = is_s ? s_out[r] : m_out[r];
+    bit [1:0] ev = 2'b00;
+    if (v.mon_cb.resetn !== 1'b1) begin
+      n = 0;
+    end else begin
+      if (v.mon_cb.awvalid === 1'b1 && v.mon_cb.awready === 1'b1) begin
+        n++;
+        ev[0] = 1'b1;
+      end
+      if (v.mon_cb.arvalid === 1'b1 && v.mon_cb.arready === 1'b1) begin
+        n++;
+        ev[0] = 1'b1;
+      end
+      if (v.mon_cb.bvalid === 1'b1 && v.mon_cb.bready === 1'b1 && n > 0) begin
+        n--;
+        ev[1] = 1'b1;
+      end
+      if (v.mon_cb.rvalid === 1'b1 && v.mon_cb.rready === 1'b1 && v.mon_cb.rlast === 1'b1 &&
+          n > 0) begin
+        n--;
+        ev[1] = 1'b1;
+      end
+    end
+    if (is_s) s_out[r] = n;
+    else m_out[r] = n;
+    return ev;
+  endfunction
+
+  // DEACTIVATE_START written (the setup cycle of an APB write of AOU_INIT with
+  // the bit set) while the DUT is not DISABLED, where the bit clears itself.
+  protected task watch_apb();
+    uvm_reg_addr_t init = rm.aou_init.get_address();
+    int unsigned lsb = rm.aou_init.deactivate_start.get_lsb_pos();
+    forever begin
+      @(apb_vif.mon_cb);
+      if (apb_vif.mon_cb.psel === 1'b1 && apb_vif.mon_cb.penable === 1'b0 &&
+          apb_vif.mon_cb.pwrite === 1'b1 && uvm_reg_addr_t'(apb_vif.mon_cb.paddr) == init &&
+          apb_vif.mon_cb.pwdata[lsb] === 1'b1 && !status.disabled)
+        deact_asked = 1'b1;
+    end
+  endtask
+
+  // Per cycle, for the coverage: the S ports against the DeactivateReq
+  // decision, and the FDI link events.
+  protected function void observe();
+    bit req = 1'b0;
+    bit done = 1'b0;
+    bit idle = 1'b1;
+    foreach (s_vif[r]) begin
+      bit [1:0] ev;
+      if (s_vif[r] == null || r >= AOU_RP_MAX) continue;
+      ev = count_out(r, 1'b1);
+      req |= ev[0];
+      done |= ev[1];
+      if (s_out[r] != 0) idle = 1'b0;
+    end
+    if (status != null && status.n_disabled != n_dis) begin
+      n_dis = status.n_disabled;
+      deact_asked = 1'b0;
+      armed = 1'b0;
+    end
+    if (armed && req) begin
+      sample_race(int'(cycle - arm_cyc));
+      armed = 1'b0;
+    end
+    // A B or last R that leaves every S port idle: the DUT may decide in the
+    // next cycle, if everything else it waits for already holds.
+    if (done && !req && idle && !armed && deact_asked && early_idle() && rm != null &&
+        model.lnk.state inside {AOU_LS_ENABLED, AOU_LS_DEACTIVATE}) begin
+      int unsigned v = int'(rm.aou_init.deactivate_time_out_value.get_mirrored_value());
+      if (last_msg < 0 || longint'(cycle) + 1 - last_msg >= (longint'(1) << (v + 3))) begin
+        armed = 1'b1;
+        arm_cyc = cycle + 1;
+      end
+    end
+    if (brg != null && brg.st != brg_prev) begin
+      case (brg.st)
+        BRG_RETRAIN:   sample_event(0);
+        BRG_LINKERROR: sample_event(1);
+        BRG_L1:        sample_event(2);
+        BRG_LINKDOWN:  sample_event(3);
+        default: ;
+      endcase
+      brg_prev = brg.st;
+    end
+  endfunction
+
+  // No write outstanding behind an early response: on every RP with early
+  // response on, the watchdog model's count of writes the remote die has not
+  // answered is zero. (With it off the B at the pin is the remote die's.)
+  protected function bit early_idle();
+    if (wdt == null || rm == null) return 1'b1;
+    for (int unsigned r = 0; r < s_vif.size() && r < 4; r++) begin
+      uvm_reg rg = rm.get_reg_by_name($sformatf("write_early_response_rp%0d", r));
+      if (rg != null && rg.get_field_by_name("early_bresp_en").get_mirrored_value() != 0 &&
+          wdt.outstanding(r) != 0)
+        return 1'b0;
+    end
+    return 1'b1;
+  endfunction
+
+  protected function void sample_race(int d);
+    cv_race = d;
+    cg_deact_race.sample();
+    fc_race.sample(cv_race);
+    if (d < 0)
+      `uvm_info(get_type_name(), "DeactivateReq with no S-port request after its decision point",
+                UVM_MEDIUM)
+    else
+      `uvm_info(get_type_name(), $sformatf(
+          "S-port request %0d cycles after the DeactivateReq decision point", d), UVM_LOW)
+  endfunction
+
+  protected function void sample_event(int unsigned ev);
+    bit s = 1'b0;
+    bit m = 1'b0;
+    foreach (s_out[r]) if (s_out[r] != 0) s = 1'b1;
+    foreach (m_out[r]) if (m_out[r] != 0) m = 1'b1;
+    cv_event = int'(ev);
+    cv_act = int'(model.lnk.state);
+    cv_out = int'({m, s});
+    cg_link_event.sample();
+    fc_link_event.sample(cv_event, cv_act, cv_out);
+  endfunction
 
   protected function void check_held();
     if (!(model.lnk.state inside {AOU_LS_ENABLED, AOU_LS_DEACTIVATE})) return;
@@ -214,6 +423,11 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       last_msg = longint'(cycle);
       retire(m);
       return;
+    end
+    if ($cast(a, m) && a.op == AOU_DEACT_REQ) begin
+      if (armed) sample_race(-1);
+      armed = 1'b0;
+      deact_asked = 1'b0;
     end
     if (!$cast(a, m) || a.op != AOU_DEACT_REQ || a.forced_deact_mark() || rm == null) return;
     if (last_msg >= 0) begin
