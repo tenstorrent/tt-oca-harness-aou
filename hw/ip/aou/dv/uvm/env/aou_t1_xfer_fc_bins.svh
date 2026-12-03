@@ -28,8 +28,9 @@
 `define AOU_XFER_FC_AGG(B) `B``_BIN(off, 0, 0) `B``_BIN(on, 1, 1) `B``_IGN(na, 2, 2)
 `define AOU_XFER_FC_SPLITLEN(B) \
   `B``_BIN(short, 0, 0) `B``_BIN(b16, 1, 1) `B``_BIN(long, 2, 2) `B``_IGN(na, 3, 3)
-// Cycles from a burst's AW handshake to its first WVALID (w_first: WVALID was
-// up before the AW handshake).
+// Cycles from the later of a burst's AW handshake and the end of the W burst
+// before it to its first WVALID: how long its W waited once the W channel was
+// its own (w_first: WVALID was up before the AW handshake).
 `define AOU_XFER_FC_AW2W(B) \
   `B``_BIN(w_first, 0, 0) `B``_BIN(d0, 1, 1) `B``_BIN(d1, 2, 2) `B``_BIN(d2_3, 3, 3) \
   `B``_BIN(d4_15, 4, 4) `B``_BIN(d16_63, 5, 5) `B``_BIN(d64_up, 6, 6) `B``_IGN(na, 7, 7)
@@ -42,14 +43,21 @@
 `define AOU_XFER_FC_OPEN(B) \
   `B``_BIN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(three_up, 3, 3) \
   `B``_IGN(na, 4, 4)
-// With the aggregator on, MAS 3.8.2 issues an aggregated AW only once the W
-// FIFO holds its beats, so its W follows the AW at once and without gaps.
-// AXI allows a later or gappy W, which this design should not produce
-// (taken from the MAS): those cells are tagged rtl-limit, reported apart; a
-// hit means the aggregator released an AW before its data. A burst the
-// aggregator passes through (one beat, full width) may still see them.
-`define AOU_XFER_FC_X_AGG_TAG(B) `B``_TAG("on,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
-`define AOU_XFER_FC_X_GAP_TAG(B) `B``_TAG("on,*,g1|g2_3|g4_15|g16_up", "rtl-limit")
+// What became of an M-port write burst on its RP (aou_t1_mshape_chk's
+// verdict at its AW): aggregator off, a narrow burst the aggregator merged to
+// the bus width, or a burst it passed through unchanged (one beat, already
+// the bus width, not modifiable or exclusive); na on an S port or when the
+// burst could not be matched.
+`define AOU_XFER_FC_MBURST(B) \
+  `B``_BIN(off, 0, 0) `B``_BIN(agg, 1, 1) `B``_BIN(pass, 2, 2) `B``_IGN(na, 3, 3)
+// MAS 3.8.2 issues an aggregated AW only once the W FIFO holds its beats, so
+// its W follows at once and without gaps, once the W channel is free. AXI
+// allows a later W or a gappy one, which this design should not produce for a
+// merged burst (taken from the MAS): those cells are tagged rtl-limit,
+// reported apart; a hit means the aggregator released an AW before its data.
+// A burst the aggregator passes through may see any of them.
+`define AOU_XFER_FC_X_AGG_TAG(B) `B``_TAG("agg,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
+`define AOU_XFER_FC_X_GAP_TAG(B) `B``_TAG("agg,*,g1|g2_3|g4_15|g16_up", "rtl-limit")
 // Width pairing (aou_t1_xfer_cov::width_cg): an AXI data width in bytes, the
 // requester's AxSIZE, and whether it is its full bus width.
 `define AOU_XFER_FC_WIDTH(B) `B``_BIN(w256, 32, 32) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)

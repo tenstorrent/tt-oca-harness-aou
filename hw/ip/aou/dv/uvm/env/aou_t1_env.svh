@@ -334,6 +334,7 @@ class aou_t1_env extends uvm_env;
     l3.ap_rx_msg.connect(mo_chk.dut_msg_imp);
     mo_chk.l3_cfg = cfg.l3_cfg;
     xfer_cov.rm = regs.model;
+    xfer_cov.mshape = mshape;
     xfer_cov.s_vif = new[cfg.n_rp];
     xfer_cov.m_vif = new[cfg.n_rp];
     foreach (s_mgr[r]) xfer_cov.s_vif[r] = s_mgr[r].cfg.vif;

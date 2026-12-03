@@ -284,6 +284,28 @@ class aou_t1_mshape_chk extends uvm_component;
     end
   endfunction
 
+  // Read-only view of this checker's model for the port coverage and the
+  // write-progress check, which need it at the M-port AW handshake, before the
+  // burst completes: what the aggregator does with the queued burst of RP x,
+  // direction rd and ID id that has this M-port geometry (fc bins AGG: 0 off,
+  // 1 promoted, 2-4 passed through), or -1 when none queued matches (a debug
+  // window access, or a burst after a reset). last: it is its request's last
+  // burst. It never changes the queues.
+  function int verdict(int unsigned x, bit rd, int id, bit [63:0] addr, bit [2:0] size,
+                       bit [7:0] len, output bit last);
+    last = 1'b0;
+    if (x >= 4 || !exp_q[x][rd].exists(id)) return -1;
+    foreach (exp_q[x][rd][id][k]) begin
+      exp_t e = exp_q[x][rd][id][k];
+      if (size == e.size && len == e.len &&
+          (e.exact ? addr == e.addr : align(addr, 32'(e.size)) == align(e.addr, 32'(e.size)))) begin
+        last = e.last;
+        return e.agg;
+      end
+    end
+    return -1;
+  endfunction
+
   // Reset contract: requests in service are lost with the core.
   function void reset_flush();
     foreach (exp_q[x, d]) exp_q[x][d].delete();
