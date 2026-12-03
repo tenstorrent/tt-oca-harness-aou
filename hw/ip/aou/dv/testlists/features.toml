@@ -523,7 +523,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 48
+expected_count = 49
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -538,6 +538,7 @@ tests = [
   "aou_early_bresp_test.early_en-1.dp_buf_pct-50",
   "aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same",
   "aou_early_bresp_test.early_en-1.early_err-1",
+  "aou_early_bresp_test.early_en-1.early_overlap-1",
   "aou_qos_test.arb_mode-0",
   "aou_qos_test.arb_mode-1",
   "aou_qos_test.arb_mode-2.qos_bounds-1",

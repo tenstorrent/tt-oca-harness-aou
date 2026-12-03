@@ -563,7 +563,7 @@ args = ["+fdi_trdy=always"]
 
 [[groups]]
 name = "link"
-expected_count = 56
+expected_count = 57
 tests = [
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
@@ -611,6 +611,7 @@ tests = [
   "aou_zero_credit_test.credit-rreq.deact-1",
   "aou_zero_credit_test.credit-wdata.deact-1",
   "aou_zero_credit_test.credit-rdata.deact-1",
+  "aou_zero_credit_test.credit-wresp.deact-1.grant-2",
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_deact_ctrl_test.mode-tov",
   "aou_deact_ctrl_test.mode-property",
