@@ -237,6 +237,7 @@ package aou_t1_env_pkg;
   `include "chk/aou_dest_rp_chk.svh"
   `include "chk/aou_dw_chk.svh"
   `include "chk/aou_flit_counter.svh"
+  `include "chk/aou_qos_order_fc_bins.svh"
   `include "chk/aou_qos_order_chk.svh"
   `include "chk/aou_mrp_chk.svh"
   `include "perf/aou_perf_result.svh"

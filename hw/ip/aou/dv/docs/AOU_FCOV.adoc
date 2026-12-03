@@ -40,8 +40,8 @@ Where the real holes are (details in <<aou-fcov-gaps>>):
 * *The v0.8 behaviour the RTL doesn't implement yet:* the ERROR activation
   state.
 
-Several behaviours have no bins at all: registers, QoS arbitration outcomes,
-the DUT's own splitter and aggregator, resets during traffic, and
+Several behaviours have no bins at all: registers, the DUT's own splitter and
+aggregator, resets during traffic, and
 interactions between link events and traffic in flight (<<aou-fcov-not-covered>>).
 
 [[aou-fcov-reading]]
@@ -319,9 +319,9 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 
 These are verified by checks and directed tests and measured by code coverage,
 with no functional group: register fields and access (the register bench has
-no covergroups); QoS arbitration outcomes (`attr_cg` only shows that AxQOS
-values cross the link), including the arbitration inside a merge group of the
-asymmetric RP mapping; DEST_RP permutations (the asymmetric mapping has `cg_rp_map_req`
+no covergroups); the arbitration inside a merge group of the asymmetric RP
+mapping (the QoS arbitration between RPs has `env.cg_qos_order`, below);
+DEST_RP permutations (the asymmetric mapping has `cg_rp_map_req`
 and `cg_rp_map_cfg`); software and core resets during traffic; and
 performance, which the performance tests check against their own targets.
 Groups for them are open work in the verification plan's road-map.
@@ -330,6 +330,15 @@ Interrupts are counted by `env.cg_irq` and `env.cg_irq_w1c`
 (`uvm/env/aou_t1_irq_chk.svh`): at every read of a register holding an
 interrupt's status bits, status × mask × pin, and the write-1-to-clear cases
 (nothing pending, a bit a read showed set, a clear racing a new error).
+
+QoS arbitration outcomes are counted by `env.cg_qos_order`
+(`uvm/env/chk/aou_qos_order_chk.svh`), only in the QoS order test, which builds
+it: per checked round and message class whose order check passed, the
+ARB_MODE in effect with what the send order on the FDI showed {round-robin
+alternation, tier order held, the lowest tier promoted past the starvation
+timer}. Round-robin and the reserved mode 3 show alternation only, Port QoS
+all three, AXI QoS tier order and promotion (plan 13.1, 13.4, 13.11, 13.19).
+AXI QoS among equal AxQOS classes has no bin: no scenario runs it.
 
 [[aou-fcov-gaps]]
 === Gaps Against the Specification
@@ -391,7 +400,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_rr`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, outstanding, back-pressure); data integrity has no group of its own: the scoreboard checks every transfer these count
-| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` AxQOS only (no arbitration outcomes)
+| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_wdt`
 | Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_fdi_abandon`
