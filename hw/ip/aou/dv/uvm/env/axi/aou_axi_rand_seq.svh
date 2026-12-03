@@ -5,7 +5,8 @@
 // slot (num_slots pages picked at random in [addr_lo, addr_hi]; a window with
 // fewer pages is a fatal error), so in-flight transactions never overlap and
 // the golden memory is unambiguous; a slot is reused once its transaction
-// completes.
+// completes; a write answered early completes only once it has landed
+// (hold_to_landing, aou_axi_base_seq).
 //
 // Sizes: an ordinary request is 32 bytes up to the bus (AxSIZE 5 or more),
 // so small requests stay infrequent and absent unless asked for. Small
@@ -194,6 +195,12 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
     // A FIXED burst is at most 16 beats (AXI4 A3.4.1), whatever min_len asks.
     if (b == AOU_AXI_FIXED && lmax > 15) lmax = 15;
     if (lmax > max_len) lmax = max_len;
+    // The agent's own limit for this direction; a WRAP burst longer than it
+    // becomes INCR, as a WRAP length cannot be cut.
+    if (lmax > p_sequencer.cfg.max_len(wr)) begin
+      lmax = p_sequencer.cfg.max_len(wr);
+      if (b == AOU_AXI_WRAP) b = AOU_AXI_INCR;
+    end
     if (lmin > lmax) lmin = lmax;
     full_size = ($urandom_range(1) == 1);
     // A long burst at the full bus width may not fit in 4 KB (AXI4 A3.4.1).

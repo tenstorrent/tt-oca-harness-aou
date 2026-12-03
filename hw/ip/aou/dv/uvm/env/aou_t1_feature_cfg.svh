@@ -12,6 +12,7 @@ class aou_t1_feature_cfg extends uvm_object;
   int split_aw[4]   = '{-1, -1, -1, -1};   // MAX_AWBURSTLEN
   int aggregator[4] = '{-1, -1, -1, -1};   // RPn_AXI_AGGREGATOR_EN
   int early_resp[4] = '{-1, -1, -1, -1};   // EARLY_BRESP_EN
+  int early_always[4] = '{-1, -1, -1, -1}; // EARLY_ALWAYS_EN
   int dest_rp[4]    = '{-1, -1, -1, -1};   // DEST_RP.RPn_DEST
   int wdt_en[4]     = '{-1, -1, -1, -1};   // WRITE_EARLY_RESPONSE_RPn.WDT_EN
   // Write-transaction watchdog threshold (WRITE_EARLY_RESPONSE_WDT_CTL, all RPs)
@@ -42,6 +43,22 @@ class aou_t1_feature_cfg extends uvm_object;
   int deactivate_timeout = -1;
   // Error info: RPn_ERROR_INFO_ACCESS_EN
   int error_info_access[4] = '{-1, -1, -1, -1};
+
+  // Reset values (csr/aou-core.rdl) of the fields the per-seed draw sets, for
+  // the settings in effect and for returning drawn fields to reset. Per RP,
+  // RPn_PRIOR resets to n and DEST_RP.RPn_DEST to n; the aggregator, early
+  // response and EARLY_ALWAYS_EN reset to 0.
+  localparam int RST_SPLIT = 15;          // MAX_AWBURSTLEN, MAX_ARBURSTLEN
+  localparam int RST_ARB_MODE = 0;
+  localparam int RST_QOS_TO_HP = 10;
+  localparam int RST_QOS_TO_NP = 5;
+  localparam int RST_TIMER_RESOLUTION = 15;
+  localparam int RST_TIMER_THRESHOLD = 15;
+  localparam int RST_LP_MODE = 1;         // TX_LP_MODE: low-power mode
+  localparam int RST_LP_THRESHOLD = 0;    // no heartbeat flits
+  localparam int RST_ACK_TIMEOUT = 4;
+  localparam int RST_MSGCREDIT_TIMEOUT = 4;
+  localparam int RST_DEACTIVATE_TIMEOUT = 0;
 
   function new(string name = "aou_t1_feature_cfg");
     super.new(name);

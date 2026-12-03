@@ -6,7 +6,8 @@
 // ENABLED, clears the interrupt; on INT_DEACTIVATE_START it sets
 // DEACTIVATE_START and clears the interrupt once DISABLED. This is what lets
 // the remote die start activation or deactivation on its own. enable = 0
-// leaves the interrupts to the test.
+// leaves the interrupts to the test. hold_act defers the INT_ACTIVATE_START
+// service while software reprograms after a core reset (MAS 7.3.6).
 // Before DEACTIVATE_START (quiesce(), also used when the test itself starts a
 // deactivation) software stops its AXI managers from issuing new requests
 // until DISABLED; requests already issued complete normally. It sets
@@ -40,6 +41,7 @@ class aou_t1_sw_isr extends uvm_component;
   bit               hold_on_deact = 1'b1;
   bit               drain_before_deact = 1'b0;
   bit               held = 1'b0;
+  bit               hold_act = 1'b0; // defer INT_ACTIVATE_START (reprogramming after a core reset)
   bit               service_id_mismatch = 1'b1;
   bit               service_link_down = 1'b1;
   int unsigned      n_link_down;
@@ -249,6 +251,7 @@ class aou_t1_sw_isr extends uvm_component;
       end
       forever begin
         status.act_start_ev.wait_trigger();
+        while (hold_act) @(status.vif.mon_cb);
         if (enable) service(1'b1);
       end
       forever begin

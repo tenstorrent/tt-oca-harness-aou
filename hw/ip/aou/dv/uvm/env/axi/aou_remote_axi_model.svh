@@ -6,7 +6,9 @@
 // the response after cfg.timing.b_lat (writes) or r_lat (reads) cycles.
 // Calls may overlap (fork one per request): responses come back
 // out of order across IDs and in call order within an ID, separately for reads
-// and writes. Every response is also published on ap with local_side = 0.
+// and writes. accept() and complete() are execute()'s two steps, for a caller
+// that hands over several requests before any of them responds. Every
+// response is also published on ap with local_side = 0.
 // Like a local subordinate it gives each response a BUSER or one RUSER per
 // beat from cfg.user_mode; aou_t1_l4a_adapter sends them as the FLEX of the
 // WriteResp/ReadData and aou_t1_attr_chk checks the DUT's S port presents them.
@@ -54,32 +56,35 @@ class aou_remote_axi_model extends uvm_component;
   // with one entry per beat in bus-aligned lanes of req.data_bytes. rsp is a
   // copy of req with bresp, or with data[] and rresp[] for every beat.
   task execute(aou_axi_txn req, output aou_axi_txn rsp);
+    int unsigned ticket = accept(req, rsp);
+    complete(rsp, ticket);
+  endtask
+
+  // execute() in two steps. accept() takes the request in zero time and
+  // returns its place among the requests with its ID: a write lands on memory,
+  // and the exclusive monitor is evaluated, in arrival order, as a subordinate
+  // does once it has accepted AW and W; only the B is delayed (performing it
+  // after b_lat let two writes to the same address with different IDs land in
+  // random order, so an exclusive write could win over an ordinary write
+  // issued before it). complete() waits the latency and for the earlier
+  // same-ID requests, then gives rsp its response.
+  function int unsigned accept(aou_axi_txn req, output aou_axi_txn rsp);
     int unsigned ticket;
     bit [9:0] id = req.id;
-    bit is_wr = (req.dir == AOU_AXI_WR);
     n_active++;
     if (!$cast(rsp, req.clone())) `uvm_fatal(get_type_name(), "clone failed")
     rsp.local_side = 1'b0;
-    if (is_wr) begin
+    if (req.dir == AOU_AXI_WR) begin
       if (!wr_next.exists(id)) begin
         wr_next[id]  = 0;
         wr_serve[id] = 0;
       end
       ticket = wr_next[id]++;
-      // The write lands on memory, and the exclusive monitor is evaluated, in
-      // arrival order, as a subordinate does once it has accepted AW and W;
-      // only the B is delayed. Performing it after b_lat let two writes to the
-      // same address with different IDs land in random order, so an exclusive
-      // write could win over an ordinary write issued before it.
       if (req.data.size() != req.beats() || req.strb.size() != req.beats())
         `uvm_error(get_type_name(), $sformatf("write request needs %0d data/strb beats: %s",
                                               req.beats(), req.convert2string()))
       else rsp.bresp = cfg.mem.axi_write(rsp, cfg.exclusive_en);
       rsp.buser = cfg.one_user();
-      wait_cycles(cfg.timing.b_lat.next());
-      while (wr_serve[id] != ticket) wait_cycles(1);
-      wr_serve[id]++;
-      n_wr++;
     end else begin
       if (!rd_next.exists(id)) begin
         rd_next[id]  = 0;
@@ -87,6 +92,18 @@ class aou_remote_axi_model extends uvm_component;
       end
       ticket = rd_next[id]++;
       cfg.mem.axi_read_start(rsp, cfg.exclusive_en);
+    end
+    return ticket;
+  endfunction
+
+  task complete(aou_axi_txn rsp, int unsigned ticket);
+    bit [9:0] id = rsp.id;
+    if (rsp.dir == AOU_AXI_WR) begin
+      wait_cycles(cfg.timing.b_lat.next());
+      while (wr_serve[id] != ticket) wait_cycles(1);
+      wr_serve[id]++;
+      n_wr++;
+    end else begin
       wait_cycles(cfg.timing.r_lat.next());
       while (rd_serve[id] != ticket) wait_cycles(1);
       rsp.data  = new[rsp.beats()];

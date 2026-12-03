@@ -7,20 +7,26 @@
 //   seq        one RP after another, in list order (12.5, 12.7)
 //   interleave every listed RP at once, back to back, with an arbitration
 //              window on aou_mrp_chk (12.6, 12.8)
-//   indep      +mrp_slow (default: last listed) gets slow local agents while the
-//              others run at full rate (independence window); then all at once
+//   indep      +mrp_slow (default: the last listed RP with traffic) gets slow
+//              local agents while the other listed RPs with traffic run at full
+//              rate (independence window); then all at once. The remote die's
+//              traffic is launched by the DUT RP it reaches (its DEST_RP), so
+//              the slowed M port gets it in the slow launch.
 //   crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
-//              on a random subset of the listed RPs (all of them in round 0)
-//              leave the DUT owing each of them credit; on release
-//              a window opened on the env's aou_t1_crd_rr_chk has it check the
-//              MsgCredit order (round robin, 3.19)
+//              on a random subset of the listed RPs the remote die has (all of
+//              them in round 0) leave the DUT owing each of them credit; on
+//              release a window opened on the env's aou_t1_crd_rr_chk has it
+//              check the MsgCredit order (round robin, 3.19)
+// With a remote die of fewer RPs, a listed RP may carry no traffic at all
+// (aou_base_test_seq l2r_reach / r2l_reach); indep and crd_rr choose among the
+// RPs that do.
 class aou_mrp_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_mrp_vseq)
 
   aou_mrp_chk  chk;
   string       scn = "interleave";
   int unsigned rps[$];
-  int unsigned slow = 0;
+  int          slow = -1;   // +mrp_slow; -1: the last listed RP with traffic
 
   function new(string name = "aou_mrp_vseq");
     super.new(name);
@@ -29,8 +35,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
   task pre_body();
     string s;
     super.pre_body();
-    if (!uvm_config_db#(aou_mrp_chk)::get(null, "*", "mrp_chk", chk))
-      `uvm_fatal(get_type_name(), "no mrp_chk in config_db")
+    chk = env.mrp;
     void'($value$plusargs("mrp_scn=%s", scn));
     if ($value$plusargs("mrp_rps=%s", s)) void'(aou_dp_knobs::parse_list(s, rps));
     if (rps.size() == 0) for (int unsigned r = 0; r < cfg.n_rp; r++) rps.push_back(r);
@@ -38,7 +43,6 @@ class aou_mrp_vseq extends aou_dp_vseq;
       if (rps[i] >= cfg.n_rp)
         `uvm_fatal(get_type_name(), $sformatf("+mrp_rps lists RP%0d, build has %0d RPs", rps[i],
                                               cfg.n_rp))
-    slow = rps[rps.size() - 1];
     void'($value$plusargs("mrp_slow=%d", slow));
   endtask
 
@@ -54,12 +58,52 @@ class aou_mrp_vseq extends aou_dp_vseq;
     return p;
   endfunction
 
-  // Local agents with no added delay on the listed RPs, remote model too.
+  // The remote die's planes whose requests reach DUT RPs q (its DEST_RP).
+  function bit [3:0] rem_mask_of(int unsigned q[$]);
+    bit [3:0] m = '0;
+    for (int unsigned p = 0; p < cfg.n_rp; p++)
+      foreach (q[i]) if (int'(cfg.l3_cfg.dest_rp[p]) == q[i]) m[p] = 1'b1;
+    return m;
+  endfunction
+
+  // DUT RP r carries traffic in the test's directions: its S port's lane
+  // reaches an RP the remote die has, or one of the remote die's planes
+  // routes its requests to r. The traffic layer skips the rest.
+  function bit carries(int unsigned r);
+    int unsigned q[$] = '{r};
+    bit [3:0] rm = rem_mask_of(q);
+    if (k.dir != AOU_T1_R2L && l2r_reach(r)) return 1'b1;
+    if (k.dir != AOU_T1_L2R)
+      for (int unsigned p = 0; p < cfg.n_rp; p++) if (rm[p] && r2l_reach(p)) return 1'b1;
+    return 1'b0;
+  endfunction
+
+  // Non-blocking traffic that the DUT's RPs q serve: the S-port managers of q
+  // and the remote-die planes whose requests reach q. One launch when those
+  // planes are q themselves.
+  task launch_nb(int unsigned q[$]);
+    bit [3:0] lm = mask_of(q);
+    bit [3:0] rm = rem_mask_of(q);
+    if (lm == rm || k.dir == AOU_T1_L2R) begin
+      traffic_nb(k.dir, num_txns, prof(lm));
+    end else if (k.dir == AOU_T1_R2L) begin
+      traffic_nb(k.dir, num_txns, prof(rm));
+    end else begin
+      traffic_nb(AOU_T1_L2R, num_txns, prof(lm));
+      traffic_nb(AOU_T1_R2L, num_txns, prof(rm));
+    end
+  endtask
+
+  // Local agents with no added delay on the listed RPs, remote model too. The
+  // test owns that timing from here on: the stress phases vary only the FDI
+  // and the RPs not listed, so the RPs run at the rates the scenario sets.
   function void full_rate();
     foreach (rps[i]) begin
+      env.stim.own_rp(rps[i]);
       cfg.s_mgr_cfg[rps[i]].timing.apply(AOU_AXI_TIMING_ZERO);
       cfg.m_sub_cfg[rps[i]].timing.apply(AOU_AXI_TIMING_ZERO);
     end
+    env.stim.own_remote();
     cfg.remote_cfg.timing.b_lat.set_zero();
     cfg.remote_cfg.timing.r_lat.set_zero();
   endfunction
@@ -67,6 +111,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
   // A local side that answers slowly: the M-port subordinate holds ready low
   // and responds late, the S-port manager takes its responses late.
   function void slow_down(int unsigned r);
+    env.stim.own_rp(r);
     cfg.m_sub_cfg[r].timing.aw_ready.set_range(300, 600);
     cfg.m_sub_cfg[r].timing.w_ready.set_range(20, 60);
     cfg.m_sub_cfg[r].timing.ar_ready.set_range(300, 600);
@@ -88,16 +133,31 @@ class aou_mrp_vseq extends aou_dp_vseq;
         chk.arb_stop();
       end
       "indep": begin
+        int unsigned live[$];
         int unsigned others[$];
-        foreach (rps[i]) if (rps[i] != slow) others.push_back(rps[i]);
-        if (others.size() == 0) `uvm_fatal(get_type_name(), "indep needs two RPs")
+        int unsigned sl[$];
+        // The mapping is programmed by now (configure_dut), so the routes are known.
+        foreach (rps[i]) if (carries(rps[i])) live.push_back(rps[i]);
+        if (live.size() < 2)
+          `uvm_fatal(get_type_name(), $sformatf(
+                     "indep needs two listed RPs with traffic; a %0d-RP remote die leaves %p of %p",
+                     cfg.l3_cfg.rp_count, live, rps))
+        if (slow < 0) slow = live[live.size() - 1];
+        else if (slow >= cfg.n_rp || !carries(slow))
+          `uvm_fatal(get_type_name(), $sformatf(
+                     "+mrp_slow=%0d: that RP has no route to the %0d-RP remote die", slow,
+                     cfg.l3_cfg.rp_count))
+        sl.push_back(slow);
+        foreach (live[i]) if (live[i] != slow) others.push_back(live[i]);
+        `uvm_info(get_type_name(), $sformatf("indep: slow RP%0d, others %p", slow, others),
+                  UVM_LOW)
         full_rate();
         slow_down(slow);
         chk.ind_start(slow);
-        traffic_nb(k.dir, num_txns, prof(4'(1 << slow)));
+        launch_nb(sl);
         // The others start once the slow RP is backed up.
         wait_cycles(400);
-        traffic_nb(k.dir, num_txns, prof(mask_of(others)));
+        launch_nb(others);
         wait_traffic();
         chk.ind_stop();
         full_rate();
@@ -111,15 +171,20 @@ class aou_mrp_vseq extends aou_dp_vseq;
   task crd_rr();
     int unsigned loops = 4;
     int unsigned win = 4000;
-    if (rps.size() < 2) `uvm_fatal(get_type_name(), "crd_rr needs two RPs")
+    int unsigned live[$];   // listed RPs the remote die has: it sends on no other
+    foreach (rps[i]) if (r2l_reach(rps[i])) live.push_back(rps[i]);
+    if (live.size() < 2)
+      `uvm_fatal(get_type_name(), $sformatf(
+                 "crd_rr needs two listed RPs the remote die has; of %p it has only %p", rps,
+                 live))
     void'($value$plusargs("mrp_loops=%d", loops));
     full_rate();
     for (int unsigned i = 0; i < loops; i++) begin
       int unsigned sub[$];
       int unsigned waited = 0;
-      foreach (rps[j]) if (i == 0 || $urandom_range(1) == 1) sub.push_back(rps[j]);
+      foreach (live[j]) if (i == 0 || $urandom_range(1) == 1) sub.push_back(live[j]);
       while (sub.size() < 2) begin
-        int unsigned r = rps[$urandom_range(rps.size() - 1)];
+        int unsigned r = live[$urandom_range(live.size() - 1)];
         bit dup = 1'b0;
         foreach (sub[j]) if (sub[j] == r) dup = 1'b1;
         if (!dup) sub.push_back(r);

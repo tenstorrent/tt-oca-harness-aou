@@ -38,10 +38,7 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
   endtask
 
   task toggle_en();
-    aou_early_bresp_chk chk;
     aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("toggle");
-    if (!uvm_config_db#(aou_early_bresp_chk)::get(null, "*", "early_chk", chk))
-      `uvm_fatal(get_type_name(), "no early_chk")
     drain();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       uvm_reg rg = p_sequencer.regs.get_reg_by_name($sformatf("write_early_response_rp%0d", r));
@@ -53,7 +50,6 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       `uvm_info(get_type_name(), $sformatf("RP%0d EARLY_BRESP_EN %0d -> %0d", r,
                                            k.feat.early_resp[r], f.early_resp[r]), UVM_LOW)
-      chk.set_en(r, f.early_resp[r][0]);
     end
   endtask
 
@@ -61,6 +57,7 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
     if (early_full != 0) begin
       int unsigned lat = 2000;
       void'($value$plusargs("early_lat=%d", lat));
+      env.stim.own_remote();
       cfg.remote_cfg.timing.b_lat.set_fixed(lat);
     end
     if (early_toggle != 0) begin
@@ -72,6 +69,7 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
     end
     if (early_full != 0) begin
       cfg.remote_cfg.timing.b_lat.set_range(0, cfg.remote_lat_max);
+      env.stim.release_remote();
       drain();
       for (int unsigned r = 0; r < cfg.n_rp; r++) begin
         uvm_reg rg = p_sequencer.regs.get_reg_by_name($sformatf("write_early_response_rp%0d", r));

@@ -5,10 +5,16 @@
 // transactions from either side, per-RP register fields, interrupt pins and
 // the R/B response error debug FIFO (MAS software-operation 7.2.4).
 //
+// RPs: every RP argument below is a DUT RP. A remote access "on RP rp" is
+// issued by the remote die's RP whose requests land on DUT RP rp (src_rp():
+// the DEST_RP mapping the seed may draw sends remote RP r elsewhere than DUT
+// RP r) and has that remote RP's width.
+//
 // Debug-window accesses: the remote die reads and pops with dbg_len+1 beats
 // (AxLEN dbg_len, cut per RP to the 4 KB a burst may span, AXI4 A3.4.1).
 // aou_t1_dbg_fifo_chk predicts each FIFO and checks every read and pop
-// (T1-E02, T1-E03, T1-E19); the sequence only issues them.
+// (T1-E02, T1-E03, T1-E19); the sequence only issues them, and tells the
+// checker each one is meant for RP rp's window (T1-E21).
 class aou_err_base_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_err_base_vseq)
 
@@ -24,13 +30,31 @@ class aou_err_base_vseq extends aou_link_base_vseq;
   // ---------------------------------------------------------------------
   // Transactions
   // ---------------------------------------------------------------------
+  // The remote die reaches DUT RP rp (every RP when it has them all and
+  // DEST_RP is a permutation of them).
+  function bit reached(int unsigned rp);
+    return cfg.remote_rp_to(rp) >= 0;
+  endfunction
+
+  // The remote die's RP whose requests land on DUT RP rp.
+  function int unsigned src_rp(int unsigned rp);
+    int p = cfg.remote_rp_to(rp);
+    if (p < 0) `uvm_fatal(get_type_name(), $sformatf("no remote RP reaches DUT RP%0d", rp))
+    return p;
+  endfunction
+
+  // The remote die's AXI data bytes on the RP that reaches DUT RP rp.
+  function int unsigned rbytes(int unsigned rp);
+    return cfg.remote_bytes_of(src_rp(rp));
+  endfunction
+
   // A single INCR transaction of len+1 full-width beats, from the remote die
-  // (remote = 1) or a local manager.
+  // (remote = 1) or a local manager, on DUT RP rp.
   function aou_axi_txn mk(bit remote, int unsigned rp, aou_axi_dir_e dir, bit [9:0] id,
                           bit [63:0] addr, int unsigned len = 0, bit [3:0] cache = 4'd0);
     aou_axi_txn t = aou_axi_txn::type_id::create("t");
-    t.data_bytes = remote ? cfg.remote_bytes_of(rp) : cfg.rp_bytes[rp];
-    t.rp = rp;
+    t.data_bytes = remote ? rbytes(rp) : cfg.rp_bytes[rp];
+    t.rp = remote ? src_rp(rp) : rp;
     t.local_side = !remote;
     t.dir = dir;
     t.id = id;
@@ -46,9 +70,10 @@ class aou_err_base_vseq extends aou_link_base_vseq;
     return t;
   endfunction
 
-  // Runs s (items already queued) on the local or remote manager of rp.
+  // Runs s (items already queued) on DUT RP rp's local manager, or on the
+  // remote manager whose requests land on rp.
   task run(aou_txn_list_seq s, bit remote, int unsigned rp);
-    s.start(remote ? p_sequencer.r_mgr_sqr[rp] : p_sequencer.s_mgr_sqr[rp]);
+    s.start(remote ? p_sequencer.r_mgr_sqr[src_rp(rp)] : p_sequencer.s_mgr_sqr[rp]);
   endtask
 
   task run_one(bit remote, int unsigned rp, aou_axi_txn t);
@@ -101,7 +126,7 @@ class aou_err_base_vseq extends aou_link_base_vseq;
 
   // dbg_len, cut so the burst stays inside the 4 KB window at rp's remote width.
   function int unsigned dbg_len_of(int unsigned rp);
-    int unsigned lim = 4096 / cfg.remote_bytes_of(rp) - 1;
+    int unsigned lim = 4096 / rbytes(rp) - 1;
     if (lim > 255) lim = 255;
     return dbg_len < lim ? dbg_len : lim;
   endfunction
@@ -118,7 +143,7 @@ class aou_err_base_vseq extends aou_link_base_vseq;
     write_field(rm.aou_con0.get_field_by_name($sformatf("rp%0d_error_info_access_en", rp)), 1);
     write_field(rpf("axi_error_info0", rp, "debug_upper_addr"), uvm_reg_data_t'(a[63:32]));
     write_field(rpf("axi_error_info1", rp, "debug_lower_addr"), uvm_reg_data_t'(a[31:7]));
-    env.sb.add_unchecked(a, a + 64'(cfg.remote_bytes) - 64'd1);
+    env.sb.add_unchecked(a, a + 64'(rbytes(rp)) - 64'd1);
   endtask
 
   // Runs one debug-window access. The window must answer it however the RP
@@ -137,6 +162,7 @@ class aou_err_base_vseq extends aou_link_base_vseq;
   task run_dbg(aou_txn_list_seq s, int unsigned rp, string what);
     bit done = 1'b0;
     aou_cred_class_e cc = (s.items[0].dir == AOU_AXI_RD) ? AOU_CC_RDATA : AOU_CC_WRESP;
+    env.dbg_chk.expect_access(rp);
     fork
       begin
         run(s, 1'b1, rp);
@@ -151,7 +177,7 @@ class aou_err_base_vseq extends aou_link_base_vseq;
       `uvm_fatal(get_type_name(), $sformatf(
           {"T1-E14: RP%0d debug FIFO %s not answered in %0d cycles with credit to answer ",
            "(%0d-byte remote beat, %0d-byte RP)"},
-          rp, what, dbg_wait, cfg.remote_bytes_of(rp), cfg.rp_bytes[rp]))
+          rp, what, dbg_wait, rbytes(rp), cfg.rp_bytes[rp]))
       // Simulators that finish the time step after $finish would go on to
       // read the missing response.
       wait (done);

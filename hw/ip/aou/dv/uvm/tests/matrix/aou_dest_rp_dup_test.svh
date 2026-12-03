@@ -27,10 +27,13 @@ class aou_dest_rp_dup_test extends aou_dest_rp_test;
 
   // The asymmetric RP mapping stays disabled: the misconfiguration under test
   // is DEST_RP's alone, and with ports moved or merged the lanes that share a
-  // remote plane would no longer be the ones this test idles.
+  // remote plane would no longer be the ones this test idles. For the same
+  // reason the remote die keeps four RPs and the bench's default width.
   function void configure_test();
     for (int unsigned r = 0; r < 4; r++) cfg.l3_cfg.dest_rp[r] = 2'(r);
     cfg.rp_map_pct = 0;
+    cfg.remote_count_draw = 1'b0;
+    cfg.remote_width_draw = 1'b0;
   endfunction
 
   function void start_of_simulation_phase(uvm_phase phase);

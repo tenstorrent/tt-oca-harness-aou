@@ -640,7 +640,7 @@ class aou_perf_mon extends uvm_component;
   function string build_json();
     string       config_name = "";
     string       test = "";
-    int unsigned seed = 0;
+    int unsigned seed = aou_t1_draw::run_seed();
     int unsigned rb[$];
     int unsigned rr[$];
     int unsigned aw[$];
@@ -649,8 +649,6 @@ class aou_perf_mon extends uvm_component;
     string       s;
     void'($value$plusargs("aou_config=%s", config_name));
     void'($value$plusargs("UVM_TESTNAME=%s", test));
-    if (!$value$plusargs("ntb_random_seed=%d", seed))
-      void'($value$plusargs("verilator+seed+%d", seed));
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       rb.push_back(cfg.rp_bytes[r]);
       rr.push_back(cfg.remote_bytes_of(r));

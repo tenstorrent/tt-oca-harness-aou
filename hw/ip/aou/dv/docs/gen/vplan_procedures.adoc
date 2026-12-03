@@ -413,6 +413,7 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.8
 | `aou_dp_random_test.dp_dir-both.dp_profile-stall` | `+dp_dir=both +dp_profile=stall` | 1-3 |  | 7.16
 | `aou_dp_random_test.dp_dir-both.small_size_pct-5` | `+dp_dir=both +small_size_pct=5` | 1-3 |  | 4.1,5.1,14.10,14.11
+| `aou_dp_random_test.dp_dir-both.profile-stress` | `+dp_dir=both +profile=stress +dp_n=1500` | 1-4 |  | 7.16
 | `aou_dp_random_test.dp_dir-both.1x512-sp64-nxt` | `+dp_dir=both` | 1-3 | `1x512-sp64-nxt` | 7.16,8.9,8.10
 | `aou_dp_random_test.dp_dir-both.1x1024-sp256-nxt` | `+dp_dir=both` | 1-3 | `1x1024-sp256-nxt` | 10.3,7.16,8.9,8.10
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.1x1024-sp256` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-3 | `1x1024-sp256` | 18.24
@@ -482,6 +483,7 @@ than the DUT's own pipelines ever wait
 | `aou_stress_test.st_bp-b` | `+st_bp=b` | 1-2 |  | 7.16
 | `aou_stress_test.st_bp-r` | `+st_bp=r` | 1-2 |  | 7.16
 | `aou_stress_test.st_bp-all` | `+st_bp=all` | 1-2 |  | 7.16,10.15
+| `aou_stress_test.profile-stress` | `+profile=stress` | 1-2 |  | 7.16
 | `aou_stress_test.st_bp-all.st_stall_max-1500.4x512-sp64` | `+st_bp=all +st_stall_max=1500` | 1-2 | `4x512-sp64` | 7.16
 | `aou_stress_test.st_bp-fdi` | `+st_bp=fdi` | 1-2 |  | 7.16,10.15
 | `aou_stress_test.st_bp-all.small_size_pct-5` | `+st_bp=all +small_size_pct=5` | 1-2 |  | 4.1,5.1,14.10,14.11
@@ -502,9 +504,10 @@ Class `aou_lp_mode_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_lp_
 (default: random 1..255 when +lp_mode=1) are programmed before activation;
 
 ----
-+lp_reset=1 leaves both at their reset values (FEAT-R31) and takes no other LP plusarg.
++lp_reset=1 leaves both at their reset values (FEAT-R31) and takes no other LP plusarg;
 ----
 
+the seed's feature draw then leaves low-power mode alone too.
 aou_lp_mode_vseq counts idle flits from the L1 monitor. Traffic both ways
 before and after the idle window, so credits are returned in LP mode (21.6).
 
@@ -521,6 +524,9 @@ and at least half the rate of one flit T+1 cycles after each flit ends;
 - the reset configuration (neither field programmed): no flit (FEAT-R31,
 tenstorrent/tt-oca-harness-aou#170): an empty flit takes a slot from every other protocol that
 shares the FDI.
+The expectation comes from the setting in effect (the register mirror), so a
+value the seed's feature draw programmed is judged as programmed; a reset-
+configuration run that finds anything but the reset values fails as such.
 Then traffic runs again, so leaving the idle state is covered too.
 
 *Rules named.* `FEAT-R08`, `FEAT-R31`
@@ -885,7 +891,13 @@ carries the first beat's RUSER). l3.cg_flex counts the FLEX values seen.
 ----
 
 first; aou_t1_attr_chk checks each exclusive response is the subordinate's,
-and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way.
+and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way. Unless
+the USER rounds (+attr_user=1) lower it, it keeps MAX_AxBURSTLEN at 16
+beats (the reset value) on every RP: software must not set a splitter limit
+shorter than a naturally sized exclusive, and whether the DUT may split a remote
+exclusive longer than the limit is an open question for the RTL owners.
+Remote-to-local exclusive rounds are skipped on a port that splits shorter,
+so with +attr_user=1 they all are.
 
 ----
 +attr_early=1 enables early write responses on every RP, makes the
@@ -1022,8 +1034,8 @@ more, so each RP sees both short and long limits). Remote-originated bursts of
 +dp_len lengths, 32 bytes per beat up to the bus width (+dp_full_size=1 for
 ----
 
-the bus width only); aou_split_chk checks the M-port bursts against each RP's
-limit, counting the beats after the downsizer on RPs narrower than 512 bits
+the bus width only); the env's aou_t1_mshape_chk checks the M-port bursts
+against each RP's limit, counting the beats after the downsizer on RPs narrower than 512 bits
 (15.17), and the scoreboard the reassembled data, RLAST and merged BRESP at
 the remote side.
 
@@ -1071,13 +1083,10 @@ RPn_AXI_AGGREGATOR_EN before activation; per_rp (17.13) enables it on a
 random half of the RPs (at least one on and one off), each RP checked
 against its own setting. Remote-originated narrow bursts
 (and single beats and full-width bursts, which are never aggregated) with
-random strobes, each read back; aou_agg_chk checks the M-port shapes and the
-scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST regeneration).
-
-----
-+agg_need=<beat bytes>:<RP bytes> makes the checker require that promotion
-----
-
+random strobes, each read back; the env's aou_t1_mshape_chk checks the M-port
+shapes and the scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST
+regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
+that promotion
 (17.3: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
@@ -1111,8 +1120,9 @@ Class `aou_early_bresp_test` extends `aou_dp_base_test` (`uvm/tests/features/aou
 
 (per_rp: a random setting per RP, at least one on and one off, 16.15); local writes are
 bufferable with +dp_buf_pct probability; +dp_ids=same interleaves bufferable
-and non-bufferable writes on one ID. aou_early_bresp_chk checks that only
-bufferable writes with the feature on get B before the remote completion.
+and non-bufferable writes on one ID. The env's aou_early_bresp_chk checks
+that only bufferable writes with the feature on get B before the remote
+completion.
 
 ----
 +early_err=1 adds two rounds of a bufferable write the remote die answers
@@ -1223,7 +1233,7 @@ Class `aou_dest_rp_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_des
 
 *Purpose.* RP remapping (plan 12.10, 12.11). DEST_RP is a random permutation of the
 local RPs, programmed before activation, and the remote die's map is its
-inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP;
+inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP; the env's
 aou_dest_rp_chk checks the RP field of every AXI message the DUT sends and
 the CrdtGrant slots, the scoreboard and remote manager that each response
 returns to its own plane. With one RP the permutation is identity.
@@ -1271,8 +1281,8 @@ mask before activation. A hang is the remote die answering every write
 `lat` cycles late (remote B latency with forked responses), so each write
 lands and only its B waits. The flow:
 1. 3T + 100 cycles with WDT_EN set and nothing outstanding;
-2. hang: writes on each RP in `rps` (multi_rp: starts staggered by T/2 +
-50 cycles). near_miss first restarts the count with single writes whose
+2. hang: writes on each RP in `rps` whose requests reach the remote die
+(multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
 AW lands T-3..T idle cycles after the last handshake, the last ones in
 the cycle that would have expired;
 3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
@@ -2336,11 +2346,15 @@ SLVERR/DECERR regions, bursts that run from one region into the other or
 into OKAY memory; every beat's response must reach the requester unchanged.
 split (plan 15.11, 15.13; run with the limits below under 15): the remote
 die's 16-beat bursts into local memory, which the RP splits, each touching
-32-byte error regions that fall in one M-port beat and so one sub-burst
-(first, middle or last; two, SLVERR and DECERR, in the fourth). The merged
-BRESP must be the worst of the sub-burst responses and each remote R beat
-the worst of the M-port beats it is built from (AXI4 A3.4.4 and MAS 3.6),
-which is what the scoreboard expects from the error regions.
+error regions near its start, middle or end (two, SLVERR and DECERR, in the
+fourth). The merged BRESP must be the worst of the sub-burst responses and
+each remote R beat the worst of the M-port beats it is built from (AXI4
+A3.4.4 and MAS 3.6), which is what the scoreboard expects from the error
+regions. Each region is one RP beat wide and aligned to it, so an M-port
+beat lies wholly inside or wholly outside it, also where the read
+aggregator has merged narrow remote beats into one RP beat. The DUT gives
+such a beat's RRESP to every narrow beat built from it (MAS 3.8.3), so a
+narrower region would leave narrow neighbours that rightly return its error.
 Then ordinary traffic must still complete.
 Knobs:
 
@@ -2651,11 +2665,18 @@ status bit are set; clearing one source leaves the others; the link
 is recovered. (An M-port ID mismatch cannot join: the unrequested
 response it needs is illegal AXI, and a DUT that never takes it ends
 the scenario with a hard reset; aou_id_mismatch_vseq covers it.)
-race  a write-1-to-clear of WRITE_RESP_ERR swept across the cycle a new
-early-response error sets it: the new error must never be lost
-(interim expectation: no document says whether a set or a clear in
-the same cycle wins; the bench requires the set to win).
-Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>.
+race  on every RP, a write-1-to-clear swept across the cycle a new error
+sets the bit, for the early-response error and the subordinate BID
+and RID mismatches: the new error must never be lost (interim
+expectation: no document says whether a set or a clear in the same
+cycle wins; the bench requires the set to win). Each trial measures
+where the clear and the set landed, and each sweep reports how many
+trials landed at each clear-minus-set offset.
+Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
+
+----
++race_extra=<trials>.
+----
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -2819,13 +2840,19 @@ solo       traffic on the listed RPs only, the others idle (12.1-12.4)
 seq        one RP after another, in list order (12.5, 12.7)
 interleave every listed RP at once, back to back, with an arbitration
 window on aou_mrp_chk (12.6, 12.8)
-indep      +mrp_slow (default: last listed) gets slow local agents while the
-others run at full rate (independence window); then all at once
+indep      +mrp_slow (default: the last listed RP with traffic) gets slow
+local agents while the other listed RPs with traffic run at full
+rate (independence window); then all at once. The remote die's
+traffic is launched by the DUT RP it reaches (its DEST_RP), so
+the slowed M port gets it in the slow launch.
 crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
-on a random subset of the listed RPs (all of them in round 0)
-leave the DUT owing each of them credit; on release
-a window opened on the env's aou_t1_crd_rr_chk has it check the
-MsgCredit order (round robin, 3.19)
+on a random subset of the listed RPs the remote die has (all of
+them in round 0) leave the DUT owing each of them credit; on
+release a window opened on the env's aou_t1_crd_rr_chk has it
+check the MsgCredit order (round robin, 3.19)
+With a remote die of fewer RPs, a listed RP may carry no traffic at all
+(aou_base_test_seq l2r_reach / r2l_reach); indep and crd_rr choose among the
+RPs that do.
 
 *Rules named.* `T1-C03`, `T1-M01`, `T1-M02`, `T1-M03`
 
@@ -3033,21 +3060,25 @@ bandwidth window against the committed d2d_model targets (T1-P02..P04); the
 latency and drain windows are report only. The scoreboard still checks every
 byte. aou_perf_seq replaces the random traffic with each window's exact
 pattern. scripts/perf_report.py tabulates the runs.
-The env knobs a seed would otherwise pick and that change the traffic shape
-are fixed, so every seed and simulator measures the same bench:
-
-----
-+perf_r_interleave=0|1 (local subordinates interleave R beats across IDs,
-----
-
-default 0), +perf_w_before_aw=0|1 (default 1), +perf_resp_fork=0|1 (remote
-responder serves requests concurrently, default 0).
-The remote die's bus on each RP is as wide as the DUT's (+remote_bytes
-overrides), so neither side's bursts are resized on the way: a pairing of
-different widths is a correctness scenario, not a bandwidth one.
+The test takes the "perf" stimulus profile (aou_t1_profile.svh): ideal
+stimulus, the same on every seed and simulator. Any other +profile is
+refused with a fatal error, as the targets would fail by design. pl_trdy is always high, with
+no FDI stalls and no cancels, bubbles or gaps in the flits to the DUT; local
+subordinates do not interleave R beats (+perf_r_interleave=1 does), managers
+send W with or before AW (+perf_w_before_aw=0 waits for AW), the remote
+responder serves one request at a time (+perf_resp_fork=1 concurrently), and
+the remote die returns no WriteResp batches.
+The remote die is drawn with the "perf" weights (aou_t1_remote_wts): as many
+RPs as the DUT, each as wide as the DUT port that sends to it, so neither
+side's bursts are resized on the way: a pairing of different widths is a
+correctness scenario, not a bandwidth one. The asymmetric RP mapping is
+drawn as usual but only permutes ports of equal width, each port alone on
+its lane: a lane's remote RP then matches its port's width both ways, and
+the bandwidth model, which has one arbitration stage and one lane per port,
+still holds. +remote_bytes, +remote_rp_count and +remote_wts override.
 The remote die sends every full-strobe write beat as WriteDataFull
 (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
-WriteReq ahead of its WriteData (+wdata_first_pct=0 unless given): the
+WriteReq ahead of its WriteData (unless +wdata_first_pct is given): the
 windows measure the ordinary order, the same on every seed.
 Managers keep +perf_slots outstanding (default 32): with the drivers'
 default 16 the remote die's reads could not cover their round trip when
@@ -3190,7 +3221,8 @@ simulator seed; +T1_TXN=<n> sets the transaction count (default 8).
 ===== 68. `aou_reg_hw_reset_test`
 Class `aou_reg_hw_reset_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_hw_reset_test.svh`).
 
-*Purpose.* Reset values of every register against the RDL (uvm_reg_hw_reset_seq).
+*Purpose.* Reset values of every register against the RDL (uvm_reg_hw_reset_seq), then
+of the fields the RDL gives none against MAS Table 7 (aou_reg_status_reset_seq).
 
 *Procedure.* The class's own `run_phase` (see the file).
 
@@ -3477,8 +3509,45 @@ VIOL_CRD_UNDERFLOW).
 | `aou_l3_late_adv_test` |  | 1-3 |  | 
 |===
 
+[[aou-proc-aou_l3_spend_test]]
+===== 80. `aou_l3_spend_test`
+Class `aou_l3_spend_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_spend_test.svh`).
+
+*Purpose.* A flit whose credited messages for one plane and class add up to more
+granules than the flit holds. A message is charged in full where it starts
+(AoU v0.8 6.1) and may run into the next flit (4.4), so 256-bit WriteData
+(8 granules) at G2, 1024-bit WriteData (30) at G10, 256-bit WriteDataFull
+(7) at G40 and 1024-bit WriteData (30) at G47 spend 75 granules of one
+plane's WriteData credit in one flit. Mixed data widths on one plane come
+from a remote RP width that differs from the DUT's.
+
+After the usual traffic, each die in turn (B on PL, then A on LP) sends
+`spend_rounds` such flits as four single-beat writes, the WriteData ahead of
+their WriteReqs. AOU_FDI_CHECKER must count every granule: had it lost part
+of a flit's spend, its credit counter would creep up by that much per flit
+and pass its capacity within the rounds (VIOL_CRD_OVERFLOW, AOU-R21).
+With +L3_SPEND_OVER=1 one such flit goes each way with only 60 granules of
+the plane's WriteData credit left (196 of the receiver's 256 hold WriteData
+whose WriteReqs are kept back) and regardless of credit: it overspends by
+15, and the checker must report the underflow (AOU-R16) in each direction.
+
+*Procedure.* The class's own `run_phase` (see the file).
+
+*Rules named.* `AOU-R16`, `AOU-R21`
+
+*Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
+
+*Scenarios.*
+
+[cols="3,2,1,1,3",options="header"]
+|===
+| Scenario | Arguments | Seeds | Target | Plan items
+| `aou_l3_spend_test` |  | 1 |  | 
+| `aou_l3_spend_test.L3_SPEND_OVER-1` | `+L3_SPEND_OVER=1` | 1 |  | 
+|===
+
 [[aou-proc-aou_l3_link_test]]
-===== 80. `aou_l3_link_test`
+===== 81. `aou_l3_link_test`
 Class `aou_l3_link_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_link_test.svh`).
 
 *Purpose.* Link controller, two models back to back without time. Legal sequences:
@@ -3514,7 +3583,7 @@ DeactivateReq's), and v0.8's ERROR state with its recovery.
 |===
 
 [[aou-proc-aou_l3_loopback_test]]
-===== 81. `aou_l3_loopback_test`
+===== 82. `aou_l3_loopback_test`
 Class `aou_l3_loopback_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_loopback_test.svh`).
 
 *Purpose.* Legal traffic both ways between two L3 models under the chosen packer and
@@ -3535,7 +3604,7 @@ from AOU_FDI_CHECKER.
 |===
 
 [[aou-proc-aou_l3_unit_env_test]]
-===== 82. `aou_l3_unit_env_test`
+===== 83. `aou_l3_unit_env_test`
 Class `aou_l3_unit_env_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_unit_env_test.svh`).
 
 *Purpose.* Clocked unit environment: two L3 agents (A on the LP stream in the DUT's
@@ -3561,7 +3630,7 @@ Plusargs: +L3_POLICY=dut|sparse|min|max|random|split, +L3_FORK=1,
 
 ==== AXI agent self-test bench (no DUT)
 [[aou-proc-aou_axi_selftest_test]]
-===== 83. `aou_axi_selftest_test`
+===== 84. `aou_axi_selftest_test`
 Class `aou_axi_selftest_test` extends `uvm_test` (`uvm/tests/axi_selftest/aou_axi_selftest_test.svh`).
 
 *Purpose.* Loopback self-test: random traffic, then the #56 and #64 directed sequences,
@@ -3585,7 +3654,7 @@ e.g. AOU_AXI_TIMING_STALL> (default: random per seed), +AXI_NUM_TXNS=<n>.
 |===
 
 [[aou-proc-aou_axi_selftest_neg_test]]
-===== 84. `aou_axi_selftest_neg_test`
+===== 85. `aou_axi_selftest_neg_test`
 Class `aou_axi_selftest_neg_test` extends `aou_axi_selftest_test` (`uvm/tests/axi_selftest/aou_axi_selftest_neg_test.svh`).
 
 *Purpose.* Checks the checkers: the subordinate flips read-data bits, drops writes and
@@ -3605,7 +3674,7 @@ errors are demoted to info and counted; the test fails if either count is 0.
 |===
 
 [[aou-proc-aou_axi_sb_reset_test]]
-===== 85. `aou_axi_sb_reset_test`
+===== 86. `aou_axi_sb_reset_test`
 Class `aou_axi_sb_reset_test` extends `uvm_test` (`uvm/tests/axi_selftest/aou_axi_sb_reset_test.svh`).
 
 *Purpose.* Directed check of the scoreboard's reset rule, with no bus: transactions are
@@ -3613,6 +3682,13 @@ fed to the scoreboard directly. A reset_outstanding write is lost or landed
 whatever its response, and the bytes it addresses may then hold their old
 value or the write's, until a checked write; a reset_outstanding read may
 end with SLVERR beats (MAS 7.3.6 defines no response for it); anything else is still an error.
+A write answered early (MAS 3.7.1) that had not landed at the remote die when
+the core reset is lost or landed too (MAS 7.3.6); one seen landing stays checked.
+With landing reports a local write's bytes are compared when it lands, not at
+its B; without them, at its B. A write that never lands is reported at the end.
+The read filter (early response, MAS 3.7): a local read it names is checked
+for everything but its data; the remote die's reads and the local reads it
+does not name keep their data check.
 Each step expects an exact set of errors.
 
 *Procedure.* The class's own `run_phase` (see the file).

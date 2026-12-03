@@ -22,22 +22,30 @@
 // reach the M port and push nothing. Errors whose M-port responses are within
 // order_cycles of each other may enter in either order: the MAS orders nothing
 // between B and R errors close together, and the DUT's B and R capture paths
-// differ in latency. The beats of one burst are in beat order.
+// differ in latency. The beats of one burst are in beat order, and so are the
+// entries of one remote read, whose sub-bursts the splitter returns in order
+// (same ID, MAS 3.6.3).
 //
-// Entries are ordered by the handshake that pushed them: each R beat's own
-// handshake (aou_axi_txn::t_r, from the monitor) and the B handshake. The
+// Entries are ordered by the M-port handshake of their response: each R
+// beat's own handshake (aou_axi_txn::t_r, from the monitor) and the B
+// handshake, which is when a B entry is pushed. The
 // monitor publishes a read when it completes, after any B that landed between
 // its beats, so the model inserts by time and, when that overfills it, drops
 // the latest entry, as the hardware did when that entry arrived. A pop that
 // lands between the beats of a read whose beats overfill the FIFO is applied
 // before them, not among them; the sequences pop only once their errors have
-// completed. The narrow beats re-expanded from one aggregated M-port beat are
-// pushed as the aggregator presents them to the splitter, one per cycle at
-// the earliest and later under backpressure on the read-data path, which the
-// env does not see: such an entry is timed at the earliest it can have been
-// pushed and marked `late`, and until the remote read has completed (an upper
-// bound on every beat's push) any entry of another transaction behind it may
-// have entered before it.
+// completed. An R entry is pushed when the splitter returns the beat toward
+// the remote die (MAS 7.2.4: the response as the splitter sees it), which can
+// be long after the M port took it: the beat waits in the read-data path
+// (the splitter's response slices, and the aggregator when it is on) until
+// the remote die's ReadData credit lets it go, which the env does not see.
+// So every R entry whose remote read is known is timed at the earliest it can
+// have been pushed and marked `late`, and until the remote read has completed
+// (an upper bound on every beat's push) any entry of another transaction
+// behind it, a later B in particular, may have entered before it. The narrow
+// beats re-expanded from one aggregated M-port beat are presented to the
+// splitter one per cycle at the earliest, so each is timed one cycle after
+// the one before it, also across the M-port reads of one split remote read.
 //
 // A B entry's address is resolved from the remote write with the same ID that
 // was in flight over the sub-burst's address when the B returned (rmgr
@@ -81,6 +89,13 @@
 // read that overlapped a pop teaches the model nothing about the order; one
 // issued after a pop completed does, even while an earlier read that the pop
 // overlapped is still in flight.
+//
+// Test intent (T1-E21): a sequence that issues a debug read or pop for RP r's
+// window says so first (expect_access(r)). Every such access must arrive at
+// RP r with RP r's debug address and remote access enabled; otherwise it
+// lands on another RP, or on RP r as ordinary traffic, and the checks above
+// never see it, so a scenario meant to exercise the window would pass having
+// judged nothing. Checked at the end of the test as a count per RP.
 class aou_t1_dbg_fifo_chk extends uvm_component;
   `uvm_component_utils(aou_t1_dbg_fifo_chk)
 
@@ -98,10 +113,10 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     bit [9:0]  id;
     bit [63:0] addr;
     bit [1:0]  resp;
-    bit [63:0] tm;    // handshake that pushed it, ps
+    bit [63:0] tm;    // M-port handshake of its response, ps
     bit [31:0] src;   // M-port transaction the entry came from
     bit        b_sub; // B entry still holding the sub-burst's address
-    bit        late;  // re-expanded beat: pushed at tm or later, by the remote read's end
+    bit        late;  // R beat: pushed at tm or later, by the remote read's end
   } ent_t;
 
   typedef struct {
@@ -129,7 +144,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   protected bit [31:0]       n_src;
   protected aou_axi_txn      wr_hist[AOU_RP_MAX][$];   // completed remote writes
   protected aou_axi_txn      rd_req[AOU_RP_MAX][$];    // remote reads in flight, issue order
-  protected aou_axi_txn      late_rd[bit [31:0]];      // src of re-expanded entries -> remote read
+  protected aou_axi_txn      late_rd[bit [31:0]];      // src of late R entries -> remote read
   protected rd_rec_t         rd_open[AOU_RP_MAX][$];   // debug reads issued, not completed
   protected int unsigned     pop_open[AOU_RP_MAX];     // debug pops issued, not completed
   protected int unsigned     pop_seq[AOU_RP_MAX];      // debug pops completed
@@ -140,6 +155,8 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   // start of the test and never cleared: the window answers them inside the
   // DUT, so they leave the RX FIFO without reaching the M port.
   int unsigned dbg_done[AOU_RP_MAX][2];
+  int unsigned dbg_meant[AOU_RP_MAX];   // debug accesses a sequence issued for RP r's window
+  int unsigned dbg_aimed[AOU_RP_MAX];   // remote requests that arrived as RP r's window accesses
   int unsigned n_overlap;      // debug reads judged with a pop in flight
   int unsigned n_behind;       // reads issued after a pop an earlier read overlapped, judged clean
 
@@ -214,8 +231,8 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     return int'(g.get_field_by_name("max_arburstlen").get_mirrored_value());
   endfunction
 
-  // The latest an entry can have been pushed: its handshake, or for a
-  // re-expanded beat the end of the remote read (unknown until then).
+  // The latest an entry can have been pushed: its handshake, or for a late R
+  // entry the end of its remote read (unknown until then).
   protected function bit [63:0] hi_of(ent_t e);
     if (!e.late) return e.tm;
     if (late_rd.exists(e.src) && late_rd[e.src].t_done != 0) return 64'(late_rd[e.src].t_done);
@@ -228,12 +245,21 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     return h == '1 || b.tm <= h + order_ps();
   endfunction
 
+  // Entries a and b come from one burst or one remote read, so they entered
+  // in model order: the beats of a burst are in order, and the splitter
+  // returns the sub-bursts of a read in order (same ID, MAS 3.6.3).
+  protected function bit same_burst(ent_t a, ent_t b);
+    if (a.src == b.src) return 1'b1;
+    return a.late && b.late && late_rd.exists(a.src) && late_rd.exists(b.src) &&
+           late_rd[a.src] == late_rd[b.src];
+  endfunction
+
   // Entry i may be the hardware's head when the first `skip` entries may be
   // gone: it may have entered before every entry ahead of it from skip on, and
-  // no earlier beat of its own burst is among them.
+  // no earlier beat of its own burst or remote read is among them.
   protected function bit may_lead(int unsigned r, int unsigned i, int unsigned skip);
     for (int unsigned j = skip; j < i; j++)
-      if (q[r][j].src == q[r][i].src || !may_precede(q[r][j], q[r][i])) return 1'b0;
+      if (same_burst(q[r][j], q[r][i]) || !may_precede(q[r][j], q[r][i])) return 1'b0;
     return 1'b1;
   endfunction
 
@@ -257,6 +283,17 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
         bit [63:0] tm = k < t.t_r.size() ? 64'(t.t_r[k]) : 64'(t.t_done);
         aou_axi_txn w;
         if (!is_err(t.rresp[k])) continue;
+        // The entry is pushed when the splitter returns the beat toward the
+        // remote die, which the remote die's ReadData credit can hold back
+        // until the remote read ends: it is late (any later B may enter first).
+        // Without a known remote read (this bench always sees it) it is timed
+        // at the M-port handshake alone.
+        w = rd_source(t.rp, t, a, tm);
+        if (w == null) push(t.rp, t.id, a, t.rresp[k], src, 1'b0, 1'b0, tm);
+        else begin
+          note_late(src, w);
+          if (w.size >= t.size) push(t.rp, t.id, a, t.rresp[k], src, 1'b0, 1'b1, tm);
+        end
         // A beat the read aggregator built from narrow remote beats pushes once
         // per narrow beat of the sub-burst within it (the splitter sees the
         // re-expanded beats): t is the sub-burst, its ARADDR the sub-burst's
@@ -264,24 +301,17 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
         // The aggregator presents the narrow beats of the whole burst one per
         // cycle at the earliest, so a beat is not earlier than the one before
         // it, even when the M port accepted the wide beats back to back.
-        w = agg_source(t.rp, t, a, tm);
-        if (w == null) push(t.rp, t.id, a, t.rresp[k], src, 1'b0, 1'b0, tm);
-        else begin
+        if (w != null && w.size < t.size) begin
           bit [63:0] nb = 64'd1 << w.size;
           bit [63:0] lo = t.addr & ~(nb - 64'd1);
-          bit [63:0] hi = lo_of(w) + ((64'(w.len) + 64'd1) << w.size);
-          bit [63:0] sub_hi = lo + (64'(split_arlen(t.rp)) + 64'd1) * nb;
+          // Ends are 65 bits wide so a read ending at 2^64 - 1 does not wrap.
+          bit [64:0] hi = 65'(lo_of(w)) + ((65'(w.len) + 65'd1) << w.size);
+          bit [64:0] sub_hi = 65'(lo) + (65'(split_arlen(t.rp)) + 65'd1) * 65'(nb);
           if (sub_hi < hi) hi = sub_hi;
-          late_rd[src] = w;
-          if (late_rd.size() > max_hist) begin
-            bit [31:0] oldest;
-            void'(late_rd.first(oldest));
-            late_rd.delete(oldest);
-          end
-          for (bit [63:0] n = lo; n < hi; n += nb)
-            if (n >= a && n < a + (64'd1 << t.size)) begin
+          for (bit [64:0] n = 65'(lo); n < hi; n += 65'(nb))
+            if (n >= 65'(a) && n < 65'(a) + (65'd1 << t.size)) begin
               if (nxt < tm) nxt = tm;
-              push(t.rp, t.id, n, t.rresp[k], src, 1'b0, 1'b1, nxt);
+              push(t.rp, t.id, 64'(n), t.rresp[k], src, 1'b0, 1'b1, nxt);
               nxt += cyc;
             end
         end
@@ -289,16 +319,38 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     end
   endfunction
 
-  // The remote read, narrower than M-port read t, that t's beat at a was
-  // aggregated from: same ID, issued before the beat, covering it. Null when
-  // t is at the remote read's own size (or no request is known).
-  protected function aou_axi_txn agg_source(int unsigned r, aou_axi_txn t, bit [63:0] a,
-                                            bit [63:0] tm);
+  // The remote read M-port read t's beat at a belongs to: same ID, issued
+  // before the beat, covering it. Null when no request is known. When it is
+  // narrower than t, the read aggregator built the beat from its narrow beats.
+  protected function aou_axi_txn rd_source(int unsigned r, aou_axi_txn t, bit [63:0] a,
+                                           bit [63:0] tm);
     foreach (rd_req[r][j]) begin
       aou_axi_txn w = rd_req[r][j];
-      if (w.id == t.id && 64'(w.t_addr) <= tm && covers(w, a, r)) return w.size < t.size ? w : null;
+      if (w.id == t.id && 64'(w.t_addr) <= tm && covers(w, a, r)) return w;
     end
     return null;
+  endfunction
+
+  // Remember the remote read of the late entries of M-port transaction src.
+  // Bounded: past max_hist, forget the reads of entries no longer held or
+  // remembered as popped (the oldest, when every one still is).
+  protected function void note_late(bit [31:0] src, aou_axi_txn w);
+    bit        held[bit [31:0]];
+    bit [31:0] stale[$];
+    late_rd[src] = w;
+    if (late_rd.size() <= max_hist) return;
+    foreach (q[r]) begin
+      foreach (q[r][i]) held[q[r][i].src] = 1'b1;
+      foreach (taken[r][i]) held[taken[r][i].e.src] = 1'b1;
+    end
+    held[src] = 1'b1;
+    foreach (late_rd[s]) if (!held.exists(s)) stale.push_back(s);
+    foreach (stale[i]) late_rd.delete(stale[i]);
+    if (late_rd.size() > max_hist) begin
+      bit [31:0] oldest;
+      void'(late_rd.first(oldest));
+      late_rd.delete(oldest);
+    end
   endfunction
 
   // A remote request was sent: remember reads until they complete, and
@@ -310,6 +362,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     bit en;
     if (r >= cfg.n_rp) return;
     if (t.addr == window_of(r, en) && en) begin
+      dbg_aimed[r]++;
       if (t.dir == AOU_AXI_RD) begin
         rd_rec_t c;
         c.t = t;
@@ -367,7 +420,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   // boundary at or below the transaction's start.
   function bit covers(aou_axi_txn t, bit [63:0] a, int unsigned r);
     bit [63:0] lo = lo_of(t) & ~(64'(cfg.rp_bytes[r]) - 64'd1);
-    return a >= lo && a < lo_of(t) + ((64'(t.len) + 64'd1) << t.size);
+    return a >= lo && 65'(a) < 65'(lo_of(t)) + ((65'(t.len) + 65'd1) << t.size);
   endfunction
 
   // Give B entries the address of the remote write they belong to: the write
@@ -410,6 +463,19 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     e.b_sub = b_sub;
     e.late = late;
     n_push++;
+    // The beats of one burst or remote read enter in beat order (MAS 7.2.4;
+    // the splitter returns a read's sub-bursts in order), each a cycle or more
+    // after the one before. The narrow beats re-expanded from the separate
+    // M-port reads of one split remote read are timed from each M-port beat on
+    // its own, and the M port can accept those beats closer together than the
+    // narrow beats they hold, so a later part's first beat can be timed before
+    // an earlier part's last. Such a beat is timed a cycle after the latest
+    // held beat of its read instead, so it stays behind it.
+    for (int i = int'(q[r].size()) - 1; i >= 0; i--)
+      if (same_burst(q[r][i], e)) begin
+        if (q[r][i].tm > e.tm) e.tm = q[r][i].tm + (period_ps == 0 ? 64'd1 : 64'(period_ps));
+        break;
+      end
     // In handshake order; a beat published late goes where its handshake was.
     pos = q[r].size();
     while (pos > (head_known[r] ? 1 : 0) && q[r][pos - 1].tm > e.tm) pos--;
@@ -418,13 +484,13 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
       // Full: the latest arrival is the one the hardware dropped. A drop leaves
       // which entry was kept unknown when the dropped entry may have entered
       // before any retained entry of another transaction (within the ordering
-      // window of the last one, or behind a re-expanded beat whose read has not
-      // ended); the beats of one burst are in order.
+      // window of the last one, or behind a late R entry whose read has not
+      // ended); the beats of one burst or remote read are in order.
       gone = q[r][depth + pend[r]];
       q[r].delete(depth + pend[r]);
       n_drop++;
       foreach (q[r][i])
-        if (q[r][i].src != gone.src && may_precede(q[r][i], gone)) unsure[r] = 1'b1;
+        if (!same_burst(q[r][i], gone) && may_precede(q[r][i], gone)) unsure[r] = 1'b1;
       `uvm_info(get_type_name(), $sformatf("RP%0d FIFO full: id=%0h addr=%0h resp=%0d dropped", r,
                                            gone.id, gone.addr, gone.resp), UVM_MEDIUM)
       if (gone.tm == e.tm && gone.src == e.src && gone.addr == e.addr) return;
@@ -617,8 +683,8 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     end
     // Candidates for the head: the entries that may have entered before every
     // entry ahead of them (pushed within order_cycles of each, or behind a
-    // re-expanded beat before its read ended); a beat whose burst has an
-    // earlier beat ahead of it is not one.
+    // late R entry before its read ended); a beat whose burst or remote read
+    // has an earlier beat ahead of it is not one.
     foreach (q[r][i]) begin
       if (!may_lead(r, i, gone)) continue;
       if (q[r][i].id == id && addr_match(q[r][i], addr) && q[r][i].resp == resp) begin
@@ -639,6 +705,26 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     `uvm_error(get_type_name(), $sformatf(
         "T1-E02: RP%0d FIFO head id=%0h addr=%0h resp=%0d, expected %s (%0d entries held)", r, id,
         addr, resp, exp, q[r].size()))
+  endfunction
+
+  // A sequence is about to issue one debug read or pop for RP r's window.
+  function void expect_access(int unsigned r);
+    if (r < AOU_RP_MAX) dbg_meant[r]++;
+  endfunction
+
+  function void check_phase(uvm_phase phase);
+    for (int unsigned r = 0; r < AOU_RP_MAX; r++) begin
+      if (dbg_meant[r] == 0) continue;
+      aou_rule_log::check("T1-E21", get_type_name());
+      if (dbg_aimed[r] < dbg_meant[r]) begin
+        aou_rule_log::fire("T1-E21", get_type_name());
+        `uvm_error(get_type_name(), $sformatf(
+            {"T1-E21: the test issued %0d debug reads and pops for RP%0d's window, but only %0d ",
+             "arrived at RP%0d addressed to its enabled window: the rest went elsewhere as ",
+             "ordinary traffic and the window checks never saw them"},
+            dbg_meant[r], r, dbg_aimed[r], r))
+      end
+    end
   endfunction
 
   function void report_phase(uvm_phase phase);

@@ -73,17 +73,16 @@ class aou_slv_id_mismatch_vseq extends aou_link_base_vseq;
     `uvm_info(get_type_name(), {"unsolicited response: ", what}, UVM_LOW)
     if (b) begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("bad_b");
-      m.rp = 2'(cfg.l3_cfg.dest_rp[r]);
       m.id = id;
-      env.l3.send(m);
+      send_rsp_to_port(m, r);
     end else begin
       aou_msg_rdata m = aou_msg_rdata::type_id::create("bad_r");
-      m.rp = 2'(cfg.l3_cfg.dest_rp[r]);
       m.id = id;
       m.last = 1'b1;
       m.dlength = 2'd0;
-      env.l3.send(m);
+      send_rsp_to_port(m, r);
     end
+    wait_wresps_sent();
     wait_cycles(SETTLE);
     for (int unsigned q = 0; q < cfg.n_rp; q++) begin
       raw_rd(32'(slv_reg(q).get_address()), v);

@@ -56,6 +56,9 @@ TEST_DEFAULT_axi_selftest := aou_axi_selftest_test
 TEST_DEFAULT_l3_unit := aou_l3_codec_test
 TEST ?= $(TEST_DEFAULT_$(TB))
 SEED ?= 1
+# Every simulator also gets the seed as +aou_seed: Xcelium and Questa take theirs
+# as a tool switch that no plusarg lookup sees, and the bench's own random streams
+# (aou_t1_draw) and perf.json read the seed through this plusarg.
 # Extra run-time plusargs, e.g. PLUSARGS=+L3_POLICY=sparse
 PLUSARGS ?=
 # The build configuration, echoed in perf.json (docs/PERF_JSON.md).
@@ -281,7 +284,7 @@ OBJCACHE="$(OBJCACHE)" $(VERILATOR) --binary --timing --vpi -Wno-fatal --top-mod
   $(if $(VL_HOST_LDFLAGS),-LDFLAGS "$(VL_HOST_LDFLAGS)") \
   $(FLISTS) $(UVM_ROOT)/uvm_dpi_verilator.cc
 endef
-RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +verilator+seed+$(SEED) $(if $(filter 1,$(COV)),$(COV_RUN)) $(FC_RUN) $(PLUSARGS)
+RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +verilator+seed+$(SEED) +aou_seed=$(SEED) $(if $(filter 1,$(COV)),$(COV_RUN)) $(FC_RUN) $(PLUSARGS)
 define COV_REPORT_CMD
 verilator_coverage --write $(REPORT_DIR)/merged.dat $$($(PASSING) --file coverage.dat) $(if $(COV_WITH_OUT),$$($(PASSING_WITH) --file coverage.dat))
 verilator_coverage --write-info $(REPORT_DIR)/merged.info $(REPORT_DIR)/merged.dat
@@ -315,7 +318,7 @@ endef
 WAVES_RUN = -ucli -do $(RUN_DIR)/waves.tcl
 # -covg_cont_on_error: an SV illegal_bins hit in the AXI4 coverage monitors would otherwise
 # stop the simulation before the scoreboard reports; the monitor rule (AXI-R10, ...) judges it.
-RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +ntb_random_seed=$(SEED) -covg_cont_on_error $(FC_RUN) $(PLUSARGS) \
+RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +ntb_random_seed=$(SEED) +aou_seed=$(SEED) -covg_cont_on_error $(FC_RUN) $(PLUSARGS) \
   $(if $(filter 1,$(WAVES)),$(WAVES_RUN)) \
   $(if $(filter 1,$(COV)),-cm $(COV_TYPES) -cm_dir $(COV_DIR)/simv.vdb -cm_name $(RUN_ID))
 define COV_REPORT_CMD
@@ -342,7 +345,7 @@ cd $(BUILD_DIR) && $(XRUN) -elaborate -sv -timescale 1ns/1ps -uvmnocdnsextra -ac
   $(FLISTS) $(UVM_DPI_DIR)/uvm_dpi.cc -DXCELIUM -I$(UVM_DPI_DIR) \
   -top $(TOP) -l $(BUILD_DIR)/build.log
 endef
-RUN_CMD = $(XRUN) -R +UVM_TESTNAME=$(TEST) -svseed $(SEED) $(PLUSARGS)
+RUN_CMD = $(XRUN) -R +UVM_TESTNAME=$(TEST) -svseed $(SEED) +aou_seed=$(SEED) $(PLUSARGS)
 endif
 
 # ---------------------------------------------------------------------------
@@ -356,7 +359,7 @@ cd $(BUILD_DIR) && rm -rf work && vlib work && \
   $(FLISTS) $(UVM_DPI_DIR)/uvm_dpi.cc -ccflags "-DQUESTA -I$(UVM_DPI_DIR)" -l $(BUILD_DIR)/build.log && \
   vopt $(TOP) -o opt +acc=npr $(if $(filter 1,$(COV)),+cover=bcesft+$(TOP)/u_dut.) -l $(BUILD_DIR)/opt.log
 endef
-RUN_CMD = vsim -c -lib $(BUILD_DIR)/work opt -sv_seed $(SEED) +UVM_TESTNAME=$(TEST) $(FC_RUN) \
+RUN_CMD = vsim -c -lib $(BUILD_DIR)/work opt -sv_seed $(SEED) +aou_seed=$(SEED) +UVM_TESTNAME=$(TEST) $(FC_RUN) \
   $(if $(filter 1,$(COV)),-coverage) \
   -do "$(if $(filter 1,$(COV)),coverage save -onexit $(RUN_DIR)/coverage.ucdb; )run -all; quit -f"
 define COV_REPORT_CMD

@@ -9,36 +9,34 @@
 class aou_mrp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_mrp_test)
 
-  aou_mrp_chk chk;
-
   function new(string name, uvm_component parent);
     super.new(name, parent);
     vseq_type = "aou_mrp_vseq";
   endfunction
 
+  // interleave (the default scenario) checks that every busy RP gets its share
+  // of the link, which is what round-robin arbitration promises; Port QoS and
+  // AXI QoS may legally serve a high-priority RP's backlog first. So it pins
+  // round robin, which takes the whole QoS group out of the seed's draw.
   function void set_knobs();
+    string scn = "interleave";
     k.dir = AOU_T1_BOTH_DIRS;
     k.lens = '{0, 1, 3, 7, 15};
     k.n = 40;
+    void'($value$plusargs("mrp_scn=%s", scn));
+    if (scn == "interleave") begin
+      k.feat = aou_t1_feature_cfg::type_id::create("feat");
+      k.feat.arb_mode = 0;
+    end
   endfunction
 
-  // crd_rr runs remote-die requests only.
+  // crd_rr runs remote-die requests only. indep and crd_rr compare RPs, so the
+  // remote die has at least two: with one and the RP mapping off, only one DUT
+  // RP has a route to it. Remote dies of 2 and 3 RPs stay in the draw.
   function void configure_test();
     string scn;
-    if ($value$plusargs("mrp_scn=%s", scn) && scn == "crd_rr") min_l2r = 0;
-  endfunction
-
-  function void build_phase(uvm_phase phase);
-    super.build_phase(phase);
-    chk = aou_mrp_chk::type_id::create("chk", this);
-    uvm_config_db#(aou_mrp_chk)::set(null, "*", "mrp_chk", chk);
-  endfunction
-
-  function void connect_phase(uvm_phase phase);
-    super.connect_phase(phase);
-    foreach (env.s_mgr[r]) env.s_mgr[r].ap.connect(chk.loc_fifo.analysis_export);
-    env.rmgr.ap.connect(chk.rem_fifo.analysis_export);
-    env.l3.ap_rx_msg.connect(chk.dut_fifo.analysis_export);
-    chk.rp_map = env.rp_map;
+    if (!$value$plusargs("mrp_scn=%s", scn)) return;
+    if (scn == "crd_rr") min_l2r = 0;
+    if (scn == "indep" || scn == "crd_rr") cfg.remote_rp_min = 2;
   endfunction
 endclass

@@ -52,6 +52,9 @@ class aou_rx_lat_mon extends uvm_component;
   int unsigned           beat_bytes = 64;
   real                   clk_ns = 1.0;
   int unsigned           n_rp = AOU_T1_RP_COUNT;
+  // The asymmetric RP mapping: the responses to an S port's requests return on
+  // its TX lane (aou_perf_test permits only one port per lane). null: identity.
+  aou_t1_rp_map_chk      rp_map;
 
   int unsigned n_msgs;       // messages timed at the FDI
   int unsigned n_paired;
@@ -272,7 +275,7 @@ class aou_rx_lat_mon extends uvm_component;
   // A local request completing at the S port: its B is a WriteResp, its R
   // beats are ReadData messages of its ID, in order.
   function void write_s_txn(aou_axi_txn t);
-    int unsigned r = t.rp;
+    int unsigned r = (rp_map == null) ? t.rp : rp_map.lane(t.rp);
     if (t.aborted || r >= AOU_RP_MAX) return;
     if (t.dir == AOU_AXI_WR) begin
       foreach (wresp_q[r][i]) begin

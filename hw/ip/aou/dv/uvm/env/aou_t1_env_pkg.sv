@@ -116,6 +116,15 @@ package aou_t1_env_pkg;
 `else
   localparam int AOU_T1_S_MO_CNT = 32;
 `endif
+  // Outstanding bursts per direction the Arm Axi4PC checker on each DUT port can
+  // track (Makefile AXI4PC_MAXBURSTS). The remote die's bursts are capped so the
+  // DUT's M ports stay within it (aou_t1_env_cfg::cap_m_lens()); a build without
+  // Axi4PC keeps the same limit, so a seed draws the same stimulus on either.
+`ifdef AOU_AXI4PC_MAXBURSTS
+  localparam int AOU_T1_AXI4PC_BURSTS = `AOU_AXI4PC_MAXBURSTS;
+`else
+  localparam int AOU_T1_AXI4PC_BURSTS = 512;
+`endif
 
   // FDI beat bytes per PHY for each FDI_CONFIG (integrator guide §3.10)
   localparam int AOU_T1_BEAT0 = (AOU_T1_FDI_CONFIG == 0 || AOU_T1_FDI_CONFIG == 3) ? 32 :
@@ -172,7 +181,10 @@ package aou_t1_env_pkg;
   `uvm_analysis_imp_decl(_dbg_mport)
   `uvm_analysis_imp_decl(_dbg_remote)
   `uvm_analysis_imp_decl(_dbg_remote_req)
+  `uvm_analysis_imp_decl(_trd_dut)
 
+  `include "aou_t1_profile.svh"
+  `include "aou_t1_draw.svh"
   `include "aou_t1_traffic_cfg.svh"
   `include "aou_t1_feature_cfg.svh"
   `include "aou_t1_env_cfg.svh"
@@ -205,15 +217,24 @@ package aou_t1_env_pkg;
   `include "aou_t1_wr_order_chk.svh"
   `include "aou_t1_early_tbl_chk.svh"
   `include "aou_t1_wdt_chk.svh"
+  `include "aou_t1_irq_chk.svh"
+  `include "aou_t1_tr_done_chk.svh"
   `include "aou_t1_xfer_cov.svh"
   `include "aou_t1_attr_chk.svh"
+  `include "aou_t1_link_obs_fc_bins.svh"
   `include "aou_t1_rx_fifo_chk.svh"
   `include "aou_t1_rx_align_chk.svh"
   `include "aou_t1_rx_granule_chk.svh"
+  `include "aou_t1_stim_fc_bins.svh"
+  `include "aou_t1_stim_ctl.svh"
   // Checkers and performance model classes the virtual sequences compose
   // (uvm/env/chk, uvm/env/perf); the tests that configure them live in uvm/tests.
+  `include "aou_t1_mshape_fc_bins.svh"
+  `include "aou_t1_mshape_chk.svh"
+  `include "aou_t1_wprog_chk.svh"
   `include "chk/aou_early_bresp_chk.svh"
-  `include "chk/aou_split_chk.svh"
+  `include "chk/aou_dest_rp_chk.svh"
+  `include "chk/aou_dw_chk.svh"
   `include "chk/aou_flit_counter.svh"
   `include "chk/aou_qos_order_chk.svh"
   `include "chk/aou_mrp_chk.svh"

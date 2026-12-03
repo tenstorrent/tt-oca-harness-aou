@@ -22,12 +22,18 @@ class aou_dbg_off_vseq extends aou_axi_err_resp_vseq;
   task body();
     int on = arg_int("dbg_on", 0);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r)) begin
+        `uvm_info(get_type_name(), $sformatf(
+                  "RP%0d: no remote RP reaches it, so no remote traffic on it", r), UVM_LOW)
+        continue;
+      end
       if (on[r]) program_dbg(r);
       else program_dbg_off(r);
     end
     link_up();
     sw_activate();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r)) continue;
       fork
         automatic int unsigned rr = r;
         if (on[rr]) fifo_part(rr);

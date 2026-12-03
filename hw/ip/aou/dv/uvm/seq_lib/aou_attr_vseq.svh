@@ -66,13 +66,13 @@ class aou_attr_vseq extends aou_dp_vseq;
           fork
             automatic int unsigned rr = r;
             begin
-              if (k.dir != AOU_T1_R2L) begin
+              if (k.dir != AOU_T1_R2L && l2r_reach(rr)) begin
                 if (is_user) user_rounds(1'b1, rr);
                 else excl_rounds(1'b1, rr);
               end
             end
             begin
-              if (k.dir != AOU_T1_L2R) begin
+              if (k.dir != AOU_T1_L2R && r2l_reach(rr)) begin
                 if (is_user) user_rounds(1'b0, rr);
                 else excl_rounds(1'b0, rr);
               end
@@ -140,8 +140,10 @@ class aou_attr_vseq extends aou_dp_vseq;
 
   task excl_rounds(bit l2r, int unsigned r);
     aou_axi_sequencer sqr = l2r ? p_sequencer.s_mgr_sqr[r] : p_sequencer.r_mgr_sqr[r];
-    int unsigned bus = (cfg.rp_bytes[r] < cfg.remote_bytes_of(r)) ? cfg.rp_bytes[r] :
-                                                                    cfg.remote_bytes_of(r);
+    // The remote die's bus is the one on the RP the port's lane sends to, or
+    // the remote plane r itself.
+    int unsigned rb = l2r ? far_bytes(r) : cfg.remote_bytes_of(r);
+    int unsigned bus = (cfg.rp_bytes[r] < rb) ? cfg.rp_bytes[r] : rb;
     // (AxSIZE, AxLEN) pairs; those wider than the bus are skipped.
     int unsigned shapes[8][2] = '{'{0, 0}, '{2, 3}, '{3, 7}, '{4, 3}, '{5, 1}, '{6, 0},
                                   '{3, 0}, '{5, 0}};
@@ -152,11 +154,22 @@ class aou_attr_vseq extends aou_dp_vseq;
     // A local port that shares its lane with another under the seed's RP
     // mapping issues no exclusive access: its reads and writes may reach the
     // remote die under different IDs (MAS 3.10.5, overview 2.2). The env
-    // config makes that decision once, as the port's lock_en. The remote
-    // die's requests are not remapped, so its rounds always run.
+    // config makes that decision once, as the port's lock_en.
     if (l2r && !cfg.s_mgr_cfg[r].lock_en) begin
       `uvm_info(get_type_name(), $sformatf("%s: no exclusive rounds, the port's lane is merged",
                                            who), UVM_LOW)
+      return;
+    end
+    // The remote die's plane r issues no exclusive access when the DUT RP it
+    // reaches splits bursts shorter than 16 beats (the DUT would cut the
+    // exclusive into several pieces, an open owner question) or, until GitHub
+    // issue #193 is fixed, has its aggregator on. The env config clears the
+    // plane's lock_en for both (aou_t1_env_cfg::excl_rules()), as it does for
+    // random traffic.
+    if (!l2r && !cfg.r_mgr_cfg[r].lock_en) begin
+      `uvm_info(get_type_name(), $sformatf({"%s: no exclusive rounds, the DUT port this plane ",
+                                            "reaches splits bursts shorter than 16 beats or ",
+                                            "aggregates"}, who), UVM_LOW)
       return;
     end
     foreach (shapes[i]) begin

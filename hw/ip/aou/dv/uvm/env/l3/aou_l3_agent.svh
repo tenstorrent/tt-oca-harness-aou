@@ -171,6 +171,9 @@ class aou_l3_agent extends uvm_component;
     end
   endfunction
 
+  // Tickets count requests per kind, plane and ID: kinds 0 and 1 order the
+  // WriteResps and ReadData, kinds 2 and 3 the start of writes and reads (both
+  // use the ticket taken here, as every request takes one turn of each).
   function int unsigned take_ticket(int kind, int unsigned rp, bit [9:0] id);
     int key = kind * 4096 + int'(rp) * 1024 + int'(id);
     int unsigned t = ticket_next.exists(key) ? ticket_next[key] : 0;
@@ -246,6 +249,14 @@ class aou_l3_agent extends uvm_component;
     int unsigned epoch = resp_epoch;
     model.consume(t.req);
     foreach (t.beats[i]) model.consume(t.beats[i]);
+    // Same-ID writes on a plane start in arrival order (with resp_fork they
+    // could otherwise start in either order in one time step). handle_write
+    // lands a write before it first waits, so a later same-ID write lands
+    // after every piece of this one: AXI4 A6.4 requires that for same-ID
+    // writes to the same or overlapping bytes. Other IDs stay concurrent.
+    wait_turn(2, int'(t.req.rp), t.req.id, t.ticket, epoch);
+    if (epoch != resp_epoch) return;
+    end_turn(2, int'(t.req.rp), t.req.id);
     cfg.l4a.handle_write(t.req, t.beats, bresp, bflex);
     wait_turn(0, int'(t.req.rp), t.req.id, t.ticket, epoch);
     if (epoch != resp_epoch) return;
@@ -266,6 +277,11 @@ class aou_l3_agent extends uvm_component;
     bit [15:0] flex[$];
     int unsigned epoch = resp_epoch;
     model.consume(rq);
+    // Same-ID reads start in arrival order too, so their pieces reach the
+    // subordinate in that order (AXI4 A5.3.1, A6.4).
+    wait_turn(3, int'(rq.rp), rq.id, t, epoch);
+    if (epoch != resp_epoch) return;
+    end_turn(3, int'(rq.rp), rq.id);
     cfg.l4a.handle_read(rq, data, resp, flex);
     wait_turn(1, int'(rq.rp), rq.id, t, epoch);
     if (epoch != resp_epoch) return;

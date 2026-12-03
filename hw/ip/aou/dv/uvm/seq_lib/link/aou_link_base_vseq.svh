@@ -8,7 +8,6 @@ class aou_link_base_vseq extends aou_base_test_seq;
   `uvm_object_utils(aou_link_base_vseq)
 
   int unsigned poll_max = 400;
-  bit          poll_ok;     // result of poll()
 
   function new(string name = "aou_link_base_vseq");
     super.new(name);
@@ -106,14 +105,15 @@ class aou_link_base_vseq extends aou_base_test_seq;
                                             why == "" ? "" : {" (", why, ")"}))
   endtask
 
-  // Polls f until it reads exp; poll_ok = 0 after poll_max reads.
-  task poll(uvm_reg_field f, uvm_reg_data_t exp);
+  // Polls f until it reads exp; ok = 0 after poll_max reads. The result is
+  // per call, so polls may run in parallel forks.
+  task poll(uvm_reg_field f, uvm_reg_data_t exp, output bit ok);
     uvm_reg_data_t v;
-    poll_ok = 1'b0;
+    ok = 1'b0;
     repeat (poll_max) begin
       rd(f, v);
       if (v == exp) begin
-        poll_ok = 1'b1;
+        ok = 1'b1;
         return;
       end
     end
@@ -124,6 +124,36 @@ class aou_link_base_vseq extends aou_base_test_seq;
   // ---------------------------------------------------------------------
   function aou_link_state_e l3_state();
     return env.l3.model.lnk.state;
+  endfunction
+
+  // Waits until the remote die has sent every WriteResp it has queued. It
+  // may hold them back to return them in a batch (aou_packer_policy::
+  // wresp_batch), which AXI allows, so a check of what an injected WriteResp
+  // provokes waits for it to leave first. The hold lasts at most
+  // wresp_batch_wait cycles; the bound only keeps a stuck link from hanging.
+  task wait_wresps_sent();
+    int unsigned n = 0;
+    while (env.l3.model.pk.queued_wresps() != 0 &&
+           n++ < cfg.l3_cfg.pol.wresp_batch_wait + 1000)
+      wait_cycles(1);
+  endtask
+
+  // Sends m, a WriteResp or ReadData from the remote die, to the DUT's
+  // subordinate port x, as an unsolicited response would arrive. The RP field
+  // of a message the remote die sends names the DUT's TX lane, its own
+  // DEST_RP already applied (MAS 3.10.2), and the lane's responses return to
+  // the port that feeds it: port x itself while ASYMMETRIC_RP_EN is clear,
+  // lane RPx_TX_RP_SEL while it is set (MAS 3.10, 7.1). Port x's
+  // AXI_SLV_ID_MISMATCH_ERR reports what reaches it. On a lane that merges
+  // several ports the response's ID would pick the port through a remap
+  // table with no entry for it, which MAS 3.10.5 leaves undefined, so that
+  // case is refused.
+  function void send_rsp_to_port(aou_msg m, int unsigned x);
+    if (env.rp_map.merged(x))
+      `uvm_fatal(get_type_name(), $sformatf({"port %0d shares its lane under the asymmetric RP ",
+                 "mapping: an unsolicited response there is undefined"}, x))
+    m.rp = 2'(env.rp_map.lane(x));
+    env.l3.send(m);
   endfunction
 
   // Interrupt rises seen by the status watcher so far.
@@ -175,13 +205,14 @@ class aou_link_base_vseq extends aou_base_test_seq;
   task check_linkreset_status(string err, int info = -1);
     aou_core rm = p_sequencer.regs;
     uvm_reg_field bits[string];
+    bit ok;
     bits["act_ack_err"] = rm.lp_linkreset.act_ack_err;
     bits["deact_ack_err"] = rm.lp_linkreset.deact_ack_err;
     bits["invalid_actmsg_err"] = rm.lp_linkreset.invalid_actmsg_err;
     bits["msgcredit_err"] = rm.lp_linkreset.msgcredit_err;
     if (!bits.exists(err)) `uvm_fatal(get_type_name(), {"unknown LinkReset source ", err})
-    poll(bits[err], 1);
-    if (!poll_ok)
+    poll(bits[err], 1, ok);
+    if (!ok)
       `uvm_error(get_type_name(), $sformatf("T1-L01: LP_LINKRESET.%s not set after %0d reads",
                                             err, poll_max))
     foreach (bits[k])

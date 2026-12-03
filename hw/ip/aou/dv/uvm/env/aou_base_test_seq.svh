@@ -29,6 +29,7 @@ class aou_base_test_seq extends ocah_sequence;
   int unsigned           n_sysrst;    // system resets on an FDI link-down (sys_reset())
   bit                    sysrst_done; // the last relink() reset both dies
   protected aou_t1_feature_cfg last_prog; // the last program_cfg(), reapplied after a reset
+  protected int                feat_epoch = -1; // env.n_core_resets when the draw was programmed
   // INT_FDI_LINK_DOWN bookkeeping (expect_link_down()).
   bit                    link_down_masked;  // the test set INT_FDI_LINK_DOWN_MASK
   protected int unsigned n_ld_min;          // link-downs that found AoU in use
@@ -127,7 +128,7 @@ class aou_base_test_seq extends ocah_sequence;
     end
     if (!link_ok) `uvm_error(get_type_name(), "T1-V01: FDI link not Active after bringup")
     else `uvm_info(get_type_name(), "FDI link Active", UVM_LOW)
-    program_rp_map();
+    program_static_cfg();
   endtask
 
   // ---------------------------------------------------------------------
@@ -148,6 +149,7 @@ class aou_base_test_seq extends ocah_sequence;
   endfunction
 
   task dut_activate(aou_t1_who_e who);
+    release_after_reset();
     if (who == AOU_T1_BY_PIN) begin
       env.fdi_layer.pulse_sw(LSM_SW_ACTIVATE, 2);
     end else begin
@@ -166,7 +168,7 @@ class aou_base_test_seq extends ocah_sequence;
     who = pick_who(who);
     order = pick_order(order);
     env.sw_isr.wait_idle();
-    program_rp_map();
+    program_static_cfg();
     if (!link_is_up()) begin
       // A link an earlier event left down (a deactivation never takes it
       // down): the Adapter (L2) resets and brings it up again.
@@ -174,6 +176,7 @@ class aou_base_test_seq extends ocah_sequence;
                 UVM_LOW)
       relink();
     end
+    release_after_reset();
     `uvm_info(get_type_name(), $sformatf("activate: %s %s gap=%0d", who.name(), order.name(),
                                          gap), UVM_LOW)
     case (who)
@@ -211,7 +214,25 @@ class aou_base_test_seq extends ocah_sequence;
                                             env.l3.model.lnk.state.name()))
     if (!env.status.act_ok)
       `uvm_error(get_type_name(), "T1-V03: DUT not ENABLED (activate_state_enabled)")
-    if (l3_ok && env.status.act_ok) `uvm_info(get_type_name(), "activation complete", UVM_LOW)
+    if (l3_ok && env.status.act_ok) begin
+      `uvm_info(get_type_name(), "activation complete", UVM_LOW)
+      env.stim.sample_features(1'b1);
+    end
+  endtask
+
+  // Software's static configuration for the seed: the RP mapping and the drawn
+  // features, written at bring-up, after a core reset and before every
+  // activation the test starts, including one started with the link down
+  // (MAS, software operation: the RP mapping must be programmed before
+  // ACTIVATE_START is set; 3.10: both dies' DEST_RP must agree before
+  // activation). The remote model is built from the drawn mapping, so a DUT
+  // left at the reset mapping would disagree with it on the remote RPs. Each
+  // part writes only while the DUT is DISABLED with nothing outstanding, and
+  // only when the registers do not hold the values already, so calling this
+  // again is harmless.
+  task program_static_cfg();
+    program_rp_map();
+    program_features();
   endtask
 
   // The seed's asymmetric RP mapping (cfg.rp_map), written while the DUT is
@@ -226,7 +247,7 @@ class aou_base_test_seq extends ocah_sequence;
     uvm_reg_data_t     v = uvm_reg_data_t'(cfg.rp_map);
     if (cfg.rp_map < 0 || cfg.n_rp < 2 || !env.status.disabled) return;
     if (p_sequencer.regs.asymmetric_rp_proc_con.get_mirrored_value() == v) return;
-    foreach (env.s_mgr[r]) if (env.s_mgr[r].drv.outstanding() != 0) return;
+    if (s_port_busy()) return;
     s = aou_reg_rp_map_seq::type_id::create("s");
     prep_reg(s);
     s.value = 9'(cfg.rp_map);
@@ -235,6 +256,15 @@ class aou_base_test_seq extends ocah_sequence;
     s.start(null);
   endtask
 
+  // An S-port transaction is outstanding: one on the bus, or, unless software
+  // holds the local managers (they cannot issue it), one queued for it.
+  protected function bit s_port_busy();
+    foreach (env.s_mgr[r])
+      if ((env.sw_isr.held ? env.s_mgr[r].drv.issued() : env.s_mgr[r].drv.outstanding()) != 0)
+        return 1'b1;
+    return 1'b0;
+  endfunction
+
   // Orderly (or, by APB, forced) deactivation from the DUT, the remote side
   // or both; waits for DISABLED on both sides. New local requests are held
   // from before DEACTIVATE_START until DISABLED.
@@ -242,6 +272,7 @@ class aou_base_test_seq extends ocah_sequence;
     who = pick_who(who);
     `uvm_info(get_type_name(), $sformatf("deactivate: %s forced=%0b", who.name(), forced),
               UVM_LOW)
+    env.stim.sample_features(1'b0);
     // The remote request goes first: an APB access takes long enough for the
     // whole handshake to finish, and a request made in DISABLED would linger
     // until the next activation.
@@ -288,7 +319,79 @@ class aou_base_test_seq extends ocah_sequence;
   // through the register sequences
   // ---------------------------------------------------------------------
   task program_cfg(aou_t1_feature_cfg f);
+    aou_t1_feature_cfg undo = undo_draw(f);
+    cfg.pin(f);
     last_prog = f;
+    if (undo != null) write_cfg(undo);
+    write_cfg(f);
+    agg_split_fit(f);
+  endtask
+
+  // A test that sets part of the QoS, low-power or time-out group takes the
+  // whole group from the draw (aou_t1_env_cfg::pin()): the drawn fields it
+  // leaves alone return to their reset values (RDL), if the draw wrote them.
+  protected function aou_t1_feature_cfg undo_draw(aou_t1_feature_cfg f);
+    aou_t1_feature_cfg d = cfg.feat;
+    aou_t1_feature_cfg u;
+    if (feat_epoch != int'(env.n_core_resets)) return null;
+    u = aou_t1_feature_cfg::type_id::create("u");
+    if (f.any_qos()) begin
+      if (d.arb_mode >= 0 && f.arb_mode < 0) u.arb_mode = aou_t1_feature_cfg::RST_ARB_MODE;
+      foreach (d.rp_prior[r]) if (d.rp_prior[r] >= 0 && f.rp_prior[r] < 0) u.rp_prior[r] = r;
+      if (d.qos_to_hp >= 0 && f.qos_to_hp < 0) u.qos_to_hp = aou_t1_feature_cfg::RST_QOS_TO_HP;
+      if (d.qos_to_np >= 0 && f.qos_to_np < 0) u.qos_to_np = aou_t1_feature_cfg::RST_QOS_TO_NP;
+      if (d.timer_threshold >= 0 && f.timer_threshold < 0)
+        u.timer_threshold = aou_t1_feature_cfg::RST_TIMER_THRESHOLD;
+      if (d.timer_resolution >= 0 && f.timer_resolution < 0)
+        u.timer_resolution = aou_t1_feature_cfg::RST_TIMER_RESOLUTION;
+    end
+    if ((f.lp_mode >= 0 || f.lp_threshold >= 0) && env.status.disabled) begin
+      if (d.lp_mode >= 0 && f.lp_mode < 0) u.lp_mode = aou_t1_feature_cfg::RST_LP_MODE;
+      if (d.lp_threshold >= 0 && f.lp_threshold < 0)
+        u.lp_threshold = aou_t1_feature_cfg::RST_LP_THRESHOLD;
+    end
+    if (f.any_timeout()) begin
+      if (d.ack_timeout >= 0 && f.ack_timeout < 0)
+        u.ack_timeout = aou_t1_feature_cfg::RST_ACK_TIMEOUT;
+      if (d.msgcredit_timeout >= 0 && f.msgcredit_timeout < 0)
+        u.msgcredit_timeout = aou_t1_feature_cfg::RST_MSGCREDIT_TIMEOUT;
+      if (d.deactivate_timeout >= 0 && f.deactivate_timeout < 0)
+        u.deactivate_timeout = aou_t1_feature_cfg::RST_DEACTIVATE_TIMEOUT;
+    end
+    return u;
+  endfunction
+
+  // The seed's drawn features (cfg.feat, aou_t1_env_cfg::draw_features()), once
+  // after bring-up and once after every core reset, which returned them to
+  // their reset values: while the DUT is DISABLED with no S-port transaction
+  // outstanding (static configuration, MAS 7.1), before the activation that
+  // follows. Fields a test set itself are not in cfg.feat.
+  task program_features();
+    if (!cfg.feat_draw || feat_epoch == int'(env.n_core_resets) || !env.status.disabled) return;
+    if (s_port_busy()) return;
+    feat_epoch = int'(env.n_core_resets);
+    `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
+    write_cfg(cfg.feat);
+  endtask
+
+  // The same rule as aou_t1_env_cfg::pin(), for features the DUT already
+  // holds: a test that sets a split longer than 16 beats on an RP whose
+  // aggregator the draw turned on turns it off, and one that turns the
+  // aggregator on where a drawn split longer than 16 beats is already written
+  // writes the reset split. pin() covers a draw not yet written.
+  protected task agg_split_fit(aou_t1_feature_cfg f);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      uvm_reg_field agg = p_sequencer.regs.aou_con0.get_field_by_name(
+          $sformatf("rp%0d_axi_aggregator_en", r));
+      uvm_reg_field aw = p_sequencer.regs.get_reg_by_name($sformatf("axi_split_tr_rp%0d", r))
+                             .get_field_by_name("max_awburstlen");
+      if (agg.get_mirrored_value() != 1 || aw.get_mirrored_value() <= 15) continue;
+      if (f.split_aw[r] > 15 && cfg.pinned.aggregator[r] < 0) write_field(agg, 0);
+      else if (f.aggregator[r] == 1 && cfg.pinned.split_aw[r] < 0) write_field(aw, 15);
+    end
+  endtask
+
+  protected task write_cfg(aou_t1_feature_cfg f);
     // The threshold first, so a watchdog enabled below counts against it.
     if (f.wdt_threshold >= 0)
       write_field(p_sequencer.regs.write_early_response_wdt_ctl.wdt_threshold,
@@ -309,12 +412,13 @@ class aou_base_test_seq extends ocah_sequence;
         s.enable = f.aggregator[r];
         s.start(null);
       end
-      if (f.early_resp[r] >= 0 || f.wdt_en[r] >= 0) begin
+      if (f.early_resp[r] >= 0 || f.wdt_en[r] >= 0 || f.early_always[r] >= 0) begin
         aou_reg_early_resp_seq s = aou_reg_early_resp_seq::type_id::create("early");
         prep_reg(s);
         s.rp = r;
         s.enable = f.early_resp[r];
         s.wdt_en = f.wdt_en[r];
+        s.always_en = f.early_always[r];
         s.start(null);
       end
       if (f.dest_rp[r] >= 0) begin
@@ -464,16 +568,24 @@ class aou_base_test_seq extends ocah_sequence;
         s.max_len = p.max_len;
         s.min_len = p.min_len;
         s.strb_mode = p.strb_mode;
+        if (p.small_pct != 0) s.small_size_pct = p.small_pct;
         s.start(sqr);
       end
     endcase
   endtask
 
-  protected function void apply_timing(aou_axi_timing_e local_t, int unsigned remote_max);
+  // A traffic profile's timing on every local agent and the remote die for one
+  // traffic call (own = 1; the stress phases leave them alone meanwhile), then
+  // the seed's draw back and the phases free to vary them again (own = 0).
+  protected function void apply_timing(aou_axi_timing_e local_t, int unsigned remote_max,
+                                       bit own);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (own) env.stim.own_rp(r);
       cfg.s_mgr_cfg[r].timing.apply(local_t);
       cfg.m_sub_cfg[r].timing.apply(local_t);
+      if (!own) env.stim.release_rp(r);
     end
+    if (own) env.stim.own_remote();
     if (remote_max == 0) begin
       cfg.remote_cfg.timing.b_lat.set_zero();
       cfg.remote_cfg.timing.r_lat.set_zero();
@@ -481,14 +593,36 @@ class aou_base_test_seq extends ocah_sequence;
       cfg.remote_cfg.timing.b_lat.set_range(0, remote_max);
       cfg.remote_cfg.timing.r_lat.set_range(0, remote_max);
     end
+    if (!own) env.stim.release_remote();
+  endfunction
+
+  // With a remote die of fewer RPs, a port whose lane sends to an RP that die
+  // lacks gets no credit (MAS 3.10.1), and the remote die originates nothing on
+  // a plane it lacks: stimulus issues only where these hold.
+  function bit l2r_reach(int unsigned x);
+    return env.rp_map.req_wire(x) < cfg.l3_cfg.rp_count;
+  endfunction
+
+  function bit r2l_reach(int unsigned r);
+    return r < cfg.l3_cfg.rp_count;
+  endfunction
+
+  // The remote die's AXI data bytes on the RP local port x's requests reach.
+  function int unsigned far_bytes(int unsigned x);
+    return cfg.remote_bytes_of(env.rp_map.req_wire(x));
   endfunction
 
   // n transactions per RP (of p.rp_mask) and direction with profile p (null: "rand").
   task traffic(aou_t1_dir_e dir, int unsigned n, aou_t1_traffic_cfg p = null);
     if (p == null) p = aou_t1_traffic_cfg::named("rand");
+    if (p.shape_draw) begin
+      p.max_len = 8'(cfg.rand_max_len);
+      p.lock_pct = cfg.rand_lock_pct;
+      p.small_pct = cfg.rand_small_pct;
+    end
     `uvm_info(get_type_name(), $sformatf("traffic %s n=%0d: %s", dir.name(), n,
                                          p.convert2string()), UVM_LOW)
-    if (!p.keep_timing) apply_timing(p.timing, p.timing == AOU_AXI_TIMING_ZERO ? 0 : 20);
+    if (!p.keep_timing) apply_timing(p.timing, p.timing == AOU_AXI_TIMING_ZERO ? 0 : 20, 1'b1);
     // The outer fork keeps disable fork away from the caller's other threads.
     fork
       begin
@@ -498,15 +632,12 @@ class aou_base_test_seq extends ocah_sequence;
               if (!p.rp_mask[r]) continue;
               fork
                 automatic int unsigned rr = r;
-                // With a remote die of fewer RPs, a port whose lane sends to an
-                // RP that die lacks gets no credit (MAS 3.10.1), and the remote
-                // die originates nothing on a plane it lacks.
                 begin
-                  if (dir != AOU_T1_R2L && env.rp_map.req_wire(rr) < cfg.l3_cfg.rp_count)
+                  if (dir != AOU_T1_R2L && l2r_reach(rr))
                     run_seq(p_sequencer.s_mgr_sqr[rr], n, p, p.base + 64'(rr) * p.rp_stride);
                 end
                 begin
-                  if (dir != AOU_T1_L2R && rr < cfg.l3_cfg.rp_count)
+                  if (dir != AOU_T1_L2R && r2l_reach(rr))
                     run_seq(p_sequencer.r_mgr_sqr[rr], n, p, p.base + 64'(rr) * p.rp_stride);
                 end
               join_none
@@ -516,7 +647,9 @@ class aou_base_test_seq extends ocah_sequence;
           begin
             // A DUT that stops responding ends the test with errors, not a hang.
             string why;
-            wait_cycles(cfg.drain_timeout);
+            int unsigned pm = env.n_prog;
+            int unsigned im = env.n_idle;
+            do @(env.lsm_vif.mon_cb); while (stalled(pm, im) < cfg.drain_timeout);
             void'(env.outstanding(why));
             `uvm_error(get_type_name(), {"T1-V08: traffic did not complete:", why})
             stop_traffic();
@@ -526,7 +659,7 @@ class aou_base_test_seq extends ocah_sequence;
         disable fork;
       end
     join
-    if (!p.keep_timing) apply_timing(cfg.local_timing, cfg.remote_lat_max);
+    if (!p.keep_timing) apply_timing(cfg.local_timing, cfg.remote_lat_max, 1'b0);
   endtask
 
   task traffic_nb(aou_t1_dir_e dir, int unsigned n, aou_t1_traffic_cfg p = null);
@@ -540,16 +673,33 @@ class aou_base_test_seq extends ocah_sequence;
     join_none
   endtask
 
-  // Waits for traffic_nb() traffic; after `timeout` cycles (default
-  // cfg.drain_timeout) it reports T1-V08 and stops it (stop_traffic()), so a
-  // DUT that stops responding ends the test with errors instead of a hang.
+  // The traffic watchdog (T1-V08): cycles since the marks (pm, im) in which
+  // nothing moved and the bench held nothing back (aou_t1_env::
+  // watch_progress()). Any progress moves the marks, so the count restarts:
+  // a DUT that keeps moving under backpressure, however slowly, is never
+  // judged hung; one that stops is, once `cfg.drain_timeout` such cycles pass.
+  protected function int unsigned stalled(inout int unsigned pm, inout int unsigned im);
+    if (env.n_prog != pm) begin
+      pm = env.n_prog;
+      im = env.n_idle;
+    end
+    return env.n_idle - im;
+  endfunction
+
+  // Waits for traffic_nb() traffic; once it has made no progress for `timeout`
+  // cycles (default cfg.drain_timeout; stalled()) it reports T1-V08 and stops
+  // it (stop_traffic()), so a DUT that stops responding ends the test with
+  // errors instead of a hang.
   task wait_traffic(int unsigned timeout = 0);
-    int unsigned n = 0;
+    int unsigned pm = env.n_prog;
+    int unsigned im = env.n_idle;
+    bit fired = 1'b0;
     string why;
     if (timeout == 0) timeout = cfg.drain_timeout;
     while (n_traffic != 0) begin
       @(env.lsm_vif.mon_cb);
-      if (++n == timeout) begin
+      if (!fired && stalled(pm, im) >= timeout) begin
+        fired = 1'b1;
         void'(env.outstanding(why));
         `uvm_error(get_type_name(), {"T1-V08: traffic did not complete:", why})
         stop_traffic();
@@ -662,7 +812,7 @@ class aou_base_test_seq extends ocah_sequence;
       check_link_down_status();
       sys_reset();
       link_event(LSM_EV_BRINGUP);
-      if (last_prog != null) program_cfg(last_prog);
+      reprogram_after_reset(last_prog);
       activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
       return;
     end
@@ -701,7 +851,7 @@ class aou_base_test_seq extends ocah_sequence;
     end
     sys_reset();
     link_event(LSM_EV_BRINGUP);
-    if (last_prog != null) program_cfg(last_prog);
+    reprogram_after_reset(last_prog);
     sysrst_done = 1'b1;
   endtask
 
@@ -743,6 +893,9 @@ class aou_base_test_seq extends ocah_sequence;
   // reset is a bus reset (bus_reset = 1): every transaction in flight or queued
   // is lost, as the MAS says (7.3.6), and the agents restart idle with the core.
   // A core reset that never comes is T1-L31.
+  // The flush holds the local managers and software's INT_ACTIVATE_START service
+  // until the test activates again (aou_t1_env::reset_flush(),
+  // release_after_reset()), so software reprograms first.
   task sw_reset_core();
     env.sw_reset_window(1'b1);
     fork
@@ -759,6 +912,27 @@ class aou_base_test_seq extends ocah_sequence;
     join
     wait_cycles(20);
     p_sequencer.regs.reset();
+  endtask
+
+  // Software's reprogramming after a core reset, with the link back up and the
+  // DUT DISABLED with nothing outstanding (MAS 7.1: static configuration): the
+  // seed's RP mapping and drawn features, then the test's own (f, if any), as at
+  // bring-up. A caller that reprograms itself does so after the reset helper
+  // returns and before it activates.
+  task reprogram_after_reset(aou_t1_feature_cfg f);
+    program_static_cfg();
+    if (f != null) program_cfg(f);
+  endtask
+
+  // After a core reset the local managers and software's INT_ACTIVATE_START
+  // service stay held (aou_t1_env::reset_flush()) while software reprograms
+  // (MAS 7.3.6: reset, restart the link, reprogram, then ACTIVATE_START). They
+  // resume when the test activates (activate(), dut_activate()), after the
+  // static configuration has been written.
+  task release_after_reset();
+    if (!env.sw_isr.hold_act) return;
+    env.sw_isr.hold_act = 1'b0;
+    env.sw_isr.hold_requests(1'b0);
   endtask
 
   // L3 error injection. kind: bad_type (arg: kind of bad granule), rsvd
@@ -813,8 +987,11 @@ class aou_base_test_seq extends ocah_sequence;
   endfunction
 
   // Pulses I_RESETN and/or I_PRESETN; the env flushes (the reset agent
-  // triggers it; I_PRESETN alone flushes only the APB side). After a
-  // core reset the link comes up and activation runs again.
+  // triggers it; I_PRESETN alone flushes only the APB side). After a core reset
+  // the local managers and software's activation service stay held until the
+  // next activation (release_after_reset()); with reactivate the link comes up,
+  // software rewrites the static configuration and the test's last one, and
+  // activation runs again. Without it the caller reprograms, then activates.
   task hard_reset(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit reactivate = 1'b1);
     // The reset agent's on_reset makes the env flush (reset_flush(which)).
     env.rst.do_reset(which);
@@ -823,6 +1000,7 @@ class aou_base_test_seq extends ocah_sequence;
     // I_PRESETN alone leaves the core and the AoU link running.
     if (!reactivate || which == AOU_T1_RST_APB) return;
     link_up();
+    reprogram_after_reset(last_prog);
     activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
 
@@ -836,9 +1014,10 @@ class aou_base_test_seq extends ocah_sequence;
   // before the flush went to the old core and is lost or, for a write acknowledged
   // early, lost or landed (reset_outstanding; the scoreboard allows either), and
   // every one after it goes to the new core and is tracked normally. The local
-  // managers issue until the reset and resume once it is over, so requests do
-  // arrive right up to the reset. The APB write can complete after the core reset
-  // has ended, so it is not the boundary.
+  // managers issue until the reset and resume once software has reprogrammed
+  // and activates (release_after_reset()), so requests do arrive right up to the
+  // reset. The APB write can complete after the core reset has ended, so it is
+  // not the boundary. Without reactivate the caller reprograms, then activates.
   task sw_reset(aou_t1_feature_cfg reprogram = null, bit reactivate = 1'b1);
     bit rebringup = cfg.lsm_cfg.rebringup_after_down;
     cfg.lsm_cfg.rebringup_after_down = 1'b0;
@@ -854,7 +1033,7 @@ class aou_base_test_seq extends ocah_sequence;
     env.sw_isr.wait_idle();
     sw_reset_core();
     link_event(LSM_EV_BRINGUP);
-    if (reprogram != null) program_cfg(reprogram);
+    reprogram_after_reset(reprogram);
     if (reactivate) activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
 

@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// Multi-RP accounting, arbitration and independence (plan 2.12), on the local
+// Multi-RP accounting, arbitration and independence (plan 2.12), built by the
+// env in every test (aou_mrp_vseq opens the windows), on the local
 // managers' and remote managers' completed transactions and the messages L3
 // decodes from the DUT. A DUT request is counted for the S port it came from
 // (aou_t1_rp_map_chk: its lane's DEST_RP and, on a lane several ports share,
 // its ID's source tag); the other messages by wire RP (identity DEST_RP).
 // T1-M01: per RP, the DUT sends one WriteReq/ReadReq per S-port transaction of
 //   that RP and one WriteResp / last ReadData per remote-die transaction of
-//   that RP; an RP the scenario left idle carries no AXI message.
+//   that RP; an RP the scenario left idle carries no AXI message. Judged only
+//   in a test with no reset and no traffic abort, where every transaction
+//   completes.
 // T1-M02: in an arbitration window (every busy RP backlogged), by the time the
 //   first RP has sent all of its requests every other busy RP has sent at
 //   least min_share_pct of its own (round-robin, MAS 3.2.1: no RP starves).
 // T1-M03: in an independence window, every busy RP other than slow_rp
 //   completes all of its transactions while slow_rp still has some to finish.
+//   A remote-die transaction belongs to the DUT RP its request reaches (the
+//   remote die's DEST_RP for its plane), whose M port serves it.
 //   An S port that shares slow_rp's TX lane under the RP mapping shares its
 //   credit and its one-at-a-time writes (MAS 3.10.4), so it may legally be
 //   held up with slow_rp: only its remote-die transactions, which the mapping
@@ -26,7 +31,9 @@ class aou_mrp_chk extends uvm_component;
   uvm_tlm_analysis_fifo #(aou_msg)     dut_fifo;   // DUT -> remote die
 
   aou_t1_rp_map_chk rp_map;   // a request's S port; null: its wire RP
+  aou_l3_cfg        l3_cfg;   // dest_rp: the remote die's plane -> the DUT's RP; null: identity
   int unsigned min_share_pct = 25;
+  bit          acct_ok = 1'b1;   // no reset or abort yet: T1-M01 applies
   int          slow_rp = -1;
 
   // Per-RP statistics (plan 12.19), whole test.
@@ -54,13 +61,17 @@ class aou_mrp_chk extends uvm_component;
     dut_fifo = new("dut_fifo", this);
   endfunction
 
+  // The statistics count a remote-die transaction under its plane, as the DUT's
+  // responses carry it on the wire; the independence window under the DUT RP.
   function void take_txn(aou_axi_txn t, bit loc);
+    int unsigned d;
     if (t.aborted || t.rp > 3) return;
     if (loc) n_loc[t.rp]++;
     else n_rem[t.rp]++;
     if (ind_open) begin
-      ind_n[t.rp]++;
-      if (t.t_done > ind_last[t.rp][loc]) ind_last[t.rp][loc] = t.t_done;
+      d = (loc || l3_cfg == null) ? t.rp : int'(l3_cfg.dest_rp[t.rp]);
+      ind_n[d]++;
+      if (t.t_done > ind_last[d][loc]) ind_last[d][loc] = t.t_done;
     end
   endfunction
 
@@ -191,8 +202,16 @@ class aou_mrp_chk extends uvm_component;
     end
   endfunction
 
+  // Reset contract: transactions in flight end aborted, so the counts no
+  // longer pair up.
+  function void reset_flush();
+    flush();
+    acct_ok = 1'b0;
+  endfunction
+
   function void check_phase(uvm_phase phase);
     flush();
+    if (!acct_ok) return;
     for (int r = 0; r < 4; r++) begin
       if (n_req[r] != n_loc[r])
         `uvm_error(get_type_name(), $sformatf(

@@ -264,6 +264,10 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     if (rs >= cfg.n_rp || rl >= cfg.n_rp || rs == rl)
       `uvm_fatal(get_type_name(), $sformatf("+fair_short=%0d +fair_long=%0d on %0d RPs", rs, rl,
                                             cfg.n_rp))
+    // Both streams keep the lengths set here, not the seed's drawn burst shape
+    // (which would also add exclusive and small writes).
+    ps.shape_draw = 1'b0;
+    pl.shape_draw = 1'b0;
     ps.wr_pct = 100;
     ps.max_len = 0;
     ps.num_slots = 32;
@@ -280,11 +284,11 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     sw_activate();
     // The managers present every beat at once and take responses at once,
     // for both streams together (a profile's own timing ends with its stream).
-    apply_timing(AOU_AXI_TIMING_ZERO, 0);
+    apply_timing(AOU_AXI_TIMING_ZERO, 0, 1'b1);
     traffic_nb(AOU_T1_L2R, arg_int("fair_short_n", 400), ps);
     traffic_nb(AOU_T1_L2R, arg_int("fair_long_n", 40), pl);
     wait_traffic();
-    apply_timing(cfg.local_timing, cfg.remote_lat_max);
+    apply_timing(cfg.local_timing, cfg.remote_lat_max, 1'b0);
     drain();
     sw_deactivate();
   endtask

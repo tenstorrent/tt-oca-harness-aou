@@ -114,6 +114,15 @@ class aou_dp_seq extends aou_axi_rand_seq;
     endcase
   endfunction
 
+  // The longest burst (AxLEN) for this direction, from the agent's limits
+  // (aou_axi_cfg::max_wr_len/max_rd_len). With loopback a write is read back
+  // with its own length, so it is held to the read limit as well.
+  protected function int unsigned len_limit(bit wr);
+    int unsigned l = 32'(p_sequencer.cfg.max_len(wr));
+    int unsigned r = 32'(p_sequencer.cfg.max_len(1'b0));
+    return (wr && knobs.loopback && r < l) ? r : l;
+  endfunction
+
   protected virtual function void shape_txn(aou_axi_txn t, bit [63:0] base);
     int unsigned msz = p_sequencer.cfg.max_size();
     int unsigned sz;
@@ -139,6 +148,7 @@ class aou_dp_seq extends aou_axi_rand_seq;
     nb = 1 << sz;
     // Keep the burst inside the 4KB slot.
     if ((ln + 1) * nb > 4096) ln = 4096 / nb - 1;
+    if (ln > len_limit(wr)) ln = len_limit(wr);
     bytes = (ln + 1) * nb;
     // Aligned start: a multiple of the size anywhere the burst fits.
     off = nb * $urandom_range((4096 - bytes) / nb);

@@ -338,6 +338,72 @@ per flit, at G0). The remote die's own flits follow the draft either way; the sh
 its Activation flits that carry the permitted company is `act_share_pct` (default 50).
 Further post-v0.7.1 DUT checks belong behind the same switch.
 
+Stimulus profiles (run time, any T1 test; `uvm/env/aou_t1_profile.svh`, docs/AOU_TB_ARCH.adoc
+"Stimulus profiles"): every random choice a test makes per seed belongs to a knob group (FDI
+timing, AXI port timing, the remote die's configuration, the remote die's responses, stress
+phases, DUT features), and a profile gives every group its weights. `+profile=perf|default|stress` picks it
+over the test's own choice: `perf` is ideal stimulus (the throughput test's, which refuses any
+other `+profile`: its targets hold only under ideal stimulus), `default` mostly
+the expected configuration with a small share of odd cases on every group (the odds of the
+knobs below), `stress` makes the odd cases common and alternates phases of full rate, the seed's
+own draw and heavy backpressure through the test. `+phases=0|1` turns the phases off or on.
+
+The profile stays the main steer; two plusargs refine it:
+- `+<group>_wts=perf|default|stress` takes one group's weights from another profile, the rest
+  following `+profile`. Groups: `fdi` (FDI timing), `axi` (AXI port timing), `remote` (the
+  remote die's RP count and widths, and the share of seeds with an asymmetric RP mapping),
+  `resp` (the remote die's responses), `phase` (stress phases; `stress` turns them on, the others
+  off), `feat` (DUT features and random traffic shape). Example:
+  `+profile=default +fdi_wts=stress` keeps default traffic on a stressed FDI.
+  `+remote_wts` also takes explicit weights (below).
+- `+feat=<name>:on|off[,...]` forces single DUT features on or off in the feature draw, e.g.
+  `+feat=agg:on` or `+feat=early:off,lp:off`. `off`: never drawn, so the feature stays at its
+  reset value and nothing is written for it. `on`: on every seed (every RP for per-RP
+  features) the feature differs from its reset value where the configuration allows it, with
+  its value still drawn where it has one. Names:
+  - `split`: on, every RP draws a split other than the reset 16 beats from the profile's split
+    weights; off, 16 beats.
+  - `agg` (aggregator), `early` (early write response), `always` (`EARLY_ALWAYS_EN`; on also
+    turns early response on).
+  - `qos`: on, port QoS or AXI QoS arbitration (never round-robin) with a non-zero starvation
+    threshold (0 would promote every request, i.e. round-robin); priorities, AXI QoS boundaries
+    and timer resolution drawn.
+  - `dest`: on, a `DEST_RP` permutation other than the identity (the reset value).
+  - `lp`: `TX_LP_MODE` resets to 1 with threshold 0, i.e. low-power mode with no heartbeat
+    flits. On, mode 1 with a non-zero threshold (the heartbeat, threshold drawn); off, left at
+    reset (still low-power mode, no heartbeat).
+  - `tmo`: on, the time-out values drawn, never all three at their reset values.
+  - `excl` (exclusives in random traffic), `long` (random bursts up to 256 beats), `narrow`
+    (requests narrower than 32 bytes).
+
+  The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
+  within 16 beats, so `split:on` can leave that RP's write split at 16; the remote die's
+  exclusives stay off DUT RPs that split below 16 beats and, until GitHub issue #193 (the read
+  aggregator promotes narrow exclusive reads into illegal exclusive bursts) is fixed, off DUT RPs
+  with the aggregator on (`+excl_with_agg=1` lifts that, to reproduce #193 or validate its fix;
+  `aou_attr_test +attr_excl=1` keeps the aggregator off unless it is given); the remote die's bursts are capped on RPs that split below 16 beats
+  (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
+  has fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
+
+Same seed, one thing changed: an override changes only what it names. Every knob group, and
+inside the feature group every feature, draws from a random stream of its own, seeded from the
+run's seed, the test's name and the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them
+touches the simulator's own random state that the traffic draws from. So a failing seed rerun with
+`+feat=early:off` or `+fdi_wts=stress` keeps its remote die and every other group's and feature's
+values, and the draw leaves the traffic's random choices alone;
+only the named group or feature differs (and whatever depends on it by rule: the aggregator caps
+the write split, a forced `always:on` turns early response on). The streams are `fdi`, `axi`,
+`resp`, `remote`, `rp_map`, `phase`, `sw_restart` and `feat.<name>` for each `+feat` name.
+
+An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
+`+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
+the test's specific plusargs (every plusarg below, and a feature test's own such as `+agg_en`,
+`+early_en`, `+lp_mode`). The run log's `stimulus:` line shows what each group drew and ends
+with `groups from:` when a group override is in effect; the `features:` line gives the feature
+settings in effect (the test's own value, else the draw's, else the reset value; splits in beats)
+and ends with the `+feat` in effect; `env.cg_stim_draw` / `env.cg_stim_phase` cover the draw (with a group
+override, `cg_stim_draw` leaves the profile and its crosses unsampled).
+
 Traffic and remote-die knobs (run time, any T1 test):
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
   (AxSIZE below 5), both from the S ports and from the remote die. The default
@@ -346,16 +412,30 @@ Traffic and remote-die knobs (run time, any T1 test):
   directed tests (`aou_dp_size_test`, `aou_small_size_test`, `aou_dw_test`). `+small_size_wt=w0,w1,w2,w3,w4` weights AxSIZE 0..4 (default
   2,4,45,45,4), and `+small_burst_pct=N` (default 10) makes N% of them 2-4 beats
   instead of one. They live in `aou_axi_rand_seq`, which `aou_dp_seq` extends.
-- `+remote_bytes=N` or `N0,N1,..`: the remote die's AXI data bytes.
+- The remote die's RP count and per-RP widths are drawn per test and seed
+  (`aou_t1_env_cfg::draw_remote()`) from a set of weights, mostly a matched
+  remote die: as many RPs as the DUT, each as wide as the DUT port that sends
+  to it. `+remote_wts=default|perf|stress` picks a named weight set, and
+  `+remote_wts=<matched>,<width>,<fewer>,<more>,<mixed>[,<merge>]` gives the
+  weights of a matched die, other widths, fewer RPs, more RPs, both other count
+  and widths, and whether the asymmetric RP mapping may merge ports (default
+  `80,8,5,3,4,1`; `perf` is `100,0,0,0,0,0`, `stress` `40,20,15,10,15,1`). The
+  profile picks the set; a named set also takes that profile's RP-mapping share
+  (`+rp_map_pct` and the test's own setting still win), and either form wins
+  over the test's own weights. The run log's `remote die:` line shows the draw.
+- `+remote_bytes=N` or `N0,N1,..`: the remote die's AXI data bytes (fixes the
+  widths instead of drawing them).
+- `+remote_rp_count=N`: the remote die's RP count, 1 to 4 (fixes it instead of
+  drawing it).
 - `+remote_wreq=awsize|upsize|dut_like`: how the remote die sizes its
   WriteReqs and WriteData; all three are legal.
 - `+remote_max_burst=2^n`: the remote splitter's longest burst (default 256).
   `+remote_max_burst_rand=1` re-picks it whenever the remote is idle.
 - `+wresp_batch=N` (16-48), `+wresp_batch_wait=C`: the remote die returns its
   WriteResps in batches, holding them until N are queued or C cycles have passed,
-  so they leave up to 48 in one flit. An eighth of the seeds do this by default
-  (`aou_t1_env_cfg::randomize_knobs`); `+wresp_batch=0` turns it off. The
-  performance, watchdog and back-to-back packing tests keep it off.
+  so they leave up to 48 in one flit. About an eighth of the seeds do this in the
+  default profile (`aou_t1_env_cfg::randomize_knobs`); `+wresp_batch=0` turns it
+  off. The perf profile, the watchdog and back-to-back packing tests keep it off.
 
 FDI corner knobs (run time, `testlists/fdi.toml`; without them a seed takes HOLES
 mostly, sometimes RANDOM or BURSTY, and sometimes random stalls, see
@@ -534,7 +614,19 @@ When it is there, T1 builds compile `Axi4PC.sv` unmodified and bind one instance
 to each RP's DUT S and M ports (`tb/tb_top.sv`), in a separate `-axi4pc` build
 directory; `AXI4PC=0` leaves it out. The recommended MAX_WAIT rules are off,
 because the bench stalls READY on purpose. `AXI4PC_MAXBURSTS` (default 512) sizes
-its outstanding-burst tracking. Each RP is checked at its own data width.
+its outstanding-burst tracking. The DUT may legally have more bursts outstanding on
+an M port: it splits each remote request into sub-bursts of `MAX_ARBURSTLEN`+1
+(`MAX_AWBURSTLEN`+1) beats, so with n requests in service up to
+n x ceil(beats / (split + 1)), n at most `M_RD_MO_CNT` (`M_WR_MO_CNT`), e.g. 32 x 256
+with a 1-beat split (MAS, AXI transaction splitter). The bench keeps its stimulus
+within the checker instead: the remote die's random and data-path bursts toward an
+RP are capped so that this bound, with n also limited by the remote managers'
+outstanding limits, stays within `AXI4PC_MAXBURSTS` (`aou_t1_env_cfg::cap_m_lens()`;
+the run log says `burst length cap` when it bites). A write that a data-path test
+reads back (loopback) is held to both directions' caps, since its read-back has the
+same length. At the defaults only splits
+below 16 beats are affected. Builds without Axi4PC apply the same cap, so a seed
+draws the same stimulus either way. Each RP is checked at its own data width.
 `tb/aou_axi4pc_msg.svh` turns Axi4PC failures into `UVM_ERROR`s (reporter
 `AXI4PC`), so a failing assertion fails the run on every simulator. A failing rule
 fires on every cycle, so after `+aou_axi4pc_max=<N>` of them (default 10, 1 stops

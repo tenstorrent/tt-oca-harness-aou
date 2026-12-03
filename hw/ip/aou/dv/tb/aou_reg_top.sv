@@ -211,6 +211,7 @@ module aou_reg_top;
 
   initial begin
     uvm_config_db#(virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)))::set(null, "*", "apb", apb_if);
+    uvm_config_db#(int unsigned)::set(null, "*", "rp_count", RP_COUNT);
     run_test();
   end
 endmodule

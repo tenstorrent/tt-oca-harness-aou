@@ -1218,6 +1218,38 @@ on a port afterwards; the managers' stale window and the Axi4PC gate stay as
 defensive measures only, and `aou_sw_reset` is write-only and self-clearing in
 the RDL (a write of 1 resets the bit with every other SFR).
 
+## D20. Stimulus profiles steer the per-seed choices; stress varies over time
+
+**Decision.**
+
+- Every random choice a T1 test makes per seed belongs to a knob group (FDI
+  timing, AXI port timing, the remote die's configuration, its responses, stress
+  phases) with a small weights struct, and a stimulus profile is one weight set
+  per group: `perf` (ideal stimulus), `default` (mostly the expected
+  configuration, a small share of odd cases on every group) and `stress` (odd
+  cases common, phases on). A test names its profile; `+profile` overrides it;
+  the test's `configure()` and the individual plusargs still win.
+- A new random feature joins a group and gets a weight in every profile, instead
+  of rolling its own odds and being switched off test by test.
+- Stress varies over time: phases of full rate, the seed's own draw and heavy
+  backpressure alternate at random lengths. Only knobs the models read per
+  handshake, cycle or flit change mid-run; static configuration never does.
+
+**Why.** Each feature rolling its own odds left no high-level control, and the
+throughput and timing-sensitive tests opted out of every new randomness one by
+one. Steady stress settles the DUT's queues into one state; stress that comes and
+goes fills and drains them repeatedly, which exposes more.
+
+**Where.** `uvm/env/aou_t1_profile.svh`, `uvm/env/aou_t1_env_cfg.svh`
+(`set_profile`, `randomize_knobs`), `uvm/env/aou_t1_stim_ctl.svh`,
+`uvm/tests/aou_base_test.svh`; [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) "Stimulus
+profiles".
+
+**Consequences.** `default` keeps the odds each feature had before; the per-seed
+values differ (the draws consume the random stream in a new order), so an old
+failure's seed may not reproduce: the run log's `stimulus:` line gives the values
+to pin. Traffic shape is still each test's own.
+
 ## Open items
 
 - **Coverage closure.** The open functional-coverage work (groups for features

@@ -21,7 +21,13 @@
 // carries the first beat's RUSER). l3.cg_flex counts the FLEX values seen.
 // +attr_excl=1 (plan 4.25, 5.23) adds the exclusive rounds of aou_attr_vseq
 // first; aou_t1_attr_chk checks each exclusive response is the subordinate's,
-// and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way.
+// and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way. Unless
+// the USER rounds (+attr_user=1) lower it, it keeps MAX_AxBURSTLEN at 16
+// beats (the reset value) on every RP: software must not set a splitter limit
+// shorter than a naturally sized exclusive, and whether the DUT may split a remote
+// exclusive longer than the limit is an open question for the RTL owners.
+// Remote-to-local exclusive rounds are skipped on a port that splits shorter,
+// so with +attr_user=1 they all are.
 // +attr_early=1 enables early write responses on every RP, makes the
 // exclusive accesses bufferable (AWCACHE[0]=1) and the traffic after them
 // writes only (half bufferable, no sweep): an exclusive write still gets its
@@ -33,6 +39,7 @@ class aou_attr_test extends aou_dp_base_test;
   int          excl;
   int          early;
   int          user;
+  int          excl_with_agg;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -47,13 +54,22 @@ class aou_attr_test extends aou_dp_base_test;
     k.attr_sweep = 1'b1;
     k.lens = '{0, 1, 3, 7};
     k.n = 48;
-    if (user != 0) begin
+    // 4-beat splits for the USER rounds; otherwise 16 beats (the reset
+    // value) under +attr_excl=1, so no port cuts a remote exclusive.
+    if (user != 0 || excl != 0) begin
       k.feat = aou_t1_feature_cfg::type_id::create("feat");
       for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) begin
-        k.feat.split_aw[r] = 3;
-        k.feat.split_ar[r] = 3;
+        k.feat.split_aw[r] = (user != 0) ? 3 : 15;
+        k.feat.split_ar[r] = (user != 0) ? 3 : 15;
       end
     end
+    // Under +attr_excl=1 the aggregator stays off as well, so the remote
+    // exclusive rounds reach every port (an aggregator would turn them off
+    // until GitHub issue #193 is fixed); +excl_with_agg=1 leaves it to the
+    // draw.
+    void'($value$plusargs("excl_with_agg=%d", excl_with_agg));
+    if (excl != 0 && excl_with_agg == 0)
+      for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.aggregator[r] = 0;
     if (early != 0) begin
       if (k.feat == null) k.feat = aou_t1_feature_cfg::type_id::create("feat");
       for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.early_resp[r] = 1;
@@ -71,12 +87,5 @@ class aou_attr_test extends aou_dp_base_test;
     cfg.l3_cfg.pol.prof_pct = 50;
     // A new USER value on every W and R beat; +user_mode= still overrides.
     if (user != 0) cfg.user_mode = AOU_AXI_USER_PER_BEAT;
-  endfunction
-
-  // TB gap, as in aou_early_bresp_test: the scoreboard compares remote memory
-  // when B arrives, which an early B precedes; the end-of-test comparison stays.
-  function void end_of_elaboration_phase(uvm_phase phase);
-    super.end_of_elaboration_phase(phase);
-    if (early != 0) env.expects.add("AXI-S02", 0, 100000);
   endfunction
 endclass

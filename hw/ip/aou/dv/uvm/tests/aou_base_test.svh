@@ -12,7 +12,16 @@
 // hooks name env.vseqr as the scenario sequencer and hand the sequence the
 // env handle. ocah_test's report_phase prints the UVM TEST PASSED/FAILED
 // banner from the global error counts.
-// Plusargs: +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
+// Plusargs: +profile=perf|default|stress the stimulus profile every knob group
+// is drawn from (aou_t1_profile.svh; the test's profile otherwise);
+// +<group>_wts=perf|default|stress one knob group's weights from another
+// profile (groups fdi, axi, remote, resp, phase, feat;
+// aou_t1_env_cfg::set_group_wts()); +feat=<name>:on|off,... single DUT features
+// forced on or off in the draw (aou_t1_env_cfg::set_feat()); +phases=0|1 the
+// stress phases off or on over the profile's choice (aou_t1_stim_ctl). The
+// order of precedence: profile, group override, +feat, the test's own
+// settings, then every plusarg below.
+// +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
 // the PHY the remote die uses in two-PHY builds (default: random per seed);
 // +trdy=always|random|bursty|holes, +trdy_pct=N, +hole_pct=N, +burst_max=N the
@@ -22,7 +31,12 @@
 // (default 256); +remote_max_burst_rand=1 re-picks it whenever the remote is idle;
 // +remote_wreq=awsize|upsize|dut_like how the remote die sizes its WriteReqs
 // (aou_t1_remote_mgr_driver; default awsize);
-// +remote_rp_count=N the remote die's RP count (default: the DUT's);
+// +remote_rp_count=N the remote die's RP count, +remote_bytes its widths, both
+// drawn per seed otherwise (+remote_wts=default|perf|stress|<matched>,<width>,
+// <fewer>,<more>,<mixed>[,<merge>]: the weights of that draw;
+// aou_t1_env_cfg::remote_wts), over the profile's choice and the test's;
+// +feat_draw=0 leaves every DUT feature at its reset value instead of drawing
+// it from the profile (aou_t1_env_cfg::draw_features());
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
 // (default 50), +rp_map=<hex> the ASYMMETRIC_RP_PROC_CON value to program
 // (aou_t1_env_cfg::rp_map);
@@ -58,6 +72,9 @@ class aou_base_test extends ocah_test;
   aou_t1_env     env;
   aou_t1_env_cfg cfg;
   string         vseq_type = "aou_base_test_seq";
+  // The stimulus profile (aou_t1_profile.svh) a test draws its knobs from; a
+  // test sets it in new(), +profile overrides it.
+  string         profile = "default";
   int unsigned   num_txns = 100;
   // Minimum checked transactions per direction; 0 skips the check.
   int unsigned   min_l2r = 1;
@@ -91,12 +108,20 @@ class aou_base_test extends ocah_test;
     string v0p9draft;
     super.build_phase(phase);
     cfg = aou_t1_env_cfg::type_id::create("cfg");
+    void'($value$plusargs("profile=%s", profile));
+    cfg.set_profile(profile);
+    // Fine-grained steering on top of the profile: knob groups from another
+    // profile (+<group>_wts), then single features forced on or off (+feat).
+    cfg.wts_plusargs();
+    if ($value$plusargs("feat=%s", rb)) cfg.set_feat(rb);
     cfg.randomize_knobs();
     void'($value$plusargs("T1_TXN=%d", num_txns));
     void'($value$plusargs("T1_VSEQ=%s", vseq_type));
     void'($value$plusargs("sw_drain=%d", cfg.sw_drain_before_deact));
-    void'($value$plusargs("remote_rp_count=%d", cfg.remote_rp_count));
+    if ($value$plusargs("remote_rp_count=%d", cfg.remote_rp_count)) cfg.remote_count_draw = 1'b0;
     void'($value$plusargs("rp_map_pct=%d", cfg.rp_map_pct));
+    void'($value$plusargs("feat_draw=%d", cfg.feat_draw));
+    void'($value$plusargs("excl_with_agg=%d", cfg.excl_with_agg));
     void'($value$plusargs("rp_map=%h", cfg.rp_map));
     void'($value$plusargs("rx_fifo_slack=%d", cfg.rx_fifo_slack));
     void'($value$plusargs("sysrst_on_linkdown=%d", cfg.sysrst_on_linkdown));
@@ -133,6 +158,9 @@ class aou_base_test extends ocah_test;
       void'($value$plusargs("active_phy=%d", cfg.lsm_cfg.active_phy));
     end
     configure();
+    // The remote die's weights; the plusarg wins over the test's configure().
+    if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
+    if ($value$plusargs("phases=%s", rb)) cfg.phases_en = (rb != "0");
     // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
     // 5.2 / 11.1); the plusarg wins over the test's configure().
     if ($value$plusargs("user_mode=%s", rb) && !aou_axi_cfg::parse_user_mode(rb, cfg.user_mode))

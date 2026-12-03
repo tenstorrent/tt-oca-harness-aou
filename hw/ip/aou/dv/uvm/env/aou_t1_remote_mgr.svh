@@ -62,7 +62,7 @@ class aou_t1_remote_mgr extends uvm_component;
     return n;
   endfunction
 
-  function void reset_flush(ref aou_axi_txn aborted[$]);
-    foreach (drv[r]) drv[r].reset_flush(aborted);
+  function void reset_flush(ref aou_axi_txn aborted[$], input bit bus_reset = 1'b1);
+    foreach (drv[r]) drv[r].reset_flush(aborted, bus_reset);
   endfunction
 endclass

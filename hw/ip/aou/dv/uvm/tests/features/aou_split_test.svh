@@ -7,14 +7,13 @@
 // legal value on each RP, 15.16, half of them 16 beats or less and half 32 or
 // more, so each RP sees both short and long limits). Remote-originated bursts of
 // +dp_len lengths, 32 bytes per beat up to the bus width (+dp_full_size=1 for
-// the bus width only); aou_split_chk checks the M-port bursts against each RP's
-// limit, counting the beats after the downsizer on RPs narrower than 512 bits
+// the bus width only); the env's aou_t1_mshape_chk checks the M-port bursts
+// against each RP's limit, counting the beats after the downsizer on RPs narrower than 512 bits
 // (15.17), and the scoreboard the reassembled data, RLAST and merged BRESP at
 // the remote side.
 class aou_split_test extends aou_dp_base_test;
   `uvm_component_utils(aou_split_test)
 
-  aou_split_chk chk;
   int           aw[4] = '{15, 15, 15, 15};
   int           ar[4] = '{15, 15, 15, 15};
 
@@ -72,27 +71,21 @@ class aou_split_test extends aou_dp_base_test;
     k.n = 32;
   endfunction
 
-  // aou_split_chk counts M-port bursts without width conversion, so each RP's
-  // remote side matches its local width unless +remote_bytes says otherwise.
+  // Each RP's remote side matches its local width unless +remote_bytes says
+  // otherwise, so the splitter sees the remote die's bursts as they are. The
+  // sequence never has more than a batch outstanding; telling the remote
+  // managers so lets the bench's burst-length cap (aou_t1_env_cfg::cap_m_lens())
+  // keep long bursts on a short split.
   function void configure_test();
     string rb;
+    if (k.batch != 0)
+      foreach (cfg.r_mgr_cfg[r]) begin
+        aou_axi_cfg c = cfg.r_mgr_cfg[r];
+        if (c.max_wr_outstanding > k.batch) c.max_wr_outstanding = k.batch;
+        if (c.max_rd_outstanding > k.batch) c.max_rd_outstanding = k.batch;
+      end
     if ($value$plusargs("remote_bytes=%s", rb)) return;
     foreach (cfg.rp_remote_bytes[r]) cfg.rp_remote_bytes[r] = cfg.rp_bytes[r];
-  endfunction
-
-  function void build_phase(uvm_phase phase);
-    super.build_phase(phase);
-    chk = aou_split_chk::type_id::create("chk", this);
-    foreach (aw[r]) begin
-      chk.max_awlen[r] = aou_split_vseq::stored(aw[r]);
-      chk.max_arlen[r] = aou_split_vseq::stored(ar[r]);
-    end
-  endfunction
-
-  function void connect_phase(uvm_phase phase);
-    super.connect_phase(phase);
-    chk.rp_bytes = cfg.rp_bytes;
-    env.rmgr.ap.connect(chk.orig_fifo.analysis_export);
-    foreach (env.m_sub[r]) env.m_sub[r].ap.connect(chk.mport_fifo.analysis_export);
+    cfg.remote_width_draw = 1'b0;
   endfunction
 endclass

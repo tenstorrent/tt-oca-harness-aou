@@ -15,17 +15,25 @@
 // latency and drain windows are report only. The scoreboard still checks every
 // byte. aou_perf_seq replaces the random traffic with each window's exact
 // pattern. scripts/perf_report.py tabulates the runs.
-// The env knobs a seed would otherwise pick and that change the traffic shape
-// are fixed, so every seed and simulator measures the same bench:
-// +perf_r_interleave=0|1 (local subordinates interleave R beats across IDs,
-// default 0), +perf_w_before_aw=0|1 (default 1), +perf_resp_fork=0|1 (remote
-// responder serves requests concurrently, default 0).
-// The remote die's bus on each RP is as wide as the DUT's (+remote_bytes
-// overrides), so neither side's bursts are resized on the way: a pairing of
-// different widths is a correctness scenario, not a bandwidth one.
+// The test takes the "perf" stimulus profile (aou_t1_profile.svh): ideal
+// stimulus, the same on every seed and simulator. Any other +profile is
+// refused with a fatal error, as the targets would fail by design. pl_trdy is always high, with
+// no FDI stalls and no cancels, bubbles or gaps in the flits to the DUT; local
+// subordinates do not interleave R beats (+perf_r_interleave=1 does), managers
+// send W with or before AW (+perf_w_before_aw=0 waits for AW), the remote
+// responder serves one request at a time (+perf_resp_fork=1 concurrently), and
+// the remote die returns no WriteResp batches.
+// The remote die is drawn with the "perf" weights (aou_t1_remote_wts): as many
+// RPs as the DUT, each as wide as the DUT port that sends to it, so neither
+// side's bursts are resized on the way: a pairing of different widths is a
+// correctness scenario, not a bandwidth one. The asymmetric RP mapping is
+// drawn as usual but only permutes ports of equal width, each port alone on
+// its lane: a lane's remote RP then matches its port's width both ways, and
+// the bandwidth model, which has one arbitration stage and one lane per port,
+// still holds. +remote_bytes, +remote_rp_count and +remote_wts override.
 // The remote die sends every full-strobe write beat as WriteDataFull
 // (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
-// WriteReq ahead of its WriteData (+wdata_first_pct=0 unless given): the
+// WriteReq ahead of its WriteData (unless +wdata_first_pct is given): the
 // windows measure the ordinary order, the same on every seed.
 // Managers keep +perf_slots outstanding (default 32): with the drivers'
 // default 16 the remote die's reads could not cover their round trip when
@@ -44,6 +52,7 @@ class aou_perf_test extends aou_dp_base_test;
   function new(string name, uvm_component parent);
     super.new(name, parent);
     vseq_type = "aou_perf_vseq";
+    profile = "perf";
   endfunction
 
   function void set_knobs();
@@ -60,47 +69,27 @@ class aou_perf_test extends aou_dp_base_test;
       if (mode == "l2r") min_r2l = 0;
       if (mode == "r2l") min_l2r = 0;
     end
-    // The bandwidth model has one arbitration stage and one lane per port: no
-    // asymmetric RP mapping that merges ports.
-    cfg.rp_map_pct = 0;
-    // Steady state only: no L1 cancels, bubbles or gaps on the flits to the DUT.
-    cfg.l1_cancel_pct = 0;
-    cfg.l1_bubble_pct = 0;
-    cfg.l1_gap_pct = 0;
-    foreach (cfg.fdi_cfg[p]) begin
-      cfg.fdi_cfg[p].trdy_policy = UCIE_TRDY_ALWAYS;
-      cfg.fdi_cfg[p].stall_pct = 0;
-    end
     // Long windows (768 KB per link at the slowest link) must not trip the
     // traffic watchdog.
     cfg.drain_timeout = 2000000;
-    cfg.l3_cfg.pol.wdata_first_pct = 0;
-    cfg.l3_cfg.pol.wresp_batch = 0;
     if ($value$plusargs("perf_l3_one_msg=%s", mode) && mode == "1") begin
       cfg.l3_cfg.pol.set_min_density();   // one message per flit, at G0
       cfg.l3_cfg.pol.wreq_wdata_pair = 1'b1; // a WriteReq's WriteData shares its flit
       cfg.l3_cfg.pol.wdata_first_pct = 0;
     end
-    if (!$value$plusargs("remote_bytes=%s", mode))
-      foreach (cfg.rp_remote_bytes[r]) cfg.rp_remote_bytes[r] = cfg.rp_bytes[r];
     pin_knobs();
     outstanding();
     deep_credits();
   endfunction
 
+  // The +perf_* overrides of the profile's ideal choices.
   function void pin_knobs();
     int v;
-    bit ilv = 1'b0;
-    bit wfirst = 1'b1;
-    bit fork_rsp = 1'b0;
-    if ($value$plusargs("perf_r_interleave=%d", v)) ilv = (v != 0);
-    if ($value$plusargs("perf_w_before_aw=%d", v)) wfirst = (v != 0);
-    if ($value$plusargs("perf_resp_fork=%d", v)) fork_rsp = (v != 0);
-    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      cfg.m_sub_cfg[r].r_interleave_en = ilv;
-      cfg.s_mgr_cfg[r].w_before_aw_en = wfirst;
-    end
-    cfg.l3_cfg.resp_fork = fork_rsp;
+    if ($value$plusargs("perf_r_interleave=%d", v))
+      foreach (cfg.m_sub_cfg[r]) cfg.m_sub_cfg[r].r_interleave_en = (v != 0);
+    if ($value$plusargs("perf_w_before_aw=%d", v))
+      foreach (cfg.s_mgr_cfg[r]) cfg.s_mgr_cfg[r].w_before_aw_en = (v != 0);
+    if ($value$plusargs("perf_resp_fork=%d", v)) cfg.l3_cfg.resp_fork = (v != 0);
   endfunction
 
   // Every manager keeps +perf_slots (default 32, the DUT's S_*_MO_CNT)
@@ -124,6 +113,14 @@ class aou_perf_test extends aou_dp_base_test;
   endfunction
 
   function void build_phase(uvm_phase phase);
+    string req;
+    // The bandwidth targets hold only under ideal stimulus; under another
+    // profile the windows would measure the bench's backpressure and fail by
+    // design. Refuse it rather than run something other than what was asked.
+    if ($value$plusargs("profile=%s", req) && req != "perf")
+      `uvm_fatal(get_type_name(), {"+profile=", req, ": the throughput test runs only the perf ",
+                                   "profile (ideal stimulus); its targets don't apply under any ",
+                                   "other. Drop +profile, or use a data-path test for stress"})
     super.build_phase(phase);
     aou_axi_rand_seq::type_id::set_type_override(aou_perf_seq::get_type());
     mon = aou_perf_mon::type_id::create("mon", this);
@@ -161,6 +158,7 @@ class aou_perf_test extends aou_dp_base_test;
     mon.res_ap.connect(chk.imp);
     if (rx_lat != null) begin
       rx_lat.l3 = env.l3;
+      rx_lat.rp_map = env.rp_map;
       rx_lat.vif = env.lsm_vif;
       rx_lat.clk_ns = mon.clk_ns;
       env.l3.ap_tx_flit.connect(rx_lat.l3_flit_imp);
@@ -170,6 +168,7 @@ class aou_perf_test extends aou_dp_base_test;
     end
     if (tx_lat != null) begin
       tx_lat.clk_ns = mon.clk_ns;
+      tx_lat.rp_map = env.rp_map;
       env.fdi[cfg.lsm_cfg.active_phy].mon.ap_tx.connect(tx_lat.tx_flit_imp);
       env.l3.ap_rx_msg.connect(tx_lat.dut_msg_imp);
       foreach (env.m_sub[r]) env.m_sub[r].ap.connect(tx_lat.m_txn_imp);

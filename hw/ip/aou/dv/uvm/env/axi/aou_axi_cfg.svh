@@ -26,6 +26,13 @@ class aou_axi_cfg extends uvm_object;
   int unsigned max_rd_outstanding = 16;
   bit          w_before_aw_en     = 1'b1;  // 0: W waits for its AW handshake
   bit          lock_en            = 1'b1;  // 0: random sequences issue no exclusive access
+  // The longest write and read burst (AxLEN) the random and data-path sequences
+  // issue; the T1 env lowers it on remote managers (aou_t1_env_cfg::cap_m_lens()).
+  bit [7:0]    max_wr_len         = 8'd255;
+  bit [7:0]    max_rd_len         = 8'd255;
+  // Set where the port may answer writes early: the random sequences then keep
+  // a written page reserved until the write has landed, not only until its B.
+  aou_axi_landing landing;
 
   // Subordinate.
   aou_mem mem;
@@ -97,6 +104,10 @@ class aou_axi_cfg extends uvm_object;
       default:         return 1'b0;
     endcase
     return 1'b1;
+  endfunction
+
+  function bit [7:0] max_len(bit wr);
+    return wr ? max_wr_len : max_rd_len;
   endfunction
 
   function int unsigned max_size();

@@ -74,6 +74,10 @@ class aou_link_act_deact_vseq extends aou_link_base_vseq;
       cfg.lsm_cfg.rebringup_after_down = keep;
     end
     env.sw_isr.wait_idle();
+    // Software programs the RP mapping and the drawn features before it sets
+    // ACTIVATE_START, as activate() does; the link being down does not stop
+    // APB writes.
+    program_static_cfg();
     wait_cycles($urandom_range(200, 10));
     if (link_is_up())
       `uvm_error(get_type_name(), "T1-L43: FDI link still Active; the test needs it down")

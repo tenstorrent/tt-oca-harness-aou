@@ -37,6 +37,7 @@
 // T1-L4A04: the maximum burst length never changes while the remote has a
 //   request in hand.
 typedef class aou_t1_xfer_cov;
+typedef class aou_early_bresp_chk;
 
 class aou_t1_l4a_adapter extends aou_l4a_if_c;
   `uvm_object_utils(aou_t1_l4a_adapter)
@@ -44,6 +45,7 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
   aou_remote_axi_model remote;
   aou_t1_env_cfg       cfg;            // remote native width per RP (null: message width)
   aou_t1_xfer_cov      cov;            // remote max burst length seen (null: none)
+  aou_early_bresp_chk  early;          // told of each write the remote die executed (null: none)
   int unsigned         n_wr;
   int unsigned         n_rd;
   int unsigned         n_conv[2][2];   // [wr, rd][downsized, exact]
@@ -168,8 +170,9 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
   virtual task handle_write(input aou_msg_wreq req, input aou_msg_wdata data[$],
                             output bit [1:0] bresp, output bit [15:0] bflex);
     aou_axi_txn t;
-    aou_axi_txn rsp;
     aou_axi_txn q[$];
+    aou_axi_txn rs[];
+    int unsigned tk[$];
     int unsigned bus = (data.size() > 0) ? aou_dl_bits(data[0].dlength) / 8 : 32;
     int unsigned nb;
     int unsigned k;
@@ -197,13 +200,19 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
     k = (t.beat_bytes() > nb) ? 0 : 1;
     n_conv[0][k]++;
     to_native(t, nb, mb, q);
+    rs = new[q.size()];
     bresp = 2'b00;
     bflex = '0;
-    foreach (q[i]) begin
-      remote.execute(q[i], rsp);
-      if (rsp.bresp > bresp) bresp = rsp.bresp;
-      if (i == 0) bflex = rsp.buser;  // the first sub-burst's B (q is in address order)
+    // Every piece lands before the call first waits, so a later same-ID write,
+    // which L3 starts after this one (aou_l4a_if_c), lands after all of them.
+    foreach (q[i]) tk.push_back(remote.accept(q[i], rs[i]));
+    foreach (rs[i]) begin
+      remote.complete(rs[i], tk[i]);
+      if (rs[i].bresp > bresp) bresp = rs[i].bresp;
+      if (i == 0) bflex = rs[i].buser;  // the first sub-burst's B (q is in address order)
     end
+    // The whole WriteReq has now landed in the remote memory.
+    if (early != null) early.executed(t);
     leave(mb);
     n_wr++;
   endtask
@@ -212,6 +221,8 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
                            output bit [1:0] resp[$], output bit [15:0] flex[$]);
     aou_axi_txn t;
     aou_axi_txn q[$];
+    aou_axi_txn rs[];
+    int unsigned tk[$];
     bit [7:0] b[bit [63:0]];
     bit [1:0] r_of[bit [63:0]];
     bit [15:0] u_of[bit [63:0]];
@@ -223,9 +234,13 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
     k = (t.beat_bytes() > nb) ? 0 : 1;
     n_conv[1][k]++;
     to_native(t, nb, mb, q);
-    foreach (q[i]) begin
-      aou_axi_txn rsp;
-      remote.execute(q[i], rsp);
+    // Every piece reaches the subordinate before the call first waits, as for
+    // writes, so the pieces of same-ID reads never interleave.
+    rs = new[q.size()];
+    foreach (q[i]) tk.push_back(remote.accept(q[i], rs[i]));
+    foreach (rs[i]) begin
+      aou_axi_txn rsp = rs[i];
+      remote.complete(rsp, tk[i]);
       for (int unsigned j = 0; j < rsp.beats(); j++)
         for (int unsigned l = rsp.lane_lo(j); l <= rsp.lane_hi(j); l++) begin
           bit [63:0] a = rsp.beat_base(j) + 64'(l);

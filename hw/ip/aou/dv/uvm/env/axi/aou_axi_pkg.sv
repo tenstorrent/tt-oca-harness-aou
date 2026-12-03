@@ -66,6 +66,7 @@ package aou_axi_pkg;
   `include "aou_axi_delay.svh"
   `include "aou_axi_timing.svh"
   `include "aou_mem.svh"
+  `include "aou_axi_landing.svh"
   `include "aou_axi_cfg.svh"
   `include "aou_axi_mgr_item.svh"
   `include "aou_axi_mon_item.svh"

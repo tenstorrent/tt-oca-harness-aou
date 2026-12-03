@@ -221,20 +221,19 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     `uvm_info(get_type_name(), {"unrequested ", what}, UVM_LOW)
     if (is_rd) begin
       aou_msg_rdata m = aou_msg_rdata::type_id::create("bogus_r");
-      m.rp = env.l3.cfg.dest_rp[rp];
       m.id = id;
       m.resp = AOU_AXI_OKAY;
       m.last = 1'b1;
       m.dlength = aou_t1_remote_mgr_driver::dl_of(cfg.remote_bytes);
-      env.l3.send(m);
+      send_rsp_to_port(m, rp);
     end else begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("bogus_b");
-      m.rp = env.l3.cfg.dest_rp[rp];
       m.id = id;
       m.resp = AOU_AXI_OKAY;
-      env.l3.send(m);
+      send_rsp_to_port(m, rp);
     end
     env.l3.model.kick();
+    wait_wresps_sent();
     wait_cycles(300);
     check_and_clear(what,
         rpf("axi_slv_id_mismatch_err", rp,

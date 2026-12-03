@@ -12,6 +12,9 @@
 // - the reset configuration (neither field programmed): no flit (FEAT-R31,
 //   tenstorrent/tt-oca-harness-aou#170): an empty flit takes a slot from every other protocol that
 //   shares the FDI.
+// The expectation comes from the setting in effect (the register mirror), so a
+// value the seed's feature draw programmed is judged as programmed; a reset-
+// configuration run that finds anything but the reset values fails as such.
 // Then traffic runs again, so leaving the idle state is covered too.
 class aou_lp_mode_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_lp_mode_vseq)
@@ -37,8 +40,9 @@ class aou_lp_mode_vseq extends aou_dp_vseq;
     int unsigned n;
     int unsigned lo;
     int unsigned hi;
-    string what = $sformatf("FEAT-R08: TX_LP_MODE=%0d threshold=%0d", k.feat.lp_mode,
-                            k.feat.lp_threshold);
+    int unsigned lp;
+    int unsigned thr;
+    string what;
     time t0;
     super.scenario();
     drain();
@@ -46,20 +50,26 @@ class aou_lp_mode_vseq extends aou_dp_vseq;
     t0 = $time;
     wait_cycles(WINDOW);
     n = cnt.count(t0, $time);
+    lp = int'(p_sequencer.regs.aou_con0.tx_lp_mode.get_mirrored_value());
+    thr = int'(p_sequencer.regs.aou_con0.tx_lp_mode_threshold.get_mirrored_value());
+    what = $sformatf("FEAT-R08: TX_LP_MODE=%0d threshold=%0d", lp, thr);
     if (k.feat.lp_mode < 0) begin
       what = "FEAT-R31: TX_LP_MODE and threshold at reset";
-      lo = 0;
-      hi = 0;
-    end else if (k.feat.lp_mode == 0) begin
+      if (lp != 1 || thr != 0)
+        `uvm_error(get_type_name(), $sformatf(
+            "%s: TX_LP_MODE=%0d threshold=%0d in effect, not the reset values 1 and 0",
+            what, lp, thr))
+    end
+    if (lp == 0) begin
       lo = slots / 4;
       hi = slots + 1;
-    end else if (k.feat.lp_threshold == 0) begin
+    end else if (thr == 0) begin
       lo = 0;
       hi = 0;
     end else begin
-      int unsigned per = (k.feat.lp_threshold + 1 > flit_cyc) ? k.feat.lp_threshold + 1 : flit_cyc;
+      int unsigned per = (thr + 1 > flit_cyc) ? thr + 1 : flit_cyc;
       // Half the rate of a heartbeat T+1 cycles after each flit ends.
-      lo = WINDOW / (k.feat.lp_threshold + 1 + flit_cyc) / 2;
+      lo = WINDOW / (thr + 1 + flit_cyc) / 2;
       if (lo == 0) lo = 1;
       hi = (WINDOW + per - 1) / per + 1;
     end

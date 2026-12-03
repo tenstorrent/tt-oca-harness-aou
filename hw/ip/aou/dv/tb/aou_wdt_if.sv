@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// The write-transaction watchdog's observation points for aou_t1_wdt_chk
-// (config_db key "wdt"), sampled on the core clock. tb_top assigns them:
+// The write-transaction watchdog's and the SFR's APB port's observation points
+// for aou_t1_wdt_chk, aou_t1_irq_chk and aou_t1_tr_done_chk (config_db key
+// "wdt"), sampled on the core clock. tb_top assigns them:
 //   aw_hs[r], b_hs[r]: RP r's early-response controller ports, the S-side AW
 //     handshake (the S-port pins) and the M-side B handshake (the remote die's
 //     actual B, which with early response on never reaches a pin); 0 for RPs
@@ -15,6 +16,9 @@
 //   p*: the SFR's APB port on the core clock (behind the asynchronous bridge),
 //     so a W1C or a read is seen in the cycle the SFR acts on it.
 //   core_rst_n: the core reset (I_RESETN and AOU_SW_RESET); rst_n: I_RESETN.
+//   ints: every interrupt output, in aou_t1_status::sample() order, for
+//     aou_t1_irq_chk, which judges them against the reads and writes on the same
+//     APB port in the same cycle.
 interface aou_wdt_if (input logic clk);
   logic        core_rst_n;
   logic        rst_n;
@@ -25,6 +29,7 @@ interface aou_wdt_if (input logic clk);
   logic        mask;
   logic [3:0]  status;
   logic        pin;
+  logic [7:0]  ints;
   logic        psel;
   logic        penable;
   logic        pwrite;
@@ -34,7 +39,7 @@ interface aou_wdt_if (input logic clk);
   logic [31:0] prdata;
 
   clocking mon_cb @(posedge clk);
-    input core_rst_n, rst_n, aw_hs, b_hs, en, thr, mask, status, pin, psel, penable, pwrite,
+    input core_rst_n, rst_n, aw_hs, b_hs, en, thr, mask, status, pin, ints, psel, penable, pwrite,
           pready, paddr, pwdata, prdata;
   endclocking
 endinterface

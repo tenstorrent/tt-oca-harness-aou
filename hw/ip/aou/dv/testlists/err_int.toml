@@ -30,7 +30,8 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 
 # Splitter error merge: 16-beat remote bursts split into sub-bursts, one (or
-# two) of which hit a 32-byte error region; merged BRESP and per-beat RRESP.
+# two) of which hit an error region one RP beat wide; merged BRESP and
+# per-beat RRESP.
 [[tests]]
 name = "aou_axi_err_resp_test.part-split.max_awburstlen-3.max_arburstlen-3"
 module = { uvm = "aou_axi_err_resp_test" }

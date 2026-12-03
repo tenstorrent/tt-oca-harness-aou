@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// MAS 3.10 RP remapping, on the messages the DUT sends (L3 ap_rx_msg) and the
-// requests the remote die sends it (L3 ap_tx_msg).
-// FEAT-R09: a request or WriteData the DUT sends carries a configured
-// DEST_RP; a ReadData or WriteResp answering a remote request that arrived on
+// MAS 3.10 RP remapping, in every test, on the messages the DUT sends (L3
+// ap_rx_msg) and the requests the remote die sends it (L3 ap_tx_msg), with
+// DEST_RP and the lanes from the register mirror (aou_t1_rp_map_chk).
+// FEAT-R09: a request or WriteData the DUT sends carries the DEST_RP of a lane
+// in use; a ReadData or WriteResp answering a remote request that arrived on
 // local RP x carries DEST_RP[x] (paired by ID with the oldest such request).
 // FEAT-R10: a CrdtGrant carries credits only in the slots of local RPs (the
 // source RP, not DEST_RP).
@@ -14,8 +15,8 @@ class aou_dest_rp_chk extends uvm_component;
   uvm_tlm_analysis_fifo #(aou_msg) dut_fifo;   // DUT -> remote
   uvm_tlm_analysis_fifo #(aou_msg) tb_fifo;    // remote -> DUT
 
-  int unsigned local_rp_count = 1;
-  bit [1:0]    dest_rp[4] = '{2'd0, 2'd1, 2'd2, 2'd3};
+  int unsigned      local_rp_count = 1;
+  aou_t1_rp_map_chk rp_map;   // DEST_RP and the lanes, from the mirror
 
   int unsigned n_axi[4];   // AXI messages per wire RP
   int unsigned n_rsp_ok;
@@ -31,8 +32,13 @@ class aou_dest_rp_chk extends uvm_component;
     tb_fifo  = new("tb_fifo", this);
   endfunction
 
+  function bit [1:0] dest_rp(int unsigned x);
+    return 2'(rp_map.rsp_wire(x));
+  endfunction
+
   function bit is_dest(bit [1:0] rp);
-    for (int unsigned r = 0; r < local_rp_count; r++) if (dest_rp[r] == rp) return 1'b1;
+    for (int unsigned r = 0; r < local_rp_count; r++)
+      if (rp_map.req_wire(r) == 32'(rp)) return 1'b1;
     return 1'b0;
   endfunction
 
@@ -52,7 +58,7 @@ class aou_dest_rp_chk extends uvm_component;
     int other = -1;
     for (int r = 0; r < int'(local_rp_count); r++) begin
       if (!pend[k][r].exists(id) || pend[k][r][id] == 0) continue;
-      if (dest_rp[r] == y) x = r;
+      if (dest_rp(r) == y) x = r;
       else if (other < 0) other = r;
     end
     if (x >= 0) begin
@@ -62,7 +68,7 @@ class aou_dest_rp_chk extends uvm_component;
       pend[k][other][id]--;
       `uvm_error(get_type_name(), $sformatf(
           "FEAT-R09: %s ID %0h on RP %0d answers a request on local RP %0d, DEST_RP=%0d", what,
-          id, y, other, dest_rp[other]))
+          id, y, other, dest_rp(other)))
     end else begin
       `uvm_error(get_type_name(), $sformatf(
           "FEAT-R09: %s ID %0h on RP %0d answers no outstanding remote request", what, id, y))
@@ -77,8 +83,8 @@ class aou_dest_rp_chk extends uvm_component;
       n_axi[t.rp]++;
       if (!is_dest(t.rp))
         `uvm_error(get_type_name(), $sformatf(
-            "FEAT-R09: DUT sent msg_type %0d on RP %0d, DEST_RP of local RPs 0..%0d is %p",
-            t.msg_type, t.rp, local_rp_count - 1, dest_rp))
+            "FEAT-R09: DUT sent msg_type %0d on RP %0d, not the DEST_RP of a lane in use",
+            t.msg_type, t.rp))
     end else if ($cast(d, t)) begin
       n_axi[t.rp]++;
       if (d.last) take_rsp(1, t.rp, d.id, "ReadData");
@@ -112,16 +118,20 @@ class aou_dest_rp_chk extends uvm_component;
 
   function void check_phase(uvm_phase phase);
     aou_msg m;
-    int unsigned n = 0;
     while (tb_fifo.try_get(m)) take_tb(m);
     while (dut_fifo.try_get(m)) take_dut(m);
-    foreach (n_axi[r]) n += n_axi[r];
-    if (n == 0) `uvm_error(get_type_name(), "FEAT-R09: the DUT sent no AXI message")
+  endfunction
+
+  // Reset contract: remote requests outstanding at the DUT are lost with it.
+  function void reset_flush();
+    tb_fifo.flush();
+    dut_fifo.flush();
+    foreach (pend[k, r]) pend[k][r].delete();
   endfunction
 
   function void report_phase(uvm_phase phase);
     `uvm_info(get_type_name(), $sformatf(
-        "DEST_RP=%p: AXI messages per wire RP %p, %0d responses on the right RP, %0d CrdtGrants",
-        dest_rp, n_axi, n_rsp_ok, n_grant), UVM_LOW)
+        "AXI messages per wire RP %p, %0d responses on the right RP, %0d CrdtGrants",
+        n_axi, n_rsp_ok, n_grant), UVM_LOW)
   endfunction
 endclass
