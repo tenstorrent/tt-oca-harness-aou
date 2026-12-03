@@ -284,6 +284,10 @@ Code: `cov/sv/aou_axi4_coverage_mod.sv`, bins in `aou_axi4_fc_bins.svh`.
 | Commands | a read and a write issued | `cg_cmd`
 |===
 
+A port narrower than 128 bytes has no AxSIZE bin for the sizes above its
+width, so the plan items naming them (`bytes_7` on a 64-byte port) are left
+out of its `PLAN` lines.
+
 Excluded: a B stall that ends with the port at its write limit, on the M
 ports (`axi_rx_rp<n>`) only. This DUT accepts write responses into its own
 buffering and drops BREADY only once the port is already below its write
