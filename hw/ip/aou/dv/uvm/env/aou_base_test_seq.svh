@@ -323,21 +323,27 @@ class aou_base_test_seq extends ocah_sequence;
     if (feat_epoch != int'(env.n_core_resets)) return null;
     u = aou_t1_feature_cfg::type_id::create("u");
     if (f.any_qos()) begin
-      if (d.arb_mode >= 0 && f.arb_mode < 0) u.arb_mode = 0;
+      if (d.arb_mode >= 0 && f.arb_mode < 0) u.arb_mode = aou_t1_feature_cfg::RST_ARB_MODE;
       foreach (d.rp_prior[r]) if (d.rp_prior[r] >= 0 && f.rp_prior[r] < 0) u.rp_prior[r] = r;
-      if (d.qos_to_hp >= 0 && f.qos_to_hp < 0) u.qos_to_hp = 10;
-      if (d.qos_to_np >= 0 && f.qos_to_np < 0) u.qos_to_np = 5;
-      if (d.timer_threshold >= 0 && f.timer_threshold < 0) u.timer_threshold = 15;
-      if (d.timer_resolution >= 0 && f.timer_resolution < 0) u.timer_resolution = 15;
+      if (d.qos_to_hp >= 0 && f.qos_to_hp < 0) u.qos_to_hp = aou_t1_feature_cfg::RST_QOS_TO_HP;
+      if (d.qos_to_np >= 0 && f.qos_to_np < 0) u.qos_to_np = aou_t1_feature_cfg::RST_QOS_TO_NP;
+      if (d.timer_threshold >= 0 && f.timer_threshold < 0)
+        u.timer_threshold = aou_t1_feature_cfg::RST_TIMER_THRESHOLD;
+      if (d.timer_resolution >= 0 && f.timer_resolution < 0)
+        u.timer_resolution = aou_t1_feature_cfg::RST_TIMER_RESOLUTION;
     end
     if ((f.lp_mode >= 0 || f.lp_threshold >= 0) && env.status.disabled) begin
-      if (d.lp_mode >= 0 && f.lp_mode < 0) u.lp_mode = 0;
-      if (d.lp_threshold >= 0 && f.lp_threshold < 0) u.lp_threshold = 4;
+      if (d.lp_mode >= 0 && f.lp_mode < 0) u.lp_mode = aou_t1_feature_cfg::RST_LP_MODE;
+      if (d.lp_threshold >= 0 && f.lp_threshold < 0)
+        u.lp_threshold = aou_t1_feature_cfg::RST_LP_THRESHOLD;
     end
     if (f.any_timeout()) begin
-      if (d.ack_timeout >= 0 && f.ack_timeout < 0) u.ack_timeout = 4;
-      if (d.msgcredit_timeout >= 0 && f.msgcredit_timeout < 0) u.msgcredit_timeout = 4;
-      if (d.deactivate_timeout >= 0 && f.deactivate_timeout < 0) u.deactivate_timeout = 0;
+      if (d.ack_timeout >= 0 && f.ack_timeout < 0)
+        u.ack_timeout = aou_t1_feature_cfg::RST_ACK_TIMEOUT;
+      if (d.msgcredit_timeout >= 0 && f.msgcredit_timeout < 0)
+        u.msgcredit_timeout = aou_t1_feature_cfg::RST_MSGCREDIT_TIMEOUT;
+      if (d.deactivate_timeout >= 0 && f.deactivate_timeout < 0)
+        u.deactivate_timeout = aou_t1_feature_cfg::RST_DEACTIVATE_TIMEOUT;
     end
     return u;
   endfunction
