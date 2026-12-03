@@ -584,6 +584,7 @@ plan_ids:
   aou_zero_credit_test.credit-rdata.feat-tmo_on: '3.8,3.16'
   aou_deact_ctrl_test.mode-tov.feat-lp_on: '2.12,21.3'
   aou_act_after_deact_test.feat-tmo_on: '1.6,2.12'
+  aou_agg_progress_test: '17.2'
 
 blocked:
   aou_perf_test.perf_scn-S4: 'burst-length sweep held back until the fix for the TX pack rate (#131) lands; it joins the regression then'

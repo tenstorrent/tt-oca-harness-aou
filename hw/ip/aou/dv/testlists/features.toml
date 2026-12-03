@@ -367,6 +367,18 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+agg_en=per_rp"]
 
+# 17.2 (tenstorrent/tt-oca-harness-aou#154): write-data progress through the
+# aggregator; an earlier write's W drains while a later aggregated write's data
+# is delayed, and merged beats drain as they are assembled. Fails on an
+# aggregator that holds its AW until the whole burst is buffered.
+[[tests]]
+name = "aou_agg_progress_test"
+module = { uvm = "aou_agg_progress_test" }
+seed = 1
+reseed = 2
+tags = ["features"]
+run_modes = ["features"]
+
 # 16.14: EARLY_BRESP_EN inverted on every RP between two phases, once every write
 # is done and WRITE_RESP_DONE reads 1 (MAS 3.7.8).
 [[tests]]
@@ -498,7 +510,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 47
+expected_count = 48
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -547,4 +559,5 @@ tests = [
   "aou_wdt_test.wdt_case-masked",
   "aou_wdt_test.wdt_case-multi_rp.4x512-sp64",
   "aou_wdt_test.wdt_case-multi_rp.4xmix4211-sp128",
+  "aou_agg_progress_test",
 ]

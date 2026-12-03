@@ -33,6 +33,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   // AOU_RWREQ_DUT_LIKE: the WriteReq keeps AWSIZE and WriteData is at our bus
   //   width, as this DUT sends; legal, and it exercises a receiver's downsizers.
   aou_t1_rwreq_e wreq_mode = AOU_RWREQ_AWSIZE;
+  // Cycles between the WriteData messages of a write (0: queued at once). A
+  // directed test sets it to model a remote writer whose data trickles in; the
+  // driver then takes the next transaction only once the write's data is sent.
+  int unsigned   wdata_gap = 0;
   uvm_analysis_port #(aou_axi_txn) ap;      // each transaction once complete
   uvm_analysis_port #(aou_axi_txn) req_ap;  // each transaction as its request is sent
 
@@ -95,9 +99,9 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     req_ap.write(t);
     if (t.dir == AOU_AXI_WR) begin
       while (n_wr_os >= cfg.max_wr_outstanding) done_ev.wait_trigger();
-      send_write(t);
       wr_q[t.id].push_back(t);
       n_wr_os++;
+      send_write(t);
     end else begin
       while (n_rd_os >= cfg.max_rd_outstanding) done_ev.wait_trigger();
       t.data = new[t.beats()];
@@ -139,7 +143,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     m.qos = t.qos;
   endfunction
 
-  protected function void send_write(aou_axi_txn t);
+  protected task send_write(aou_axi_txn t);
     aou_msg_wreq wq = aou_msg_wreq::type_id::create("wreq");
     int unsigned mb = (t.beat_bytes() < 32) ? 32 : t.beat_bytes();
     bit [127:0] all;
@@ -172,9 +176,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
         end
       end
       if (wd.strb == all && $urandom_range(99) < full_pct) wd.set_full(1'b1);
+      if (wdata_gap != 0 && i != 0) repeat (wdata_gap) @(clk_vif.mon_cb);
       l3.send(wd);
     end
-  endfunction
+  endtask
 
   // t as a WriteReq of our bus size: the same bytes, in beats of the bus from
   // t's (possibly unaligned) start to its end, strobes on t's bytes only. A

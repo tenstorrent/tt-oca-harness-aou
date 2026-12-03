@@ -1262,8 +1262,50 @@ returns to its own plane. With one RP the permutation is identity.
 | `aou_dest_rp_test.rtl_asserts-1` | `+rtl_asserts=1` | 1 | `4x512-sp64-assert` | 11.18
 |===
 
+[[aou-proc-aou_agg_progress_test]]
+===== 34. `aou_agg_progress_test`
+Class `aou_agg_progress_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_agg_progress_test.svh`).
+
+*Purpose.* Write-data progress through the aggregator (plan 17.2,
+tenstorrent/tt-oca-harness-aou#154): aou_agg_progress_vseq with the
+aggregator on and the reset split of 16 beats on every RP, the asymmetric
+RP mapping off and a remote RP for every DUT RP. +agg_gap=N sets the
+cycles between the delayed write's WriteData (default 400). T1-C46 judges
+it; the scoreboard checks the bytes.
+
+*Procedure.* Virtual sequence `aou_agg_progress_vseq` (`uvm/seq_lib/aou_agg_progress_vseq.svh`):
+
+Write-data progress through the aggregator (tenstorrent/tt-oca-harness-aou#154),
+on every RP at least 64 bytes wide, with the aggregator on and the reset
+split of 16 beats. Random timing does not line these up, so the sequence
+arranges them; aou_t1_wprog_chk (T1-C46) judges both, as in every test.
+1. An earlier write drains while a later aggregated write's data is delayed:
+a three-beat write the aggregator passes through (not modifiable), its W
+held at the M port by WREADY low after a warm-up write (more beats than
+the path behind the aggregator holds), then a narrow
+16-beat aggregated write whose WriteData the remote die sends one beat
+every gap cycles. Once WREADY returns, the first write's W must drain,
+whatever the second is still waiting for.
+2. Merged beats drain as they are assembled: the same aggregated write on
+its own, the M port ready.
+Each write is read back through the scoreboard by the remote die. The M
+subordinate's ready timing and the remote manager's WriteData gap and
+WriteReq mode are set for the scenario and restored after it.
+
+*Rules named.* `T1-C46`
+
+*Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
+
+*Scenarios.*
+
+[cols="3,2,1,1,3",options="header"]
+|===
+| Scenario | Arguments | Seeds | Target | Plan items
+| `aou_agg_progress_test` |  | 1-2 |  | 17.2
+|===
+
 [[aou-proc-aou_wdt_test]]
-===== 34. `aou_wdt_test`
+===== 35. `aou_wdt_test`
 Class `aou_wdt_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_wdt_test.svh`).
 
 *Purpose.* Write-transaction watchdog (plan 16.17-16.23; MAS software-operation 7.2.6):
@@ -1326,7 +1368,7 @@ no rule ID; it polls the checker's model once per cycle for a bounded time.
 |===
 
 [[aou-proc-aou_pack_test]]
-===== 35. `aou_pack_test`
+===== 36. `aou_pack_test`
 Class `aou_pack_test` extends `aou_dp_base_test` (`uvm/tests/stress/aou_pack_test.svh`).
 
 *Purpose.* Flit packing in both directions (plan 6.3-6.8, 6.14, 6.18-6.21, 11.1, 11.2,
@@ -1409,7 +1451,7 @@ release sends a backlog of requests: up to 8 WriteReq starts per half flit.
 |===
 
 [[aou-proc-aou_pattern_test]]
-===== 36. `aou_pattern_test`
+===== 37. `aou_pattern_test`
 Class `aou_pattern_test` extends `aou_dp_base_test` (`uvm/tests/stress/aou_pattern_test.svh`).
 
 *Purpose.* Data patterns written and read back in both directions (plan 7.4-7.9):
@@ -1438,7 +1480,7 @@ scoreboard compares every byte against the golden memories.
 |===
 
 [[aou-proc-aou_addr_test]]
-===== 37. `aou_addr_test`
+===== 38. `aou_addr_test`
 Class `aou_addr_test` extends `aou_dp_base_test` (`uvm/tests/stress/aou_addr_test.svh`).
 
 *Purpose.* Address corners in both directions at once (plan 7.12-7.15): +dp_addr=
@@ -1465,7 +1507,7 @@ Runs aou_addr_seq (+dp_addr=) in both directions on RP0 (aou_addr_test).
 |===
 
 [[aou-proc-aou_qos_order_test]]
-===== 38. `aou_qos_order_test`
+===== 39. `aou_qos_order_test`
 Class `aou_qos_order_test` extends `aou_dp_base_test` (`uvm/tests/stress/aou_qos_order_test.svh`).
 
 *Purpose.* QoS arbitration order with a TX backlog (plan 13.1-13.3, 13.5-13.11,
@@ -1555,7 +1597,7 @@ priorities) puts every RP in one tier.
 |===
 
 [[aou-proc-aou_link_act_deact_test]]
-===== 39. `aou_link_act_deact_test`
+===== 40. `aou_link_act_deact_test`
 Class `aou_link_act_deact_test` extends `aou_base_test` (`uvm/tests/link/aou_link_act_deact_test.svh`).
 
 *Purpose.* Activation/deactivation loops from either side (aou_link_act_deact_vseq).
@@ -1613,7 +1655,7 @@ keeps the Adapter from bringing the link up after reset.
 |===
 
 [[aou-proc-aou_act_after_deact_test]]
-===== 40. `aou_act_after_deact_test`
+===== 41. `aou_act_after_deact_test`
 Class `aou_act_after_deact_test` extends `aou_base_test` (`uvm/tests/link/aou_act_after_deact_test.svh`).
 
 *Purpose.* ACTIVATE_START swept across the end of a deactivation (aou_act_after_deact_vseq).
@@ -1660,7 +1702,7 @@ Knobs: +offsets=<o,o,..> (cycles, may be negative; default -12..44)
 |===
 
 [[aou-proc-aou_deact_ctrl_test]]
-===== 41. `aou_deact_ctrl_test`
+===== 42. `aou_deact_ctrl_test`
 Class `aou_deact_ctrl_test` extends `aou_base_test` (`uvm/tests/link/aou_deact_ctrl_test.svh`).
 
 *Purpose.* AOU_INIT deactivation controls: the DEACTIVATE_TIME_OUT_VALUE quiet window and
@@ -1708,7 +1750,7 @@ before any DeactivateReq, in DEACTIVATE and again in the next ENABLED epoch
 |===
 
 [[aou-proc-aou_zero_credit_test]]
-===== 42. `aou_zero_credit_test`
+===== 43. `aou_zero_credit_test`
 Class `aou_zero_credit_test` extends `aou_base_test` (`uvm/tests/link/aou_zero_credit_test.svh`).
 
 *Purpose.* Zero credit for one class, then a late grant (aou_zero_credit_vseq).
@@ -1834,7 +1876,7 @@ every transaction completes (scoreboard).
 |===
 
 [[aou-proc-aou_link_force_deact_test]]
-===== 43. `aou_link_force_deact_test`
+===== 44. `aou_link_force_deact_test`
 Class `aou_link_force_deact_test` extends `aou_base_test` (`uvm/tests/link/aou_link_force_deact_test.svh`).
 
 *Purpose.* Forced deactivation through DEACTIVATE_FORCE, each ended by a software reset
@@ -1873,7 +1915,7 @@ Knobs: +loops +who=apb|remote|both|rand +order=dut|remote|simul|rand
 |===
 
 [[aou-proc-aou_credit_return_test]]
-===== 44. `aou_credit_return_test`
+===== 45. `aou_credit_return_test`
 Class `aou_credit_return_test` extends `aou_base_test` (`uvm/tests/link/aou_credit_return_test.svh`).
 
 *Purpose.* Credit advertisement and return corners (aou_credit_return_vseq).
@@ -1916,7 +1958,7 @@ withheld|rand +depth=<granules, all classes> +overgrant=0|1 +T1_TXN.
 |===
 
 [[aou-proc-aou_act_rx_drain_test]]
-===== 45. `aou_act_rx_drain_test`
+===== 46. `aou_act_rx_drain_test`
 Class `aou_act_rx_drain_test` extends `aou_base_test` (`uvm/tests/link/aou_act_rx_drain_test.svh`).
 
 *Purpose.* Re-activation with remote requests still in the DUT's RX FIFO
@@ -1950,7 +1992,7 @@ Knobs: +hold=<cycles> +loops +T1_TXN=<per RP>.
 |===
 
 [[aou-proc-aou_rx_credit_test]]
-===== 46. `aou_rx_credit_test`
+===== 47. `aou_rx_credit_test`
 Class `aou_rx_credit_test` extends `aou_base_test` (`uvm/tests/link/aou_rx_credit_test.svh`).
 
 *Purpose.* The DUT's advertised RX credit against its FIFO depths, and credit held while
@@ -1987,7 +2029,7 @@ while held>.
 |===
 
 [[aou-proc-aou_remote_react_test]]
-===== 47. `aou_remote_react_test`
+===== 48. `aou_remote_react_test`
 Class `aou_remote_react_test` extends `aou_base_test` (`uvm/tests/link/aou_remote_react_test.svh`).
 
 *Purpose.* The remote die re-activates in the flit after its DeactivateAck
@@ -2015,7 +2057,7 @@ Knobs: +rounds=N (default 2..4) +T1_TXN.
 |===
 
 [[aou-proc-aou_act_flit_test]]
-===== 48. `aou_act_flit_test`
+===== 49. `aou_act_flit_test`
 Class `aou_act_flit_test` extends `aou_base_test` (`uvm/tests/link/aou_act_flit_test.svh`).
 
 *Purpose.* Credited messages waiting as the DUT sends an Activation message
@@ -2059,7 +2101,7 @@ within a flit time. g sweeps 9..12 (default 12 loops).
 |===
 
 [[aou-proc-aou_act_profile_test]]
-===== 49. `aou_act_profile_test`
+===== 50. `aou_act_profile_test`
 Class `aou_act_profile_test` extends `aou_base_test` (`uvm/tests/link/aou_act_profile_test.svh`).
 
 *Purpose.* Profile exchange in the ActivateReq (AoU v0.8 Ch. 11): the DUT announces the
@@ -2110,7 +2152,7 @@ before (c); +skip_reset=1 ends after (b).
 |===
 
 [[aou-proc-aou_invalid_actmsg_test]]
-===== 50. `aou_invalid_actmsg_test`
+===== 51. `aou_invalid_actmsg_test`
 Class `aou_invalid_actmsg_test` extends `aou_base_test` (`uvm/tests/errors/aou_invalid_actmsg_test.svh`).
 
 *Purpose.* Activation messages in the wrong state, LinkReset and recovery (aou_invalid_actmsg_vseq).
@@ -2181,7 +2223,7 @@ deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
 |===
 
 [[aou-proc-aou_linkreset_timeout_test]]
-===== 51. `aou_linkreset_timeout_test`
+===== 52. `aou_linkreset_timeout_test`
 Class `aou_linkreset_timeout_test` extends `aou_base_test` (`uvm/tests/errors/aou_linkreset_timeout_test.svh`).
 
 *Purpose.* Ack and MsgCredit time-outs, LinkReset and recovery (aou_linkreset_timeout_vseq).
@@ -2212,7 +2254,7 @@ Knobs: +src=act_ack|deact_ack|msgcredit|rand +mask=0|1 +tmo=0..7.
 |===
 
 [[aou-proc-aou_msgcredit_shared_grant_test]]
-===== 52. `aou_msgcredit_shared_grant_test`
+===== 53. `aou_msgcredit_shared_grant_test`
 Class `aou_msgcredit_shared_grant_test` extends `aou_base_test` (`uvm/tests/errors/aou_msgcredit_shared_grant_test.svh`).
 
 *Purpose.* A CrdtGrant in the remote die's ActivateAck flit ends the DUT's MsgCredit
@@ -2259,7 +2301,7 @@ Knobs: +tmo=0..7 +act_share_pct=N (base test).
 |===
 
 [[aou-proc-aou_rx_msg_error_test]]
-===== 53. `aou_rx_msg_error_test`
+===== 54. `aou_rx_msg_error_test`
 Class `aou_rx_msg_error_test` extends `aou_base_test` (`uvm/tests/errors/aou_rx_msg_error_test.svh`).
 
 *Purpose.* Malformed messages from the remote die (aou_rx_msg_error_vseq).
@@ -2302,7 +2344,7 @@ Knobs: +kind=<one of the above>|all +T1_TXN.
 |===
 
 [[aou-proc-aou_slv_id_mismatch_test]]
-===== 54. `aou_slv_id_mismatch_test`
+===== 55. `aou_slv_id_mismatch_test`
 Class `aou_slv_id_mismatch_test` extends `aou_base_test` (`uvm/tests/errors/aou_slv_id_mismatch_test.svh`).
 
 *Purpose.* Subordinate-side ID mismatch on every RP (aou_slv_id_mismatch_vseq). No
@@ -2339,7 +2381,7 @@ Knobs: +kind=b|r|both (default both) +id=<hex>.
 |===
 
 [[aou-proc-aou_axi_err_resp_test]]
-===== 55. `aou_axi_err_resp_test`
+===== 56. `aou_axi_err_resp_test`
 Class `aou_axi_err_resp_test` extends `aou_base_test` (`uvm/tests/errors/aou_axi_err_resp_test.svh`).
 
 *Purpose.* AXI error responses both ways and the response error debug FIFO
@@ -2548,7 +2590,7 @@ in flight, returns the same entry.
 |===
 
 [[aou-proc-aou_before_enable_test]]
-===== 56. `aou_before_enable_test`
+===== 57. `aou_before_enable_test`
 Class `aou_before_enable_test` extends `aou_base_test` (`uvm/tests/errors/aou_before_enable_test.svh`).
 
 *Purpose.* AXI requests before AoU activation (aou_before_enable_vseq).
@@ -2576,7 +2618,7 @@ Knobs: +hold=<cycles to wait before activating> (default 500..3000).
 |===
 
 [[aou-proc-aou_id_mismatch_test]]
-===== 57. `aou_id_mismatch_test`
+===== 58. `aou_id_mismatch_test`
 Class `aou_id_mismatch_test` extends `aou_base_test` (`uvm/tests/errors/aou_id_mismatch_test.svh`).
 
 *Purpose.* AXI ID mismatch on the M and S ports, every RP (aou_id_mismatch_vseq).
@@ -2657,7 +2699,7 @@ Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 |===
 
 [[aou-proc-aou_int_test]]
-===== 58. `aou_int_test`
+===== 59. `aou_int_test`
 Class `aou_int_test` extends `aou_base_test` (`uvm/tests/errors/aou_int_test.svh`).
 
 *Purpose.* Interrupt status, masks and write-1-to-clear (aou_int_vseq).
@@ -2719,7 +2761,7 @@ Knobs: +mode=all|w1c|early|multi|race +mask=0|1 +race_span=<cycles>
 |===
 
 [[aou-proc-aou_lp_mode_traffic_test]]
-===== 59. `aou_lp_mode_traffic_test`
+===== 60. `aou_lp_mode_traffic_test`
 Class `aou_lp_mode_traffic_test` extends `aou_base_test` (`uvm/tests/lifecycle/aou_lp_mode_traffic_test.svh`).
 
 *Purpose.* TX low-power mode and heartbeat with traffic (aou_lp_mode_traffic_vseq).
@@ -2756,7 +2798,7 @@ Knobs: +threshold=0..255 (random, 0 one time in three) +T1_TXN.
 |===
 
 [[aou-proc-aou_reset_test]]
-===== 60. `aou_reset_test`
+===== 61. `aou_reset_test`
 Class `aou_reset_test` extends `aou_base_test` (`uvm/tests/lifecycle/aou_reset_test.svh`).
 
 *Purpose.* Software and hard resets mid-traffic, mid-activation and with queued messages (aou_reset_vseq).
@@ -2808,7 +2850,7 @@ rand +loops +T1_TXN.
 |===
 
 [[aou-proc-aou_dft_scan_test]]
-===== 61. `aou_dft_scan_test`
+===== 62. `aou_dft_scan_test`
 Class `aou_dft_scan_test` extends `aou_base_test` (`uvm/tests/lifecycle/aou_dft_scan_test.svh`).
 
 *Purpose.* DFT scan mode and the software reset path (aou_dft_scan_vseq, plan 11.19).
@@ -2844,7 +2886,7 @@ reset itself is judged by aou_t1_sw_reset_chk (T1-DFT01) whenever scan mode is o
 |===
 
 [[aou-proc-aou_mrp_test]]
-===== 62. `aou_mrp_test`
+===== 63. `aou_mrp_test`
 Class `aou_mrp_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_mrp_test.svh`).
 
 *Purpose.* Multi-RP traffic (plan 2.12): aou_mrp_vseq's scenarios with aou_mrp_chk's
@@ -2934,7 +2976,7 @@ RPs that do.
 |===
 
 [[aou-proc-aou_dest_rp_dup_test]]
-===== 63. `aou_dest_rp_dup_test`
+===== 64. `aou_dest_rp_dup_test`
 Class `aou_dest_rp_dup_test` extends `aou_dest_rp_test` (`uvm/tests/matrix/aou_dest_rp_dup_test.svh`).
 
 *Purpose.* [NEG] Duplicate DEST_RP values (plan 12.12, MAS 3.10.3): RP1 is mapped to
@@ -2962,7 +3004,7 @@ describes. Needs 4 RPs.
 |===
 
 [[aou-proc-aou_dw_test]]
-===== 64. `aou_dw_test`
+===== 65. `aou_dw_test`
 Class `aou_dw_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_dw_test.svh`).
 
 *Purpose.* Data width conversion (plan 2.14). The remote die's width per RP comes from
@@ -3030,7 +3072,7 @@ any targeted conversion the run never produced (coverage, not an error).
 |===
 
 [[aou-proc-aou_dw_down1024_test]]
-===== 65. `aou_dw_down1024_test`
+===== 66. `aou_dw_down1024_test`
 Class `aou_dw_down1024_test` extends `aou_dw_test` (`uvm/tests/matrix/aou_dw_test.svh`).
 
 *Purpose.* A 1024-bit remote die on the 256-bit RPs (plan 14.5), 512 bits on the
@@ -3056,7 +3098,7 @@ every write as WriteData1024, through the 1024-bit downsizer.
 |===
 
 [[aou-proc-aou_perf_test]]
-===== 66. `aou_perf_test`
+===== 67. `aou_perf_test`
 Class `aou_perf_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_perf_test.svh`).
 
 *Purpose.* Performance (plan 2.10): aou_perf_vseq's windows (+perf_scn=S1..S5, or
@@ -3214,7 +3256,7 @@ mixed every RP, both directions, half writes.
 |===
 
 [[aou-proc-aou_sanity_test]]
-===== 67. `aou_sanity_test`
+===== 68. `aou_sanity_test`
 Class `aou_sanity_test` extends `aou_base_test` (`uvm/tests/aou_sanity_test.svh`).
 
 *Purpose.* Bring-up gate test and the default T1 test: the DUT comes up through the
@@ -3239,7 +3281,7 @@ simulator seed; +T1_TXN=<n> sets the transaction count (default 8).
 
 ==== Register bench (`aou_reg_top`, APB only)
 [[aou-proc-aou_reg_hw_reset_test]]
-===== 68. `aou_reg_hw_reset_test`
+===== 69. `aou_reg_hw_reset_test`
 Class `aou_reg_hw_reset_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_hw_reset_test.svh`).
 
 *Purpose.* Reset values of every register against the RDL (uvm_reg_hw_reset_seq), then
@@ -3258,7 +3300,7 @@ of the fields the RDL gives none against MAS Table 7 (aou_reg_status_reset_seq).
 |===
 
 [[aou-proc-aou_reg_bit_bash_test]]
-===== 69. `aou_reg_bit_bash_test`
+===== 70. `aou_reg_bit_bash_test`
 Class `aou_reg_bit_bash_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_bit_bash_test.svh`).
 
 *Purpose.* Walks a 1 and a 0 through every bit of every register (uvm_reg_bit_bash_seq).
@@ -3283,7 +3325,7 @@ are bashed: writing 1 to a clear flag must leave it 0.
 |===
 
 [[aou-proc-aou_reg_access_test]]
-===== 70. `aou_reg_access_test`
+===== 71. `aou_reg_access_test`
 Class `aou_reg_access_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_access_test.svh`).
 
 *Purpose.* Every field behaves as its RDL access policy says (see aou_reg_access_seq).
@@ -3304,7 +3346,7 @@ Class `aou_reg_access_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_
 |===
 
 [[aou-proc-aou_reg_reserved_test]]
-===== 71. `aou_reg_reserved_test`
+===== 72. `aou_reg_reserved_test`
 Class `aou_reg_reserved_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_reserved_test.svh`).
 
 *Purpose.* Reserved bits read 0 and unmapped offsets are inert (see aou_reg_reserved_seq).
@@ -3322,7 +3364,7 @@ Class `aou_reg_reserved_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_re
 |===
 
 [[aou-proc-aou_reg_alias_test]]
-===== 72. `aou_reg_alias_test`
+===== 73. `aou_reg_alias_test`
 Class `aou_reg_alias_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_alias_test.svh`).
 
 *Purpose.* Addresses above the 64 KiB window alias the registers (see aou_reg_alias_seq).
@@ -3340,7 +3382,7 @@ Class `aou_reg_alias_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_a
 |===
 
 [[aou-proc-aou_reg_feature_seq_test]]
-===== 73. `aou_reg_feature_seq_test`
+===== 74. `aou_reg_feature_seq_test`
 Class `aou_reg_feature_seq_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_feature_seq_test.svh`).
 
 *Purpose.* Every feature-programming sequence programs the fields it names
@@ -3360,7 +3402,7 @@ Class `aou_reg_feature_seq_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou
 
 ==== L3 protocol-model unit bench (no DUT)
 [[aou-proc-aou_l3_codec_test]]
-===== 74. `aou_l3_codec_test`
+===== 75. `aou_l3_codec_test`
 Class `aou_l3_codec_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_codec_test.svh`).
 
 *Purpose.* Encodings without time: granule counts for every type and DLENGTH, pack /
@@ -3380,7 +3422,7 @@ cross-check of every encoder against PR 80's independent aou_pkg.
 |===
 
 [[aou-proc-aou_l3_credit_test]]
-===== 75. `aou_l3_credit_test`
+===== 76. `aou_l3_credit_test`
 Class `aou_l3_credit_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_credit_test.svh`).
 
 *Purpose.* Credit manager scenarios (spec chapter 6): zero credit holds a message
@@ -3404,7 +3446,7 @@ returns; RP round robin; and an overflow by the peer is AOU-R16.
 |===
 
 [[aou-proc-aou_l3_crossflit_test]]
-===== 76. `aou_l3_crossflit_test`
+===== 77. `aou_l3_crossflit_test`
 Class `aou_l3_crossflit_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_crossflit_test.svh`).
 
 *Purpose.* Every multi-granule message at every start granule, through the packer and
@@ -3427,7 +3469,7 @@ exactly at G47 and a continuation followed by a new message.
 |===
 
 [[aou-proc-aou_l3_dest_rp_test]]
-===== 77. `aou_l3_dest_rp_test`
+===== 78. `aou_l3_dest_rp_test`
 Class `aou_l3_dest_rp_test` extends `aou_l3_loopback_test` (`uvm/tests/l3_unit/aou_l3_dest_rp_test.svh`).
 
 *Purpose.* Loopback with a non-identity DEST_RP (MAS 3.10): die A maps its planes
@@ -3451,7 +3493,7 @@ bookkeeping (AOU-R13) by plane, not by the RP a response arrives on.
 |===
 
 [[aou-proc-aou_l3_inject_test]]
-===== 78. `aou_l3_inject_test`
+===== 79. `aou_l3_inject_test`
 Class `aou_l3_inject_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_inject_test.svh`).
 
 *Purpose.* One error injected by model B (the remote die) after legal traffic, chosen
@@ -3497,7 +3539,7 @@ can report its credits (aou_l3_late_adv_test).
 |===
 
 [[aou-proc-aou_l3_late_adv_test]]
-===== 79. `aou_l3_late_adv_test`
+===== 80. `aou_l3_late_adv_test`
 Class `aou_l3_late_adv_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_late_adv_test.svh`).
 
 *Purpose.* Credits that cross the final DeactivateAck. DISABLED is a die's own state
@@ -3531,7 +3573,7 @@ VIOL_CRD_UNDERFLOW).
 |===
 
 [[aou-proc-aou_l3_spend_test]]
-===== 80. `aou_l3_spend_test`
+===== 81. `aou_l3_spend_test`
 Class `aou_l3_spend_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_spend_test.svh`).
 
 *Purpose.* A flit whose credited messages for one plane and class add up to more
@@ -3568,7 +3610,7 @@ whose WriteReqs are kept back) and regardless of credit: it overspends by
 |===
 
 [[aou-proc-aou_l3_link_test]]
-===== 81. `aou_l3_link_test`
+===== 82. `aou_l3_link_test`
 Class `aou_l3_link_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_link_test.svh`).
 
 *Purpose.* Link controller, two models back to back without time. Legal sequences:
@@ -3604,7 +3646,7 @@ DeactivateReq's), and v0.8's ERROR state with its recovery.
 |===
 
 [[aou-proc-aou_l3_loopback_test]]
-===== 82. `aou_l3_loopback_test`
+===== 83. `aou_l3_loopback_test`
 Class `aou_l3_loopback_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_loopback_test.svh`).
 
 *Purpose.* Legal traffic both ways between two L3 models under the chosen packer and
@@ -3625,7 +3667,7 @@ from AOU_FDI_CHECKER.
 |===
 
 [[aou-proc-aou_l3_unit_env_test]]
-===== 83. `aou_l3_unit_env_test`
+===== 84. `aou_l3_unit_env_test`
 Class `aou_l3_unit_env_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_unit_env_test.svh`).
 
 *Purpose.* Clocked unit environment: two L3 agents (A on the LP stream in the DUT's
@@ -3651,7 +3693,7 @@ Plusargs: +L3_POLICY=dut|sparse|min|max|random|split, +L3_FORK=1,
 
 ==== AXI agent self-test bench (no DUT)
 [[aou-proc-aou_axi_selftest_test]]
-===== 84. `aou_axi_selftest_test`
+===== 85. `aou_axi_selftest_test`
 Class `aou_axi_selftest_test` extends `uvm_test` (`uvm/tests/axi_selftest/aou_axi_selftest_test.svh`).
 
 *Purpose.* Loopback self-test: random traffic, then the #56 and #64 directed sequences,
@@ -3675,7 +3717,7 @@ e.g. AOU_AXI_TIMING_STALL> (default: random per seed), +AXI_NUM_TXNS=<n>.
 |===
 
 [[aou-proc-aou_axi_selftest_neg_test]]
-===== 85. `aou_axi_selftest_neg_test`
+===== 86. `aou_axi_selftest_neg_test`
 Class `aou_axi_selftest_neg_test` extends `aou_axi_selftest_test` (`uvm/tests/axi_selftest/aou_axi_selftest_neg_test.svh`).
 
 *Purpose.* Checks the checkers: the subordinate flips read-data bits, drops writes and
@@ -3695,7 +3737,7 @@ errors are demoted to info and counted; the test fails if either count is 0.
 |===
 
 [[aou-proc-aou_axi_sb_reset_test]]
-===== 86. `aou_axi_sb_reset_test`
+===== 87. `aou_axi_sb_reset_test`
 Class `aou_axi_sb_reset_test` extends `uvm_test` (`uvm/tests/axi_selftest/aou_axi_sb_reset_test.svh`).
 
 *Purpose.* Directed check of the scoreboard's reset rule, with no bus: transactions are

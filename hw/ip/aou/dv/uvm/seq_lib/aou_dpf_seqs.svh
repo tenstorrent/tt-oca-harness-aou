@@ -10,6 +10,7 @@
 `include "aou_attr_one_seq.svh"
 `include "aou_attr_vseq.svh"
 `include "aou_split_vseq.svh"
+`include "aou_agg_progress_vseq.svh"
 `include "aou_early_bresp_vseq.svh"
 `include "aou_wdt_vseq.svh"
 `include "aou_lp_mode_vseq.svh"
