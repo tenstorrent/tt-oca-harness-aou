@@ -2346,11 +2346,15 @@ SLVERR/DECERR regions, bursts that run from one region into the other or
 into OKAY memory; every beat's response must reach the requester unchanged.
 split (plan 15.11, 15.13; run with the limits below under 15): the remote
 die's 16-beat bursts into local memory, which the RP splits, each touching
-32-byte error regions that fall in one M-port beat and so one sub-burst
-(first, middle or last; two, SLVERR and DECERR, in the fourth). The merged
-BRESP must be the worst of the sub-burst responses and each remote R beat
-the worst of the M-port beats it is built from (AXI4 A3.4.4 and MAS 3.6),
-which is what the scoreboard expects from the error regions.
+error regions near its start, middle or end (two, SLVERR and DECERR, in the
+fourth). The merged BRESP must be the worst of the sub-burst responses and
+each remote R beat the worst of the M-port beats it is built from (AXI4
+A3.4.4 and MAS 3.6), which is what the scoreboard expects from the error
+regions. Each region is one RP beat wide and aligned to it, so an M-port
+beat lies wholly inside or wholly outside it, also where the read
+aggregator has merged narrow remote beats into one RP beat. The DUT gives
+such a beat's RRESP to every narrow beat built from it (MAS 3.8.3), so a
+narrower region would leave narrow neighbours that rightly return its error.
 Then ordinary traffic must still complete.
 Knobs:
 

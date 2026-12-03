@@ -21,11 +21,15 @@
 // into OKAY memory; every beat's response must reach the requester unchanged.
 // split (plan 15.11, 15.13; run with the limits below under 15): the remote
 // die's 16-beat bursts into local memory, which the RP splits, each touching
-// 32-byte error regions that fall in one M-port beat and so one sub-burst
-// (first, middle or last; two, SLVERR and DECERR, in the fourth). The merged
-// BRESP must be the worst of the sub-burst responses and each remote R beat
-// the worst of the M-port beats it is built from (AXI4 A3.4.4 and MAS 3.6),
-// which is what the scoreboard expects from the error regions.
+// error regions near its start, middle or end (two, SLVERR and DECERR, in the
+// fourth). The merged BRESP must be the worst of the sub-burst responses and
+// each remote R beat the worst of the M-port beats it is built from (AXI4
+// A3.4.4 and MAS 3.6), which is what the scoreboard expects from the error
+// regions. Each region is one RP beat wide and aligned to it, so an M-port
+// beat lies wholly inside or wholly outside it, also where the read
+// aggregator has merged narrow remote beats into one RP beat. The DUT gives
+// such a beat's RRESP to every narrow beat built from it (MAS 3.8.3), so a
+// narrower region would leave narrow neighbours that rightly return its error.
 // Then ordinary traffic must still complete.
 // Knobs:
 //   +part=all|fifo|resp|split
@@ -153,13 +157,12 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       end
       for (int unsigned k = 0; k < N_SPLIT; k++) begin
         int unsigned bb = c.remote_bytes_of(src < 0 ? r : src);
+        int unsigned w = c.rp_bytes[r];
         bit [63:0] p = split_page(r, k);
-        if (k != 1) c.local_mem.add_error_region(p + split_err_off(k, bb, 1'b0),
-                                                 p + split_err_off(k, bb, 1'b0) + 64'h1F,
-                                                 AOU_AXI_SLVERR);
-        if (k == 1 || k == 3) c.local_mem.add_error_region(p + split_err_off(k, bb, 1'b1),
-                                                           p + split_err_off(k, bb, 1'b1) + 64'h1F,
-                                                           AOU_AXI_DECERR);
+        bit [63:0] s = p + split_err_off(k, bb, w, 1'b0);
+        bit [63:0] d = p + split_err_off(k, bb, w, 1'b1);
+        if (k != 1) c.local_mem.add_error_region(s, s + 64'(w) - 1, AOU_AXI_SLVERR);
+        if (k == 1 || k == 3) c.local_mem.add_error_region(d, d + 64'(w) - 1, AOU_AXI_DECERR);
       end
     end
   endfunction
@@ -169,17 +172,22 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     return err_base(1'b0, rp) + 64'h1_0000 + 64'(k) * 64'h1000;
   endfunction
 
-  // Offset in page k of its 32-byte SLVERR (dec = 0) or DECERR (dec = 1)
-  // region, for bb-byte remote beats: page 0 the upper half of beat 0, page 1
-  // the top of beat 7, page 2 the last 32 bytes, page 3 SLVERR as in page 0
-  // and DECERR at the start of beat 12.
-  static function bit [63:0] split_err_off(int unsigned k, int unsigned bb, bit dec);
+  // Offset in page k of its SLVERR (dec = 0) or DECERR (dec = 1) region, for
+  // bb-byte remote beats and a w-byte RP: the w-byte block, aligned to w, that
+  // holds byte 0x20 (page 0), the top 32 bytes of remote beat 7 (page 1), the
+  // last 32 bytes of the burst (page 2), and for page 3 byte 0x20 (SLVERR) and
+  // the start of remote beat 12 (DECERR). Every M-port beat, merged or not,
+  // then lies wholly inside a region or wholly outside them all.
+  static function bit [63:0] split_err_off(int unsigned k, int unsigned bb, int unsigned w,
+                                           bit dec);
+    bit [63:0] o;
     case (k)
-      0: return 64'h20;
-      1: return 64'(bb) * 64'd8 - 64'h20;
-      2: return 64'(bb) * 64'(SPLIT_LEN + 32'd1) - 64'h20;
-      default: return dec ? 64'(bb) * 64'd12 : 64'h20;
+      0: o = 64'h20;
+      1: o = 64'(bb) * 64'd8 - 64'h20;
+      2: o = 64'(bb) * 64'(SPLIT_LEN + 32'd1) - 64'h20;
+      default: o = dec ? 64'(bb) * 64'd12 : 64'h20;
     endcase
+    return o & ~(64'(w) - 64'd1);
   endfunction
 
   // Splitter limits and aggregator enable from the knobs, if any.
