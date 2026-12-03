@@ -52,6 +52,10 @@ class aou_t1_env_cfg extends uvm_object;
   // checkers follow the register mirror, never this field.
   int            rp_map = -2;
   int unsigned   rp_map_pct = 50;
+  // Set by a test whose traffic needs every DUT port routed: when the drawn
+  // remote die has fewer RPs than the DUT, the drawn mapping is enabled and
+  // merges the ports onto lanes that die has (draw_rp_map()).
+  bit            rp_map_merge_fewer = 1'b0;
 
   // The stimulus profile (aou_t1_profile.svh): the weights randomize_knobs()
   // draws every knob group from, and the stress phases aou_t1_stim_ctl runs
@@ -614,9 +618,13 @@ class aou_t1_env_cfg extends uvm_object;
   // ports of equal width among their lanes. The selects of RPs the build lacks
   // are left at reset or drawn at random: the RTL ignores them, the RDL and MAS
   // 3.10.3 can be read as requiring them below RP_COUNT (taken from the RTL).
+  // With rp_map_merge_fewer and a remote die of fewer RPs, the mapping is
+  // enabled and merges, whatever rp_map_pct and remote_wts.merge say.
   function void draw_rp_map();
     aou_t1_draw d = new("rp_map");
     int unsigned eff = (remote_rp_count != 0 && remote_rp_count < n_rp) ? remote_rp_count : n_rp;
+    bit fill = rp_map_merge_fewer && eff < n_rp;
+    bit merge = remote_wts.merge || fill;
     bit [8:0] v = 9'h1C8;
     // Every value the mapping may use, drawn up front so a changed share or
     // RP count only changes which of them are used.
@@ -636,6 +644,7 @@ class aou_t1_env_cfg extends uvm_object;
     end
     rp_map = -1;
     if (n_rp < 2) return;
+    if (fill) en = 1'b1;
     if (!en) begin
       if (!junk) return;
       for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(sel[r]);
@@ -644,7 +653,7 @@ class aou_t1_env_cfg extends uvm_object;
       int unsigned lane[4] = '{0, 1, 2, 3};
       ident = ident && eff == n_rp;
       v[0] = 1'b1;
-      if (!remote_wts.merge) begin
+      if (!merge) begin
         // Fisher-Yates over the ports, swapping only ports of equal width.
         for (int unsigned r = n_rp - 1; r > 0 && !ident; r--) begin
           int unsigned s = swp[r] % (r + 1);
@@ -656,7 +665,7 @@ class aou_t1_env_cfg extends uvm_object;
         end
       end
       for (int unsigned r = 0; r < n_rp; r++)
-        v[1 + 2 * r +: 2] = (ident || !remote_wts.merge) ? 2'(lane[r]) : 2'(mrg[r] % eff);
+        v[1 + 2 * r +: 2] = (ident || !merge) ? 2'(lane[r]) : 2'(mrg[r] % eff);
       if (tail)
         for (int unsigned r = n_rp; r < 4; r++) v[1 + 2 * r +: 2] = 2'(top[r]);
     end

@@ -3029,7 +3029,8 @@ named in +mrp_rps routed, so solo, seq and interleave report a stimulus
 failure for a listed RP that still lacks a route the scenario needs (only a
 command-line remote die or mapping can take one away). Without +mrp_rps (all
 RPs) a smaller remote die is legitimate: the RPs it reaches carry the
-traffic. indep and crd_rr choose among the listed RPs that carry traffic.
+traffic; interleave merges every S port onto that die's RPs (aou_mrp_test).
+indep and crd_rr choose among the listed RPs that carry traffic.
 
 *Rules named.* `T1-C03`, `T1-M01`, `T1-M02`, `T1-M03`
 

@@ -23,7 +23,8 @@
 // failure for a listed RP that still lacks a route the scenario needs (only a
 // command-line remote die or mapping can take one away). Without +mrp_rps (all
 // RPs) a smaller remote die is legitimate: the RPs it reaches carry the
-// traffic. indep and crd_rr choose among the listed RPs that carry traffic.
+// traffic; interleave merges every S port onto that die's RPs (aou_mrp_test).
+// indep and crd_rr choose among the listed RPs that carry traffic.
 class aou_mrp_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_mrp_vseq)
 
