@@ -27,7 +27,7 @@
 //   unaligned start), the next beat is owed, so a merged beat may not wait for
 //   the rest of an aggregated burst.
 // Which M-port bursts make up a write (the splitter's cut) comes from
-// aou_t1_mshape_chk's model (verdict()). Where the bursts cannot be matched
+// aou_t1_mshape_chk's model (aw_taken()). Where the bursts cannot be matched
 // (a debug-window write, which the DUT answers itself, or a burst after a
 // reset), the RP falls back until the next reset to the coarse condition: W
 // owed once the remote die has nothing queued at all.
@@ -137,8 +137,8 @@ class aou_t1_wprog_chk extends uvm_component;
         break;
       end
     agg = (mshape == null) ? -1 :
-          mshape.verdict(x, 1'b0, int'(vif[x].mon_cb.awid), vif[x].mon_cb.awaddr,
-                         vif[x].mon_cb.awsize, vif[x].mon_cb.awlen, last);
+          mshape.aw_taken(x, 1'b0, int'(vif[x].mon_cb.awid), vif[x].mon_cb.awaddr,
+                          vif[x].mon_cb.awsize, vif[x].mon_cb.awlen, last);
     if (agg < 0 || k < 0) begin
       lose(x);
       return;
