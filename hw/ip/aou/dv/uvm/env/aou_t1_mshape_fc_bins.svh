@@ -28,4 +28,7 @@
   `B``_XIGN("*,b256,two|few|many|lots") `B``_XIGN("*,b128,few|many|lots") \
   `B``_XIGN("*,b64,many|lots") `B``_XIGN("*,b32|b16,lots")
 `define AOU_T1_MSHAPE_FC_X_AGG(B) `B``_XIGN("rd,attr")
-`define AOU_T1_MSHAPE_FC_X_AGG_SUBS(B) `B``_XIGN("rd,attr,*")
+// A request the aggregator passes because it is one beat stays one burst: a
+// single beat is never split.
+`define AOU_T1_MSHAPE_FC_X_AGG_SUBS(B) \
+  `B``_XIGN("rd,attr,*") `B``_XIGN("*,single,two|few|many|lots")
