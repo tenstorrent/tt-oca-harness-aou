@@ -14,9 +14,12 @@
 //    whatever the second is still waiting for.
 // 2. Merged beats drain as they are assembled: the same aggregated write on
 //    its own, the M port ready.
-// Each write is read back through the scoreboard by the remote die. The M
-// subordinate's ready timing and the remote manager's WriteData gap and
-// WriteReq mode are set for the scenario and restored after it.
+// Each write is read back through the scoreboard by the remote die. The
+// sequence takes over the RP's timing from the stimulus phases for the
+// scenario (own_rp(), so a phase change cannot swap the M subordinate's timing
+// object under it) and hands it back after; the M subordinate is left with
+// zero delays. The remote manager's WriteData gap and WriteReq mode are set
+// for the scenario and restored after it.
 class aou_agg_progress_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_agg_progress_vseq)
 
@@ -52,7 +55,7 @@ class aou_agg_progress_vseq extends aou_dp_vseq;
 
   task run_rp(int unsigned x, int unsigned p);
     aou_t1_remote_mgr_driver drv = env.rmgr.drv[p];
-    aou_axi_timing           tm = cfg.m_sub_cfg[x].timing;
+    aou_axi_timing           tm;
     aou_t1_rwreq_e           mode = drv.wreq_mode;
     int unsigned             rb = cfg.remote_bytes_of(p);
     bit [2:0]                pass_sz = 3'($clog2((rb < cfg.rp_bytes[x]) ? rb : cfg.rp_bytes[x]));
@@ -60,6 +63,8 @@ class aou_agg_progress_vseq extends aou_dp_vseq;
     `uvm_info(get_type_name(), $sformatf(
         "RP%0d (from remote RP%0d, %0d bytes): aggregated write delayed %0d cycles a beat",
         x, p, rb, gap), UVM_LOW)
+    env.stim.own_rp(x);
+    tm = cfg.m_sub_cfg[x].timing;
     drv.wreq_mode = AOU_RWREQ_AWSIZE;
     tm.apply(AOU_AXI_TIMING_ZERO);
 
@@ -88,5 +93,6 @@ class aou_agg_progress_vseq extends aou_dp_vseq;
     one(p, AOU_AXI_RD, 10'h23, a + 64'h2000, 3'd5, 8'd15, 4'b0011);
     one(p, AOU_AXI_RD, 10'h24, a + 64'h3000, 3'd5, 8'd15, 4'b0011);
     drv.wreq_mode = mode;
+    env.stim.release_rp(x);
   endtask
 endclass

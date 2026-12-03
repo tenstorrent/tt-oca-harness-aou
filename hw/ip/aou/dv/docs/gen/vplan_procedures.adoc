@@ -1328,9 +1328,12 @@ every gap cycles. Once WREADY returns, the first write's W must drain,
 whatever the second is still waiting for.
 2. Merged beats drain as they are assembled: the same aggregated write on
 its own, the M port ready.
-Each write is read back through the scoreboard by the remote die. The M
-subordinate's ready timing and the remote manager's WriteData gap and
-WriteReq mode are set for the scenario and restored after it.
+Each write is read back through the scoreboard by the remote die. The
+sequence takes over the RP's timing from the stimulus phases for the
+scenario (own_rp(), so a phase change cannot swap the M subordinate's timing
+object under it) and hands it back after; the M subordinate is left with
+zero delays. The remote manager's WriteData gap and WriteReq mode are set
+for the scenario and restored after it.
 
 *Rules named.* `T1-C46`
 
