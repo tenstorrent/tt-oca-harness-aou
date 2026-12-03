@@ -395,8 +395,9 @@ An unknown group, feature or profile name is fatal. Precedence, lowest first: `+
 `+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
 the test's specific plusargs (every plusarg below, and a feature test's own such as `+agg_en`,
 `+early_en`, `+lp_mode`). The run log's `stimulus:` line shows what each group drew and ends
-with `groups from:` when a group override is in effect; the `features:` line ends with the
-`+feat` in effect; `env.cg_stim_draw` / `env.cg_stim_phase` cover the draw (with a group
+with `groups from:` when a group override is in effect; the `features:` line gives the feature
+settings in effect (the test's own value, else the draw's, else the reset value; splits in beats)
+and ends with the `+feat` in effect; `env.cg_stim_draw` / `env.cg_stim_phase` cover the draw (with a group
 override, `cg_stim_draw` leaves the profile and its crosses unsampled).
 
 Traffic and remote-die knobs (run time, any T1 test):

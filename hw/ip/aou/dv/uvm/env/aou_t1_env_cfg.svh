@@ -898,22 +898,42 @@ class aou_t1_env_cfg extends uvm_object;
     return 1'b0;
   endfunction
 
-  // One line with the features in effect (pinned or drawn), for the log.
+  // One line with the feature settings in effect, for the log: what the test
+  // set itself, else what the draw set, else the reset value. Splits are in
+  // beats; the RP-mapping value is on the stimulus: line.
   function string feat_summary();
+    aou_t1_feature_cfg p = pinned;
+    aou_t1_feature_cfg d = feat;
     string s = "";
-    for (int unsigned r = 0; r < n_rp; r++)
-      s = {s, $sformatf("rp%0d split aw/ar %0d/%0d agg %0d early %0d/%0d; ", r,
-                        eff(pinned.split_aw[r], feat.split_aw[r], 15),
-                        eff(pinned.split_ar[r], feat.split_ar[r], 15),
-                        eff(pinned.aggregator[r], feat.aggregator[r], 0),
-                        eff(pinned.early_resp[r], feat.early_resp[r], 0),
-                        eff(pinned.early_always[r], feat.early_always[r], 0))};
-    return $sformatf({"%sdest %0d%0d%0d%0d qos mode %0d prior %p hp/np %0d/%0d timer %0d/%0d ",
-                      "lp %0d/%0d tmo ack/crd/deact %0d/%0d/%0d | traffic len<=%0d excl %0d%% ",
-                      "small %0d%%%s"}, s, dest_of(0), dest_of(1), dest_of(2), dest_of(3),
-                     feat.arb_mode, feat.rp_prior, feat.qos_to_hp, feat.qos_to_np,
-                     feat.timer_resolution, feat.timer_threshold, feat.lp_mode, feat.lp_threshold,
-                     feat.ack_timeout, feat.msgcredit_timeout, feat.deactivate_timeout,
+    string pri = "";
+    string dst = "";
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      s = {s, $sformatf("rp%0d split aw/ar %0d/%0d beats agg %0d early %0d always %0d; ", r,
+                        eff(p.split_aw[r], d.split_aw[r], aou_t1_feature_cfg::RST_SPLIT) + 1,
+                        eff(p.split_ar[r], d.split_ar[r], aou_t1_feature_cfg::RST_SPLIT) + 1,
+                        eff(p.aggregator[r], d.aggregator[r], 0),
+                        eff(p.early_resp[r], d.early_resp[r], 0),
+                        eff(p.early_always[r], d.early_always[r], 0))};
+      pri = {pri, $sformatf("%0d", eff(p.rp_prior[r], d.rp_prior[r], int'(r)))};
+      dst = {dst, $sformatf("%0d", eff(p.dest_rp[r], d.dest_rp[r], int'(r)))};
+    end
+    return $sformatf({"%sdest %s | qos mode %0d prior %s hp/np %0d/%0d timer res/thr %0d/%0d ",
+                      "| lp mode %0d thr %0d | tmo ack/crd/deact %0d/%0d/%0d ",
+                      "| traffic len<=%0d excl %0d%% small %0d%%%s"}, s, dst,
+                     eff(p.arb_mode, d.arb_mode, aou_t1_feature_cfg::RST_ARB_MODE), pri,
+                     eff(p.qos_to_hp, d.qos_to_hp, aou_t1_feature_cfg::RST_QOS_TO_HP),
+                     eff(p.qos_to_np, d.qos_to_np, aou_t1_feature_cfg::RST_QOS_TO_NP),
+                     eff(p.timer_resolution, d.timer_resolution,
+                         aou_t1_feature_cfg::RST_TIMER_RESOLUTION),
+                     eff(p.timer_threshold, d.timer_threshold,
+                         aou_t1_feature_cfg::RST_TIMER_THRESHOLD),
+                     eff(p.lp_mode, d.lp_mode, aou_t1_feature_cfg::RST_LP_MODE),
+                     eff(p.lp_threshold, d.lp_threshold, aou_t1_feature_cfg::RST_LP_THRESHOLD),
+                     eff(p.ack_timeout, d.ack_timeout, aou_t1_feature_cfg::RST_ACK_TIMEOUT),
+                     eff(p.msgcredit_timeout, d.msgcredit_timeout,
+                         aou_t1_feature_cfg::RST_MSGCREDIT_TIMEOUT),
+                     eff(p.deactivate_timeout, d.deactivate_timeout,
+                         aou_t1_feature_cfg::RST_DEACTIVATE_TIMEOUT),
                      rand_max_len + 1, rand_lock_pct, rand_small_pct,
                      (feat_note == "") ? "" : {" | +feat=", feat_note});
   endfunction

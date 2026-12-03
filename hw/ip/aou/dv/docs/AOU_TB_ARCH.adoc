@@ -252,7 +252,9 @@ expected configuration with a small share of odd cases on every group; `stress`
 makes the odd cases common and runs phases. Traffic shape (lengths, sizes,
 strobes, outstanding count) stays with each test's `aou_dp_knobs` or traffic
 profile, except the plain random profile's longest burst, exclusive and narrow
-shares. The run log's `stimulus:` and `features:` lines give what each group drew.
+shares. The run log's `stimulus:` line gives what each group drew, and its
+`features:` line the feature settings in effect: the test's own value, else the
+draw's, else the register's reset value, with splits in beats.
 
 The profile stays the main steer, and two plusargs refine it for every T1 test
 (README "Stimulus profiles" has the full vocabulary):
