@@ -361,9 +361,11 @@ class aou_base_test_seq extends ocah_sequence;
     write_cfg(cfg.feat);
   endtask
 
-  // A test that sets a split longer than 16 beats on an RP whose aggregator
-  // the draw turned on turns it off; one that turns the aggregator on keeps a
-  // drawn split within 16 beats (aou_t1_env_cfg::draw_features()).
+  // The same rule as aou_t1_env_cfg::pin(), for features the DUT already
+  // holds: a test that sets a split longer than 16 beats on an RP whose
+  // aggregator the draw turned on turns it off, and one that turns the
+  // aggregator on where a drawn split longer than 16 beats is already written
+  // writes the reset split. pin() covers a draw not yet written.
   protected task agg_split_fit(aou_t1_feature_cfg f);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       uvm_reg_field agg = p_sequencer.regs.aou_con0.get_field_by_name(

@@ -650,9 +650,18 @@ class aou_t1_env_cfg extends uvm_object;
 
   // A test sets these features itself: they leave the draw (and, if already
   // drawn, are dropped from it). Setting any QoS, low-power or time-out field
-  // takes its whole group out. A split longer than 16 beats turns the drawn
-  // aggregator of that RP off, and an aggregator the test enables keeps the
-  // drawn split within 16 beats (draw_features()).
+  // takes its whole group out. The aggregator sends an aggregated write on
+  // only once its 16-entry W FIFO can hold the whole promoted burst, and the
+  // FIFO must exceed the longest burst the local bus issues (MAS 3.8.2;
+  // integration guide, RPn_AGG_WCH_FIFO_DEPTH). Neither says how that limit
+  // relates to MAX_AWBURSTLEN, so until the owners say whether a longer split
+  // is legal with the aggregator on, the bench keeps the two apart on each RP:
+  // a write split longer than 16 beats turns the drawn aggregator off, and an
+  // aggregator the test enables resets a drawn split longer than 16 beats to
+  // its reset value.
+  // That holds whether the test pins before the draw (draw_features() sees
+  // the pin) or after it, at run time before program_features() writes the
+  // draw. A test that sets both itself gets both.
   function void pin(aou_t1_feature_cfg f);
     if (f == null) return;
     for (int unsigned r = 0; r < 4; r++) begin
@@ -664,6 +673,8 @@ class aou_t1_env_cfg extends uvm_object;
       pin1(f.dest_rp[r], pinned.dest_rp[r], feat.dest_rp[r]);
       pin1(f.rp_prior[r], pinned.rp_prior[r], feat.rp_prior[r]);
       if (f.split_aw[r] > 15 && pinned.aggregator[r] < 0) feat.aggregator[r] = -1;
+      if (f.aggregator[r] == 1 && pinned.split_aw[r] < 0 && feat.split_aw[r] > 15)
+        feat.split_aw[r] = -1;
       if (f.early_resp[r] >= 0 && pinned.early_always[r] < 0) feat.early_always[r] = -1;
     end
     pin1(f.arb_mode, pinned.arb_mode, feat.arb_mode);
