@@ -3057,7 +3057,8 @@ latency and drain windows are report only. The scoreboard still checks every
 byte. aou_perf_seq replaces the random traffic with each window's exact
 pattern. scripts/perf_report.py tabulates the runs.
 The test takes the "perf" stimulus profile (aou_t1_profile.svh): ideal
-stimulus, the same on every seed and simulator. pl_trdy is always high, with
+stimulus, the same on every seed and simulator. Any other +profile is
+refused with a fatal error, as the targets would fail by design. pl_trdy is always high, with
 no FDI stalls and no cancels, bubbles or gaps in the flits to the DUT; local
 subordinates do not interleave R beats (+perf_r_interleave=1 does), managers
 send W with or before AW (+perf_w_before_aw=0 waits for AW), the remote

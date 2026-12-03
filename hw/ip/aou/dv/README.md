@@ -342,7 +342,8 @@ Stimulus profiles (run time, any T1 test; `uvm/env/aou_t1_profile.svh`, docs/AOU
 "Stimulus profiles"): every random choice a test makes per seed belongs to a knob group (FDI
 timing, AXI port timing, the remote die's configuration, the remote die's responses, stress
 phases, DUT features), and a profile gives every group its weights. `+profile=perf|default|stress` picks it
-over the test's own choice: `perf` is ideal stimulus (the throughput test's), `default` mostly
+over the test's own choice: `perf` is ideal stimulus (the throughput test's, which refuses any
+other `+profile`: its targets hold only under ideal stimulus), `default` mostly
 the expected configuration with a small share of odd cases on every group (the odds of the
 knobs below), `stress` makes the odd cases common and alternates phases of full rate, the seed's
 own draw and heavy backpressure through the test. `+phases=0|1` turns the phases off or on.

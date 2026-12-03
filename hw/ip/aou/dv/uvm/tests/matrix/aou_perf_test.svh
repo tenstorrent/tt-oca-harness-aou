@@ -16,7 +16,8 @@
 // byte. aou_perf_seq replaces the random traffic with each window's exact
 // pattern. scripts/perf_report.py tabulates the runs.
 // The test takes the "perf" stimulus profile (aou_t1_profile.svh): ideal
-// stimulus, the same on every seed and simulator. pl_trdy is always high, with
+// stimulus, the same on every seed and simulator. Any other +profile is
+// refused with a fatal error, as the targets would fail by design. pl_trdy is always high, with
 // no FDI stalls and no cancels, bubbles or gaps in the flits to the DUT; local
 // subordinates do not interleave R beats (+perf_r_interleave=1 does), managers
 // send W with or before AW (+perf_w_before_aw=0 waits for AW), the remote
@@ -112,6 +113,14 @@ class aou_perf_test extends aou_dp_base_test;
   endfunction
 
   function void build_phase(uvm_phase phase);
+    string req;
+    // The bandwidth targets hold only under ideal stimulus; under another
+    // profile the windows would measure the bench's backpressure and fail by
+    // design. Refuse it rather than run something other than what was asked.
+    if ($value$plusargs("profile=%s", req) && req != "perf")
+      `uvm_fatal(get_type_name(), {"+profile=", req, ": the throughput test runs only the perf ",
+                                   "profile (ideal stimulus); its targets don't apply under any ",
+                                   "other. Drop +profile, or use a data-path test for stress"})
     super.build_phase(phase);
     aou_axi_rand_seq::type_id::set_type_override(aou_perf_seq::get_type());
     mon = aou_perf_mon::type_id::create("mon", this);
