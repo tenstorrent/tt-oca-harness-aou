@@ -2072,8 +2072,12 @@ registers read 0 (T1-L54, T1-L56): the DUT's next ActivateReq is the
 Basic Profile as always (AOU-R12) and PROFILE_RMT_RPn take the remote
 die's latest values.
 Every ActivateReq is four granules, the other Activation messages one
-(T1-L55, aou_unpacker / AOU_FDI_CHECKER). Knobs: +loops=N (default 1) runs
-(a)+(b) N times before (c); +skip_reset=1 ends after (b).
+(T1-L55, aou_unpacker / AOU_FDI_CHECKER). The remote die's fields for an RP
+come from a shuffled deck of the 12 field shapes (ProfileID 0, 1-15 or 16-31,
+each with a zero or non-zero Rev and Opt: the cells of l3.cg_act_profile),
+values random within the shape, so with the default 6 loops every RP takes
+every shape in each run. Knobs: +loops=N (default 6) runs (a)+(b) N times
+before (c); +skip_reset=1 ends after (b).
 
 *Rules named.* `AOU-R12`, `T1-L53`, `T1-L54`, `T1-L55`, `T1-L56`
 
