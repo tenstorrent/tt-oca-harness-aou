@@ -33,6 +33,9 @@
 // at least one narrow burst of that beat size on an RP of that width (plan
 // 17.3); otherwise it is an error at the end.
 // Coverage: env.cg_split per request (aou_t1_mshape_fc_bins.svh).
+// pieces_done() tells aou_t1_crd_flow_chk how many bursts of the request in
+// progress on an RP, direction and ID have completed: the DUT answers the
+// request only after its last burst (MAS "Response Reassembly").
 `uvm_analysis_imp_decl(_msh_rem)
 
 class aou_t1_mshape_chk extends uvm_component;
@@ -58,6 +61,9 @@ class aou_t1_mshape_chk extends uvm_component;
     bit        exact;    // compare the address exactly (else at its size)
   } exp_t;
   protected exp_t exp_q[4][2][int][$];   // [rp][rd][id]
+  // Bursts of the request in progress completed, per [rp][rd][id]; 0 between
+  // requests.
+  protected int unsigned done_pc[4][2][1024];
   protected int unsigned n_req;
   protected int unsigned n_m;
   protected int unsigned n_bad;
@@ -147,6 +153,12 @@ class aou_t1_mshape_chk extends uvm_component;
 
   function bit agg_on(int unsigned x);
     return mirror("aou_con0", $sformatf("rp%0d_axi_aggregator_en", x)) != 0;
+  endfunction
+
+  // The M-port bursts of x's request of this direction and ID in progress
+  // that have completed, before its last: 0 when none is in progress.
+  function int unsigned pieces_done(int unsigned x, bit rd, bit [9:0] id);
+    return x < 4 ? done_pc[x][rd][id] : 0;
   endfunction
 
   static function bit [63:0] align(bit [63:0] a, int unsigned sz);
@@ -254,6 +266,7 @@ class aou_t1_mshape_chk extends uvm_component;
     end
     if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) return;
     e = exp_q[x][rd][int'(t.id)].pop_front();
+    done_pc[x][rd][t.id] = e.last ? 0 : done_pc[x][rd][t.id] + 1;
     if (exp_q[x][rd][int'(t.id)].size() == 0) exp_q[x][rd].delete(int'(t.id));
     aou_rule_log::check(e.agg == 1 ? "FEAT-R03" : "FEAT-R04", get_type_name());
     aou_rule_log::check("FEAT-R02", get_type_name());
@@ -275,6 +288,7 @@ class aou_t1_mshape_chk extends uvm_component;
   // Reset contract: requests in service are lost with the core.
   function void reset_flush();
     foreach (exp_q[x, d]) exp_q[x][d].delete();
+    done_pc = '{default: 0};
   endfunction
 
   function void check_phase(uvm_phase phase);
