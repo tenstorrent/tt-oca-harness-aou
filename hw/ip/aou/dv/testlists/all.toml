@@ -124,8 +124,8 @@ tests = [
   "aou_dw_test.remote_bytes-32.2x512-tp32_64",
   # The credit round-robin scenario (aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128) is out
   # of this gate until the DUT stops advertising credit for RPs a remote die with fewer
-  # RPs lacks: its seeds draw such a die and its credit check then fails. It stays in
-  # the matrix and all groups.
+  # RPs lacks (tenstorrent/tt-oca-harness-aou#196): its seeds draw such a die and its
+  # credit check then fails. It stays in the matrix and all groups.
   "aou_mrp_test.remote_rp_count-2.rp_map_pct-100.4xmix4211-sp128",
   "aou_mrp_test.remote_rp_count-3",
   "aou_mrp_test.remote_rp_count-4",
