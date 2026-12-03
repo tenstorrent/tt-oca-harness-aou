@@ -236,11 +236,20 @@
 // releases it with requests still open (aou_act_rx_drain_vseq, deact_own_open)
 // waits for an empty packer queue instead, and sends single-beat writes whose
 // WriteReq and WriteData are queued together.
+// The DUT's ReadData and WriteResp after the remote die's DeactivateReq and
+// before its own are ignored. Under the strict reading of AoU v0.8 8.4 (a
+// DeactivateReq is sent only after every Request message the die issued has
+// been completed, that is, after its responses arrived), a conforming remote
+// die has nothing outstanding when it sends its DeactivateReq, so the DUT owes
+// it no ReadData or WriteResp before its own DeactivateReq. The model follows
+// that rule (aou_l3_model::maybe_release_deact()); the RX-drain test's loop
+// that breaks it is an out-of-protocol peer test.
 `define AOU_L3_FC_X_DEACT(B) \
   `B``_XILL("wreq|rreq,after_own,rx", "AOU-R34") \
   `B``_XIGN("wreq|rreq,after_own,tx") \
   `B``_XILL("wdata,after_own,rx", "T1-C45") \
-  `B``_XIGN("wdata,after_own,tx")
+  `B``_XIGN("wdata,after_own,tx") \
+  `B``_XIGN("rdata|wresp,after_peer,rx")
 // Who started an activation or a deactivation (cg_act_order), seen from the
 // model when the DUT's ActivateReq or DeactivateReq arrives: the DUT (the
 // model had not decided to send its own), the model (its own was already on

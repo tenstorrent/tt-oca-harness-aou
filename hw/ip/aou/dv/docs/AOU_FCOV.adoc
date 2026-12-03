@@ -172,6 +172,11 @@ remote die never does), and the DUT's WriteData after its own DeactivateReq
 DeactivateReq a DEACTIVATE_FORCE write sends). The remote die's WriteData after
 its own DeactivateReq is ignored: the model sends that DeactivateReq only once
 its writes have their WriteResps, so it can't occur.
+The DUT's ReadData and WriteResp after the remote die's DeactivateReq and
+before its own are ignored too: under the strict reading of AoU v0.8 8.4 a die
+sends its DeactivateReq only once its requests have their responses, so a
+conforming remote die is owed none. The RX-drain test's loop that sends the
+DeactivateReq with requests open is an out-of-protocol peer test.
 
 ==== 4. Messages and Flit Packing (AoU v0.8 chapters 4 and 5)
 
