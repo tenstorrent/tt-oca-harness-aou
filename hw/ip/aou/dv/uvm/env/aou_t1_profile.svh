@@ -113,6 +113,9 @@ typedef struct {
 // bursts up to 256 beats, those whose random traffic also has narrow requests
 // of 16 to 256 beats (rand_small_long_pct), the only requests longer than 128
 // beats at the M port, which cut into many sub-bursts at a split of 8 to 64.
+// idchk_pct: seeds that turn on the DUT's check of the remote die's response
+// IDs (AXI_SLV_ID_MISMATCH_EN on every RP, MAS 7.2.2), so random traffic runs
+// with the check on as well as off; a conforming remote die never trips it.
 typedef struct {
   int unsigned split_wt[9];
   int unsigned agg_pct;
@@ -127,6 +130,7 @@ typedef struct {
   int unsigned narrow_pct;
   int unsigned lp_off_pct;
   int unsigned narrow_long_pct;
+  int unsigned idchk_pct;
 } aou_t1_feat_wts_t;
 
 typedef enum {AOU_T1_PROF_PERF, AOU_T1_PROF_DEFAULT, AOU_T1_PROF_STRESS} aou_t1_prof_e;
@@ -183,7 +187,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       // feature at its reset value.
       p.feat = '{split_wt: '{0, 0, 0, 0, 4, 1, 1, 1, 1}, agg_pct: 0, early_pct: 0,
                  always_pct: 0, qos_pct: 0, dest_pct: 0, lp_pct: 0, tmo_pct: 0, excl_pct: 0,
-                 long_pct: 0, narrow_pct: 0, lp_off_pct: 0, narrow_long_pct: 0};
+                 long_pct: 0, narrow_pct: 0, lp_off_pct: 0, narrow_long_pct: 0, idchk_pct: 0};
     end
     "stress": begin
       p.id = AOU_T1_PROF_STRESS;
@@ -198,7 +202,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.feat = '{split_wt: '{2, 2, 2, 2, 4, 2, 2, 1, 1}, agg_pct: 40, early_pct: 40,
                  always_pct: 50, qos_pct: 50, dest_pct: 40, lp_pct: 30, tmo_pct: 50,
                  excl_pct: 50, long_pct: 50, narrow_pct: 40, lp_off_pct: 30,
-                 narrow_long_pct: 60};
+                 narrow_long_pct: 60, idchk_pct: 40};
     end
     default: begin
       p.id = AOU_T1_PROF_DEFAULT;
@@ -215,7 +219,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
       p.feat = '{split_wt: '{1, 1, 1, 1, 9, 1, 1, 1, 1}, agg_pct: 15, early_pct: 15,
                  always_pct: 30, qos_pct: 20, dest_pct: 15, lp_pct: 10, tmo_pct: 20,
                  excl_pct: 20, long_pct: 25, narrow_pct: 20, lp_off_pct: 12,
-                 narrow_long_pct: 40};
+                 narrow_long_pct: 40, idchk_pct: 20};
     end
   endcase
   p.remote = aou_t1_remote_wts(name);

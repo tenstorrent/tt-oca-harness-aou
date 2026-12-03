@@ -412,7 +412,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 571
+expected_count = 572
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -984,5 +984,6 @@ tests = [
   "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
   "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
   "aou_act_after_deact_test.feat-tmo_on",
+  "aou_dp_random_test.feat-idchk_on.4x512-sp64",
   "aou_agg_progress_test",
 ]

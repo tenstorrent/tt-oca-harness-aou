@@ -592,6 +592,7 @@ plan_ids:
   aou_zero_credit_test.credit-wreq.feat-lp_mode0: '3.8,3.16,21.1'
   aou_zero_credit_test.credit-rdata.feat-lp_mode0: '3.8,3.16,21.1'
   aou_deact_ctrl_test.mode-tov.feat-lp_mode0: '2.12,21.1'
+  aou_dp_random_test.feat-idchk_on.4x512-sp64: '9.22'
   aou_act_after_deact_test.feat-tmo_on: '1.6,2.12'
   aou_agg_progress_test: '17.2'
 

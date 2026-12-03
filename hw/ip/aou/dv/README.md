@@ -382,6 +382,10 @@ The profile stays the main steer; two plusargs refine it:
     32 bytes or more a burst stays within a 4 KB page only up to 128 beats, so only these reach
     the splitter's many-sub-burst cases at splits of 8 to 64 beats. `narrow:off` turns them off
     too.
+  - `idchk`: the DUT's check of the remote die's response IDs (`AXI_SLV_ID_MISMATCH_EN` on every
+    RP, written while the DUT is DISABLED, MAS 7.2.2). Without `+feat`, on one seed in five in
+    `default` (two in five in `stress`, never in `perf`), so random traffic runs with the check on
+    as well as off; a conforming remote die never trips it.
 
   The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
   within 16 beats, so `split:on` can leave that RP's write split at 16; the remote die's

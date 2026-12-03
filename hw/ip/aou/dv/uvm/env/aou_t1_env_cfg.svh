@@ -318,6 +318,8 @@ class aou_t1_env_cfg extends uvm_object;
   // beats or aggregate (excl_rules()), and DEST_RP is left at reset on a 1-RP
   // DUT or when the remote die has fewer RPs. A test
   // that sets a feature itself still wins (pin()), and so do the plusargs of a
+  //   idchk   the check of the remote die's response IDs
+  //           (AXI_SLV_ID_MISMATCH_EN, on every RP)
   // feature's own test (+agg_en, +early_en, +lp_mode, ...).
   function void set_feat(string s);
     string item;
@@ -382,9 +384,10 @@ class aou_t1_env_cfg extends uvm_object;
         default:
           `uvm_fatal(get_type_name(), {"+feat: no feature \"", name, "\"; the features are ",
                                        "split, agg, early, always, qos, dest, lp, tmo, excl, ",
-                                       "long and narrow"})
+                                       "long, narrow and idchk"})
       endcase
     end
+        "idchk":  prof.feat.idchk_pct = pct;
     if (early_off && always_on)
       `uvm_fatal(get_type_name(), {"+feat: always:on needs early response, not early:off (", s,
                                    ")"})
@@ -725,6 +728,7 @@ class aou_t1_env_cfg extends uvm_object;
     pin1(f.timer_threshold, pinned.timer_threshold, feat.timer_threshold);
     pin1(f.timer_resolution, pinned.timer_resolution, feat.timer_resolution);
     pin1(f.lp_mode, pinned.lp_mode, feat.lp_mode);
+      pin1(f.slv_id_chk[r], pinned.slv_id_chk[r], feat.slv_id_chk[r]);
     pin1(f.lp_threshold, pinned.lp_threshold, feat.lp_threshold);
     pin1(f.ack_timeout, pinned.ack_timeout, feat.ack_timeout);
     pin1(f.msgcredit_timeout, pinned.msgcredit_timeout, feat.msgcredit_timeout);
@@ -901,6 +905,13 @@ class aou_t1_env_cfg extends uvm_object;
       // way past 128 beats at 32 bytes or more inside a 4 KB page.
       if (long_d && nl) rand_small_long_pct = 10;
       if (d_excl.pct(w.excl_pct)) rand_lock_pct = 3;
+    begin
+      // The check of the remote die's response IDs, on every RP or none.
+      aou_t1_draw d = new("feat.idchk");
+      bit on = d.pct(w.idchk_pct);
+      for (int unsigned r = 0; r < n_rp; r++)
+        if (pinned.slv_id_chk[r] < 0 && on) feat.slv_id_chk[r] = 1;
+    end
       if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
     end
   endfunction
@@ -1002,12 +1013,14 @@ class aou_t1_env_cfg extends uvm_object;
     string pri = "";
     string dst = "";
     for (int unsigned r = 0; r < n_rp; r++) begin
-      s = {s, $sformatf("rp%0d split aw/ar %0d/%0d beats agg %0d early %0d always %0d; ", r,
+      s = {s, $sformatf({"rp%0d split aw/ar %0d/%0d beats agg %0d early %0d always %0d ",
+                         "idchk %0d; "}, r,
                         eff(p.split_aw[r], d.split_aw[r], aou_t1_feature_cfg::RST_SPLIT) + 1,
                         eff(p.split_ar[r], d.split_ar[r], aou_t1_feature_cfg::RST_SPLIT) + 1,
                         eff(p.aggregator[r], d.aggregator[r], 0),
                         eff(p.early_resp[r], d.early_resp[r], 0),
-                        eff(p.early_always[r], d.early_always[r], 0))};
+                        eff(p.early_always[r], d.early_always[r], 0),
+                        eff(p.slv_id_chk[r], d.slv_id_chk[r], 0))};
       pri = {pri, $sformatf("%0d", eff(p.rp_prior[r], d.rp_prior[r], int'(r)))};
       dst = {dst, $sformatf("%0d", eff(p.dest_rp[r], d.dest_rp[r], int'(r)))};
     end

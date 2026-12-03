@@ -70,7 +70,7 @@ class aou_t1_stim_ctl extends uvm_object;
   protected int cv_kind;
   protected int cv_prev;
   protected int cv_point;
-  protected int fv[8];   // cg_feat: event, agg, split, remote, early, qos, map, lp
+  protected int fv[9];   // cg_feat: event, agg, split, remote, early, qos, map, lp, idchk
   protected int unsigned sb_at_act[2];   // scoreboard l2r/r2l counts at the last activation
 
   covergroup cg_stim_draw;
@@ -125,6 +125,9 @@ class aou_t1_stim_ctl extends uvm_object;
     }
     cp_lp: coverpoint fv[7] {
       `AOU_T1_STIM_FC_LP(AOU_FC_CG)
+    }
+    cp_idchk: coverpoint fv[8] {
+      `AOU_T1_STIM_FC_OFFON(AOU_FC_CG)
     }
     x_agg_split_remote: cross cp_agg, cp_split, cp_remote;
     x_early_event: cross cp_early, cp_event;
@@ -182,6 +185,7 @@ class aou_t1_stim_ctl extends uvm_object;
       p = fc_feat.cp("cp_qos"); `AOU_T1_STIM_FC_QOS(AOU_FC_REG)
       p = fc_feat.cp("cp_map"); `AOU_T1_STIM_FC_MAP(AOU_FC_REG)
       p = fc_feat.cp("cp_lp"); `AOU_T1_STIM_FC_LP(AOU_FC_REG)
+      p = fc_feat.cp("cp_idchk"); `AOU_T1_STIM_FC_OFFON(AOU_FC_REG)
       void'(fc_feat.add_cross("x_agg_split_remote", "cp_agg cp_split cp_remote"));
       void'(fc_feat.add_cross("x_early_event", "cp_early cp_event"));
       void'(fc_feat.add_cross("x_qos_map", "cp_qos cp_map"));
@@ -200,6 +204,9 @@ class aou_t1_stim_ctl extends uvm_object;
       fc_feat.plan("16.1", "cp_early", "off");
       fc_feat.plan("2.13", "x_early_event", "on|always_en,deact_l2r|deact_both");
       fc_feat.plan("12.22", "x_qos_map", "port|axi,permute|merged");
+      // The response-ID check is itself the item: random traffic under it
+      // must raise no mismatch, which the interrupt watcher checks.
+      fc_feat.plan("9.22", "cp_idchk");
     end
     fc_phase = db.group("env.cg_stim_phase", fresh);
     if (fresh) begin
@@ -222,6 +229,7 @@ class aou_t1_stim_ctl extends uvm_object;
     int unsigned min_split = 256;
     int unsigned n_early = 0;
     int unsigned n_always = 0;
+    int unsigned n_idchk = 0;
     int unsigned m;
     int unsigned l2r;
     int unsigned r2l;
@@ -232,6 +240,7 @@ class aou_t1_stim_ctl extends uvm_object;
       int unsigned aw = fld(sp, "max_awburstlen") + 1;
       int unsigned ar = fld(sp, "max_arburstlen") + 1;
       n_agg += fld("aou_con0", $sformatf("rp%0d_axi_aggregator_en", r));
+      n_idchk += fld($sformatf("axi_slv_id_mismatch_err_rp%0d", r), "axi_slv_id_mismatch_en");
       if (aw < min_split) min_split = aw;
       if (ar < min_split) min_split = ar;
       if (fld(er, "early_bresp_en") != 0) begin
@@ -258,8 +267,9 @@ class aou_t1_stim_ctl extends uvm_object;
     fv[7] = (fld("aou_con0", "tx_lp_mode") == 0) ? 0 :
             (fld("aou_con0", "tx_lp_mode_threshold") == 0) ? 1 :
             (fld("aou_con0", "tx_lp_mode_threshold") <= 4) ? 2 : 3;
+    fv[8] = int'(n_idchk != 0);
     cg_feat.sample();
-    fc_feat.sample(fv[0], fv[1], fv[2], fv[3], fv[4], fv[5], fv[6], fv[7]);
+    fc_feat.sample(fv[0], fv[1], fv[2], fv[3], fv[4], fv[5], fv[6], fv[7], fv[8]);
   endfunction
 
   // The test sets RP r's local timing (its S-port manager and M-port

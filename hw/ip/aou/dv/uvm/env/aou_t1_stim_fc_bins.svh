@@ -51,6 +51,8 @@
 //   cp_qos     ARB_MODE: round-robin, port QoS, AXI QoS, reserved 3
 //   cp_map     asymmetric RP mapping off, a permutation, ports merged
 //   cp_lp      TX_LP_MODE off, on with threshold 0, 1 to 4, or more
+//   cp_idchk   the check of the remote die's response IDs
+//              (AXI_SLV_ID_MISMATCH_EN) off on every RP, or on on some
 `define AOU_T1_STIM_FC_EVENT(B) \
   `B``_BIN(activate, 0, 0) `B``_BIN(deact_idle, 1, 1) `B``_BIN(deact_l2r, 2, 2) \
   `B``_BIN(deact_r2l, 3, 3) `B``_BIN(deact_both, 4, 4)

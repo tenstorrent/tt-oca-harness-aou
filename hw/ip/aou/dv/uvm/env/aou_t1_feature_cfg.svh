@@ -15,6 +15,10 @@ class aou_t1_feature_cfg extends uvm_object;
   int early_always[4] = '{-1, -1, -1, -1}; // EARLY_ALWAYS_EN
   int dest_rp[4]    = '{-1, -1, -1, -1};   // DEST_RP.RPn_DEST
   int wdt_en[4]     = '{-1, -1, -1, -1};   // WRITE_EARLY_RESPONSE_RPn.WDT_EN
+  // AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN: the DUT checks the IDs of
+  // the remote die's WriteResps and ReadData against its outstanding requests
+  // (MAS 7.2.2)
+  int slv_id_chk[4] = '{-1, -1, -1, -1};
   // Write-transaction watchdog threshold (WRITE_EARLY_RESPONSE_WDT_CTL, all RPs)
   int wdt_threshold = -1;
   // QoS arbitration

@@ -243,7 +243,7 @@ weights struct (`uvm/env/aou_t1_profile.svh`):
   length (`MAX_AxBURSTLEN`, every legal value, in every profile), the aggregator,
   early response with `EARLY_ALWAYS_EN`; per seed QoS arbitration, a `DEST_RP`
   permutation, low-power mode (with a share of it turned off), the time-out
-  values, and for the plain random traffic profile bursts up to 256 beats (on a
+  values, the check of the remote die's response IDs, and for the plain random traffic profile bursts up to 256 beats (on a
   share of those seeds with narrow bursts of 16 to 256 beats), an exclusive share
   and a narrow share.
 
@@ -271,7 +271,7 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
   FDI. `+remote_wts` keeps its explicit-weights form.
 * `+feat=<name>:on|off,...` forces single features in the feature draw
   (`aou_t1_env_cfg::set_feat()`): `split`, `agg`, `early`, `always`, `qos`,
-  `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`. It only rewrites the feature
+  `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`, `idchk`. It only rewrites the feature
   group's weights: `off` sets a feature's share to zero, so the feature stays at
   its reset value and nothing is written for it; `on` sets it to every seed (every
   RP), its value still drawn but never the reset value where the configuration
@@ -291,7 +291,7 @@ Same seed, one thing changed: an override changes only what it names. Each knob
 group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
 delay as `sw_restart`), the remote die's profiles (`remote.profile`) and credit
 grants (`remote.grants`), the S ports' AW-ahead hold (`aw_ahead`) and each DUT
-feature (`feat.split`, `feat.agg`, ..., `feat.narrow`) draws from its own stream
+feature (`feat.split`, `feat.agg`, ..., `feat.narrow`, `feat.idchk`) draws from its own stream
 (`aou_t1_draw`), seeded from the run's seed (`+aou_seed`, which the Makefile
 passes on every simulator, else `+ntb_random_seed` or `+verilator+seed+`), the
 test's name, the build configuration (`+aou_config`) and the stream's name. The

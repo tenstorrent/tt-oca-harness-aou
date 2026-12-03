@@ -1011,10 +1011,24 @@ args = ["+feat=tmo:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 98
+expected_count = 99
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
+# Random traffic both ways with the DUT's check of the remote die's response IDs
+# on, on every RP (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2; env.cg_feat cp_idchk on);
+# the rest of the regression runs it off on most seeds. A conforming remote die
+# never trips it, so the interrupt watcher must see no INT_SI0_ID_MISMATCH.
+[[tests]]
+name = "aou_dp_random_test.feat-idchk_on.4x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+feat=idchk:on"]
+
   "aou_pack_test.pk-crossflit",
   "aou_pack_test.pk-crossflit.remote_bytes-128",
   "aou_pack_test.pk-mixed",
@@ -1112,3 +1126,4 @@ tests = [
   "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
   "aou_act_after_deact_test.feat-tmo_on",
 ]
+  "aou_dp_random_test.feat-idchk_on.4x512-sp64",

@@ -428,6 +428,12 @@ class aou_base_test_seq extends ocah_sequence;
         s.dest = f.dest_rp[r];
         s.start(null);
       end
+      // MAS 7.2.2: written while the activation FSM is DISABLED, before any AXI
+      // traffic, as program_features() and a test's program_cfg() are.
+      if (f.slv_id_chk[r] >= 0)
+        write_field(p_sequencer.regs.get_reg_by_name($sformatf("axi_slv_id_mismatch_err_rp%0d", r))
+                        .get_field_by_name("axi_slv_id_mismatch_en"),
+                    uvm_reg_data_t'(f.slv_id_chk[r]));
       if (f.error_info_access[r] >= 0) begin
         aou_reg_error_info_seq s = aou_reg_error_info_seq::type_id::create("einfo");
         prep_reg(s);
