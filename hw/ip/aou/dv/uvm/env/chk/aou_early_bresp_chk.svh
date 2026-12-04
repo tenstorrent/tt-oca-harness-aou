@@ -102,6 +102,9 @@
 //             can explain, are proven per RP by the register read: the test's
 //             own, or the one aou_base_test makes at the end of every test
 //             with an error pending or a rise only a kept error explained.
+//             That closing read first waits, bounded, until no pending
+//             error is within the slack (wait_not_young()), so an error
+//             predicted just before the end is judged too.
 // Coverage: cg_early_err_proof, once per kept predicted error at its first proof:
 // a pin rise only its RP explains, or a register read showing it
 // (aou_early_bresp_fc_bins.svh).
@@ -307,6 +310,41 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       foreach (errs[r][i]) if (!errs[r][i].cleared && !errs[r][i].free) return 1'b1;
     return 1'b0;
   endfunction
+
+  // Counted core cycles until no predicted error that no clear has followed
+  // is within the slack any more (0: none is).
+  function longint unsigned young_left();
+    longint unsigned n = 0;
+    for (int unsigned r = 0; r < n_rp; r++)
+      foreach (errs[r][i]) begin
+        err_t e = errs[r][i];
+        if (e.cleared || e.free || !young(e)) continue;
+        if (e.act + err_slack - act > n) n = e.act + err_slack - act;
+      end
+    return n;
+  endfunction
+
+  // Before the closing register read: a read of 0 judges only the errors
+  // older than the slack, so wait until no error that no clear has followed
+  // is within it, at most 4 slacks of core cycles. The count pauses while an
+  // S port refuses a B or the FDI is not Active (a test may end with the link
+  // down), so it may not get there: the errors still within the slack are then
+  // left unjudged, as the message says. A core reset drops them and ends the wait.
+  task wait_not_young();
+    longint unsigned limit = 4 * err_slack;
+    longint unsigned waited = 0;
+    longint unsigned n = young_left();
+    while (n != 0 && waited < limit) begin
+      if (n > limit - waited) n = limit - waited;
+      repeat (32'(n)) @(apb.mon_cb);
+      waited += n;
+      n = young_left();
+    end
+    if (n != 0)
+      `uvm_info(get_type_name(), $sformatf({"closing read after %0d core cycles with remote ",
+          "errors still within the slack (the count paused: a B refused or the FDI not ",
+          "Active); those are not judged"}, waited), UVM_LOW)
+  endtask
 
   // The remote die answered s, a write answered early, with r's error.
   protected function void predict(aou_axi_txn s, aou_axi_txn r);
