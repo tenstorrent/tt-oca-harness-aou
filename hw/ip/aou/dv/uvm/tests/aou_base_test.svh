@@ -4,11 +4,14 @@
 // Base of the T1 tests, on the shared library's ocah_test: builds aou_t1_env
 // from cfg (configure() adjusts it), runs the virtual sequence named by
 // vseq_type (+T1_VSEQ=<type> overrides) on env.vseqr through start_seq(),
-// then checks the end of test: scoreboard drained and checked something,
+// reads the early-response capture registers when a remote error after an
+// early response is pending (read_early_capture(), FEAT-R07), then checks the
+// end of test: scoreboard drained and checked something,
 // expectations met (the registry), no unexpected interrupts (the status
 // watcher), AOU_FDI_CHECKER clean (its adapter). A scenario test overrides
-// create_scenario_seq() instead and runs it through run_single_scenario()
-// (aou_sanity_test) or inherits ocah_test's looped run_phase; the library's
+// create_scenario_seq() instead and runs it through run_single_scenario() in
+// its own run_body() (aou_sanity_test); run_phase stays the base test's, so
+// the closing steps after the body run in every test; the library's
 // hooks name env.vseqr as the scenario sequencer and hand the sequence the
 // env handle. ocah_test's report_phase prints the UVM TEST PASSED/FAILED
 // banner from the global error counts.
@@ -21,6 +24,16 @@
 // stress phases off or on over the profile's choice (aou_t1_stim_ctl). The
 // order of precedence: profile, group override, +feat, the test's own
 // settings, then every plusarg below.
+// +addr_far_pct=N, +id_far_pct=N the share of seeds whose random traffic
+// windows move to 2^39 or above and whose managers spread their random IDs
+// over the 10-bit ID space (default 50 each, 100: every seed, 0: none);
+// +fill_over_pct=N the share of filling S-port directions, each RP's reads
+// and writes drawn apart, whose local manager may keep up to 8 requests past
+// the port's limit (aou_t1_env_cfg; default 50, 100: all, 0: none). The knob
+// draw uses fill_over_pct before configure() runs, so only the plusarg sets it.
+// +remote_err_pct=N makes N percent (at least one) of the 4 KB pages of every
+// RP's random-traffic window remote error pages, SLVERR or DECERR (default 0:
+// none; aou_t1_env_cfg::add_remote_err_pages()).
 // +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
 // the PHY the remote die uses in two-PHY builds (default: random per seed);
@@ -42,7 +55,10 @@
 // it from the profile (aou_t1_env_cfg::draw_features());
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
 // (default 50), +rp_map=<hex> the ASYMMETRIC_RP_PROC_CON value to program
-// (aou_t1_env_cfg::rp_map);
+// (aou_t1_env_cfg::rp_map); +rp_map_bad=<cycles> an invalid mapping for that
+// many core cycles once per test while the DUT is DISABLED and idle, then
+// corrected (2- and 3-RP builds only, fatal on others; an error when the test
+// never gives it such a window; aou_t1_env_cfg::rp_map_bad);
 // +sw_hold_on_deact=0 software keeps issuing requests after DEACTIVATE_START
 // (MAS 7.3.5 broken on purpose); +l3_deact_ack_hold=N the remote die holds its
 // DeactivateAck, and its own deactivation, for N received flits after the
@@ -123,6 +139,8 @@ class aou_base_test extends ocah_test;
     // profile (+<group>_wts), then single features forced on or off (+feat).
     cfg.wts_plusargs();
     if ($value$plusargs("feat=%s", rb)) cfg.set_feat(rb);
+    // The S-port fill past its limit (a share of seeds), drawn with the knobs.
+    void'($value$plusargs("fill_over_pct=%d", cfg.fill_over_pct));
     cfg.randomize_knobs();
     void'($value$plusargs("T1_TXN=%d", num_txns));
     void'($value$plusargs("T1_VSEQ=%s", vseq_type));
@@ -132,6 +150,11 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("feat_draw=%d", cfg.feat_draw));
     void'($value$plusargs("excl_with_agg=%d", cfg.excl_with_agg));
     void'($value$plusargs("rp_map=%h", cfg.rp_map));
+    void'($value$plusargs("rp_map_bad=%d", cfg.rp_map_bad));
+    if (cfg.rp_map_bad != 0 && !(cfg.n_rp inside {2, 3}))
+      `uvm_fatal(get_type_name(), $sformatf({"+rp_map_bad: only a 2- or 3-RP build has an ",
+                                             "invalid lane select, this one has %0d RPs"},
+                                            cfg.n_rp))
     void'($value$plusargs("rx_fifo_slack=%d", cfg.rx_fifo_slack));
     void'($value$plusargs("sysrst_on_linkdown=%d", cfg.sysrst_on_linkdown));
     void'($value$plusargs("sw_hold_on_deact=%d", cfg.sw_hold_on_deact));
@@ -169,6 +192,11 @@ class aou_base_test extends ocah_test;
       void'($value$plusargs("active_phy=%d", cfg.lsm_cfg.active_phy));
     end
     configure();
+    // Address and ID breadth (shares of seeds) and the remote error pages,
+    // drawn in the env's build; the plusargs win over the test's configure().
+    void'($value$plusargs("addr_far_pct=%d", cfg.addr_far_pct));
+    void'($value$plusargs("id_far_pct=%d", cfg.id_far_pct));
+    void'($value$plusargs("remote_err_pct=%d", cfg.remote_err_pct));
     // The remote die's weights; the plusarg wins over the test's configure().
     if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
     if ($value$plusargs("remote_kind=%s", rb)) cfg.set_remote_kind(rb);
@@ -223,19 +251,38 @@ class aou_base_test extends ocah_test;
     end
   endfunction
 
-  task run_phase(uvm_phase phase);
+  // The test's traffic, before the closing steps of run_phase: vseq_type by
+  // default; a test that runs something else overrides this, not run_phase.
+  virtual task run_body();
     uvm_object obj;
     aou_base_test_seq vseq;
-    phase.raise_objection(this);
     obj = uvm_factory::get().create_object_by_name(vseq_type, get_full_name(), "vseq");
     if (!$cast(vseq, obj)) `uvm_fatal(get_type_name(), {"not an aou_base_test_seq: ", vseq_type})
     `uvm_info(get_type_name(), {"running ", vseq_type}, UVM_LOW)
     start_seq(vseq);
+  endtask
+
+  task run_phase(uvm_phase phase);
+    phase.raise_objection(this);
+    run_body();
+    check_rp_map_bad();
     repeat (100) @(env.lsm_vif.mon_cb);
     check_cred_usable();
     check_cred_return();
+    // Last: the closing credit step's writes may meet remote error pages too.
+    read_early_capture();
     phase.drop_objection(this);
   endtask
+
+  // +rp_map_bad asks for an invalid lane select once per test; a test that
+  // never had the DUT DISABLED with no S-port transaction outstanding never
+  // wrote it, so nothing was checked.
+  function void check_rp_map_bad();
+    if (cfg.rp_map_bad != 0 && !env.rp_map_bad_done)
+      `uvm_error(get_type_name(), {"+rp_map_bad: the test never had the DUT DISABLED with no ",
+                                   "S-port transaction outstanding, so no invalid mapping was ",
+                                   "written"})
+  endfunction
 
   // T1-C47 (every credit granted to the DUT is usable): the closing step that
   // offers the DUT more work than its credit with the remote die's returns
@@ -245,6 +292,30 @@ class aou_base_test extends ocah_test;
     aou_crd_usable_vseq s = aou_crd_usable_vseq::type_id::create("crd_usable");
     s.env = env;
     s.start(env.vseqr);
+  endtask
+
+  // In every test, when the early response checker has predicted a remote
+  // error of a write answered early that no clear has followed (random
+  // traffic with +remote_err_pct, say, never clears), software reads every
+  // RP's WRITE_EARLY_RESPONSE_RPn once, so the checker judges the captured ID
+  // and type on each RP, the ones without an error included (FEAT-R07). A
+  // read changes nothing. It first waits, bounded, until every pending error
+  // is older than +early_err_slack, so a DUT that never reports an error
+  // predicted just before the end still fails the read. Skipped with either
+  // reset asserted or APB held by the test.
+  task read_early_capture();
+    if (env.early == null || !env.early.capture_pending()) return;
+    if (!env.rst.released() || (cfg.apb_cfg != null && cfg.apb_cfg.hold)) return;
+    env.early.wait_not_young();
+    if (!env.rst.released()) return;
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      aou_dp_rd_seq s = aou_dp_rd_seq::type_id::create("s");
+      uvm_reg rg = env.regs.model.get_reg_by_name($sformatf("write_early_response_rp%0d", r));
+      s.rm = env.regs.model;
+      s.apb_sqr = env.vseqr.apb_sqr;
+      s.f = rg.get_field_by_name("write_resp_err");
+      s.start(null);
+    end
   endtask
 
   // AOU-R31 (credits are sent in ENABLED): with nothing outstanding anywhere,

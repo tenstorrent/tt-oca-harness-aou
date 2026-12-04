@@ -120,7 +120,7 @@ Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`.
 |===
 | Group | What it shows | Bins | Report name
 | `cg_link_state` | The Adapter states the DUT lives through, and what it requests in each | Transitions: Reset→Active; Active↔Retrain; Active→L1; L1→Retrain; Active→LinkReset→Reset; Active→Disabled→Reset; Active, Retrain or Reset→LinkError; LinkError→Reset. The 7 states. DUT requests NOP, Active, L1. Status × request: only the pairs UCIe r1.1 Table 8-3 gives a meaning to (Reset: NOP, Active; Active: Active; L1: L1, Active; Retrain: NOP, Active; LinkError, LinkReset, Disabled: NOP) | `l2.cg_link_state`
-| `cg_bringup_fsm` | The bring-up controller's sequence, in FDI terms | waiting for `pl_inband_pres` and giving up when it drops; the sideband wake handshake; the Active request and Active; Retrain and its return or link error; L1 and its two exits (clock wake, or a wake request); LinkError or link down back to Reset; the Adapter abandoning a bring-up or an L1 exit part-way (LinkError, LinkReset or Disabled from each waiting state), `pl_inband_pres` dropping while the DUT waits for `pl_wake_ack` or has requested Active: every transition the bring-up model can make (35 bins; Active straight to Reset and L1 straight to Reset ignored, as UCIe r3.0 §10.2.9 and §10.3.3.1 give L1 no arc to Reset) | `l2.cg_bringup_fsm`
+| `cg_bringup_fsm` | The bring-up controller's sequence, in FDI terms | waiting for `pl_inband_pres` and giving up when it drops; the sideband wake handshake; the Active request and Active; Retrain and its return or link error; L1 and its two exits (clock wake, or a wake request); LinkError or link down back to Reset; the Adapter abandoning a bring-up or an L1 exit part-way (LinkError, LinkReset or Disabled from each waiting state), `pl_inband_pres` dropping while the DUT waits for `pl_wake_ack` or has requested Active: every transition the bring-up model can make (35 bins; Active straight to Reset and L1 straight to Reset ignored, as UCIe r3.0 §10.2.9 and §10.3.3.1 give L1 no arc to Reset; waiting for a trigger or L1 straight to link-down need LinkReset or Disabled in the state's first clock under a `pl_clk_req` held from before it, UCIe r3.0 §10.2.3.2 rule 7) | `l2.cg_bringup_fsm`
 |===
 
 Excluded: Active straight to Reset in both groups. The UCIe r1.1 Adapter
@@ -283,13 +283,14 @@ Excluded: a request wider than its requester's bus; a split at a maximum of
 
 The limits themselves are checks; these bins show that each was reached.
 Code: `uvm/env/aou_t1_mo_chk.svh`, `uvm/env/aou_t1_early_tbl_chk.svh`,
-`uvm/env/aou_t1_wdt_chk.svh`.
+`uvm/env/aou_t1_wdt_chk.svh`, `uvm/env/chk/aou_early_bresp_chk.svh`.
 
 [cols="2,3,5,2",options="header"]
 |===
 | Group | What it shows | Bins | Report name
 | `cg_mo` | M-port pending-request table occupancy (requests in service, not bursts) | write/read × {1, below half, half or more, full} | `env.cg_mo`
 | `cg_early_tbl` | Early-response table back-pressure | table full with an AW held; the held AW accepted once an entry frees; a local read on an RP with early response on, whose data the scoreboard does not compare | `env.cg_early_tbl`
+| `cg_early_err_proof` | How each remote error of a write answered early was first shown reported (MAS 3.7.3), credited to plan 16.5 | a rise of `INT_EARLY_RESP_ERR` only its RP could cause; a read of its RP's `WRITE_EARLY_RESPONSE` with `WRITE_RESP_ERR` set | `env.cg_early_err_proof`
 | `cg_wdt` | Write-watchdog expiry and software handling | expiry with early response off and on; at threshold zero, small, large; while masked; on each RP; an AW restarting the count near and exactly at the threshold; W1C while the RP is still hung; unmask with status set; two or more RPs set; expiry again after a software and after a hard reset | `env.cg_wdt`
 |===
 
@@ -336,7 +337,7 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 [cols="2,3,5,2",options="header"]
 |===
 | Group | What it shows | Bins | Report name
-| `cg_stim_draw` | What each test ran with, once per test (after the test's own settings) | profile {perf, default, stress}; the local agents' AXI timing profile {zero, random, stall, slow subordinate, slow manager}; `pl_trdy` {ideal, holes, odd}; FDI stalls, a fill hold on any port, WriteResp batches, each off/on; remote-die kind {matched, other width, fewer RPs, more RPs, mixed}; profile × timing, × `pl_trdy`, × remote kind (perf's non-ideal cells and default's and stress's ideal `pl_trdy` excluded: never drawn) | `env.cg_stim_draw`
+| `cg_stim_draw` | What each test ran with, once per test (after the test's own settings) | profile {perf, default, stress}; the local agents' AXI timing profile {zero, random, stall, slow subordinate, slow manager}; `pl_trdy` {ideal, holes, odd}; FDI stalls, a fill hold on any port, WriteResp batches, each off/on; remote-die kind {matched, other width, fewer RPs, more RPs, mixed}; the breadth draws, each off/on: random traffic windows moved to 2^39 or above, random IDs spread over the 10-bit ID space, a filling local manager allowed past the S port's outstanding limit, an invalid lane select applied (`+rp_map_bad`; its "on" bin is ignored on builds other than 2 and 3 RPs); profile × timing, × `pl_trdy`, × remote kind (perf's non-ideal cells and default's and stress's ideal `pl_trdy` excluded: never drawn) | `env.cg_stim_draw`
 | `cg_stim_phase` | The stress phases, once per phase | kind {calm, base, heavy}; the pressure point of a heavy phase {local AXI, remote responses, DUT TX on the FDI, DUT RX on the FDI, all}; previous kind × kind, every transition | `env.cg_stim_phase`
 | `cg_feat` | The DUT features in effect, from the register mirror, at each completed activation and each deactivation the bench starts | event {activation, deactivation after no traffic, local-to-remote, remote-to-local, both}; aggregator on {no, some, every} RP; shortest split {under 16, 16, over 16}; remote-die kind; early response {off, on, EARLY_ALWAYS_EN}; ARB_MODE {0-3}; RP mapping {off, permutation, merged}; low-power mode {off, threshold 0, 1-4, more}; the remote die's response-ID check (`AXI_SLV_ID_MISMATCH_EN`) {off, on}, credited to plan 9.22; aggregator × split × remote kind, early response × event, QoS × mapping, low-power × event | `env.cg_feat`
 | `cg_lp_switch` | Low-power mode switched between activation sessions (plan 21.7), at each activation after the first since a core reset | the setting in effect against the previous activation's {same, turned off, turned on, heartbeat threshold changed}; a threshold change with low-power mode off counts as the same | `env.cg_lp_switch`
@@ -417,7 +418,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, outstanding, back-pressure); data integrity has no group of its own: the scoreboard checks every transfer these count
 | Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
-| Early write response and the write watchdog | `cg_early_tbl`, `cg_wdt`
+| Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_wdt`
 | Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_fdi_abandon`
 | TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits)
 | Registers; resets, clocks, DFT and RTL assertions; performance | none (<<aou-fcov-not-covered>>)
@@ -507,7 +508,8 @@ coverage model or its tooling.
 ==== Code-Coverage Exclusions
 
 * The integrator-replaced library cells (`AOU_SOC_SYNCHSR`, `AOU_SOC_GFMUX_LVT`,
-  `AOU_SOC_BUF`; integration guide 8.7) are excluded with their reasons in
+  `AOU_SOC_BUF`; integration guide 8.7) and the signals that can never toggle
+  (declared but unused, or tied off) are excluded with their reasons in
   `cov/config/vcs/cov_exclude.hier`; reset-only FSM transitions through
   `cov/config/vcs/cov_fsm_reset.filter`. Dead line, branch and FSM items are
   excluded one by one, each with its reason, in `cov/config/vcs/cov_exclude.el`.
@@ -515,8 +517,12 @@ coverage model or its tooling.
   Adapter leaves L1 only through Retrain (UCIe r1.1 8.3.3; only L2 exits
   through Reset), so `pl_state_sts` never goes from L1 straight to Reset. Its
   two transitions into the link-down state, from L1 and from waiting for the
-  remote die, stay holes until the UCIe and MAS rules on `pl_clk_req` ordering
-  are reviewed.
+  remote die, are not excluded: UCIe r3.0 §10.2.3.2 rule 7 requires
+  `pl_clk_req` before the status change and the controller leaves both states
+  on `pl_clk_req` in the next clock, so the Adapter model reaches them with a
+  `pl_clk_req` raised before the controller entered the state and held, and
+  LinkReset or Disabled in its first clock (the abort test, and the link-event
+  test's L1 cycles, `+early_down_pct`).
 * The `v0.8` bins (the four ERROR-state transitions) need an AoU v0.8 DUT or
   partner; the four-granule ActivateReq bins lost the tag when the DUT started
   sending it (profile exchange, `cg_act_profile`).

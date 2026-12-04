@@ -413,6 +413,16 @@
   priority: P1
   title: 'Asymmetric RP mapping: with ASYMMETRIC_RP_PROC_CON programmed before activation to a random legal mapping (disabled, identity, moved ports, merge groups of 2, 3 or 4, two pairs; lanes below the remote die''s RP count), every request leaves on its lane''s DEST_RP with the source tag and ID rules of 3.10.5, and every response returns to the port that issued it'
   note: 'Added with the bench support for PR #124: the base sequence programs a random mapping per seed (about half enabled), aou_t1_rp_map_chk checks FEAT-R29/R30 in every test and cg_rp_map_req/cg_rp_map_cfg measure it. The arbitration inside a merge group (3.10.4) is exercised by the QoS tests but not checked: aou_qos_order_test keeps the mapping disabled.'
+- id: '12.23'
+  added: 'MAS 3.10.5, overview 2.2; integration guide RPn_S_RD_MO_CNT, RPn_S_WR_MO_CNT'
+  priority: P2
+  title: 'Merged-route ID remap table full: with early response and the subordinate ID check off, a merged port with more distinct AXI IDs (or more requests of one ID) outstanding than RPn_S_*_MO_CNT is held on AW or AR until an entry frees, and every response still returns to its requester with its own ID'
+  note: 'Added by the code-coverage closure of the ID remapper: aou_dp_outstanding_test +dp_sfull=2 keeps twice the limit in flight with responses held, with ports merged onto a remote die of fewer RPs. FEAT-R29/R30 and the scoreboard check it.'
+- id: '12.24'
+  added: 'MAS 3.10.3 (Misconfiguration Behavior); RDL ASYMMETRIC_RP_PROC_CON'
+  priority: P3
+  title: 'Invalid lane select: on an RP_COUNT 2 or 3 build, ASYMMETRIC_RP_EN with an RPn_TX_RP_SEL of RP_COUNT or above holds AWREADY, WREADY and ARREADY low and drives no read data on every subordinate port until software corrects it; traffic then runs normally'
+  note: 'Added by the code-coverage closure of the asymmetric RP mapping: +rp_map_bad writes an invalid mapping while DISABLED and corrects it; aou_t1_rp_map_chk FEAT-R32 checks the ports in every test.'
 - id: '13.19'
   added: 'RDL ARB_MODE; MAS 3.2.1'
   priority: P2

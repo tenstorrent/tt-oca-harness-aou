@@ -14,7 +14,7 @@
 | `aou_t1_remote_act_test` | `aou_t1_remote_act_test` |  | 1-2 |  | 1.1,1.6,1.7,2.1,2.4,19.1,19.2 | 
 | `aou_fdi_t1_bringup_test` | `aou_fdi_t1_bringup_test` |  | 1 |  | 18.10,22.1,22.2,22.3 | 
 |===
-===== `testlists/g1b.toml` (4 scenarios)
+===== `testlists/g1b.toml` (5 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -22,6 +22,7 @@
 | `aou_fdi_t1_linkerror_spec_test` | `aou_fdi_t1_linkerror_spec_test` |  | 1 |  | 22.1,22.4,18.14 | 
 | `aou_fdi_t1_linkdown_spec_test` | `aou_fdi_t1_linkdown_spec_test` |  | 1 |  | 22.1,22.4,22.7,18.18,18.14 | 
 | `aou_fdi_t1_abort_test` | `aou_fdi_t1_abort_test` |  | 1-2 |  | 22.1,22.4,22.6,22.7,18.14,18.17,18.18,18.20,18.21 | 
+| `aou_fdi_t1_bringup_test.ucie_inband_drop_clk_lag-2` | `aou_fdi_t1_bringup_test` | `+ucie_inband_drop_clk_lag=2` | 1-2 |  | 22.1,18.21 | 
 |===
 ===== `testlists/t1_api.toml` (5 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
@@ -61,7 +62,7 @@
 | `aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `aou_link_event_test` | `+event=l1 +active_phy=1 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 18.25 | 
 | `aou_link_event_test.event-retrain.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `aou_link_event_test` | `+event=retrain +active_phy=1 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 18.25 | 
 |===
-===== `testlists/datapath.toml` (35 scenarios)
+===== `testlists/datapath.toml` (43 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -83,14 +84,22 @@
 | `aou_dp_random_test.dp_dir-r2l.wdata_first_pct-100` | `aou_dp_random_test` | `+dp_dir=r2l +wdata_first_pct=100` | 1-3 |  | 4.32 | 
 | `aou_dp_random_test.dp_dir-both` | `aou_dp_random_test` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.8 | 
 | `aou_dp_random_test.dp_dir-both.dp_profile-stall` | `aou_dp_random_test` | `+dp_dir=both +dp_profile=stall` | 1-3 |  | 7.16 | 
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6 | 
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6 | 
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1,8.3 | 
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1,8.6 | 
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1,8.3 | 
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.6 | 
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.6 | 
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.3 | 
-| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `aou_dp_outstanding_test` | `+dp_sfull=1 +dp_wr_pct=100` | 1-2 |  | 8.1 | 
-| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `aou_dp_outstanding_test` | `+dp_sfull=1 +dp_wr_pct=0` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `aou_dp_outstanding_test` | `+dp_sfull=1 +dp_wr_pct=100 +feat=idchk:on` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `aou_dp_outstanding_test` | `+dp_sfull=1 +dp_wr_pct=0 +feat=idchk:on` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off` | `aou_dp_outstanding_test` | `+dp_sfull=2 +dp_wr_pct=100 +feat=idchk:off,early:off` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.feat-idchk_off` | `aou_dp_outstanding_test` | `+dp_sfull=2 +dp_wr_pct=0 +feat=idchk:off` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off` | `aou_dp_outstanding_test` | `+dp_sfull=2 +dp_ids=same +feat=idchk:off,early:off` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off` | `aou_dp_outstanding_test` | `+dp_sfull=2 +feat=idchk:on,early:off` | 1-2 |  | 8.1 | 
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-a1.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_sfull=2 +dp_wr_pct=0 +rp_map=a1 +remote_rp_count=2 +feat=idchk:off` | 1 | `4xmix4211-sp128` | 8.1,12.23 | 
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-83.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_sfull=2 +dp_wr_pct=0 +rp_map=83 +remote_rp_count=2 +feat=idchk:off` | 1 | `4xmix4211-sp128` | 8.1,12.23 | 
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.dp_err-1.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=100 +dp_err=1` | 1-2 | `4xmix4211-sp128` | 9.20,9.1 | 
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.dp_err-1.4xmix4211-sp128` | `aou_dp_outstanding_test` | `+dp_mfull=600 +dp_wr_pct=0 +dp_err=1` | 1-2 | `4xmix4211-sp128` | 9.20,9.2 | 
 | `aou_attr_test` | `aou_attr_test` |  | 1-3 |  | 4.26,4.27,4.28,5.24,5.25,5.26,4.30 | 
 | `aou_attr_test.attr_excl-1` | `aou_attr_test` | `+attr_excl=1` | 1-3 |  | 4.25,5.23,4.26,4.27,4.28,5.24,5.25,5.26,4.30 | 
 | `aou_attr_test.attr_excl-1.attr_early-1` | `aou_attr_test` | `+attr_excl=1 +attr_early=1` | 1-2 | `1x512-sp64` | 4.25 | 
@@ -101,7 +110,7 @@
 | `aou_small_size_test.remote_bytes-32_128_64_128` | `aou_small_size_test` | `+remote_bytes=32,128,64,128` | 1-2 | `4xmix4211-sp128` | 4.1,5.1,14.10,14.11 | 
 | `aou_dp_random_test.dp_dir-both.small_size_pct-5` | `aou_dp_random_test` | `+dp_dir=both +small_size_pct=5` | 1-3 |  | 4.1,5.1,14.10,14.11 | 
 |===
-===== `testlists/features.toml` (49 scenarios)
+===== `testlists/features.toml` (50 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -119,6 +128,7 @@
 | `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same` | `aou_early_bresp_test` | `+early_en=1 +dp_buf_pct=50 +dp_ids=same` | 1-2 |  | 16.8,16.9,16.10 | 
 | `aou_early_bresp_test.early_en-1.early_err-1` | `aou_early_bresp_test` | `+early_en=1 +early_err=1` | 1-2 |  | 16.4,16.5,16.6,16.7,16.13 | 
 | `aou_early_bresp_test.early_en-1.early_overlap-1` | `aou_early_bresp_test` | `+early_en=1 +early_overlap=1` | 1-2 |  | 16.2 | 
+| `aou_dp_random_test.dp_dir-both.feat-early_on.remote_err_pct-10` | `aou_dp_random_test` | `+dp_dir=both +feat=early:on +remote_err_pct=10` | 1-3 |  | 16.4,16.5 | 
 | `aou_qos_test.arb_mode-0` | `aou_qos_test` | `+arb_mode=0` | 1-2 |  |  | 
 | `aou_qos_test.arb_mode-1` | `aou_qos_test` | `+arb_mode=1` | 1-2 |  |  | 
 | `aou_qos_test.arb_mode-2.qos_bounds-1` | `aou_qos_test` | `+arb_mode=2 +qos_bounds=1` | 1-3 |  | 13.12,13.13 | 
@@ -345,7 +355,7 @@
 | `aou_slv_id_mismatch_test.4x512-sp64` | `aou_slv_id_mismatch_test` |  | 1-2 | `4x512-sp64` | 9.11,9.12 | 
 | `aou_slv_id_mismatch_test.1x512-sp64` | `aou_slv_id_mismatch_test` |  | 1 | `1x512-sp64` | 9.11,9.12 | 
 |===
-===== `testlists/err_int.toml` (43 scenarios)
+===== `testlists/err_int.toml` (46 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -357,6 +367,7 @@
 | `aou_axi_err_resp_test.part-fifo.dbg_len-max` | `aou_axi_err_resp_test` | `+part=fifo +dbg_len=max` | 1 |  | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.dbg_len-3.max_awburstlen-0.max_arburstlen-0` | `aou_axi_err_resp_test` | `+part=fifo +dbg_len=3 +max_awburstlen=0 +max_arburstlen=0` | 1-2 |  | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.dbg_len-63.dbg_cache-2.agg_en-1.remote_bytes-32.4x512-sp64` | `aou_axi_err_resp_test` | `+part=fifo +dbg_len=63 +dbg_cache=2 +agg_en=1 +remote_bytes=32` | 1-2 | `4x512-sp64` | 9.13,9.14 | 
+| `aou_axi_err_resp_test.part-fifo.dbg_len-3.dbg_cache-2.dbg_pop_size-4.agg_en-1.remote_bytes-32.4xmix4211-sp128` | `aou_axi_err_resp_test` | `+part=fifo +dbg_len=3 +dbg_cache=2 +dbg_pop_size=4 +agg_en=1 +remote_bytes=32` | 1-2 | `4xmix4211-sp128` | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.4x512-sp64` | `aou_axi_err_resp_test` | `+part=fifo +err_len=1 +agg_en=1 +remote_bytes=32` | 1-2 | `4x512-sp64` | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.take_pair-1.dbg_len-15` | `aou_axi_err_resp_test` | `+part=fifo +take_pair=1 +dbg_len=15` | 1-2 |  | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.take_pair-1.take_group-3.take_wflood-6.dbg_len-3.wresp_crd-1.crd_delay-48` | `aou_axi_err_resp_test` | `+part=fifo +take_pair=1 +take_group=3 +take_wflood=6 +dbg_len=3 +wresp_crd=1 +crd_delay=48` | 1-2 |  | 9.13,9.14 | 
@@ -387,6 +398,8 @@
 | `aou_int_test.mode-multi` | `aou_int_test` | `+mode=multi` | 1-2 |  | 19.12 | 
 | `aou_int_test.mode-multi.4x512-sp64` | `aou_int_test` | `+mode=multi` | 1 | `4x512-sp64` | 19.12 | 
 | `aou_int_test.mode-race` | `aou_int_test` | `+mode=race` | 1-2 |  | 19.11 | 
+| `aou_int_test.mode-all` | `aou_int_test` | `+mode=all` | 1-2 |  | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21 | 
+| `aou_int_test.mode-all.4xmix4211-sp128` | `aou_int_test` | `+mode=all` | 1-2 | `4xmix4211-sp128` | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21 | 
 | `aou_int_test.mode-idle` | `aou_int_test` | `+mode=idle` | 1-2 |  | 19.7,19.8,19.9,19.10,19.11,16.21 | 
 | `aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq` | `aou_axi_err_resp_test` | `+T1_VSEQ=aou_dbg_off_vseq` | 1-2 | `1x512-sp64` | 9.18 | 
 | `aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq.dbg_on-5` | `aou_axi_err_resp_test` | `+T1_VSEQ=aou_dbg_off_vseq +dbg_on=5` | 1-2 | `4x512-sp64` | 9.18,9.13,9.14 | 
@@ -436,7 +449,7 @@
 | `aou_reset_test.reset-apb.when-traffic.pclk_ps-1013` | `aou_reset_test` | `+reset=apb +when=traffic +pclk_ps=1013` | 1 |  | 11.17 | 
 | `aou_dft_scan_test` | `aou_dft_scan_test` |  | 1-2 |  | 11.19 | 
 |===
-===== `testlists/matrix.toml` (141 scenarios)
+===== `testlists/matrix.toml` (143 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -558,6 +571,8 @@
 | `aou_mrp_test.remote_rp_count-2.rp_map_pct-100.4xmix4211-sp128` | `aou_mrp_test` | `+remote_rp_count=2 +rp_map_pct=100` | 1-3 | `4xmix4211-sp128` | 12.20,12.22 | 
 | `aou_mrp_test.remote_rp_count-3.rp_map_pct-100.4xmix2144-sp64` | `aou_mrp_test` | `+remote_rp_count=3 +rp_map_pct=100` | 1-3 | `4xmix2144-sp64` | 12.20,12.22 | 
 | `aou_mrp_test.remote_rp_count-2.rp_map_pct-100.3x512-sp64` | `aou_mrp_test` | `+remote_rp_count=2 +rp_map_pct=100` | 1-3 | `3x512-sp64` | 12.20,12.22 | 
+| `aou_mrp_test.rp_map_bad-400.3x512-sp64` | `aou_mrp_test` | `+rp_map_bad=400` | 1 | `3x512-sp64` | 12.24 | 
+| `aou_mrp_test.rp_map_bad-400.2xmix41-sp128` | `aou_mrp_test` | `+rp_map_bad=400` | 1 | `2xmix41-sp128` | 12.24 | 
 | `aou_mrp_test.remote_rp_count-1.rp_map_pct-100.2xmix41-sp128` | `aou_mrp_test` | `+remote_rp_count=1 +rp_map_pct=100` | 1-3 | `2xmix41-sp128` | 12.20,12.22 | 
 | `aou_split_test.remote_bytes-128.split-255.4xmix4211-sp128` | `aou_split_test` | `+remote_bytes=128 +split_aw=255 +split_ar=255` | 1-2 | `4xmix4211-sp128` | 15.17 | 
 | `aou_split_test.remote_bytes-128.split-3.4xmix4211-sp128` | `aou_split_test` | `+remote_bytes=128 +split_aw=3 +split_ar=3` | 1-2 | `4xmix4211-sp128` | 15.17 | 

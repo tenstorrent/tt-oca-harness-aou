@@ -10,9 +10,14 @@
 //    (+ucie_inband_drop_clk_lag=N forces it);
 // 2. the DUT reaches Active (O_FDI_LINK_UP); empty flits with cancels,
 //    poisoned cancelled halves and bubbles go to the DUT RX;
-// 3. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
+// 3. L1 entry and exit while the AoU core is still DISABLED: L1 is entered
+//    only from DISABLED (MAS 7.3.6), and this bench has no remote die to
+//    answer the activation below, so the core never leaves ACTIVATE after it;
+// 4. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
 //    ActivateReq, which the L1 monitor must capture on the DUT TX;
-// 4. link events (Retrain, L1 entry/exit) and more flits.
+// 5. link events (Retrain) and more flits.
+// Derived tests replace step 3 (pre_activate()) and step 5 (link_events());
+// any L1 entry belongs in step 3.
 // The bringup model and the L1/L2 rule checks run throughout. Software's
 // part of LinkError recovery (MAS §7.3.6) runs in the background: once
 // O_FDI_FSM_STATE reports LinkError it writes AOU_CON0.AOU_SW_RESET after a
@@ -142,20 +147,23 @@ class aou_fdi_t1_bringup_test extends uvm_test;
     phase.drop_objection(this);
   endtask
 
-  // Runs with the link Active and the AoU core still deactivated.
+  // Runs with the link Active and the AoU core still DISABLED, the only state
+  // L1 is entered from (MAS 7.3.6).
   virtual task pre_activate();
+    ucie_lsm_l1_seq l1 = ucie_lsm_l1_seq::type_id::create("l1");
+    `uvm_info(get_type_name(), "L1 entry and exit, AoU DISABLED", UVM_LOW)
+    l1.start(env.lsm.sqr);
+    wait_link_up("L1 exit");
+    send_flits(4, 50);
   endtask
 
+  // Runs after the activation, with the core in ACTIVATE (its ActivateReq is
+  // never answered): no L1 here.
   virtual task link_events();
     ucie_lsm_event_seq retrain = ucie_lsm_event_seq::of(LSM_EV_RETRAIN, "retrain");
-    ucie_lsm_l1_seq l1 = ucie_lsm_l1_seq::type_id::create("l1");
     `uvm_info(get_type_name(), "Adapter-initiated Retrain", UVM_LOW)
     retrain.start(env.lsm.sqr);
     wait_link_up("retrain");
-    send_flits(4, 50);
-    `uvm_info(get_type_name(), "L1 entry and exit", UVM_LOW)
-    l1.start(env.lsm.sqr);
-    wait_link_up("L1 exit");
   endtask
 
   task send_flits(int unsigned n, int unsigned cancel_pct);

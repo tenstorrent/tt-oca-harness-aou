@@ -104,12 +104,14 @@ class aou_dp_seq extends aou_axi_rand_seq;
       aou_dp_knobs::DP_ID_SAME:   return knobs.id_value;
       aou_dp_knobs::DP_ID_UNIQUE: begin
         next_id = (int'(next_id) >= int'(knobs.max_id)) ? 10'd0 : next_id + 10'd1;
-        return next_id;
+        return p_sequencer.cfg.map_id(next_id);
       end
       aou_dp_knobs::DP_ID_HIGH:   return 10'($urandom_range(10'h3FF, 10'h3F0));
       default: begin
+        // The random and unique modes go through the agent's ID map
+        // (aou_axi_cfg::id_map); same and high name their IDs themselves.
         int unsigned hi = (knobs.max_id < 32'(max_id)) ? knobs.max_id : 32'(max_id);
-        return 10'($urandom_range(hi));
+        return p_sequencer.cfg.map_id(10'($urandom_range(hi)));
       end
     endcase
   endfunction

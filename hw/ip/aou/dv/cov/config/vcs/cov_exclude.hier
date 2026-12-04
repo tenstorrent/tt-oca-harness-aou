@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 // VCS code-coverage exclusions shared by every bench: module definitions (and anything
 // below them) that an integrator replaces with process cells or that are signed off
-// formally, so DUT coverage measures only the logic the IP delivers. The Makefile passes
-// this file after cov_<TB>.hier (-cm_hier a+b), so the list lives here only.
+// formally, so DUT coverage measures only the logic the IP delivers; and signals that can
+// never toggle (at the end). The Makefile passes this file after cov_<TB>.hier
+// (-cm_hier a+b), so the list lives here only.
 
 // Integration guide 8.7 "Library Cell Replacement": behavioural model of a multi-flop
 // CDC synchroniser that must be replaced with a foundry-qualified synchroniser cell.
@@ -24,3 +25,187 @@
 // 8.7; that documentation gap is reported separately. The FIFO controllers around it
 // (AOU_DATA_[RW]_FIFO_NS1M_TPSRAM) stay in coverage.
 -moduletree AOU_TPSRAM
+
+// Toggle exclusions: signals that never toggle in any build because they are declared but never
+// driven or read, or tied to a constant (or to a per-build constant, such as an RP's data
+// width). Nothing can toggle them, in any configuration. Live logic that only illegal
+// stimulus reaches (an unconnected output that only an AXI protocol violation drives, say) is not
+// listed: it stays a coverage hole (DECISIONS.md D10). Each group cites the RTL lines that
+// show it. None of them toggled in any of the 16 builds of a full coverage
+// regression.
+
+// AOU_AGGREGATOR_INFO: Declared but never assigned or read.
+// RTL/AXI4MUX_3X1/AOU_AGGREGATOR_INFO.sv:92
+-node tb_top.u_dut.*.reorder_table.w_artable_clean_onehot
+
+// AOU_AGGREGATOR_INFO: Tied to 0.
+// RTL/AXI4MUX_3X1/AOU_AGGREGATOR_INFO.sv:380
+-node tb_top.u_dut.*.reorder_table.w_begin_addr_off
+
+// AOU_ASYMMETRIC_RP_PROC: WDLEN of each RP is a constant set from that RP's data-width parameter.
+// RTL/AOU_CORE.sv:1774-1779,1268
+-node tb_top.u_dut.*.u_aou_asymmetric_rp_proc.I_AOU_AXI_S_WDLEN
+
+// AOU_AXI4MUX_3X1_TOP: Declared but never assigned or read.
+// RTL/AXI4MUX_3X1/AOU_AXI4MUX_3X1_TOP.v:438-464
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rch_mdata
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rch_sdata
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rch_sready
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rch_svalid
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rdata_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rid_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rlast_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rready_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rresp_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_1024_rvalid_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rch_mdata
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rch_sdata
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rch_sready
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rch_svalid
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rdata_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rid_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rlast_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rready_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rresp_rs
+-node tb_top.u_dut.*.u_aou_axi4mux_3x1_top.w_aou_tx_axi_s_512_rvalid_rs
+
+// AOU_CORE, AOU_CORE_TOP: The SFR ties PREADY to 1 and PSLVERR to 0, and the bridge forwards the
+// synchronised PSLVERR, so both are constant.
+// RTL/AOU_CORE_SFR.v:1625-1626; RTL/AOU_CORE.sv:840-841; RTL/AOU_CORE_TOP.sv:542-543
+-node tb_top.u_dut.*.u_aou_core.O_AOU_APB_SI0_PREADY
+-node tb_top.u_dut.*.u_aou_core.O_AOU_APB_SI0_PSLVERR
+-node tb_top.u_dut.u_aou_core_top.O_AOU_APB_SI0_PSLVERR
+-node tb_top.u_dut.u_aou_core_top.w_aou_apb_si0_pready
+
+// AOU_CORE: Assigned from the elaboration-time RP data width (constant per build).
+// RTL/AOU_CORE.sv:1775-1779
+-node tb_top.u_dut.*.u_aou_core.w_early_bresp_ctrl_wdlen
+
+// AOU_CORE: O_PROFILE_CFG is tied to 0 (Basic Profile for every RP).
+// RTL/AOU_CORE_SFR.v:1623
+-node tb_top.u_dut.*.u_aou_core.w_sfr_profile_cfg
+
+// AOU_CORE: Declared and never driven or read.
+// RTL/AOU_CORE.sv:644
+-node tb_top.u_dut.*.u_aou_core.w_tx_credited_message_en
+
+// AOU_CORE_RP: AxBURST is tied to INCR (2'b01) at the RP input and only passed through or reset
+// to 0, so bit 1 never toggles.
+// RTL/AOU_CORE_RP.sv:1286-1287
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_rx_axi_mm_arburst
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_rx_axi_mm_awburst
+
+// AOU_CORE_RP: Declared but never assigned or read.
+// RTL/AOU_CORE_RP.sv:296-302
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rdata
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rdlen
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rid
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rlast
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rready
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rresp
+-node tb_top.u_dut.*.u_aou_core_rp.w_aou_tx_axi_mm_rvalid
+
+// AOU_CORE_RP: Error-info slave tied to OKAY.
+// RTL/AOU_ERROR_INFO.sv:297,304
+-node tb_top.u_dut.*.u_aou_core_rp.w_err_info_bresp
+-node tb_top.u_dut.*.u_aou_core_rp.w_err_info_rresp
+
+// AOU_CORE_SFR: Assigned constants 1 and 0.
+// RTL/AOU_CORE_SFR.v:1625-1626
+-node tb_top.u_dut.*.u_aou_core_sfr.O_PREADY
+-node tb_top.u_dut.*.u_aou_core_sfr.O_PSLVERR
+
+// AOU_CORE_SFR: Assigned the constant 0 (Basic Profile for every RP).
+// RTL/AOU_CORE_SFR.v:1623
+-node tb_top.u_dut.*.u_aou_core_sfr.O_PROFILE_CFG
+
+// AOU_CORE_TOP: The M-side burst type is the constant INCR (2'b01) fed to every mux input; the
+// AOU_CORE_TOP wire w_aou_rx_axi_mm_arburst is declared and never driven or read.
+// RTL/AOU_CORE_RP.sv:1286-1287,915-1006; RTL/AOU_CORE_TOP.sv:428
+-node tb_top.u_dut.u_aou_core_top.w_aou_rx_axi_mm_arburst
+
+// AOU_CORE_TOP: Buffer of the constant 1'b1 (DFT reset path).
+// RTL/AOU_CORE_TOP.sv:491-494
+-node tb_top.u_dut.u_aou_core_top.w_aou_sw_reset_scan_buf
+
+// AOU_ERROR_INFO: Tied to 2'b00.
+// RTL/AOU_ERROR_INFO.sv:297,304
+-node tb_top.u_dut.*.u_aou_error_info.O_S_BRESP
+-node tb_top.u_dut.*.u_aou_error_info.O_S_RRESP
+
+// AOU_FIFO_RP: Each is the O_SREADY of an AOU_SYNC_FIFO_NS1M instantiated with ALWAYS_READY=1,
+// which is the constant 1.
+// RTL/AOU_FIFO_RP.sv:157,165,241,249,325,333; RTL/AOU_SYNC_FIFO_NS1M.sv:146
+-node tb_top.u_dut.*.u_aou_fifo_rp.w_ar_fwd_rs_ready
+-node tb_top.u_dut.*.u_aou_fifo_rp.w_aw_fwd_rs_ready
+-node tb_top.u_dut.*.u_aou_fifo_rp.w_b_fwd_rs_ready
+
+// AOU_SPLIT_RD_PENDING_INFO: Declared but never assigned or read.
+// RTL/AXI4MUX_3X1/AOU_SPLIT_RD_PENDING_INFO.sv:78
+-node tb_top.u_dut.*.u_aou_split_tr_arch.w_artable_clean_onehot
+
+// AOU_TX_AXI_BUFFER: Only declared; their uses are commented out.
+// RTL/AOU_TX_AXI_BUFFER.sv:345-350,397-399,406-408,726,1118-1135
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wdata_tmp
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wlast_tmp
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wready_tmp
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wstrb_full_tmp
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wstrb_tmp
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wvalid_tmp
+-node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_writedata_message_dlen
+
+// AOU_TX_CORE: PROFILE_CFG is tied to 0 in the SFR (Basic Profile only).
+// RTL/AOU_CORE_SFR.v:1623; RTL/AOU_CORE.sv:925,1563
+-node tb_top.u_dut.*.u_aou_tx_core.I_AOU_PROFILE_CFG
+-node tb_top.u_dut.*.u_aou_tx_core.w_profile_cfg
+
+// AOU_TX_CORE: Each signal appears only at its declaration in AOU_TX_CORE.sv.
+// RTL/AOU_TX_CORE.sv:318-361,442,476-477,485
+-node tb_top.u_dut.*.u_aou_tx_core.r_ring_buffer_ready
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_ar_rp
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_araddr
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arcache
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arid
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arlen
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arlock
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arprot
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arqos
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arsize
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_aw_rp
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awaddr
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awcache
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awid
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awlen
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awlock
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awprot
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awqos
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_awsize
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_b_rp
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_bid
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_bresp
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_r_rp
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_rdata
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_rid
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_rlast
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_rresp
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_wdata
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_wlast
+-node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_wstrb
+-node tb_top.u_dut.*.u_aou_tx_core.w_cur_granule_end
+-node tb_top.u_dut.*.u_aou_tx_core.w_writedata_message_rp
+
+// ASYNC_APB_BRIDGE, ASYNC_APB_BRIDGE_MI, ASYNC_APB_BRIDGE_SI: The only bridge instance
+// (AOU_CORE_TOP) gets PREADY=1 and PSLVERR=0 from the SFR, so ready and slverr are constant on
+// both sides.
+// RTL/AOU_CORE_SFR.v:1625-1626; RTL/AOU_CORE_TOP.sv:515-545
+-node tb_top.u_dut.*.u_async_apb_bridge.I_M_PREADY
+-node tb_top.u_dut.*.u_async_apb_bridge.I_M_PSLVERR
+-node tb_top.u_dut.*.u_async_apb_bridge.O_S_PSLVERR
+-node tb_top.u_dut.*.u_async_apb_bridge_mi.I_M_PREADY
+-node tb_top.u_dut.*.u_async_apb_bridge_mi.I_M_PSLVERR
+-node tb_top.u_dut.*.u_async_apb_bridge_si.O_S_PSLVERR
+
+// AOU_AXI_WLAST_GEN: Declared but never assigned or read.
+// RTL/AOU_AXI_WLAST_GEN.v:97,102
+-node tb_top.u_dut.*.u_wlast_gen.w_awch_fwd_rs_sready
+-node tb_top.u_dut.*.u_wlast_gen.w_wch_fwd_rs_sready
