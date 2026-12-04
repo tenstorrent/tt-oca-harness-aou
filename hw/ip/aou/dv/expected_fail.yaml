@@ -1,9 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 #
-# Known DUT bugs that make tests fail. Each entry names the test, the bug (its
-# GitHub issue, tenstorrent/tt-oca-harness-aou#<n>, or BUGS/NNN while the draft is
-# staged and not yet filed; AGENTS.md "Reporting bugs") and the exact failing
+# No new entries: a failure caused by a known DUT bug stays a FAIL, and a comment on
+# the test or its testlist entry cites its GitHub issue (AGENTS.md). The only
+# exception is a fault injected on purpose that the test's expect_event cannot
+# declare. Such an entry has no `bug:` field; its `note:` says what is injected and
+# how. The existing entries below, for the open issues #127 and #131, stay: their runs
+# are graded XFAIL until the fix merges. Narrow them where possible; remove an entry
+# when its bug is fixed or it can no longer match.
+#
+# Known DUT bugs that make tests fail. Each known-bug entry names the test, the
+# bug (its GitHub issue, tenstorrent/tt-oca-harness-aou#<n>, or BUGS/NNN while the
+# draft is staged and not yet filed; AGENTS.md "Reporting bugs") and the exact failing
 # check: a substring of the UVM_ERROR message. A run of an affected test passes review only if every
 # UVM_ERROR it reports matches one of its entries. Seeds change which writes hit
 # the bug, not whether. An entry with `requires: <bug>` is a generic follow-on

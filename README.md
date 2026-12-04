@@ -98,10 +98,11 @@ bash scripts/gen_collateral.sh
 The verification environment for this IP is the VIP-free SystemVerilog/UVM
 testbench in [`hw/ip/aou/dv/`](hw/ip/aou/dv/README.md). It drives `AOU_TOP` from
 layered models of the remote die and the UCIe adapter, with spec-traced checkers,
-a test plan, code and functional coverage, and an expected-failure list that ties
-known DUT issues to their GitHub issues. It runs on
+a test plan, and code and functional coverage. It runs on
 Synopsys VCS (the development simulator) and on Verilator, and needs no
-commercial verification IP. Start with [`hw/ip/aou/dv/README.md`](hw/ip/aou/dv/README.md);
+commercial verification IP. A test that fails on a known DUT bug stays a failure
+and cites its GitHub issue; only the older expected-failure entries for issues
+#127 and #131 still grade their runs XFAIL, until those fixes merge. Start with [`hw/ip/aou/dv/README.md`](hw/ip/aou/dv/README.md);
 the testbench architecture, the verification plan and the functional coverage
 plan are [`hw/ip/aou/dv/docs/AOU_TB_ARCH.adoc`](hw/ip/aou/dv/docs/AOU_TB_ARCH.adoc),
 [`hw/ip/aou/dv/docs/AOU_VPLAN.adoc`](hw/ip/aou/dv/docs/AOU_VPLAN.adoc) and

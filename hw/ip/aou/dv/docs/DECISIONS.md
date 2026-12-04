@@ -40,10 +40,12 @@ and its AXI side. It uses no commercial verification IP, so it can be published
 with the RTL and run on an open simulator; VCS is the day-to-day simulator and
 Verilator the open one it must also pass on. Every check reports under a rule
 ID traced to a specification section. Every run gets a verdict (PASS, XFAIL,
-FAIL, XPASS) against a list of known DUT bugs, so regressions stay green on
-known bugs while anything new fails. Coverage, code and functional, counts only
-passing runs, and the test plan is tied to the testlists by scripts, so that
-coverage of the plan is measured rather than asserted.
+FAIL, XPASS). A failure from a known DUT bug stays a FAIL until its fix merges,
+so the bug stays in view (only the older expected-fail entries, for #127 and
+#131, still grade theirs XFAIL), and the `ci` group leaves out the scenarios that fail
+on known bugs. Coverage, code and functional, counts only passing runs, and the
+test plan is tied to the testlists by scripts, so that coverage of the plan is
+measured rather than asserted.
 
 ## D0. Starting point: the PR 80 smoke flow
 
@@ -391,7 +393,7 @@ r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
 - **PASS**: no `UVM_ERROR` or `UVM_FATAL`, and the log reached the UVM report
   summary.
 - **XFAIL**: every error matches an expected-fail entry for that test, each
-  entry naming a bug draft.
+  entry naming its bug's issue (or, for an injected fault, what is injected).
 - **FAIL**: any unexplained error, or no report summary (crash, hang, kill).
 - **XPASS**: an entry matched nothing in a run of its test. It is reported for
   review, because the bug may be fixed.
@@ -415,17 +417,36 @@ the list from hiding new failures:
 `make run` writes each verdict to `<run>/verdict.txt`, which coverage (D10) and
 plan status (D8) read.
 
-**Why.** The DUT has known bugs, and their owners fix them on their own
-schedule. Regressions must stay green on those bugs, so that a red result
-always means something new, while still running every test and every check. A
-fix must be visible without anyone remembering to look: it shows as XPASS
-(the entry stops matching) or as an XFAIL run becoming PASS.
+**Known bugs stay visible (maintainer decision, 2026-12-03).** A failure caused
+by a known DUT bug stays a FAIL in regressions until its fix merges. A comment on
+the test or its testlist entry cites the bug's GitHub issue. The `ci` group must
+pass, so a scenario that fails on a known bug is kept out of it until the fix
+merges. A scenario that cannot run yet, or whose failures are not yet triaged,
+keeps the `blocked` tag and its reason (D8); a scenario that runs and fails only
+on a known bug stays a FAIL.
+`expected_fail.yaml` takes no new entries. A fault that a test injects on purpose
+is declared with `expect_event`, and the run is a PASS. The only exception is a
+fault injected on purpose that `expect_event` cannot declare: its entry has no
+`bug:` field, and its `note:` says what is injected and how. The existing entries,
+for the open issues #127 and #131, stay: their runs are graded XFAIL until the
+fix merges. They are narrowed over time, and an entry is removed when its bug is
+fixed or it can no longer match.
+
+**Why.** The bench exists to reveal bugs. A known bug that fails in every
+regression stays in view until its fix merges; an XFAIL is easy to overlook. The
+`ci` group stays green, so a red CI result always means something new, and
+regressions still run every test and every check. A new failure is told from a
+known one by the issue cited on the test and by comparing the results with those
+of `main` (`scripts/compare_results.py`). XFAIL and XPASS remain for the existing
+entries and for injected faults, where the failure is the purpose of the test.
 
 **Rejected.**
 
-- *Disabling or skipping the affected tests.* Their other checks stop running,
-  and a fix goes unnoticed.
-- *Letting them fail.* New failures drown in known ones.
+- *Disabling or skipping the affected tests in regressions.* Their other checks
+  stop running, and a fix goes unnoticed.
+- *Marking every known-bug failure as expected.* This was the earlier policy. An
+  XFAIL hides the bug in the regression result, and CI does not need it,
+  because the `ci` group leaves those scenarios out.
 - *Matching by test name or by bug alone.* Any new error in an affected test
   would be excused.
 - *Standalone entries for generic symptoms.* They were in early versions and
@@ -439,8 +460,7 @@ fix must be visible without anyone remembering to look: it shows as XPASS
 **Consequences.** Every XPASS must be reviewed: either the bug is fixed (drop the
 entry, or the whole test now passes), or the entry's signature drifted (fix the
 entry). When a fix lands, its entries are removed in the same change that
-updates the bug draft's status. Entries stay tied to drafts, so a merged draft
-keeps its number.
+updates the bug's status; its scenarios may then join the `ci` group.
 
 ## D7. Bug process and RTL ownership
 
@@ -477,8 +497,9 @@ keeps its number.
 - **Never weaken a check to pass.** When a check turns out to be wrong, the fix
   to the check cites the specification section that proves it wrong (for
   example the FDI Retrain exit rule, UCIe r1.1 8.3.3.4, corrected in the
-  bringup model and driver). A failure that is the DUT's goes into
-  `expected_fail.yaml`, never anywhere else.
+  bringup model and driver). A failure that is the DUT's stays a FAIL and
+  cites its issue (D6; the existing entries for #127 and #131 excepted); it is
+  never silenced.
 
 **Why.** RTL ownership is enforced upstream (code owners), and a bench that
 patched the RTL to pass would verify a design nobody ships. Tracker-neutral
@@ -497,8 +518,9 @@ build directory), `run_list.py --rtl-patch`, `expected_fail.yaml`, AGENTS.md
 "Boundaries", CODING_GUIDELINES.md "Oracles"; the bug-draft location in the
 git-ignored `site/SITE.md`.
 
-**Consequences.** A verified fix appears as XPASS on its expected-fail entries in
-an `RTL_PATCH` regression, which is the evidence attached to the draft. Fix
+**Consequences.** A verified fix shows in an `RTL_PATCH` regression as FAIL runs
+that become PASS (as XPASS for a bug that still has expected-fail entries), which
+is the evidence attached to the draft. Fix
 branches are renamed after the tracker entry once filed. Some findings turn out
 to be bench bugs; the draft review step checks that before anything is filed.
 
@@ -521,10 +543,10 @@ to be bench bugs; the draft review step checks that before anything is filed.
   and XFAIL runs on the configurations it names), covered with failures,
   xfail-only, failing, blocked or not covered, counted per feature area of the
   plan (`docs/plan_areas.yaml`). That generated page is the plan's status; the
-  plan itself carries no hand-kept status (user decision, 2026-11-03).
+  plan itself carries no hand-kept status (maintainer decision, 2026-11-03).
 - A family of items that differ only in a stimulus shape (a size, a length, an
   encoding, a granule position) is one item whose evidence is its coverage bins;
-  the per-value items are merged into it (user decision, 2026-11-03).
+  the per-value items are merged into it (maintainer decision, 2026-11-03).
 
 **Why.** The existing plan carries the intent of the features to verify and an
 ID scheme people already use; starting over would lose both. Corrections go in a
@@ -691,7 +713,7 @@ twice.
   Code reachable only by illegal stimulus stays a hole: illegal stimulus is out
   of scope, not dead code. First entries: the six time-out arms of
   `AOU_ACTIVATION_CTRL` that #108's abort pre-empts.
-- **Reset-only FSM transitions are excluded (user decision).** VCS FSM coverage
+- **Reset-only FSM transitions are excluded (maintainer decision).** VCS FSM coverage
   filters out transitions that only an asynchronous reset in the middle of a
   state makes (`-cm_fsmresetfilter`, `cov/config/vcs/cov_fsm_reset.filter`;
   `COV_FSM_RESET=1` keeps them). Hitting them needs resets at cycle-exact
@@ -708,7 +730,7 @@ twice.
   internal state are allowed. A bin that can't mean what it says (an
   AXI-illegal cross cell, a field the wire doesn't carry) is a covergroup bug:
   it is ignored or made illegal in the service, not waived.
-- **Spec-revision bins are reported apart (user decision, 2026-11-03).** Bins
+- **Spec-revision bins are reported apart (maintainer decision, 2026-11-03).** Bins
   for behaviour of a spec revision the RTL doesn't implement carry its tag
   (`v0.8`; `v0.9draft` for the shared Activation-flit layouts of the v0.9 draft
   of AoU 4.4) and stay out of the headline figure until the DUT targets that
@@ -740,7 +762,7 @@ twice.
   * Plan changes: 9.8, 22.5, 1.4 and 12.13 dropped; the features that had no
     plan item added; 9.5 retitled (and later dropped, as AoU v0.8 6.1 defines
     no reaction to a credit overrun).
-- **Active straight to Reset is no target (user decision, 2026-11-03).** The
+- **Active straight to Reset is no target (maintainer decision, 2026-11-03).** The
   UCIe r1.1 Adapter state diagram (8.3.3) reaches Reset from LinkReset,
   Disabled or LinkError; only a hard reset without warning while Active does
   it, which is not a normal scenario. The FDI link-state and bring-up groups
@@ -975,8 +997,8 @@ The reasons behind the main rules:
   ledger match on (D4, D6); `$display` bypasses both.
 - **Clocking blocks only, no `#delay` in classes.** Race-free sampling that
   behaves the same on both simulators.
-- **Oracles from the documents, never the RTL; known bugs only through
-  `expected_fail.yaml`.** D5, D6, D7.
+- **Oracles from the documents, never the RTL; known bugs get no new
+  expected-fail entries, so they stay FAIL and cite their issue.** D5, D6, D7.
 - **Commits: one concern each, bench changes separate from RTL, tests with the
   model change they exercise.** Lets a change be reverted or moved between
   branches on its own, and keeps bench work separable from design work.

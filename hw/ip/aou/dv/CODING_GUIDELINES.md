@@ -78,9 +78,11 @@ checks the rest.
   MAS, never from reading the RTL.
 - Where the RTL and the documentation disagree, the test follows the
   documentation and the disagreement is filed.
-- A test that fails because of a known DUT bug goes in `expected_fail.yaml`
-  with the bug ID and the exact failing check. It is never silenced any other
-  way.
+- A test that fails because of a known DUT bug stays a FAIL, and a comment on
+  the test or its testlist entry cites the GitHub issue. Do not silence it:
+  `expected_fail.yaml` takes new entries only for a fault injected on purpose
+  (AGENTS.md). Its existing entries for the open issues #127 and #131 stay,
+  and grade those runs XFAIL, until the fixes merge.
 
 ## Licensing
 

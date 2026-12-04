@@ -5,7 +5,8 @@
 
 PASS   no UVM_ERROR/UVM_FATAL or RTL assertion error, and the log reached the
        UVM report summary.
-XFAIL  every error matches an expected-fail entry for this test (known DUT bug).
+XFAIL  every error matches an expected-fail entry for this test (a listed known
+       DUT bug, or a fault injected on purpose).
 FAIL   any error that no entry explains, or no report summary (crash, hang, kill).
 An entry that matched nothing is reported as XPASS (the bug may be fixed, so
 review the entry), unless it is marked `seed_dependent: true`. Exit status is 0 for PASS and XFAIL, 1 otherwise.

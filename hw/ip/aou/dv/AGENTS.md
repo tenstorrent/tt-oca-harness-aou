@@ -88,6 +88,17 @@ so nothing may be added that works only through it.
   symptom a bug causes (a stall, a scoreboard mismatch, a failed handshake) gets
   `requires: <bug>`: it explains an error only when a bug-specific entry for that
   bug matched in the same run, so it cannot hide a new failure.
+- **Known bugs stay visible.** A failure caused by a known DUT bug stays a FAIL
+  until its fix merges (the existing entries below excepted). A comment on the test or its testlist entry cites the
+  bug's GitHub issue. The `ci` group must pass: keep a scenario that fails on a
+  known bug out of it; it may join the group when the fix merges. A fault that
+  a test injects on purpose is declared with the test's `expect_event`, so the
+  run is a PASS. `expected_fail.yaml` takes no new entries. The only exception
+  is a fault injected on purpose that `expect_event` cannot declare: its entry
+  has no `bug:` field, and its `note:` says what is injected and how. The
+  existing entries for the open issues #127 and #131 stay, so their runs are
+  still graded XFAIL until the fix merges. Narrow them where possible, and
+  remove an entry when its bug is fixed or it can no longer match.
 - **Coverage counts passing runs only.** `make run` writes each verdict to
   `<run>/verdict.txt`, and `make cov_report` merges only PASS runs (code and
   functional coverage, every simulator). FAIL, XFAIL and unjudged runs never
@@ -120,7 +131,7 @@ so nothing may be added that works only through it.
   queued request is not held back while another RP has none" fires wherever the
   bug occurs; "in this test every RP sends exactly k requests" only where the
   test was written. When a new invariant then fires in other tests, it has
-  found real failures: tie each to its bug in `expected_fail.yaml`, don't
+  found real failures: cite each one's issue and let it fail; don't
   narrow the check to the test it came from.
 - Three carve-outs:
   1. Test intent. When the expectation depends on what the test means to do
@@ -193,8 +204,8 @@ so nothing may be added that works only through it.
   status and questions go on the issue; an interim expectation the bench chose
   is stated there. A fix branch (`bugfix/<issue>-<slug>`, RTL change only, off
   `main`) links the issue. An `expected_fail.yaml` entry that stops matching is
-  reported as XPASS: check the issue, and remove the entry when the fix is on
-  `main`.
+  reported as XPASS: check the issue. When the fix is on `main`, remove the
+  bug's entries; its scenarios may then join the `ci` group.
 - **Resolved, not yet closed.** When a merged PR or commit fixes the problem
   (in the DUT, a document or the spec) but testbench, test-plan or other
   follow-ups remain, set the draft to `state: resolved` with `resolved_by` (the
@@ -205,15 +216,15 @@ so nothing may be added that works only through it.
 ## Boundaries
 
 - Never edit `RTL/`, `csr/`, `DOC/` or anything outside `hw/ip/aou/dv`. A DUT bug
-  goes in `expected_fail.yaml` with its bug ID and gets a draft in the git-ignored
-  staging area; filing it on GitHub is the user's decision ("Reporting bugs").
+  gets a draft in the git-ignored staging area, and its failures stay FAIL;
+  filing it on GitHub is the user's decision ("Reporting bugs").
 - Expected behaviour comes from the AXI4/UCIe/AoU specs and the MAS, never from
   reading the RTL.
 - When behaviour is unspecified or the documents disagree, don't stop to ask:
   draft a report in the staging area (`BUGS/` at the repository root unless
   `site/SITE.md` says otherwise), choose a sensible interim expectation, implement
-  it, note the choice in the draft, and tie any resulting failure to it in
-  `expected_fail.yaml`.
+  it, note the choice in the draft, and cite the draft at any resulting failure
+  (a comment on the test or its testlist entry).
 - Nothing from Avery, Synopsys SVT or Arm is committed (Arm's `Axi4PC` lives in
   the git-ignored `.deps/BP063/`).
 - Commits: short subject, `verif:` prefix, one concern per commit, tests with the
