@@ -89,15 +89,16 @@ so nothing may be added that works only through it.
   `requires: <bug>`: it explains an error only when a bug-specific entry for that
   bug matched in the same run, so it cannot hide a new failure.
 - **Known bugs stay visible.** A failure caused by a known DUT bug stays a FAIL
-  until its fix merges. A comment on the test or its testlist entry cites the
+  until its fix merges (the existing entries below excepted). A comment on the test or its testlist entry cites the
   bug's GitHub issue. The `ci` group must pass: keep a scenario that fails on a
   known bug out of it; it may join the group when the fix merges. A fault that
   a test injects on purpose is declared with the test's `expect_event`, so the
   run is a PASS. `expected_fail.yaml` takes no new entries. The only exception
   is a fault injected on purpose that `expect_event` cannot declare: its entry
-  has no `bug:` field, and its `note:` says what is injected and how. Narrow the
-  existing entries where possible, and remove an entry when its bug is fixed or
-  it can no longer match.
+  has no `bug:` field, and its `note:` says what is injected and how. The
+  existing entries for the open issues #127 and #131 stay, so their runs are
+  still graded XFAIL until the fix merges. Narrow them where possible, and
+  remove an entry when its bug is fixed or it can no longer match.
 - **Coverage counts passing runs only.** `make run` writes each verdict to
   `<run>/verdict.txt`, and `make cov_report` merges only PASS runs (code and
   functional coverage, every simulator). FAIL, XFAIL and unjudged runs never

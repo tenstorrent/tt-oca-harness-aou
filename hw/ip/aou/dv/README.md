@@ -225,7 +225,7 @@ into one book with Asciidoctor.
 | `docs/` | The documents above; `gen/` is generated |
 | `scripts/` | `regress.py` (`make regress`), `run_list.py`, `check_run.py`, `sim_cfg.py`, `testlist.py`, the lint and report scripts, the harness-leg scripts; `bugs/`: the bug-report template and the tools that validate staged drafts, file them as GitHub issues and rewrite the bench's citations |
 | `aou_sim_cfg.toml`, `aou_reg_sim_cfg.toml`, `aou_l3_unit_sim_cfg.toml`, `aou_axi_selftest_sim_cfg.toml` | One sim config per top: sources, include directories, `[targets.<CONFIG>]` defines, run modes, testlist |
-| `expected_fail.yaml` | Failures the grader accepts as XFAIL, each tied to its GitHub issue (`tenstorrent/tt-oca-harness-aou#<n>`; `BUGS/<NNN>` for a draft staged but not yet filed). It takes no new entries except for faults injected on purpose: a failure from a known DUT bug stays a FAIL (AGENTS.md) |
+| `expected_fail.yaml` | Failures the grader accepts as XFAIL, each tied to its GitHub issue (`tenstorrent/tt-oca-harness-aou#<n>`; `BUGS/<NNN>` for a draft staged but not yet filed). It takes no new entries except for faults injected on purpose: a failure from a known DUT bug stays a FAIL (AGENTS.md). The existing entries for the open issues #127 and #131 stay until those fixes merge |
 | `site/` | Git-ignored site settings (`site.mk`, `env.sh`, `public_patterns.txt`) |
 
 ## Build configurations
@@ -950,7 +950,8 @@ They use the register model generated from `csr/aou-core.rdl` and committed as
 `uvm/env/gen/aou_core_csr_uvm_pkg.sv` (`make ral` regenerates it; `make lint` fails
 when it is stale) with explicit prediction from the APB monitor. `uvm/env/apb/aou_reg_policy.svh`
 lists which fields are compared and why. A failure caused by a known DUT bug stays a
-FAIL, and a comment on the test or its testlist entry cites the GitHub issue. Rule IDs
+FAIL, and a comment on the test or its testlist entry cites the GitHub issue
+(`expected_fail.yaml` has no entries for the register tests). Rule IDs
 (`APB-Rnn`, `REG-Rnn`) are defined in `uvm/env/checkers/rules.csv`.
 
 ## Acknowledgements

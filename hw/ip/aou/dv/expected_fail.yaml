@@ -5,8 +5,9 @@
 # the test or its testlist entry cites its GitHub issue (AGENTS.md). The only
 # exception is a fault injected on purpose that the test's expect_event cannot
 # declare. Such an entry has no `bug:` field; its `note:` says what is injected and
-# how. Existing entries are narrowed or removed over time; remove an entry when its
-# bug is fixed or it can no longer match.
+# how. The existing entries below, for the open issues #127 and #131, stay: their runs
+# are graded XFAIL until the fix merges. Narrow them where possible; remove an entry
+# when its bug is fixed or it can no longer match.
 #
 # Known DUT bugs that make tests fail. Each known-bug entry names the test, the
 # bug (its GitHub issue, tenstorrent/tt-oca-harness-aou#<n>, or BUGS/NNN while the

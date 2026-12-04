@@ -262,7 +262,9 @@ integrator-replaced cells excluded (`docs/DECISIONS.md` D10).
 (anything else) or XPASS (an entry stopped matching: review it, the bug may be
 fixed). The file gets no new entries except for faults injected on purpose: a
 failure from a known bug stays a FAIL and cites its issue (`docs/DECISIONS.md`
-D6). Existing entries are narrowed, or removed as bugs are fixed. A DUT finding
+D6). The existing entries for the open issues #127 and #131 stay, so their
+runs are graded XFAIL until the fix merges; they are narrowed, or removed as
+the bugs are fixed. A DUT finding
 is listed in this plan once it is a GitHub issue.
 
 ==== Regressions

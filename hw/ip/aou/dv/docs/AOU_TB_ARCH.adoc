@@ -489,7 +489,7 @@ Differences from the pattern, and why:
   `all.toml` and raise each group's `expected_count`, and add its plan
   items under its name in `testlists/plan_ids.yaml`.
   `python3 scripts/check_testlists.py` (in `make lint`) validates all of it.
-. A scenario that fails on a known DUT bug stays a FAIL. Cite the bug's
+. A new scenario that fails on a known DUT bug stays a FAIL. Cite the bug's
   GitHub issue in a comment on its testlist entry, and keep the scenario out of
   the `ci` group until the fix merges. `expected_fail.yaml` takes no new entries
   (`docs/DECISIONS.md` D6). A new failure is triaged and reported (AGENTS.md

@@ -81,7 +81,8 @@ checks the rest.
 - A test that fails because of a known DUT bug stays a FAIL, and a comment on
   the test or its testlist entry cites the GitHub issue. Do not silence it:
   `expected_fail.yaml` takes new entries only for a fault injected on purpose
-  (AGENTS.md).
+  (AGENTS.md). Its existing entries for the open issues #127 and #131 stay,
+  and grade those runs XFAIL, until the fixes merge.
 
 ## Licensing
 

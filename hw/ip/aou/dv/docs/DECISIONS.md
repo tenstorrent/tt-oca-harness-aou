@@ -41,7 +41,8 @@ with the RTL and run on an open simulator; VCS is the day-to-day simulator and
 Verilator the open one it must also pass on. Every check reports under a rule
 ID traced to a specification section. Every run gets a verdict (PASS, XFAIL,
 FAIL, XPASS). A failure from a known DUT bug stays a FAIL until its fix merges,
-so the bug stays in view, and the `ci` group leaves out the scenarios that fail
+so the bug stays in view (only the older expected-fail entries, for #127 and
+#131, still grade theirs XFAIL), and the `ci` group leaves out the scenarios that fail
 on known bugs. Coverage, code and functional, counts only passing runs, and the
 test plan is tied to the testlists by scripts, so that coverage of the plan is
 measured rather than asserted.
@@ -426,9 +427,10 @@ on a known bug stays a FAIL.
 `expected_fail.yaml` takes no new entries. A fault that a test injects on purpose
 is declared with `expect_event`, and the run is a PASS. The only exception is a
 fault injected on purpose that `expect_event` cannot declare: its entry has no
-`bug:` field, and its `note:` says what is injected and how. Existing entries are
-narrowed or removed over time; an entry is removed when its bug is fixed or it
-can no longer match.
+`bug:` field, and its `note:` says what is injected and how. The existing entries,
+for the open issues #127 and #131, stay: their runs are graded XFAIL until the
+fix merges. They are narrowed over time, and an entry is removed when its bug is
+fixed or it can no longer match.
 
 **Why.** The bench exists to reveal bugs. A known bug that fails in every
 regression stays in view until its fix merges; an XFAIL is easy to overlook. The
@@ -496,7 +498,8 @@ updates the bug's status; its scenarios may then join the `ci` group.
   to the check cites the specification section that proves it wrong (for
   example the FDI Retrain exit rule, UCIe r1.1 8.3.3.4, corrected in the
   bringup model and driver). A failure that is the DUT's stays a FAIL and
-  cites its issue (D6); it is never silenced.
+  cites its issue (D6; the existing entries for #127 and #131 excepted); it is
+  never silenced.
 
 **Why.** RTL ownership is enforced upstream (code owners), and a bench that
 patched the RTL to pass would verify a design nobody ships. Tracker-neutral
@@ -994,8 +997,8 @@ The reasons behind the main rules:
   ledger match on (D4, D6); `$display` bypasses both.
 - **Clocking blocks only, no `#delay` in classes.** Race-free sampling that
   behaves the same on both simulators.
-- **Oracles from the documents, never the RTL; known bugs stay FAIL
-  and cite their issue.** D5, D6, D7.
+- **Oracles from the documents, never the RTL; known bugs get no new
+  expected-fail entries, so they stay FAIL and cite their issue.** D5, D6, D7.
 - **Commits: one concern each, bench changes separate from RTL, tests with the
   model change they exercise.** Lets a change be reverted or moved between
   branches on its own, and keeps bench work separable from design work.
