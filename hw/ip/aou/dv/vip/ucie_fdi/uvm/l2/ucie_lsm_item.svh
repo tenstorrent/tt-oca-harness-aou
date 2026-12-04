@@ -18,11 +18,14 @@ class ucie_lsm_item extends uvm_sequence_item;
   // is abandoned; `gap` cycles after the waking pl_clk_req (LSM_AB_WAKE; 0 sends
   // the status first and the clk_req after, which only a LinkError may do) or
   // after the Protocol Layer's Active request (LSM_AB_REQ_ACTIVE); hold_wake_ack keeps
-  // pl_wake_ack low until the abort.
+  // pl_wake_ack low until the abort. `early` (LinkReset or Disabled at
+  // LSM_AB_WAKE only; `gap` unused) changes the status in the first clock of
+  // the waiting state instead, under a pl_clk_req held from before it.
   ucie_lsm_abort_e at = LSM_AB_RESET;
   bit             in_l1 = 1'b0;
   int unsigned    gap = 0;
   bit             hold_wake_ack = 1'b0;
+  bit             early = 1'b0;
 
   constraint c_cycles {
     kind inside {[LSM_EV_BRINGUP:LSM_EV_ABORT]};
@@ -38,8 +41,8 @@ class ucie_lsm_item extends uvm_sequence_item;
     string s = $sformatf("%s cycles=%0d", kind.name(), cycles);
     if (to != LSM_UNKNOWN) s = {s, " to=", to.name()};
     if (kind == LSM_EV_ABORT)
-      s = {s, $sformatf(" at=%s in_l1=%0b gap=%0d hold_wake_ack=%0b", at.name(), in_l1, gap,
-                        hold_wake_ack)};
+      s = {s, $sformatf(" at=%s in_l1=%0b gap=%0d hold_wake_ack=%0b early=%0b", at.name(), in_l1,
+                        gap, hold_wake_ack, early)};
     return s;
   endfunction
 endclass

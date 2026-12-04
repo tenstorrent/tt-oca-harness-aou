@@ -67,6 +67,10 @@ class aou_t1_stim_ctl extends uvm_object;
   protected int cv_fill;
   protected int cv_batch;
   protected int cv_remote;
+  protected int cv_far;
+  protected int cv_ids;
+  protected int cv_over;
+  protected int cv_lane_bad;
   protected int cv_kind;
   protected int cv_prev;
   protected int cv_point;
@@ -94,6 +98,18 @@ class aou_t1_stim_ctl extends uvm_object;
     }
     cp_remote: coverpoint cv_remote {
       `AOU_T1_STIM_FC_REMOTE(AOU_FC_CG)
+    }
+    cp_far: coverpoint cv_far {
+      `AOU_T1_STIM_FC_OFFON(AOU_FC_CG)
+    }
+    cp_ids: coverpoint cv_ids {
+      `AOU_T1_STIM_FC_OFFON(AOU_FC_CG)
+    }
+    cp_over: coverpoint cv_over {
+      `AOU_T1_STIM_FC_OFFON(AOU_FC_CG)
+    }
+    cp_lane_bad: coverpoint cv_lane_bad {
+      `AOU_T1_STIM_FC_LANE_BAD_CG
     }
     x_prof_timing: cross cp_profile, cp_timing;
     x_prof_trdy: cross cp_profile, cp_trdy;
@@ -168,6 +184,10 @@ class aou_t1_stim_ctl extends uvm_object;
       p = fc_draw.cp("cp_fill"); `AOU_T1_STIM_FC_OFFON(AOU_FC_REG)
       p = fc_draw.cp("cp_batch"); `AOU_T1_STIM_FC_OFFON(AOU_FC_REG)
       p = fc_draw.cp("cp_remote"); `AOU_T1_STIM_FC_REMOTE(AOU_FC_REG)
+      p = fc_draw.cp("cp_far"); `AOU_T1_STIM_FC_OFFON(AOU_FC_REG)
+      p = fc_draw.cp("cp_ids"); `AOU_T1_STIM_FC_OFFON(AOU_FC_REG)
+      p = fc_draw.cp("cp_over"); `AOU_T1_STIM_FC_OFFON(AOU_FC_REG)
+      p = fc_draw.cp("cp_lane_bad"); `AOU_T1_STIM_FC_LANE_BAD_REG
       p = fc_draw.add_cross("x_prof_timing", "cp_profile cp_timing");
       `AOU_T1_STIM_FC_X_TIMING(AOU_FC_REG)
       p = fc_draw.add_cross("x_prof_trdy", "cp_profile cp_trdy");
@@ -319,8 +339,20 @@ class aou_t1_stim_ctl extends uvm_object;
       if (cfg.s_mgr_cfg[r].timing.b_fill_hold || cfg.s_mgr_cfg[r].timing.r_fill_hold) cv_fill = 1;
     cv_batch = int'(cfg.l3_cfg.pol.wresp_batch != 0);
     cv_remote = int'(cfg.remote_kind);
+    cv_far = int'(cfg.addr_far != 0);
+    cv_ids = int'(cfg.id_far);
+    cv_over = 0;
+    foreach (cfg.s_mgr_cfg[r]) begin
+      aou_axi_cfg c = cfg.s_mgr_cfg[r];
+      if ((c.timing.b_fill_hold && c.max_wr_outstanding > AOU_T1_S_MO_CNT) ||
+          (c.timing.r_fill_hold && c.max_rd_outstanding > AOU_T1_S_MO_CNT)) cv_over = 1;
+    end
+    // Requested here; a test that never applies it fails (aou_base_test), and
+    // coverage counts passing runs only.
+    cv_lane_bad = int'(cfg.rp_map_bad != 0);
     cg_stim_draw.sample();
-    fc_draw.sample(cv_profile, cv_timing, cv_trdy, cv_stall, cv_fill, cv_batch, cv_remote);
+    fc_draw.sample(cv_profile, cv_timing, cv_trdy, cv_stall, cv_fill, cv_batch, cv_remote,
+                   cv_far, cv_ids, cv_over, cv_lane_bad);
   endfunction
 
   // Runs until the test ends (the env forks it).

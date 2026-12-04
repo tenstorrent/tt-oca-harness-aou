@@ -22,6 +22,7 @@ class aou_err_base_vseq extends aou_link_base_vseq;
   int unsigned dbg_wait = 5000;   // cycles a debug-window access may take (see run_dbg)
   int unsigned dbg_len = 0;       // AxLEN of a debug-window read or pop, before dbg_len_of()
   bit [3:0] dbg_cache = 4'd0;     // AxCACHE of a debug-window read or pop (bit 1: modifiable)
+  int dbg_pop_size = -1;          // AxSIZE of a debug-window pop (-1: the remote width)
 
   function new(string name = "aou_err_base_vseq");
     super.new(name);
@@ -196,8 +197,14 @@ class aou_err_base_vseq extends aou_link_base_vseq;
   // id_base + rp).
   task fifo_pop(int unsigned rp, bit [9:0] id_base = 10'h3F8);
     aou_txn_list_seq s = aou_txn_list_seq::type_id::create("dbg_pop");
-    s.items.push_back(mk(1'b1, rp, AOU_AXI_WR, id_base + 10'(rp), dbg_addr(rp), dbg_len_of(rp),
-                         dbg_cache));
+    aou_axi_txn t = mk(1'b1, rp, AOU_AXI_WR, id_base + 10'(rp), dbg_addr(rp), dbg_len_of(rp),
+                       dbg_cache);
+    // A narrower pop (the window ignores its data, MAS 7.2.4: any size).
+    if (dbg_pop_size >= 0 && dbg_pop_size < int'(t.size)) begin
+      t.size = 3'(dbg_pop_size);
+      t.fill_wdata(AOU_AXI_STRB_FULL);
+    end
+    s.items.push_back(t);
     run_dbg(s, rp, "pop");
   endtask
 

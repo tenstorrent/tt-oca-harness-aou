@@ -29,6 +29,13 @@ class aou_t1_traffic_cfg extends uvm_object;
   bit [63:0]     base      = 64'h0000_0001_0000_0000;
   bit [63:0]     span      = 64'h0000_0000_0004_0000;
   bit [63:0]     rp_stride = 64'h0000_0001_0000_0000;
+  // The windows move by the seed's far offset (aou_t1_env_cfg::addr_far), which
+  // puts them anywhere above 2^39, clear of the bench's fixed traffic and error
+  // windows (the address-corner test, whose addresses reach above 2^39, runs no
+  // random traffic).
+  // Off for the profiles whose address is the point, and for a caller that
+  // places the window itself on an address something else depends on.
+  bit            far_ok    = 1'b1;
   // RPs that carry this traffic (bit r: RP r)
   bit [3:0]      rp_mask   = 4'hF;
   // Timing of the local agents and the remote model; keep_timing leaves the
@@ -45,10 +52,12 @@ class aou_t1_traffic_cfg extends uvm_object;
     case (profile)
       "unaligned": begin
         c.kind = AOU_T1_SEQ_UNALIGNED;
+        c.far_ok = 1'b0;
         c.base = 64'h0000_0040_0010_0000;
       end
       "b_zero": begin
         c.kind = AOU_T1_SEQ_B_ZERO;
+        c.far_ok = 1'b0;
         c.base = 64'h0000_0040_0080_0000;
         c.keep_timing = 1'b0;
         c.timing = AOU_AXI_TIMING_ZERO;
@@ -59,6 +68,7 @@ class aou_t1_traffic_cfg extends uvm_object;
       "low": begin
         c.base = 64'h0000_0000_1000_0000;
         c.rp_stride = 64'h0000_0000_1000_0000;
+        c.far_ok = 1'b0;
       end
       "short": c.max_len = 8'd3;
       "narrow": c.strb_mode = AOU_AXI_STRB_RANDOM;

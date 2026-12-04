@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// The bringup test followed by random Adapter-initiated link events
+// The bringup test with random Adapter-initiated link events
 // (Retrain, L1, LinkError, LinkReset, clk_req wake, a Retrain that ends in
 // LinkError, LinkReset or Disabled, and a LinkReset or Disabled that escalates
-// to LinkError) with flits between them,
-// a random pl_trdy policy and random stand-alone stalls. pl_clk_req is held
+// to LinkError) with flits between them, a random pl_trdy policy and random
+// stand-alone stalls. The events run before the AoU activation, with the core
+// DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6). pl_clk_req is held
 // through bringup so the DUT leaves WAIT_PRESENCE on it after the Adapter's
 // restart from LinkError/LinkReset.
 class aou_fdi_t1_link_stress_test extends aou_fdi_t1_bringup_test;
@@ -27,7 +28,7 @@ class aou_fdi_t1_link_stress_test extends aou_fdi_t1_bringup_test;
     end
   endfunction
 
-  task link_events();
+  task pre_activate();
     for (int unsigned i = 0; i < n_events; i++) begin
       ucie_lsm_event_seq ev;
       case ($urandom_range(6))

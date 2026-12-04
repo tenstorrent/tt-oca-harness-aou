@@ -233,6 +233,7 @@ package aou_t1_env_pkg;
   `include "aou_t1_mshape_fc_bins.svh"
   `include "aou_t1_mshape_chk.svh"
   `include "aou_t1_wprog_chk.svh"
+  `include "chk/aou_early_bresp_fc_bins.svh"
   `include "chk/aou_early_bresp_chk.svh"
   `include "chk/aou_dest_rp_chk.svh"
   `include "chk/aou_dw_chk.svh"

@@ -6,9 +6,14 @@
 // drew, after the test's own settings: the local agents' AXI timing profile,
 // pl_trdy (ideal ALWAYS, the common HOLES, the odd RANDOM or BURSTY),
 // stand-alone FDI stalls, a BREADY/RREADY fill hold on any port, WriteResp
-// batches, and the kind of remote die. The profile crosses show that default
-// lands mostly on the common case and still reaches every odd one; the ideal
-// profile only ever draws the ideal case, so its odd cells are no target. A run
+// batches, the kind of remote die, and the breadth draws: random traffic
+// windows moved to 2^39 or above (cp_far), random IDs spread over the 10-bit
+// ID space (cp_ids), a filling local manager allowed past the S port's
+// outstanding limit on some port (cp_over), and an invalid lane select applied
+// once (cp_lane_bad, +rp_map_bad; "on" ignored on builds other than 2 and 3
+// RPs). The profile crosses show that default lands mostly on the common case
+// and still reaches every odd one; the ideal profile only ever draws the ideal
+// case, so its odd cells are no target. A run
 // that takes a knob group from another profile (+<group>_wts) leaves cp_profile
 // and the profile crosses unsampled, as its draw is not that profile's.
 `define AOU_T1_STIM_FC_PROFILE(B) `B``_BIN(perf, 0, 0) `B``_BIN(dflt, 1, 1) `B``_BIN(stress, 2, 2)
@@ -17,6 +22,15 @@
   `B``_BIN(slow_mgr, 4, 4)
 `define AOU_T1_STIM_FC_TRDY(B) `B``_BIN(ideal, 0, 0) `B``_BIN(holes, 1, 1) `B``_BIN(odd, 2, 2)
 `define AOU_T1_STIM_FC_OFFON(B) `B``_BIN(off, 0, 0) `B``_BIN(on, 1, 1)
+// cp_lane_bad: "on" exists only on a build with 2 or 3 RPs (the only RP counts
+// with an invalid lane select); elsewhere it is ignored, not a hole.
+`define AOU_T1_STIM_FC_LANE_BAD_CG \
+  bins off = {0}; bins on = {1}; \
+  ignore_bins on_no_invalid_select = {(AOU_T1_RP_COUNT inside {2, 3}) ? -1 : 1};
+`define AOU_T1_STIM_FC_LANE_BAD_REG \
+  p.bin("off", 0, 0); \
+  p.bin("on", 1, 1, (AOU_T1_RP_COUNT inside {2, 3}) ? aou_fc_point::KIND_BIN : \
+                                                      aou_fc_point::KIND_IGNORE);
 `define AOU_T1_STIM_FC_REMOTE(B) \
   `B``_BIN(matched, 0, 0) `B``_BIN(width, 1, 1) `B``_BIN(fewer, 2, 2) `B``_BIN(more, 3, 3) \
   `B``_BIN(mixed, 4, 4)

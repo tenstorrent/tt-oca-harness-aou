@@ -30,6 +30,11 @@ class aou_axi_cfg extends uvm_object;
   // issue; the T1 env lowers it on remote managers (aou_t1_env_cfg::cap_m_lens()).
   bit [7:0]    max_wr_len         = 8'd255;
   bit [7:0]    max_rd_len         = 8'd255;
+  // The IDs of the random and data-path sequences' random ID modes: the ID i
+  // they draw (0 to their max_id) goes out as id_map[i], a permutation of the
+  // 10-bit ID space, so a few IDs can sit anywhere in it while as many
+  // transactions share each ID as before. Empty: ID i itself.
+  bit [9:0]    id_map[];
   // Set where the port may answer writes early: the random sequences then keep
   // a written page reserved until the write has landed, not only until its B.
   aou_axi_landing landing;
@@ -115,6 +120,10 @@ class aou_axi_cfg extends uvm_object;
 
   function bit [7:0] max_len(bit wr);
     return wr ? max_wr_len : max_rd_len;
+  endfunction
+
+  function bit [9:0] map_id(bit [9:0] i);
+    return (id_map.size() == 1024) ? id_map[i] : i;
   endfunction
 
   function int unsigned max_size();

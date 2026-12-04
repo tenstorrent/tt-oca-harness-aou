@@ -411,7 +411,11 @@ programs a random legal `ASYMMETRIC_RP_PROC_CON` before activation (about half
 enabled: identity, moved ports, merge groups, lanes below the remote die's RP
 count), and `aou_t1_rp_map_chk` checks in every test that each request leaves
 on its lane's DEST_RP with the source tag and ID rules of MAS 3.10.5. Ports on
-a merged lane issue no exclusives (MAS overview 2.2). Every T1 seed also
+a merged lane issue no exclusives (MAS overview 2.2). The deep outstanding
+scenarios (`+dp_sfull=2`) fill a merged port's ID remap table, which holds AW
+or AR until an entry frees (MAS 3.10.5), and `+rp_map_bad` programs an invalid
+lane select while DISABLED, under which no S port may accept a request
+(FEAT-R32, MAS 3.10.3). Every T1 seed also
 draws the remote die: four in five face a matched one (as many RPs as the
 DUT, each as wide as the DUT port that sends to it), the rest a remote die
 with fewer or more RPs (1 to 4), other widths, or both; neither die issues on

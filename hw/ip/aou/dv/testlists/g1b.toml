@@ -46,12 +46,28 @@ reseed = 2
 tags = ["g1b"]
 run_modes = ["g1b"]
 
+# The bringup test with pl_inband_pres falling while the DUT waits for a
+# trigger, and the pl_clk_req of that drop two clocks after it: the DUT goes
+# from WAIT_PRESENCE straight back to RESET. UCIe r3.0 §10.2.3.2 rule 5 lets
+# the level move without waiting for lp_clk_ack and names an order only for
+# assertion; the bringup test draws this order in about one run in seven, and
+# this entry pins it.
+[[tests]]
+name = "aou_fdi_t1_bringup_test.ucie_inband_drop_clk_lag-2"
+module = { uvm = "aou_fdi_t1_bringup_test" }
+seed = 1
+reseed = 2
+tags = ["g1b"]
+run_modes = ["g1b"]
+args = ["+ucie_inband_drop_clk_lag=2"]
+
 [[groups]]
 name = "g1b"
-expected_count = 4
+expected_count = 5
 tests = [
   "aou_fdi_t1_bringup_spec_test",
   "aou_fdi_t1_linkerror_spec_test",
   "aou_fdi_t1_linkdown_spec_test",
   "aou_fdi_t1_abort_test",
+  "aou_fdi_t1_bringup_test.ucie_inband_drop_clk_lag-2",
 ]

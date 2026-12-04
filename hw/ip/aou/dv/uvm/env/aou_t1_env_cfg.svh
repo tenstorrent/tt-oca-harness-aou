@@ -56,6 +56,13 @@ class aou_t1_env_cfg extends uvm_object;
   // remote die has fewer RPs than the DUT, the drawn mapping is enabled and
   // merges the ports onto lanes that die has (draw_rp_map()).
   bit            rp_map_merge_fewer = 1'b0;
+  // +rp_map_bad=<cycles>: on a 2- or 3-RP build, once per test, in a window
+  // where the DUT is DISABLED with no S-port traffic, software writes an
+  // invalid mapping (ASYMMETRIC_RP_EN set and an RPn_TX_RP_SEL of RP_COUNT or
+  // above) and corrects it that many core cycles later. MAS 3.10.3
+  // (Misconfiguration Behavior) defines the result: no S port accepts a
+  // request meanwhile (aou_t1_rp_map_chk FEAT-R32). 0: never.
+  int unsigned   rp_map_bad = 0;
 
   // The stimulus profile (aou_t1_profile.svh): the weights randomize_knobs()
   // draws every knob group from, and the stress phases aou_t1_stim_ctl runs
@@ -106,6 +113,26 @@ class aou_t1_env_cfg extends uvm_object;
   // Lifts the interim rule that keeps the remote die's exclusives off DUT RPs
   // with the aggregator on (excl_rules(), GitHub issue #193); +excl_with_agg=1.
   bit                excl_with_agg = 1'b0;
+  // Address and ID breadth (draw_breadth()). On addr_far_pct percent of the
+  // seeds the random traffic's windows move by addr_far, a random offset at or
+  // above 2^39 (aou_t1_traffic_cfg::far_ok), so the address bits above the
+  // fixed windows reach the DUT; on id_far_pct percent every local and remote
+  // manager's random IDs are spread over the 10-bit ID space (aou_axi_cfg::
+  // id_map). +addr_far_pct=N and +id_far_pct=N set the shares (100: every seed).
+  int unsigned       addr_far_pct = 50;
+  int unsigned       id_far_pct = 50;
+  bit [63:0]         addr_far = 64'd0;
+  bit                id_far = 1'b0;
+  // Percent of filling S-port directions (fill_hold) whose local manager may
+  // keep up to 8 requests more than the port's limit S_RD_MO_CNT/S_WR_MO_CNT
+  // in flight; each RP's reads and writes draw their own (fill_over()). The
+  // DUT holds them back where it enforces the limit (+fill_over_pct=N, the
+  // only way to set it: randomize_knobs() draws it before a test's configure()).
+  int unsigned       fill_over_pct = 50;
+  // Remote error pages (add_remote_err_pages(); +remote_err_pct=N, default 0:
+  // none): N percent of the 4 KB pages of every RP's random-traffic window
+  // answer from the remote die's memory with SLVERR or DECERR.
+  int unsigned       remote_err_pct = 0;
 
   // Agent configs
   ucie_fdi_cfg   fdi_cfg[AOU_T1_N_PHY];
@@ -447,6 +474,8 @@ class aou_t1_env_cfg extends uvm_object;
     draw_remote_profile();
     if (rp_map == -2) draw_rp_map();
     draw_features();
+    draw_breadth();
+    add_remote_err_pages();
     excl_rules();
     // MAS overview 2.2: exclusive accesses are not issued on a merged route (its read
     // and write may reach the remote die under different IDs, 3.10.5).
@@ -927,13 +956,113 @@ class aou_t1_env_cfg extends uvm_object;
       aou_t1_draw d_narrow = new("feat.narrow");
       bit long_d = d_long.pct(w.long_pct);
       bit nl = d_long.pct(w.narrow_long_pct);
+      // Exclusives in 3, 10 or 25 percent of the random requests, so that
+      // densely packed flits carry them in every request lane.
+      int unsigned lk[3] = '{3, 10, 25};
+      bit excl_d = d_excl.pct(w.excl_pct);
+      int unsigned lk_i = d_excl.below(3);
       if (long_d) rand_max_len = 255;
       // Narrow long bursts: a narrow request may be 16 to 256 beats, the only
       // way past 128 beats at 32 bytes or more inside a 4 KB page.
       if (long_d && nl) rand_small_long_pct = 10;
-      if (d_excl.pct(w.excl_pct)) rand_lock_pct = 3;
+      if (excl_d) rand_lock_pct = lk[lk_i];
       if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
     end
+  endfunction
+
+  // Address and ID breadth for this seed, each from its own stream. The far
+  // offset is 256 KB aligned with bits 38:18 random and at least one of bits
+  // 63:39 set, so a moved window never meets the bench's fixed traffic and
+  // error windows (all below 2^39), and kept below 2^64 - 2^37 so no window
+  // wraps. The address-corner test (aou_addr_seq) uses fixed addresses above
+  // 2^39 too, but it runs no random traffic, so no moved window exists beside
+  // it. The ID map of each manager is a permutation of the 10-bit ID space.
+  function void draw_breadth();
+    aou_t1_draw da = new("addr_far");
+    aou_t1_draw di = new("id_far");
+    bit [63:0] off;
+    bit moved;
+    // Two statements, not one concatenation: the draw order of its operands
+    // is not defined, and every simulator must give a seed the same offset.
+    off[63:32] = da.word();
+    off[31:0] = da.word();
+    moved = da.pct(addr_far_pct);
+    off[17:0] = '0;
+    if (off[63:39] == '0) off[39] = 1'b1;
+    if (&off[63:37]) off[37] = 1'b0;
+    addr_far = moved ? off : 64'd0;
+    id_far = di.pct(id_far_pct);
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      id_perm(s_mgr_cfg[r], di);
+      id_perm(r_mgr_cfg[r], di);
+    end
+    `uvm_info(get_type_name(), $sformatf("traffic windows moved by %0h, IDs %s", addr_far,
+                                         id_far ? "spread" : "as drawn"), UVM_LOW)
+  endfunction
+
+  // Remote error pages, opt-in (remote_err_pct): in each RP's window of the
+  // random traffic that local managers send (the default window of
+  // aou_t1_traffic_cfg, moved by addr_far; the "low", "unaligned" and "b_zero"
+  // profiles have windows of their own and get none), remote_err_pct percent
+  // of the 4 KB pages, at least one, become remote memory error regions,
+  // each SLVERR or DECERR by a draw. A burst never crosses 4 KB, so each
+  // request meets one response. Reads and writes there get the error from the
+  // remote die, which the scoreboard expects; with early write response on, a
+  // bufferable write there gets OKAY and the error is reported by interrupt
+  // (MAS 3.7.3). From a stream of its own ("remote_err"), so every other draw
+  // stays as it was.
+  function void add_remote_err_pages();
+    aou_t1_draw d = new("remote_err");
+    aou_t1_traffic_cfg p;
+    int unsigned n_pg;
+    int unsigned n_err = 0;
+    if (remote_err_pct == 0) return;
+    p = aou_t1_traffic_cfg::type_id::create("p");
+    n_pg = int'(p.span / 64'h1000);
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      bit [63:0] base = p.base + addr_far + 64'(r) * p.rp_stride;
+      int unsigned pick = d.below(n_pg);
+      for (int unsigned g = 0; g < n_pg; g++) begin
+        bit err = d.pct(remote_err_pct) || g == pick;
+        bit [1:0] resp = d.pct(50) ? AOU_AXI_SLVERR : AOU_AXI_DECERR;
+        bit [63:0] lo = base + 64'(g) * 64'h1000;
+        if (!err) continue;
+        remote_cfg.mem.add_error_region(lo, lo + 64'hFFF, resp);
+        n_err++;
+      end
+    end
+    `uvm_info(get_type_name(), $sformatf(
+        "remote error pages: %0d of %0d 4 KB pages of the random-traffic windows (%0d%%)",
+        n_err, n_pg * n_rp, remote_err_pct), UVM_LOW)
+  endfunction
+
+  // A random permutation of the IDs into c.id_map when id_far is set, empty
+  // otherwise; the stream advances the same way either way.
+  protected function void id_perm(aou_axi_cfg c, aou_t1_draw d);
+    bit [9:0] m[1024];
+    foreach (m[i]) m[i] = 10'(i);
+    for (int unsigned i = 1023; i > 0; i--) begin
+      int unsigned j = d.below(i + 1);
+      bit [9:0] t = m[i];
+      m[i] = m[j];
+      m[j] = t;
+    end
+    if (!id_far) begin
+      c.id_map.delete();
+      return;
+    end
+    c.id_map = new[1024];
+    foreach (m[i]) c.id_map[i] = m[i];
+  endfunction
+
+  // Requests over the S port's limit a filling local manager of RP r may keep
+  // in direction wr (randomize_knobs()): 1 to 8 with probability fill_over_pct
+  // percent, drawn per RP and direction from its own stream, else 0.
+  function int unsigned fill_over(int unsigned r, bit wr);
+    aou_t1_draw d = new($sformatf("fill_over.%0d.%0d", r, wr));
+    bit on = d.pct(fill_over_pct);
+    int unsigned n = d.in_range(8, 1);
+    return on ? n : 0;
   endfunction
 
   // Which of the remote die's managers may issue exclusive accesses, from the
@@ -1248,8 +1377,10 @@ class aou_t1_env_cfg extends uvm_object;
       m_sub_cfg[r].r_interleave_en = da.pct(a.interleave_pct);
       s_mgr_cfg[r].timing.b_fill_hold = da.pct(a.fill_hold_pct);
       s_mgr_cfg[r].timing.r_fill_hold = da.pct(a.fill_hold_pct);
-      if (s_mgr_cfg[r].timing.b_fill_hold) s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT;
-      if (s_mgr_cfg[r].timing.r_fill_hold) s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT;
+      if (s_mgr_cfg[r].timing.b_fill_hold)
+        s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT + fill_over(r, 1'b1);
+      if (s_mgr_cfg[r].timing.r_fill_hold)
+        s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT + fill_over(r, 1'b0);
     end
     // W held behind 1 to 3 later AWs on a share of the S ports (stress, so up
     // to four W bursts are open at an AW), from its own stream so that no

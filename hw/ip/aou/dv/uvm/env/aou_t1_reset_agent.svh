@@ -75,6 +75,11 @@ class aou_t1_reset_agent extends uvm_component;
     join_none
   endtask
 
+  // Neither I_RESETN nor I_PRESETN is asserted (sampled on the core clock).
+  function bit released();
+    return vif.mon_cb.rst_n === 1'b1 && vif.mon_cb.prst_n === 1'b1;
+  endfunction
+
   function string which_low();
     if (vif.rst_n === 1'b0 && vif.prst_n === 1'b0) return "I_RESETN and I_PRESETN";
     return (vif.rst_n === 1'b0) ? "I_RESETN" : "I_PRESETN";

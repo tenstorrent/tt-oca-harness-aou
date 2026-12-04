@@ -61,6 +61,14 @@
 // when it has landed, and in response order at the end. If the remote die ends
 // with an earlier write's data on top of a later overlapping write answered
 // after it, that is reported (AXI-S02, AXI-S05).
+//
+// Early response and remote errors (MAS 3.7.3). A local write the DUT answers
+// early gets OKAY on B even where the remote memory gives an error: the early
+// OKAY is the manager's only response, and the DUT reports the remote error by
+// INT_EARLY_RESP_ERR and the WRITE_EARLY_RESPONSE_RPn capture instead, which
+// the early response checker predicts and checks. `early` names those writes
+// (null: none is answered early). Their bytes in the error region are not
+// written, as for any write the region refuses.
 class aou_scoreboard extends uvm_scoreboard;
   `uvm_component_utils(aou_scoreboard)
 
@@ -77,6 +85,7 @@ class aou_scoreboard extends uvm_scoreboard;
   int unsigned n_r2l_rd;
   int unsigned n_local_sub;
   int unsigned n_err_resp;    // error responses seen (and expected)
+  int unsigned n_err_early;   // remote errors of writes answered early (OKAY on B, MAS 3.7.3)
   int unsigned n_mismatch;
   int unsigned n_aborted;     // ended by a reset before their response (abort())
   int unsigned n_reset_err;   // reset_outstanding: writes (lost or landed), reads with SLVERR
@@ -93,6 +102,10 @@ class aou_scoreboard extends uvm_scoreboard;
   // header: those early_overlap() named at their AR); null: every read's data
   // is compared.
   aou_sb_rd_filter rd_filter;
+
+  // Local writes the DUT answers early (MAS 3.7; header): OKAY on B whatever
+  // the remote region gives. null: every write gets the region's response.
+  aou_sb_early_resp early;
 
   // Windows that are not memory (the DUT's error-information debug address):
   // a transaction starting in one is counted only, never compared or applied.
@@ -331,7 +344,15 @@ class aou_scoreboard extends uvm_scoreboard;
       make_unknown(gold, t);
       return;
     end
-    if (exp != AOU_AXI_OKAY) begin
+    if (exp != AOU_AXI_OKAY && gold == golden_remote && early != null &&
+        early.answered_early(t)) begin
+      // MAS 3.7.3: the error goes to the interrupt and the capture, not to B.
+      n_err_early++;
+      if (t.bresp != AOU_AXI_OKAY)
+        fail("AXI-S01", $sformatf({"BRESP %0d for a write answered early, expected OKAY (the ",
+                                   "region's error %0d is reported by INT_EARLY_RESP_ERR)"},
+                                  t.bresp, exp), t, path);
+    end else if (exp != AOU_AXI_OKAY) begin
       n_err_resp++;
       if (t.bresp != exp)
         fail("AXI-S01", $sformatf("BRESP %0d, memory error region gives %0d", t.bresp, exp),
@@ -481,10 +502,11 @@ class aou_scoreboard extends uvm_scoreboard;
 
   function void report_phase(uvm_phase phase);
     `uvm_info(get_type_name(), $sformatf({"local->remote %0d writes %0d reads; remote->local %0d ",
-        "writes %0d reads; %0d at M ports; %0d error responses; %0d mismatches; ",
+        "writes %0d reads; %0d at M ports; %0d error responses; %0d remote errors answered ",
+        "early (OKAY); %0d mismatches; ",
         "%0d aborted by reset; %0d on the bus at AOU_SW_RESET; %0d answered but not landed ",
         "at a reset; %0d unchecked; %0d reads' data not compared (early response)"},
-        n_l2r_wr, n_l2r_rd, n_r2l_wr, n_r2l_rd, n_local_sub, n_err_resp, n_mismatch,
+        n_l2r_wr, n_l2r_rd, n_r2l_wr, n_r2l_rd, n_local_sub, n_err_resp, n_err_early, n_mismatch,
         n_aborted, n_reset_err, n_unlanded, n_unchecked, n_rd_nodata), UVM_LOW)
   endfunction
 endclass
