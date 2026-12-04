@@ -299,11 +299,15 @@ class aou_base_test extends ocah_test;
   // traffic with +remote_err_pct, say, never clears), software reads every
   // RP's WRITE_EARLY_RESPONSE_RPn once, so the checker judges the captured ID
   // and type on each RP, the ones without an error included (FEAT-R07). A
-  // read changes nothing. Skipped with either reset asserted or APB held by
-  // the test.
+  // read changes nothing. It first waits, bounded, until every pending error
+  // is older than +early_err_slack, so a DUT that never reports an error
+  // predicted just before the end still fails the read. Skipped with either
+  // reset asserted or APB held by the test.
   task read_early_capture();
     if (env.early == null || !env.early.capture_pending()) return;
     if (!env.rst.released() || (cfg.apb_cfg != null && cfg.apb_cfg.hold)) return;
+    env.early.wait_not_young();
+    if (!env.rst.released()) return;
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       aou_dp_rd_seq s = aou_dp_rd_seq::type_id::create("s");
       uvm_reg rg = env.regs.model.get_reg_by_name($sformatf("write_early_response_rp%0d", r));

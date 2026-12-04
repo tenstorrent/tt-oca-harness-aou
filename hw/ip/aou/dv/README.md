@@ -450,7 +450,9 @@ Traffic and remote-die knobs (run time, any T1 test):
   the count. Example: `aou_dp_random_test +dp_dir=both +feat=early:on +remote_err_pct=10`.
   At the end of any test with such an error pending (predicted and not cleared since),
   `aou_base_test` reads every RP's `WRITE_EARLY_RESPONSE_RPn` once, so the checker judges the
-  captured ID and type there too.
+  captured ID and type there too. It first waits until every pending error is older than
+  `+early_err_slack` (at most four times the slack, since the count pauses while the link is
+  down), so an error predicted just before the end is judged as well.
 - `+early_err_slack=N` (default 1000): how many core cycles after the remote die answered a write
   answered early with an error the DUT may still be on its way to reporting it
   (`aou_early_bresp_chk`, FEAT-R07). A prediction younger than that at a write of 1 to
