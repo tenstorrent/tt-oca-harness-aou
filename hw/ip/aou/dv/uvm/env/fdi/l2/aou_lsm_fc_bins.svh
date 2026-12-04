@@ -69,6 +69,14 @@
 // through Retrain, and Reset is entered only from LinkReset, Disabled,
 // LinkError or L2), so a conforming Adapter never produces it; the code
 // coverage of the same transition is excluded in cov_exclude.el.
+// WAIT_PRESENCE or L1 straight to LINKDOWN needs LinkReset or Disabled in the
+// first clock of that state, under a pl_clk_req raised before the DUT entered
+// it and held (UCIe r3.0 §10.2.3.2 rule 7 puts the request before the change;
+// the DUT leaves either state on pl_clk_req in the next clock): the remote die
+// taking the link down just as it comes up or enters PM (§10.3.3.1 rules 2
+// and 3, §10.3.3.8; ucie_lsm_driver::do_abort, early). The L1 is the model's
+// own L1 entry, which UCIe r3.0 does not define without a Protocol Layer
+// request.
 `define AOU_LSM_FC_BRG_TR(B) \
   `AOU_LSM_FC_TR(B, reset_wait, BRG_RESET, BRG_WAIT_PRESENCE) \
   `AOU_LSM_FC_TR(B, wait_reset, BRG_WAIT_PRESENCE, BRG_RESET) \

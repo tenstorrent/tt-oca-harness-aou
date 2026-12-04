@@ -211,7 +211,9 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
       if (rs[i].bresp > bresp) bresp = rs[i].bresp;
       if (i == 0) bflex = rs[i].buser;  // the first sub-burst's B (q is in address order)
     end
-    // The whole WriteReq has now landed in the remote memory.
+    // The whole WriteReq has now landed in the remote memory; its response
+    // (the worst of its sub-bursts) is what the WriteResp carries.
+    t.bresp = bresp;
     if (early != null) early.executed(t);
     leave(mb);
     n_wr++;

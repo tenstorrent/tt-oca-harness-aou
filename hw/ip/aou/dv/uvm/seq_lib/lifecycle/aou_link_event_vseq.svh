@@ -7,7 +7,21 @@
 //                      transaction completes with correct data;
 //   l1                 software deactivates first (MAS §7.3.6), the adapter
 //                      enters and leaves L1 (clk_req wake, Retrain, Active),
-//                      and the link activates again;
+//                      and the link activates again. In +early_down_pct=N
+//                      percent of these cycles (default 25), with AoU
+//                      deactivated all the same, the remote die instead takes
+//                      the link down just as it enters PM or comes up, half
+//                      of each: the Adapter reports LinkReset or Disabled in
+//                      the first clock of L1 (the model's own L1 entry, which
+//                      UCIe r3.0 does not define without a Protocol Layer
+//                      request), or, not an L1 cycle at all, it takes the
+//                      link down through LinkReset and reports LinkReset or
+//                      Disabled in the clock after pl_inband_pres rises as it
+//                      trains again; either under a pl_clk_req held from
+//                      before (UCIe r3.0 §10.2.3.2 rule 7, §10.3.3.1 rules 2
+//                      and 3, §10.3.3.8). Both dies are DISABLED, so no
+//                      system reset is due: the Adapter trains the link again
+//                      and software activates;
 //   linkerror,         the link is lost mid-traffic; INT_REQ_LINKRESET may
 //   link_reset,        rise; software resets AOU_CORE while the link is down,
 //   inband_drop,       brings it up and activates again. In-flight
@@ -56,11 +70,12 @@
 // Knobs: +event=retrain|clk_wake|l1|linkerror|link_reset|inband_drop|disabled|
 // sw_disable|l1_act|retrain_act|l1_traffic|rand (rand never picks disabled,
 // sw_disable, l1_act, retrain_act or l1_traffic) +event_at +link_down_mask +loops
-// +T1_TXN.
+// +early_down_pct +T1_TXN.
 class aou_link_event_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_link_event_vseq)
 
   int unsigned n_down;
+  int unsigned early_down_pct;
 
   function new(string name = "aou_link_event_vseq");
     super.new(name);
@@ -72,6 +87,7 @@ class aou_link_event_vseq extends aou_link_base_vseq;
     string arg = arg_str("event", "rand");
     string at = arg_str("event_at", "");
     aou_link_state_e at_st = AOU_LS_ENABLED;
+    early_down_pct = arg_int("early_down_pct", 25);
     case (at)
       "": ;
       "activate": at_st = AOU_LS_ACTIVATE;
@@ -140,10 +156,32 @@ class aou_link_event_vseq extends aou_link_base_vseq;
   task l1_cycle();
     check_traffic(num_txns);
     sw_deactivate();
-    link_event(LSM_EV_L1_ENTRY);
-    wait_cycles($urandom_range(400, 20));
-    link_event(LSM_EV_L1_EXIT);
+    if ($urandom_range(99) < early_down_pct) begin
+      early_down();
+    end else begin
+      link_event(LSM_EV_L1_ENTRY);
+      wait_cycles($urandom_range(400, 20));
+      link_event(LSM_EV_L1_EXIT);
+    end
     sw_activate();
+  endtask
+
+  // LinkReset or Disabled in the first clock of L1, or of the DUT's wait for
+  // a trigger after pl_inband_pres rises (ucie_lsm_driver::do_abort, early),
+  // then the Adapter's bringup, or software's when it does not bring the
+  // link up itself.
+  task early_down();
+    ucie_lsm_event_seq s = ucie_lsm_event_seq::type_id::create("early_down");
+    string where = "the wait for a trigger";
+    s.ev_at = LSM_AB_WAKE;
+    s.ev_early = 1'b1;
+    s.ev_in_l1 = 1'($urandom_range(1));
+    s.ev_to = ($urandom_range(1) != 0) ? LSM_DISABLED : LSM_LINKRESET;
+    if (s.ev_in_l1) where = "L1";
+    `uvm_info(get_type_name(), $sformatf("%s in the first clock of %s", s.ev_to.name(), where),
+              UVM_LOW)
+    link_event(LSM_EV_ABORT, 0, s);
+    if (!link_is_up()) link_event(LSM_EV_BRINGUP);
   endtask
 
   task sw_disable();

@@ -6,6 +6,9 @@
 // which the expectation registry demotes when a test declared it.
 // INT_ACTIVATE_START / INT_DEACTIVATE_START belong to normal activation and
 // are only counted, as is INT_EARLY_WDT_ERR, which aou_t1_wdt_chk judges.
+// A rise of INT_EARLY_RESP_ERR is expected while the early response checker
+// predicts a remote error of a write answered early (MAS 3.7.3;
+// aou_early_bresp_chk::int_explained()); any other rise is an error.
 // INT_FDI_LINK_DOWN (the FDI link lost while AoU was ACTIVATE, ENABLED or
 // DEACTIVATE) is an error interrupt a link-event test declares; on its rise
 // the DUT must also report DISABLED within LINK_DOWN_DISABLE_CYCLES without
@@ -39,11 +42,14 @@
 // provokes is not counted; a reset before then, or a LinkReset cause masked,
 // records nothing. Cost: a few comparisons per cycle while a window is open.
 typedef class aou_t1_l1_pump_seq;
+typedef class aou_early_bresp_chk;
 
 class aou_t1_status extends uvm_component;
   `uvm_component_utils(aou_t1_status)
 
   localparam int N_INT = 8;
+  // INT_EARLY_RESP_ERR's bit in sample() (and in aou_wdt_if.ints).
+  localparam int unsigned INT_EARLY_RESP = 3;
   localparam int unsigned LINK_DOWN_DISABLE_CYCLES = 8;
   localparam int unsigned ABORT_CYCLES = 4;
   // Cycles after the remote die's TX toward the DUT empties within which the
@@ -54,6 +60,7 @@ class aou_t1_status extends uvm_component;
   aou_l3_model       model;       // the remote die, for AOU-R37 (null: not checked)
   aou_core           rm;          // register mirror, for AOU-R37's mask condition
   aou_t1_l1_pump_seq pump;        // L3 -> L1 flits, for remote_tx_idle() (null: none)
+  aou_early_bresp_chk early;      // predicts INT_EARLY_RESP_ERR (null: nothing answered early)
   bit                checks_en = 1'b1;
   int unsigned       rises[string];
   bit                enabled;     // O_AOU_ACTIVATE_ST_ENABLED, sampled
@@ -253,7 +260,10 @@ class aou_t1_status extends uvm_component;
               check_link_down_disable();
             join_none
           end
-          if (is_error(i) && checks_en)
+          if (i == INT_EARLY_RESP && early != null && early.int_explained())
+            `uvm_info(get_type_name(), {int_name(i), " asserted: a remote error of a write ",
+                                        "answered early (predicted)"}, UVM_MEDIUM)
+          else if (is_error(i) && checks_en)
             `uvm_error(get_type_name(), $sformatf("%s: interrupt asserted", int_name(i)))
           else
             `uvm_info(get_type_name(), $sformatf("%s asserted", int_name(i)), UVM_MEDIUM)

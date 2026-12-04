@@ -41,6 +41,11 @@
 //                   single beat software issues; max: the longest burst inside
 //                   the 4 KB window; the window answers any length).
 //   +dbg_cache=N    AxCACHE of every debug-window read and pop (default 0).
+//   +dbg_pop_size=N AxSIZE of every debug-window pop where it is narrower than
+//                   the remote die (default: the remote die's width). With
+//                   +dbg_cache=2, +dbg_len above 0 and +agg_en=1 a pop narrower
+//                   than any RP is a write the aggregator would merge on every
+//                   RP width, 256-bit included.
 //   +agg_en=0|1     RPn_AXI_AGGREGATOR_EN on every RP before activation. With
 //                   +dbg_cache=2, +dbg_len above 0 and a remote die narrower
 //                   than the RP (+remote_bytes), a debug pop is a write the
@@ -211,6 +216,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     string dl = arg_str("dbg_len", "0");
     dbg_len = dl == "max" ? 255 : dl.atoi();
     dbg_cache = 4'(arg_int("dbg_cache", 0));
+    dbg_pop_size = arg_int("dbg_pop_size", -1);
     err_len = arg_int("err_len", 0);
     err_cache = 4'(arg_int("err_cache", 0));
     err_off = 64'(arg_int("err_off", 0));

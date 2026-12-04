@@ -33,6 +33,13 @@
 //             responses could not find their requester (3.10.5). A wire ID is
 //             outstanding from its request until the remote die's WriteResp
 //             or last ReadData for it (the remapper's own lifetime).
+// And in every core cycle, while ASYMMETRIC_RP_EN is set with an
+// RPn_TX_RP_SEL of RP_COUNT or above on an RP_COUNT 2 or 3 build:
+//   FEAT-R32: no subordinate port drives AWREADY, WREADY, ARREADY or RVALID
+//             (MAS 3.10.3, Misconfiguration Behavior: no request accepted and
+//             no read data; RDL ASYMMETRIC_RP_PROC_CON). Not judged while an APB
+//             transfer is in progress, as the mirror changes only when the write
+//             completes.
 // Requests a port's pins accepted leave the pending list when their message
 // is matched, when the port's response arrives first with no early write
 // response possible (a request the DUT answered itself), or on a reset.
@@ -49,6 +56,8 @@ class aou_t1_rp_map_chk extends uvm_component;
 
   aou_core       rm;
   aou_axi_vif_t  s_vif[];
+  // An invalid lane select is judged only with the APB idle (FEAT-R32).
+  virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)) apb_vif;
   aou_l3_model   model;            // link epoch, for cg_rp_map_cfg
   int unsigned   n_rp = 1;
   int unsigned   peer_rp = 1;      // the remote die's RP count
@@ -74,6 +83,12 @@ class aou_t1_rp_map_chk extends uvm_component;
   protected int unsigned   lane_q[AOU_RP_MAX];
   protected int unsigned   dest_q[AOU_RP_MAX];
   protected int unsigned   on_lane[AOU_RP_MAX];   // ports on each lane
+  protected bit            invalid;               // a select at RP_COUNT or above
+  // Per port, in this episode of an invalid lane select: judged, and reported
+  // (FEAT-R32).
+  protected bit            r32_seen[AOU_RP_MAX];
+  protected bit            r32_bad[AOU_RP_MAX];
+  protected time           dec_t = '1;            // when check_invalid() last decoded
 
   // resolve() result of the last message, which two subscribers may ask for.
   protected aou_msg      last_m;
@@ -180,6 +195,7 @@ class aou_t1_rp_map_chk extends uvm_component;
         dest_q[x] = x;
         on_lane[x] = (x < n_rp) ? 1 : 0;
       end
+      invalid = 1'b0;
       return;
     end
     m = rm.asymmetric_rp_proc_con.get_mirrored_value();
@@ -194,6 +210,9 @@ class aou_t1_rp_map_chk extends uvm_component;
       on_lane[x] = 0;
     end
     for (int unsigned x = 0; x < n_rp; x++) on_lane[lane_q[x]]++;
+    invalid = 1'b0;
+    if (en && n_rp inside {2, 3})
+      for (int unsigned x = 0; x < n_rp; x++) if (lane_q[x] >= n_rp) invalid = 1'b1;
   endfunction
 
   function bit enabled();
@@ -421,6 +440,7 @@ class aou_t1_rp_map_chk extends uvm_component;
         flush_port(x);
         continue;
       end
+      check_invalid(x);
       if (s_vif[x].mon_cb.awvalid === 1'b1 && s_vif[x].mon_cb.awready === 1'b1)
         pend[x][0].push_back(req_of(s_vif[x].mon_cb.awid, s_vif[x].mon_cb.awaddr,
                                     s_vif[x].mon_cb.awlen, s_vif[x].mon_cb.awsize));
@@ -434,6 +454,38 @@ class aou_t1_rp_map_chk extends uvm_component;
         answered(x, 1'b1, s_vif[x].mon_cb.rid);
     end
   endtask
+
+  // No S port may accept a request or give read data under an invalid lane
+  // select (FEAT-R32), judged once per port and episode. Only 2- and 3-RP
+  // builds have an invalid select. The mirror is decoded once per core cycle,
+  // by the first port's watcher to run.
+  protected function void check_invalid(int unsigned x);
+    if (!(n_rp inside {2, 3})) return;
+    if (dec_t != $time) begin
+      dec_t = $time;
+      decode();
+    end
+    if (!invalid) begin
+      r32_seen[x] = 1'b0;
+      r32_bad[x] = 1'b0;
+      return;
+    end
+    if (apb_vif == null)
+      `uvm_fatal(get_type_name(), "an invalid lane select needs apb_vif to be judged (FEAT-R32)")
+    if (apb_vif.mon_cb.psel !== 1'b0) return;
+    if (!r32_seen[x]) begin
+      r32_seen[x] = 1'b1;
+      aou_rule_log::check("FEAT-R32", get_type_name());
+    end
+    if (r32_bad[x] || !(s_vif[x].mon_cb.awready === 1'b1 || s_vif[x].mon_cb.wready === 1'b1 ||
+                        s_vif[x].mon_cb.arready === 1'b1 || s_vif[x].mon_cb.rvalid === 1'b1))
+      return;
+    r32_bad[x] = 1'b1;
+    bad("FEAT-R32", $sformatf({"port %0d drives AWREADY/WREADY/ARREADY/RVALID = %0b%0b%0b%0b ",
+                               "under an invalid lane select"}, x, s_vif[x].mon_cb.awready,
+                              s_vif[x].mon_cb.wready, s_vif[x].mon_cb.arready,
+                              s_vif[x].mon_cb.rvalid));
+  endfunction
 
   protected function void flush_port(int unsigned x);
     foreach (pend[x][rd]) begin

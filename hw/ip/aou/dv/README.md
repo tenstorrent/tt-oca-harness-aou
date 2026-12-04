@@ -376,12 +376,12 @@ The profile stays the main steer; two plusargs refine it:
     `lp:short` (a heartbeat threshold of 1 to 4 cycles) or `lp:long` (8 or 255). Without
     `+feat`, about one in eight of the seeds that draw low-power mode turn it off (mode 0).
   - `tmo`: on, the time-out values drawn, never all three at their reset values.
-  - `excl` (exclusives in random traffic), `long` (random bursts up to 256 beats), `narrow`
-    (requests narrower than 32 bytes). On a share of the seeds with long bursts (40% in
-    `default`), a tenth of the random requests are also narrow bursts of 16 to 256 beats: at
-    32 bytes or more a burst stays within a 4 KB page only up to 128 beats, so only these reach
-    the splitter's many-sub-burst cases at splits of 8 to 64 beats. `narrow:off` turns them off
-    too.
+  - `excl` (exclusives in random traffic: 3, 10 or 25% of the requests, drawn), `long`
+    (random bursts up to 256 beats), `narrow` (requests narrower than 32 bytes). On a share of
+    the seeds with long bursts (40% in `default`), a tenth of the random requests are also
+    narrow bursts of 16 to 256 beats: at 32 bytes or more a burst stays within a 4 KB page only
+    up to 128 beats, so only these reach the splitter's many-sub-burst cases at splits of 8 to
+    64 beats. `narrow:off` turns them off too.
   - `idchk`: the DUT's check of the remote die's response IDs (`AXI_SLV_ID_MISMATCH_EN` on every
     RP, written while the DUT is DISABLED, MAS 7.2.2). Without `+feat`, on one seed in five in
     `default` (two in five in `stress`, never in `perf`), so random traffic runs with the check on
@@ -406,9 +406,10 @@ state that the traffic draws from. So each build draws its own configuration for
 values, and the draw leaves the traffic's random choices alone;
 only the named group or feature differs (and whatever depends on it by rule: the aggregator caps
 the write split, a forced `always:on` turns early response on). The streams are `fdi`, `axi`,
-`resp`, `remote`, `remote.profile`, `remote.grants`, `rp_map`, `phase`, `sw_restart`, `aw_ahead`
-and `feat.<name>` for each `+feat` name. A new choice is drawn after a stream's existing values or from a stream of its own,
-so adding it leaves every earlier choice of the same seed as it was.
+`resp`, `remote`, `remote.profile`, `remote.grants`, `rp_map`, `phase`, `sw_restart`, `aw_ahead`,
+`addr_far`, `id_far`, `fill_over.<rp>.<dir>`, `remote_err`, `rp_map_bad` and `feat.<name>` for
+each `+feat` name. A new choice is drawn after a stream's existing values or from a stream of its
+own, so adding it leaves every earlier choice of the same seed as it was.
 
 An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
 `+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
@@ -420,6 +421,47 @@ and ends with the `+feat` in effect; `env.cg_stim_draw` / `env.cg_stim_phase` co
 override, `cg_stim_draw` leaves the profile and its crosses unsampled).
 
 Traffic and remote-die knobs (run time, any T1 test):
+- Address and ID breadth, drawn per seed (`aou_t1_env_cfg::draw_breadth()`; the run log's
+  `traffic windows moved by` line shows the draw). On half the seeds the random traffic's
+  address windows move by one random offset of 2^39 or more, clear of the bench's fixed traffic
+  and error windows (the address-corner test uses fixed addresses above 2^39, but runs no random
+  traffic), so the upper address bits reach the DUT in both directions; the profiles whose address
+  is the point (`low`, `unaligned`, `b_zero`) stay put (`aou_t1_traffic_cfg::far_ok`). On half
+  the seeds every local and remote manager maps the IDs its random traffic draws through a
+  permutation of the 10-bit ID space (`aou_axi_cfg::id_map`), so the IDs spread over 0-1023
+  while as many transactions share each ID as before. `+addr_far_pct=N` and `+id_far_pct=N` set
+  the shares (100: every seed, 0: none).
+- `+fill_over_pct=N` (default 50): the share of filling S-port directions (`fill_hold`) whose
+  local manager may keep 1 to 8 requests more than `S_RD_MO_CNT`/`S_WR_MO_CNT` in flight. Each
+  RP's reads and writes draw their own (`fill_over.<rp>.<dir>`), so one seed may mix ports with
+  and without the extra requests. AXI sets no limit; where the DUT enforces one (the subordinate
+  ID check, early write response) it holds the extra requests back, elsewhere it takes them
+  (integration guide "Outstanding Transaction Limits"). Only the plusarg sets it: the knob draw
+  uses it before a test's `configure()` runs.
+- `+remote_err_pct=N` (default 0, off): N% of the 4 KB pages of every RP's random-traffic
+  window, at least one per RP, become error pages of the remote die's memory, each answering
+  SLVERR or DECERR (drawn per page from a stream of its own, `remote_err`, so the rest of the
+  seed's draw is unchanged; `aou_t1_env_cfg::add_remote_err_pages()`). The local managers' random
+  reads and writes that land there get the error back, which the scoreboard expects. With early
+  write response on, a bufferable write there gets OKAY on B and the DUT reports the remote error
+  by `INT_EARLY_RESP_ERR` and the `WRITE_EARLY_RESPONSE_RPn` capture (MAS 3.7.3), which
+  `aou_early_bresp_chk` predicts and checks (FEAT-R07). The profiles with windows of their own
+  (`low`, `unaligned`, `b_zero`) get no error pages. The log's `remote error pages:` line gives
+  the count. Example: `aou_dp_random_test +dp_dir=both +feat=early:on +remote_err_pct=10`.
+  At the end of any test with such an error pending (predicted and not cleared since),
+  `aou_base_test` reads every RP's `WRITE_EARLY_RESPONSE_RPn` once, so the checker judges the
+  captured ID and type there too.
+- `+early_err_slack=N` (default 1000): how many core cycles after the remote die answered a write
+  answered early with an error the DUT may still be on its way to reporting it
+  (`aou_early_bresp_chk`, FEAT-R07). A prediction younger than that at a write of 1 to
+  `WRITE_RESP_ERR` is kept (the error may set the bit after the clear), and only one older than
+  that is reported as missing, at a read of 0, a clear or the end of the test. Cycles in which
+  any S port refuses a B (BVALID without BREADY), or the FDI is not Active (Retrain, L1,
+  LinkError, a link loss), are not counted: the DUT takes the remote die's B only once the B it
+  offers has been accepted, and only over an Active link. Delays inside the remote die (its
+  credited messages held back, a long backlog ahead of the WriteResp) are counted, so a sequence
+  that reads or clears `WRITE_EARLY_RESPONSE_RPn` while the remote die holds its responses
+  drains first or raises the slack.
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
   (AxSIZE below 5), both from the S ports and from the remote die. The default
   is 0: ordinary random requests are 32 bytes up to the bus (AxSIZE 5 or more),
@@ -447,6 +489,13 @@ Traffic and remote-die knobs (run time, any T1 test):
   else, so `env.cg_stim_draw` still counts the run under its profile (a stress-profile entry
   that needs a remote die with more RPs than the DUT uses `+profile=stress +remote_kind=more`
   rather than a seed that happens to draw one). A kind the build cannot have is fatal.
+- `+rp_map=<hex>` sets `ASYMMETRIC_RP_PROC_CON` instead of drawing it, and `+rp_map_pct=N` is
+  the share of seeds that enable a drawn mapping. `+rp_map_bad=<cycles>` (2- and 3-RP builds):
+  before the seed's mapping, an invalid one (a lane select of RP_COUNT or above) for that many
+  core cycles while the DUT is DISABLED, then corrected; `aou_t1_rp_map_chk` checks that no S
+  port accepts a request or drives read data meanwhile (FEAT-R32, MAS 3.10.3). It is fatal on
+  other builds, and an error when the test never has the DUT DISABLED with no S-port
+  transaction outstanding.
 - `+remote_wreq=awsize|upsize|dut_like`: how the remote die sizes its
   WriteReqs and WriteData; all three are legal.
 - `+remote_max_burst=2^n`: the remote splitter's longest burst (default 256).
@@ -476,6 +525,9 @@ inside a DUT TX flit, `+fdi_stall_trdy_free=1` lets `pl_trdy` drop between
 1..8; 0 drops it as soon as the ack is seen), `+l1_cancel_pct=N` and
 `+l1_cancel_mix=1` (second-half, both-halves and repeated flit cancels),
 `+le_mid_flit_pct=N` (Adapter LinkErrors entered mid-flit, UCIe r3.0 §10.3.3.7),
+`+early_down_pct=N` (`aou_link_event_test`: N% of its L1 cycles, default 25, are an early
+link-down instead, the remote die taking the link down in the first clock of L1 or as the link
+trains again; 0 turns it off),
 `+fdi_rx_early=N` (on every Active entry from Reset the Adapter forwards RX flits for N
 cycles after the rx_active handshake while `pl_state_sts` is still Reset, as UCIe r3.0
 §10.2.7 rule 3 allows when the remote die went Active first; off by default) and, in
@@ -707,8 +759,9 @@ Verilator and Questa merge the files directly). The report stops if that registe
 build has no runs; `COV_WITH=` leaves them out.
 
 VCS leaves out the cells an integrator replaces (synchroniser, DFT reset mux and
-buffer; integration guide 8.7), listed with their reasons in `cov/config/vcs/cov_exclude.hier`
-and passed to `-cm_hier` with the bench's own scope file, so the exclusion takes
+buffer; integration guide 8.7) and the signals that can never toggle (declared but unused,
+or tied off), listed with their reasons in
+`cov/config/vcs/cov_exclude.hier` and passed to `-cm_hier` with the bench's own scope file, so the exclusion takes
 effect on the next `COV=1` build. For databases built before an entry was added,
 `make cov_report COV_EXCLUDE_PREVIEW=1` applies the same list with `urg -hier`.
 Dead code (single lines and branches no stimulus can reach) is excluded at report

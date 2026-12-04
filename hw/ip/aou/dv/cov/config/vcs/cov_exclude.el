@@ -5,6 +5,13 @@
 // that no stimulus can reach. Every item states why; DECISIONS.md D10 lists what may be
 // excluded this way. Items are keyed by URG's module and block checksums: when the RTL
 // around an item changes, URG reports the item as not applied and it must be reviewed.
+// Refreshing after an RTL change: a cov_report urg.log with UCAPI-EL warnings (module checksum
+// mismatch, invalid branch vector) names the stale module. Check in the RTL that each of its
+// items is still the same dead code, then rerun that urg command, without -elfile, from an
+// empty directory with `-dump full_exclusions line+branch+cond+fsm` added: it writes
+// fullexclude_module.<metric> there, listing every item of every module with its current
+// checksums, commented out. Copy the module's CHECKSUM line and each item's line from it, keep
+// the annotations, and rerun until urg reports no UCAPI-EL warning.
 // Format Version: 2
 // ExclMode: default
 //==================================================
@@ -16,7 +23,7 @@
 // counters clear in the same cycle as their flag falls (the awaited message, an abort, or
 // a time-out, which aborts), so their "flag low, counter still non-zero" self-clear arm is
 // dead too. Behaviour is unaffected; the RTL could drop the six arms.
-CHECKSUM: "3433739279 2895292485"
+CHECKSUM: "4264263455 1265494517"
 ANNOTATION: "ModuleName: AOU_ACTIVATION_CTRL"
 MODULE: AOU_ACTIVATION_CTRL
 ANNOTATION: "Dead since #108: an ActivateAck time-out also aborts, and the abort arm comes first"
@@ -28,10 +35,10 @@ Block 175 "785941497" "r_deact_req_send <= 1'b0;"
 ANNOTATION: "Dead since #108: the DeactivateAck wait counter clears whenever its flag falls"
 Block 184 "2293006439" "r_deact_req_to_ack_cnt <= 'b0;"
 ANNOTATION: "Dead since #108: a MsgCredit time-out also aborts, and the abort arm comes first"
-Block 218 "1520027983" "r_act_ack_receive <= 1'b0;"
+Block 218 "2997847847" "r_act_ack_receive <= 1'b0;"
 ANNOTATION: "Dead since #108: the MsgCredit wait counter clears whenever its flag falls"
 Block 227 "4241821381" "r_act_act_to_msgcredit_cnt <= 'b0;"
-CHECKSUM: "3433739279 376483471"
+CHECKSUM: "4264263455 25840806"
 ANNOTATION: "ModuleName: AOU_ACTIVATION_CTRL"
 MODULE: AOU_ACTIVATION_CTRL
 ANNOTATION: "Dead since #108: an ActivateAck time-out also aborts, and the abort arm comes first"
@@ -43,7 +50,7 @@ Branch 23 "2169623557" "(~I_RESETN)" (4) "(~I_RESETN) 0,0,0,0,1"
 ANNOTATION: "Dead since #108: the DeactivateAck wait counter clears whenever its flag falls"
 Branch 24 "49472028" "(~I_RESETN)" (3) "(~I_RESETN) 0,0,0,1"
 ANNOTATION: "Dead since #108: a MsgCredit time-out also aborts, and the abort arm comes first"
-Branch 26 "346273100" "(~I_RESETN)" (4) "(~I_RESETN) 0,0,0,0,1"
+Branch 26 "4237687588" "(~I_RESETN)" (4) "(~I_RESETN) 0,0,0,0,1"
 ANNOTATION: "Dead since #108: the MsgCredit wait counter clears whenever its flag falls"
 Branch 27 "2125709549" "(~I_RESETN)" (3) "(~I_RESETN) 0,0,0,1"
 //

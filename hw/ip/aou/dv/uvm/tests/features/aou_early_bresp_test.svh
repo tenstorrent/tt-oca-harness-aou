@@ -10,7 +10,8 @@
 // completion.
 // +early_err=1 adds two rounds of a bufferable write the remote die answers
 // with SLVERR, then DECERR: the early OKAY stands, INT_EARLY_RESP_ERR rises and
-// WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7).
+// WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7); the
+// scoreboard and aou_early_bresp_chk predict all of it (MAS 3.7.3).
 // +early_full=1 (16.11/16.12): every write bufferable and single-beat, the
 // remote die answers each one +early_lat cycles (default 2000) after it, so
 // the early table fills to its WR_MO_CNT (32) entries and drains as the
@@ -121,14 +122,4 @@ class aou_early_bresp_test extends aou_dp_base_test;
     env.early_tbl.over_chk = (early_over != 0);
   endfunction
 
-  function void end_of_elaboration_phase(uvm_phase phase);
-    int unsigned n_err = err_rounds * cfg.n_rp;
-    bit any_on = 1'b0;
-    super.end_of_elaboration_phase(phase);
-    // Some RP answers early in some phase (a toggle turns every RP on in one).
-    for (int unsigned r = 0; r < cfg.n_rp; r++) any_on |= early_en[r] || early_toggle != 0;
-    // The early OKAY replaces the remote error the scoreboard expects.
-    if (any_on && n_err > 0) env.expects.add("AXI-S01", n_err, n_err);
-    if (n_err > 0) env.expects.add("INT_EARLY_RESP_ERR", err_rounds, n_err);
-  endfunction
 endclass

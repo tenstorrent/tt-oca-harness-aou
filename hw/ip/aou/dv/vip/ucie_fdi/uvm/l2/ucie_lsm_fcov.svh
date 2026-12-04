@@ -41,6 +41,7 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
   ev_e         ev;
   int unsigned ab_at;     // abort: 0 Reset, 1 after the wake, 2 after the Active request, 3 in L1
   int unsigned ab_to;     // abort: 0 LinkError, 1 LinkReset, 2 Disabled, 3 Reset
+  int unsigned ab_early;  // abort: 1 the status changed in the waiting state's first clock
   int unsigned rq_code;   // cg_reset_req: see there
   // The Protocol Layer's progress towards the request that ends this Reset or
   // Retrain, as the driver judges it: 0 none, 1 NOP seen, 2 requested.
@@ -190,6 +191,10 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       bins disabled = {2};
       bins reset = {3};
     }
+    cp_early: coverpoint ab_early {
+      bins normal = {0};
+      bins early = {1};
+    }
   endgroup
 
   function new(string name = "ucie_lsm_fcov");
@@ -287,6 +292,7 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
         ab_at = it.in_l1 ? 3 : it.at == LSM_AB_RESET ? 0 : it.at == LSM_AB_WAKE ? 1 : 2;
         ab_to = it.to == LSM_LINKERROR ? 0 : it.to == LSM_LINKRESET ? 1 :
                 it.to == LSM_DISABLED ? 2 : 3;
+        ab_early = int'(it.early);
         cg_abort.sample();
       end
       default: return;  // LSM_EV_IDLE: no event

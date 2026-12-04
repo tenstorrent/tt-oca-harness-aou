@@ -73,7 +73,8 @@ ifeq ($(WAVES)$(WAVES_BUILD),10)
 $(error WAVES=1 needs a wave-capable build; drop WAVES_BUILD=0)
 endif
 # COV=1 collects code coverage of the DUT (everything under RTL/) only, minus the
-# replaceable library cells listed in cov/config/vcs/cov_exclude.hier (applied at compile time).
+# replaceable library cells and the signals that can never toggle listed in
+# cov/config/vcs/cov_exclude.hier (applied at compile time).
 COV ?= 0
 COV_HIER = $(UVM_ROOT)/cov/config/vcs/cov_$(TB).hier+$(UVM_ROOT)/cov/config/vcs/cov_exclude.hier
 # COV_EXCLUDE_PREVIEW=1 applies cov/config/vcs/cov_exclude.hier in cov_report too (urg -hier). Preview

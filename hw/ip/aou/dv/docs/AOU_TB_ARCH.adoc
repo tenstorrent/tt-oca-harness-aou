@@ -751,7 +751,7 @@ L3 API (`aou_l3_agent`, `aou_l3_cfg` set directly or via `uvm_config_db` key `"c
 | `cfg.spec_rev`, `rp_count`, `fdid`, `dest_rp[]` | v0.7 or v0.8 (the DUT environment's default; the 4-granule ActivateReq with the profile fields, `cfg.profile_*` per RP); RP count; FDId; DEST_RP map for responses.
 | `cfg.rx_depth[]`, `ret_policy[]`, `ret_delay`, `tx_cred_max` | Modelled RX buffer per class (= credits advertised), return policy (immediate, on consume, delayed, withheld), TX saturation.
 | `cfg.pol` (`aou_packer_policy`) | Layout: `set_dut_like/sparse/min_density/max_density/random`, `start_granule`, `split_at`, `hole_pct`, `max_msgs_per_flit`, `allow_span`, `random_order`, `cred_method`, `misc_per_half_max` (v0.8 4.4: at most 2; an Activation always travels alone), `hold_credited`, `prof_pct` (random FLEX in AXI messages to the DUT; v0.8 FLEX = USER[15:0], the name predates it), `zero_grants` (extra zero-credit CrdtGrants).
-| `cfg.chk` (`aou_l3_rule_chk`) | Rule reporting: findings are `uvm_error` "AOU-R*n*: ..." unless `expect_rule()` declared them; `count(rule, src)`.
+| `cfg.chk` (`aou_l3_rule_chk`) | Rule reporting: findings are `uvm_error` "AOU-R*n*: ..." unless `expect_rule()` declared them (in the L3 unit tests, an expected rule's illegal coverage bin is demoted too); `count(rule, src)`.
 |===
 
 Error injection: `aou_msg.ignore_credits / ignore_state / flip_mask / len_adj / raw_g`,
@@ -821,6 +821,14 @@ has still not landed at the end of the test is an error. Read data returned at t
 golden remote memory, beat by beat and lane by lane.
 * *Remote to local.* The same, for traffic L4a originates through L3 towards
 the DUT's M port and local memory.
+* *Remote errors after an early response.* A write the DUT answers early gets
+OKAY on B even where the remote memory answers it with SLVERR or DECERR: the DUT
+reports that error by `INT_EARLY_RESP_ERR` and the `WRITE_EARLY_RESPONSE_RPn`
+capture instead (MAS 3.7.3). The scoreboard asks the early-response checker
+whether a write was answered early (`aou_sb_early_resp`) and expects OKAY for it;
+the checker predicts the interrupt and checks the capture fields when software
+reads them (FEAT-R07), and the interrupt watcher accepts a rise it predicts.
+`+remote_err_pct` (README) puts such error pages in the random traffic's windows.
 * *Early response.* The DUT answers a write before it reaches the remote die and
 does not hold a later overlapping read behind it (MAS 3.7), so a local read whose
 AR comes after the B of an overlapping write that has not yet landed at the remote
