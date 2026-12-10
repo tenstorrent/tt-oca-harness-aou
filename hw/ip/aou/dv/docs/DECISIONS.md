@@ -707,10 +707,12 @@ twice.
   generic memory macros, are cut out of the coverage database at compile time
   through `cov/config/vcs/cov_exclude.hier`, each entry with its reason and a citation: the
   CDC synchroniser, the glitch-free DFT reset mux and the scan-reset buffer
-  (integration guide 8.7 and 3.13.1), and the behavioural two-port SRAM model
-  (`AOU_TPSRAM`, a stand-in for a compiled macro; the controllers around it stay
-  in). IP-specific logic, including the asynchronous APB bridge, stays in. The same
-  file excludes, by name (`-node`), the signals that can never toggle in any build:
+  (integration guide 8.7 and 3.13.1), and the RX granule store's two-port RAM
+  (`AOU_TPSRAM`, flip-flops or a compiled SRAM at the integrator's choice, which the
+  bench treats as a memory macro for coverage, as integration guide 8.7.2 states; the
+  store's control logic around it stays in). IP-specific logic, including the
+  asynchronous APB bridge, stays in. The same file excludes, by name (`-node`), the
+  signals that can never toggle in any build:
   declared but never driven or read, or tied to a constant,
   each group with the RTL lines that show it. Live logic that only illegal
   stimulus reaches is not among them (below).

@@ -18,12 +18,12 @@
 // bypass value (dft_persistent_buf_scan_resetn_sw); a constant, so it has nothing to toggle.
 -moduletree AOU_SOC_BUF
 
-// Behavioural two-port SRAM (CLKA/CENA/AA/QA, CLKB/CENB/AB/DB, active-low enables): a
-// generic memory-macro stand-in, not logic specific to this IP. AOU_FIFO_RP instantiates it
-// as gen_[RW]FIFO_FAKE_SRAM, where an integrator places a compiled SRAM; the macro is
-// signed off by its vendor model and memory BIST. The integration guide does not list it in
-// 8.7; that documentation gap is reported separately. The FIFO controllers around it
-// (AOU_DATA_[RW]_FIFO_NS1M_TPSRAM) stay in coverage.
+// Integration guide 8.7.2 "AOU_TPSRAM: Flip-Flops or a Compiled SRAM": behavioural two-port
+// RAM (read port CLKA/CENA/AA/QA, write port CLKB/CENB/AB/DB, active-low enables), the bank
+// memory of the RX granule store (AOU_RX_GRANULE_STORE gen_bank[*].u_tpsram, NBANK banks per
+// store). The integrator may synthesize it as flip-flops or replace it with a compiled SRAM;
+// the guide states the behaviour a replacement must keep and that the bench treats it as a
+// memory macro for coverage. The store's control logic around it stays in coverage.
 -moduletree AOU_TPSRAM
 
 // Toggle exclusions: signals that never toggle in any build because they are declared but never
