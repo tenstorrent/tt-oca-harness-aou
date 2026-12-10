@@ -218,7 +218,7 @@ T1-L25,aou_invalid_actmsg_vseq,,DUT,An invalid ActivateReq raises no INT_ACTIVAT
 T1-E16,aou_slv_id_mismatch_vseq,,DUT,An unsolicited B/R sets AXI_SLV_ID_MISMATCH_ERR_RPn of that kind with the ID in INFO; W1C clears it,MAS software-operation 7.2.2
 T1-E17,aou_slv_id_mismatch_vseq,,DUT,INT_SI0_ID_MISMATCH rises on a subordinate ID mismatch and falls after the W1C,MAS software-operation 7.2.2
 T1-E18,aou_slv_id_mismatch_vseq,,DUT,White-box: AOU_CORE's RID/BID subordinate mismatch aggregate of that kind only (main #76),main b8b9060 commit message
-FDI-M07,aou_bringup_model,,DUT,A protocol-layer LinkError raises lp_linkerror within ref_slack and holds it until the Adapter reports LinkError or the FSM leaves LINKERROR; low outside LINKERROR (L2; checks the DUT),UCIe r3.0 Table 10-3 lp_linkerror; §10.3.3.7
+FDI-M07,aou_bringup_model,,DUT,A protocol-layer LinkError raises lp_linkerror from the first clock in LINKERROR and holds it until the Adapter reports LinkError or the FSM leaves LINKERROR; low outside LINKERROR (L2; checks the DUT),integration guide 6.6.3 (Supported State Transitions) / UCIe r3.0 Table 10-3 lp_linkerror; §10.3.3.7
 FEAT-R11,aou_qos_order_chk,,DUT,"Port/AXI QoS: with requests of two tiers queued the higher tier is sent first (until the starvation timer promotes); WriteData only for writes whose W data was queued too",MAS 3.2.1
 FEAT-R12,aou_qos_order_chk,,DUT,Port/AXI QoS: a lower-tier request waiting longer than TIMER_THRESHOLD x TIMER_RESOLUTION is promoted to high,MAS 3.2.1; RDL PRIOR_TIMER
 FEAT-R13,aou_qos_order_chk,,DUT,QoS scenario: both tiers were waiting at the arbiter after release (else the order check proves nothing),MAS 3.2.1

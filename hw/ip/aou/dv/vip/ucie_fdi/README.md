@@ -862,8 +862,13 @@ config's `source_lists`), and its regressions run on it unchanged. It adds
   pins, status outputs, internal triggers).
 - `aou_fdi_layer`: one component and a `ucie_lsm_observer`. It drives those pins (idle on
   reset, `pulse_sw()`) and samples them in the same `observe()`, steps the reference model
-  of the DUT's bringup controller (`aou_bringup_model`, with its own comparison slack
-  `ref_slack`, apart from the model's liveness bounds) every clock, checks that the DUT
+  of the DUT's bringup controller (`aou_bringup_model`, which by default allows no output
+  to lag its prediction, one clock after its trigger as integration guide 6.6.3
+  (Supported State Transitions) sets it, or two clocks when the software reset is
+  the last trigger out of LINKERROR or comes in the same clock as Reset, an interim
+  expectation taken from the RTL because the guide doesn't define when that reset is
+  applied: `ref_slack`, the cycles of lag tolerated, is 0, and is separate
+  from the model's liveness bounds) every clock, checks that the DUT
   never requests L2, and holds the coverage collectors. Its env configs draw
   `sw_restart_delay` in [50:1500] per run, so a DUT that asks anything of the link
   meanwhile is caught at many delays; `+ucie_sw_restart_delay=N` fixes it. The bench's
