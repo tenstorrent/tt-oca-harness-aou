@@ -50,7 +50,7 @@ class GenDvDocsTest(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertIn("cg_act_fsm", names)
         self.assertNotIn("that", names)
-        for g, rep, comp, path, cps, xs in groups:
+        for g, rep, comp, _path, _cps, xs in groups:
             self.assertTrue(comp, f"{g} has no component")
             self.assertEqual(rep.rsplit(".", 1)[-1], g)
             self.assertNotIn("boundary", xs)

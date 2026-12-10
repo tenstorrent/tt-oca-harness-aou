@@ -93,7 +93,7 @@ def find_clock(sc, stem):
 def histogram(args, wave, names, ent, direction):
     sc = Scope(names, ent["scope"])
     paths = {}
-    for tag, role in zip(("qv", "qr", "sv", "sr", "l"), ROLES[direction]):
+    for tag, role in zip(("qv", "qr", "sv", "sr", "l"), ROLES[direction], strict=True):
         if role is None:
             continue
         hit = args.sig.get(role) or sc.by_name.get(ent["stem"] + role)

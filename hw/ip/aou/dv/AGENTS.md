@@ -67,6 +67,19 @@ so nothing may be added that works only through it.
 - `make lint` must stay clean. New files get no waivers. Its tool-free part is
   `make check-config` (sim configs, testlists, rules, bug citations, RAL and docs
   freshness), which the GitHub smoke workflow runs before building.
+- **Script changes come with self-tests of their edge cases.** The scripts need
+  Python 3.12 or later; `ruff check` (repository root) must stay clean, and every
+  `scripts/test_*.py` and `scripts/bugs/test_*.py` must pass (the GitHub
+  `python.yml` workflow runs both). A change that selects, matches, filters or
+  summarizes runs adds a self-test case for each of these that applies: an empty
+  selection, which must mean nothing or an explicit error, never "all"; IDs that
+  share a prefix (`a` and `a.b`, since `run_list.py` accepts a dotted RID, and `a`
+  and `ab`); a reused RID, with earlier results present and then a failed or
+  partial rebuild; a name with an extra component (`-axi4pc-nowaves`); an unknown
+  name that falls back to a default (a custom list file); an option value that
+  starts with `-` (`--lists=-perf`); and two outputs over the same runs, which
+  must agree when the change affects either. Write the case first and see it
+  fail on the old code, then fix.
 - **Testlists carry the plan.** A scenario is a `[[tests]]` entry of
   `testlists/<area>.toml` (harness schema: `name`, `module = { uvm = "<class>" }`,
   `args`, `seed`/`reseed`, `target`, `tags`, `run_modes`, `expect_fail`); the

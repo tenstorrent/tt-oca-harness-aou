@@ -115,7 +115,7 @@ class Transform:
         return original
 
     def code_span(self, m):
-        ticks, inner = m.group(1), m.group(2)
+        inner = m.group(2)
         bm = re.fullmatch(r"BUGS/(\d{3})", inner)
         if bm:
             return self.ref(bm.group(1), m.group(0))
@@ -291,7 +291,7 @@ def resolve_placeholders(body, numbers):
 
 def plan_md(drafts, issues, labels, stats, repo):
     by = {d.id: issues[d.id] for d in drafts}
-    lines = [f"# GitHub import plan (dry run)", "",
+    lines = ["# GitHub import plan (dry run)", "",
              f"Target `{repo.slug}`, permalinks at `{repo.sha}`. {len(drafts)} drafts.", "",
              "## 1. Labels", "",
              f"Create or update {len(labels)} labels:", ""]

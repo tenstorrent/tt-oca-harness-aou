@@ -29,6 +29,7 @@ Trieu and Quang Le (VNCHIPLabs); see [Acknowledgements](#acknowledgements).
 | Need | Why | Notes |
 | --- | --- | --- |
 | Python 3.12 or later | every script | TOML is read with the standard library's `tomllib`; `scripts/bugs/*` also need PyYAML (`pip install -r requirements.txt` at the repository root) |
+| Ruff | `ruff check`, `make lint` | Lints the Python scripts with the rule set in the repository's `ruff.toml`; CI pins the version in `.github/tool-versions.env` (`RUFF_VERSION`, `.github/workflows/python.yml`) |
 | GNU Make, Git, a C++ compiler | the standalone flow | |
 | Verilator 5.052 or later | `SIM=verilator` | CI builds the version pinned in `.github/tool-versions.env` (`VERILATOR_VERSION`, `.github/workflows/uvm-smoke.yml`); `--timing` and `randomize()` through z3 |
 | Verible (`verible-verilog-lint`) | `make lint` | The version CI pins in `.github/tool-versions.env` (`VERIBLE_VERSION`) |
@@ -49,7 +50,7 @@ python3 scripts/run_list.py --items smoke    # the bring-up gate (4 scenarios)
 python3 scripts/run_list.py --items functional -j 16 --rid nightly
 python3 scripts/run_list.py --target 4x512-sp64 -j 16   # every scenario on one target
 make check-config                            # sim configs, testlists, rules, RAL, plan items and docs freshness (what CI runs before building)
-make lint                                    # check-config, Verible and Verilator lint, FDI checker guards
+make lint                                    # check-config, ruff, Verible and Verilator lint, FDI checker guards
 ```
 
 `--items` takes a scenario name or a testlist group (`smoke`, `ci`, the areas `g1a`,
@@ -722,6 +723,12 @@ emitted (rows checked `via`, by construction, not checked or N/A excepted; any
 other exception goes in its `EXEMPT` list with the reason). New code follows [CODING_GUIDELINES.md](CODING_GUIDELINES.md)
 and gets no lint waivers; `.verible_waivers` and `lint/verilator_lint.vlt` only
 list findings in files inherited from PR 80 and the vendored FDI checker.
+
+Python is checked with `ruff check`, run from the repository root: `ruff.toml` there
+holds a small rule set aimed at defects (pyflakes, bugbear, permissive file modes,
+shell command lines, `eval`, unsafe YAML loading), not style. `make lint` runs it too. The GitHub workflow
+`python.yml` runs ruff and every script self-test (`scripts/test_*.py`,
+`scripts/bugs/test_*.py`) on Python 3.12.
 
 ## Optional: Arm AXI4 protocol assertions
 

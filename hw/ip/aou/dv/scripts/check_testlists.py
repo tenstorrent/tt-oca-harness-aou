@@ -124,7 +124,10 @@ def check_bench(tb, side, problems):
           f"{sum(1 for t in tests.values() if 'blocked' in t.get('tags', []))} blocked")
 
 
-def check_plan_ids(side, problems, items_path=os.path.join(UVM_ROOT, "docs", "test_plan_items.yaml")):
+PLAN_ITEMS = os.path.join(UVM_ROOT, "docs", "test_plan_items.yaml")
+
+
+def check_plan_ids(side, problems, items_path=PLAN_ITEMS):
     items = {i["id"]: i for i in listyaml.load(items_path)}
     for name, ids in side["plan_ids"].items():
         for pid in testlist.ids(ids):

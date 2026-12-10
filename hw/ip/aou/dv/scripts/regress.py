@@ -552,7 +552,7 @@ def summary(args, units, notes, state, regdir):
             lines.append(f"| {u.build} | " + " | ".join(str(c[k]) for k in total) + " |")
         for k in sec:
             total[k] += sec[k]
-        lines += [f"| total | " + " | ".join(str(sec[k]) for k in total) + " |", ""]
+        lines += ["| total | " + " | ".join(str(sec[k]) for k in total) + " |", ""]
     lines.append("XPASS runs are counted under their verdict too: an expected failure that did "
                  "not occur, whose expected_fail.yaml entry needs review.")
     lines.append("")
@@ -702,7 +702,7 @@ def main(argv=None):
                       f"{len(units)} builds, write {os.path.join(regdir, 'summary.md')}")
                 continue
             print(f"\n# {step}: {len(jobs)} job(s)" + (", through LSF" if step == "cov" and args.lsf else ""))
-            for name, cmd in jobs:
+            for _name, cmd in jobs:
                 extra = ""
                 if step == "run":
                     p = subprocess.run(cmd + ["--dry-run"], cwd=UVM_ROOT, capture_output=True,

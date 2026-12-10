@@ -355,7 +355,7 @@ def fc_cells(entries):
     head = [e for e in entries if not fc_report.is_apart(e[3]["spec"])]
     hit = sum(1 for e in head if e[3]["hits"])
     pts = {}
-    for g, pn, bn, b in head:
+    for g, pn, _bn, b in head:
         c = pts.setdefault(f"{AXI4_PORT.sub('axi4.*.', g)}.{pn}", [0, 0])
         c[0] += 1 if b["hits"] else 0
         c[1] += 1

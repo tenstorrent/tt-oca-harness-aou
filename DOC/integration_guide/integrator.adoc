@@ -2108,7 +2108,7 @@ make build TB=reg && make run TB=reg TEST=aou_reg_access_test
 python3 scripts/run_list.py --items smoke    # the bring-up gate (4 scenarios)
 python3 scripts/run_list.py --items functional -j 16 --rid nightly
 make check-config                            # sim configs, testlists, rules, RAL and docs freshness
-make lint                                    # check-config, then Verible and Verilator lint
+make lint                                    # check-config, ruff, then Verible and Verilator lint
 ----
 
 Each run ends with a verdict ([.monospaced]#++PASS++#, [.monospaced]#++XFAIL++# or

@@ -454,7 +454,7 @@ help:
 	  'make perf_check            Judge out/**/perf.json against the targets (out/perf_check.md)' \
 	  'make stale-check           Warn if the build is older than its sources or defines' \
 	  'make check-config          Sim configs, testlists, rules, bug citations, RAL, plan items, coverage plan IDs and docs freshness (no simulator)' \
-	  'make lint                  check-config, then Verible and Verilator lint of the testbench' \
+	  'make lint                  check-config, ruff, then Verible and Verilator lint of the testbench' \
 	  'make check-public          List internal references before a public push' \
 	  'make clean / clean-out     Remove build/ / remove run results in out/' \
 	  'Add COV=1 to build/run/test to collect DUT code coverage (separate build dir).' \
@@ -582,6 +582,8 @@ check-config:
 # AOU_TX_NXT_PACKING=1 (TX_NXT_PACKING_EN, the -nxt target), so both generate
 # arms of the TX packer's output stage are elaborated.
 lint: check-config
+	@command -v ruff >/dev/null || { echo 'make lint: ruff not found; install it (pip install ruff; CI pins RUFF_VERSION in .github/tool-versions.env)' >&2; exit 1; }
+	ruff check $(ROOT)
 	verible-verilog-lint --rules_config=$(UVM_ROOT)/.rules.verible_lint \
 	  --waiver_files=$(UVM_ROOT)/.verible_waivers $(TB_SOURCES)
 	$(foreach tb,reg axi_selftest l3_unit t1,verilator --lint-only -Wall --timing \
