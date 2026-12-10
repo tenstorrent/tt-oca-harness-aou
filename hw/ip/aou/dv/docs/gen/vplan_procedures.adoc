@@ -2899,12 +2899,8 @@ clears the error with write 1 before the hard reset: the response stays
 presented and is never accepted, so the bit is set again after the clear
 (MAS software-operation, AXI ID Mismatch Error: "the error bit is set again
 after every W1C").
-
-----
-+detect_only=1 (M port only): after the orphan it checks the status, INFO,
-----
-
-interrupt and mask, then always ends the scenario with a hard reset instead
+With +detect_only=1 (M port only), after the orphan it checks the status,
+INFO, interrupt and mask, then always ends the scenario with a hard reset instead
 of the write-1 clear and more traffic.
 Before the write-1 clear (or the reset) that ends an M-port mismatch, traffic
 is started and left +blk_hold cycles (default 1000) with the error still set,
@@ -2913,11 +2909,65 @@ they complete after the clear, or end with the reset. Before a clear the
 orphan has been taken and traffic runs both ways; before a reset the orphan
 may still be presented, so only the local managers issue. +blk_txns (default 8 per RP and direction,
 0: none) sets the amount.
-Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
+With +inflight=1, each stray response arrives while real traffic is outstanding
+on the same port, so detection must come from comparing IDs, not from an idle
+port. Before activation every RP's MAX_AWBURSTLEN and MAX_ARBURSTLEN are set
+to +split, 1 (two beats) or 31 (32 beats); each seed draws one of the two
+unless +split is given. The in-flight requests ask for 16 to 32 beats (the
+bench caps a wider remote die's bursts lower, aou_t1_env_cfg::cap_m_lens()):
+with the two-beat limit the DUT splits every one of them on its M port; with
+the 32-beat limit it splits none while the remote die is no wider than the RP
+(the limit counts M-port beats, so a long request from a wider remote die can
+still be split). mgr: the remote die issues
+writes and reads to RP r's M port, whose subordinate holds back its responses
+until at least one write and one read wait for theirs; the orphan's ID is one the
+in-flight traffic never uses (stray_id()). A stray response means the subordinate
+no longer tracks its transactions. MAS 7.2.2 defines detection, the captured ID,
+the interrupt and the TX hold; it does not say what becomes of the RP's
+outstanding transactions, and the recovery it names (for a stray with nothing
+outstanding) is a reset of the subordinate and AOU_CORE. So from the stray to
+that reset the bench does not judge RP r's in-flight traffic: just before the
+orphan it stops that traffic and ends it as aborted (stop_traffic(); it is the
+only traffic running then) and gives up on the RP until the reset
+(aou_t1_env::give_up_m_port(): a response for RP r that answers no request is
+dropped and logged, the M port's Axi4PC is held, the remote die's ReadData
+size rule skips the RP's ReadData, the manager-side completion-status rules
+stand down). Every per-RP check stays on for the other
+RPs; the completion-status rules judge one bit (MST_TR_COMPLETE) for all M
+ports, so they stand down for every RP until the reset. Once the orphan is
+taken, the status, INFO and interrupt are checked; traffic on every other path
+(local managers on every RP, the remote die to the other RPs' M ports) is left
+waiting on the TX block and must complete with correct data after the write-1
+clear, which must clear the status. Then the held responses go to the DUT,
+unjudged, and +blk_hold cycles later recovery follows: AOU_SW_RESET, which
+resets the local AXI agents with the DUT's AXI ports (the subordinate
+included), then re-activation, and new traffic on every RP must complete
+correctly with no mismatch reported.
+Three DUT behaviours are seen in that unjudged window: after the held
+responses are released the DUT reports a second ID mismatch on the RP (the
+interrupt rises again, although every released response answers a real
+request); after a ReadData stray it usually sends the remote die one ReadData
+that answers no request (the remote die's manager drops and logs it); and on
+some seeds a ReadData's size fits a different read on its ID than the oldest
+one outstanding. All fall under the policy above: what the DUT does after this
+error is not specified,
+and the recovery is the software reset. The second interrupt also keeps the
+TX-hold window open, which pauses the progress check until the reset; with the
+interrupt masked nothing tells the bench of that hold, so +mask=1 is not
+supported with +inflight=1.
+sub: the local manager on RP r issues writes and reads to the remote die, which
+holds back its responses until at least one of each waits; then the stray
+response arrives, and after its checks and clear the held responses go and the
+traffic must complete with no further mismatch. +inflight_txns (default 16) sets
+the requests per RP. The in-flight scenarios run one side at a time:
 
 ----
-+blk_hold=<cycles> +blk_txns=<n>.
++inflight=1 is not supported with +side=all, nor with +mask=1, +slv_en=0 or
++detect_only=1, and the test stops at once with a fatal error if given one.
 ----
+
+Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
+and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
 
 *Rules named.* `T1-E20`
 
@@ -2928,16 +2978,24 @@ Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_id_mismatch_test.side-mgr.kind-b` | `+side=mgr +kind=b` | 1 |  | 9.9,15.14,19.4,19.11
-| `aou_id_mismatch_test.side-mgr.kind-r` | `+side=mgr +kind=r` | 1 |  | 9.10,15.15,19.4,19.11
+| `aou_id_mismatch_test.side-mgr.kind-b` | `+side=mgr +kind=b` | 1 |  | 9.9,19.4,19.11
+| `aou_id_mismatch_test.side-mgr.kind-r` | `+side=mgr +kind=r` | 1 |  | 9.10,19.4,19.11
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1` | `+side=mgr +kind=b +mask=1` | 1 |  | 19.8
-| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,15.14,19.4
-| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,15.15,19.4
+| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,19.4
+| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,19.4
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8
 | `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13
 | `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3
 | `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1` | `+side=mgr +kind=b +inflight=1 +split=1` | 1-2 |  | 9.9,15.14
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31` | `+side=mgr +kind=b +inflight=1 +split=31` | 1-2 |  | 9.9
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1` | `+side=mgr +kind=r +inflight=1 +split=1` | 1-2 |  | 9.10,15.15
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31` | `+side=mgr +kind=r +inflight=1 +split=31` | 1-2 |  | 9.10
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128` | `+side=mgr +kind=b +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.9,15.14
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128` | `+side=mgr +kind=r +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.10,15.15
+| `aou_id_mismatch_test.side-sub.kind-b.inflight-1` | `+side=sub +kind=b +inflight=1` | 1-2 |  | 9.11
+| `aou_id_mismatch_test.side-sub.kind-r.inflight-1` | `+side=sub +kind=r +inflight=1` | 1-2 |  | 9.12
 |===
 
 [[aou-proc-aou_int_test]]

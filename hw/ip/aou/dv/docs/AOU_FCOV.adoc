@@ -14,7 +14,7 @@ attribute at every port, and every RP width pairing. It doesn't judge the
 DUT; the always-on checkers do. A hit bin means the situation occurred in a
 passing run, so the checkers looked at it.
 
-The model has 55 testbench covergroups and a generic AXI4 monitor (eight more)
+The model has 56 testbench covergroups and a generic AXI4 monitor (eight more)
 bound to every S and M port. The full regression of the model as it stood at PR #142
 (11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
 headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
@@ -350,6 +350,7 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 | `cg_stim_draw` | What each test ran with, once per test (after the test's own settings) | profile {perf, default, stress}; the local agents' AXI timing profile {zero, random, stall, slow subordinate, slow manager}; `pl_trdy` {ideal, holes, odd}; FDI stalls, a fill hold on any port, WriteResp batches, each off/on; remote-die kind {matched, other width, fewer RPs, more RPs, mixed}; the breadth draws, each off/on: random traffic windows moved to 2^39 or above, random IDs spread over the 10-bit ID space, a filling local manager allowed past the S port's outstanding limit, an invalid lane select applied (`+rp_map_bad`; its "on" bin is ignored on builds other than 2 and 3 RPs); profile × timing, × `pl_trdy`, × remote kind (perf's non-ideal cells and default's and stress's ideal `pl_trdy` excluded: never drawn) | `env.cg_stim_draw`
 | `cg_stim_phase` | The stress phases, once per phase | kind {calm, base, heavy}; the pressure point of a heavy phase {local AXI, remote responses, DUT TX on the FDI, DUT RX on the FDI, all}; previous kind × kind, every transition | `env.cg_stim_phase`
 | `cg_feat` | The DUT features in effect, from the register mirror, at each completed activation and each deactivation the bench starts | event {activation, deactivation after no traffic, local-to-remote, remote-to-local, both}; aggregator on {no, some, every} RP; shortest split {under 16, 16, over 16}; remote-die kind; early response {off, on, EARLY_ALWAYS_EN}; ARB_MODE {0-3}; RP mapping {off, permutation, merged}; low-power mode {off, threshold 0, 1-4, more}; the remote die's response-ID check (`AXI_SLV_ID_MISMATCH_EN`) {off, on}, credited to plan 9.22; aggregator × split × remote kind, early response × event, QoS × mapping, low-power × event | `env.cg_feat`
+| `cg_stray_rsp` | Each stray AXI response the ID-mismatch test injects, after which its status, captured ID and interrupt are checked | side {the local subordinate on an M port, the remote die towards an S port}; kind {B, R}; the port's traffic when it arrives {none, requests outstanding, outstanding requests the DUT split}; side × kind × traffic (the S side has no splitter: its split cells are excluded); credited to plan 9.9-9.12, and to 15.14 and 15.15 from the M-port split cells only | `env.cg_stray_rsp`
 | `cg_lp_switch` | Low-power mode switched between activation sessions (plan 21.7), at each activation after the first since a core reset | the setting in effect against the previous activation's {same, turned off, turned on, heartbeat threshold changed}; a threshold change with low-power mode off counts as the same | `env.cg_lp_switch`
 |===
 
@@ -429,7 +430,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_wdt`
-| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_fdi_abandon`
+| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`
 | TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits)
 | Registers; resets, clocks, DFT and RTL assertions; performance | none (<<aou-fcov-not-covered>>)
 |===

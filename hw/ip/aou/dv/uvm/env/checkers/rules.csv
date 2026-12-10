@@ -136,7 +136,7 @@ AOU-R9,aou_unpacker,aou_fdi_chk_adapter,DUT,Flit FDId names the bridge pair unde
 AOU-R10,via AOU-R3,by construction (L3 packer),DUT,AXI traffic travels only as defined AoU messages (a DUT message must decode to a defined type),AoU 4.4
 AOU-R11,aou_unpacker,aou_fdi_chk_adapter,DUT,"RsvdZero fields are zero, except PropertyReq=1 on a DUT DeactivateReq within the T1-L52 window after a DEACTIVATE_FORCE write (the RTL's mark of a forced deactivation); CrdtGrant fields of an unimplemented RP are zero",AoU 5.x 6.4.2 Table 26
 AOU-R12,aou_unpacker,,DUT,"The ActivateReq announces, per RP the sender has, its configured ProfileID/Rev/Opt and 0 for an RP it does not have. The DUT implements the Basic Profile only (PROFILE_CFG_RPn read-only 0/0/0), so its ActivateReq carries 0 in every profile field; the model's carries cfg.profile_* (v0.7 ActivateReqs have no profile fields)",AoU v0.8 Ch. 11; MAS software-operation 7.1 PROFILE_CFG_RPn
-AOU-R13,aou_l3_model,,DUT,ReadData DLENGTH matches the ARSIZE of its ReadReq (256 below 256 bits),AoU 5.7
+AOU-R13,aou_l3_model,,DUT,ReadData DLENGTH matches the ARSIZE of its ReadReq (256 below 256 bits; not judged on a plane a test has given up on until the reset),AoU 5.7
 AOU-R14,aou_unpacker,aou_fdi_chk_adapter,DUT,RP fields (messages and MsgCredit) stay below the implemented RP count; a MsgCredit advertising nothing names RP0,AoU 6.4.1; MAS 3.9
 AOU-R15,via AOU-R24,,DUT,The receiver advertises all five credit classes for every RP (the DUT's initial CrdtGrant must cover each),AoU 6.1
 AOU-R16,aou_l3_model,aou_fdi_chk_adapter,DUT,No credited message starts without credit for all its granules (consumed at start),AoU 6.1
@@ -307,8 +307,8 @@ T1-LP02,aou_t1_lp_mode_vseq,,DUT,With TX_LP_MODE=1 and threshold 0 the DUT sends
 T1-LP03,aou_t1_lp_cfg_chk,,MODEL,AOU_CON0.TX_LP_MODE and TX_LP_MODE_THRESHOLD change only while the DUT reports ACTIVATE_STATE_DISABLED (static configuration; a change on a live link may land mid-flit),MAS software-operation 7.1 Low Power mode; project ruling: LP mode is programmed before activation or between sessions
 T1-RA01,aou_t1_remote_act_vseq,,DUT,Each remote-initiated activation is serviced once as INT_ACTIVATE_START,MAS software-operation 7.3.5
 T1-RA02,aou_t1_remote_act_vseq,,DUT,A remote-initiated deactivation is serviced once as INT_DEACTIVATE_START,MAS software-operation 7.3.5
-T1-RM01,aou_t1_remote_mgr_driver,,DUT,A WriteResp the DUT sends matches a remote write outstanding on its RP and ID (late answers to aborted writes excepted),AXI4 A5.2
-T1-RM02,aou_t1_remote_mgr_driver,,DUT,ReadData the DUT sends matches a remote read outstanding on its RP and ID (late answers to aborted reads excepted),AXI4 A5.2
+T1-RM01,aou_t1_remote_mgr_driver,,DUT,A WriteResp the DUT sends matches a remote write outstanding on its RP and ID (late answers to aborted writes excepted; a response that answers no write is dropped on a plane a test has given up on until the reset),AXI4 A5.2
+T1-RM02,aou_t1_remote_mgr_driver,,DUT,ReadData the DUT sends matches a remote read outstanding on its RP and ID (late answers to aborted reads excepted; ReadData that answers no read is dropped on a plane a test has given up on until the reset),AXI4 A5.2
 T1-RM03,aou_t1_remote_mgr_driver,,DUT,A remote read gets no more ReadData beats than ARLEN+1,AXI4 A3.4.1
 T1-RM04,aou_t1_remote_mgr_driver,,DUT,ReadData LAST is set on the last beat of a remote read and no other,AXI4 A3.4.1
 T1-RM05,aou_t1_remote_mgr_driver,,DUT,No remote write or read is outstanding at the end of the test,AOU_TB_ARCH.adoc scoreboard rule

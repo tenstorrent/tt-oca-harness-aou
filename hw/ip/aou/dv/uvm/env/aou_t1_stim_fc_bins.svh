@@ -78,3 +78,14 @@
 `define AOU_T1_STIM_FC_MAP(B) `B``_BIN(off, 0, 0) `B``_BIN(permute, 1, 1) `B``_BIN(merged, 2, 2)
 `define AOU_T1_STIM_FC_LP(B) \
   `B``_BIN(off, 0, 0) `B``_BIN(thr0, 1, 1) `B``_BIN(short, 2, 2) `B``_BIN(long, 3, 3)
+// cg_stray_rsp, once per stray AXI response the ID-mismatch test injects
+// (aou_id_mismatch_vseq): the side (the local subordinate's B or R on an M
+// port, or the remote die's WriteResp or ReadData towards an S port), its kind,
+// and the port's traffic when it arrives: none, requests outstanding, or
+// (M port only) outstanding requests the DUT split into sub-bursts (MAS 3.6).
+// The S side has no splitter, so its split cells are no target.
+`define AOU_T1_STRAY_RSP_FC_SIDE(B) `B``_BIN(mgr, 0, 0) `B``_BIN(sub, 1, 1)
+`define AOU_T1_STRAY_RSP_FC_KIND(B) `B``_BIN(b, 0, 0) `B``_BIN(r, 1, 1)
+`define AOU_T1_STRAY_RSP_FC_CTX(B) \
+  `B``_BIN(idle, 0, 0) `B``_BIN(inflight, 1, 1) `B``_BIN(inflight_split, 2, 2)
+`define AOU_T1_STRAY_RSP_FC_X(B) `B``_XIGN("sub,*,inflight_split")

@@ -362,7 +362,7 @@
 | `aou_slv_id_mismatch_test.4x512-sp64` | `aou_slv_id_mismatch_test` |  | 1-2 | `4x512-sp64` | 9.11,9.12 | 
 | `aou_slv_id_mismatch_test.1x512-sp64` | `aou_slv_id_mismatch_test` |  | 1 | `1x512-sp64` | 9.11,9.12 | 
 |===
-===== `testlists/err_int.toml` (46 scenarios)
+===== `testlists/err_int.toml` (54 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -388,16 +388,24 @@
 | `aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64` | `aou_axi_err_resp_test` | `+part=fifo +pop_lead=16 +wresp_crd=1 +crd_delay=256` | 1-2 | `4x512-sp64` | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32` | `aou_axi_err_resp_test` | `+part=fifo +err_off=32` | 1-2 | `1x256-sp32` | 9.13,9.14 | 
 | `aou_before_enable_test` | `aou_before_enable_test` |  | 1-2 |  | 9.6,1.12 | 
-| `aou_id_mismatch_test.side-mgr.kind-b` | `aou_id_mismatch_test` | `+side=mgr +kind=b` | 1 |  | 9.9,15.14,19.4,19.11 | 
-| `aou_id_mismatch_test.side-mgr.kind-r` | `aou_id_mismatch_test` | `+side=mgr +kind=r` | 1 |  | 9.10,15.15,19.4,19.11 | 
+| `aou_id_mismatch_test.side-mgr.kind-b` | `aou_id_mismatch_test` | `+side=mgr +kind=b` | 1 |  | 9.9,19.4,19.11 | 
+| `aou_id_mismatch_test.side-mgr.kind-r` | `aou_id_mismatch_test` | `+side=mgr +kind=r` | 1 |  | 9.10,19.4,19.11 | 
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +mask=1` | 1 |  | 19.8 | 
-| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,15.14,19.4 | 
-| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,15.15,19.4 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,19.4 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,19.4 | 
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8 | 
 | `aou_id_mismatch_test.side-sub.kind-b` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13 | 
 | `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3 | 
 | `aou_id_mismatch_test.side-sub.kind-r` | `aou_id_mismatch_test` | `+side=sub +kind=r` | 1 |  | 9.12,19.3 | 
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `aou_id_mismatch_test` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +inflight=1 +split=1` | 1-2 |  | 9.9,15.14 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31` | `aou_id_mismatch_test` | `+side=mgr +kind=b +inflight=1 +split=31` | 1-2 |  | 9.9 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=1` | 1-2 |  | 9.10,15.15 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=31` | 1-2 |  | 9.10 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128` | `aou_id_mismatch_test` | `+side=mgr +kind=b +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.9,15.14 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.10,15.15 | 
+| `aou_id_mismatch_test.side-sub.kind-b.inflight-1` | `aou_id_mismatch_test` | `+side=sub +kind=b +inflight=1` | 1-2 |  | 9.11 | 
+| `aou_id_mismatch_test.side-sub.kind-r.inflight-1` | `aou_id_mismatch_test` | `+side=sub +kind=r +inflight=1` | 1-2 |  | 9.12 | 
 | `aou_int_test.mode-w1c` | `aou_int_test` | `+mode=w1c` | 1-2 |  | 19.1,19.2,19.11 | 
 | `aou_int_test.mode-early` | `aou_int_test` | `+mode=early` | 1-2 |  | 19.5,19.11 | 
 | `aou_int_test.mode-early.4x512-sp64` | `aou_int_test` | `+mode=early` | 1 | `4x512-sp64` | 19.5,19.11 | 

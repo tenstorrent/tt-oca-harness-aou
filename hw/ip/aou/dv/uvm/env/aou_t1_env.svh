@@ -623,6 +623,32 @@ class aou_t1_env extends uvm_env;
     mshape.check_left(outstanding(why) == 0);
   endfunction
 
+  // Test intent: a test that presents a stray response on DUT RP rp's M port
+  // while bursts are outstanding there (the ID-mismatch test) gives up on that
+  // RP until the next reset, because no document defines what becomes of its
+  // outstanding transactions. Remote plane `plane` (whose requests land on rp)
+  // must have nothing outstanding the test still wants judged; the caller ends
+  // its traffic first (abort_traffic()). Until the reset: a response for rp
+  // that answers no request is dropped by the remote manager and by
+  // aou_dest_rp_chk (drop_unmatched), the M port's Axi4PC is held
+  // (aou_t1_axi4pc_ctl::hold_m()), the remote die's ReadData size rule skips
+  // the plane's responses, which need not answer its reads in order
+  // (aou_l3_model::rsp_unjudged()), and the manager-side completion-status
+  // rules stand down (aou_t1_tr_done_chk::stray_on_m_port()). Every per-RP
+  // check stays on for the other RPs; the completion-status rules judge one
+  // bit (MST_TR_COMPLETE) for all M ports, so they stand down for every RP
+  // until the reset.
+  function void give_up_m_port(int unsigned rp, int unsigned plane);
+    `uvm_info(get_type_name(), $sformatf(
+              "RP%0d M port: in-flight traffic no longer judged until the next reset", rp),
+              UVM_LOW)
+    rmgr.drv[plane].drop_unmatched = 1'b1;
+    dest_chk.drop_unmatched[rp] = 1'b1;
+    l3.model.rsp_unjudged(plane);
+    axi4pc.hold_m(rp);
+    tr_chk.stray_on_m_port();
+  endfunction
+
   // Transactions still in flight anywhere in the env.
   function int unsigned outstanding(output string why);
     int unsigned n = 0;

@@ -1356,6 +1356,64 @@ watchdog and burst splitting), `uvm/seq_lib/lifecycle/aou_link_event_vseq.svh`
 **Consequences.** When a document defines one of these behaviours, the
 expectation changes to match it and cites the source.
 
+## D22. After an error with an undefined outcome, one RP is not judged until the reset
+
+**Decision.**
+
+- When a test injects an error whose effect on the traffic in flight no document
+  defines, and whose recovery the documents name as a reset, the bench stops judging
+  that RP's traffic from the error to the reset. The ID-mismatch test's stray
+  response on an M port with traffic in flight is the case today
+  (`aou_t1_env::give_up_m_port()`).
+- In that window the RP's in-flight transactions end as aborted, a response for the
+  RP that answers no request is dropped and logged (not reported), the M port's
+  Axi4PC is held, the remote die's ReadData size rule skips the RP's ReadData, and
+  the manager-side completion-status rules stand down for every RP. Every other check stays on, and traffic on every other path must still
+  complete correctly.
+- The reset ends the window. After it, new traffic on every RP is judged in full,
+  and the RP must report no mismatch.
+- What the DUT does in the window is recorded in the test's header and
+  [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc), not checked: after the held responses are
+  released it reports a second ID mismatch, after a ReadData stray it usually
+  sends the remote die one ReadData that answers no request, and on some seeds a
+  ReadData's size fits a different read on its ID than the oldest one outstanding.
+
+**Why.** MAS 7.2.2 defines how the DUT detects and reports the stray response and
+that it holds credited TX traffic until the clear. It does not say what becomes of
+the RP's outstanding transactions, and the recovery it names is a reset of the
+subordinate and AOU_CORE. Any expectation for that traffic would be the bench's own
+invention, and a failure on it would not be a DUT bug. Judging the rest of the DUT
+through the error, and the RP again after the reset, keeps every check the
+documents support.
+
+**Rejected.**
+
+- *Judging the RP's held responses and in-flight traffic.* The outcome is not
+  specified; the check would encode a guess.
+- *Reporting the second mismatch, the unmatched ReadData or a ReadData size that
+  fits another read as failures.* All come after the error, before the reset, where
+  no behaviour is specified.
+- *Keeping the completion-status rules on for the other RPs.* They judge one bit
+  (MST_TR_COMPLETE) for all M ports, so the other RPs cannot be told apart.
+- *Ending the scenario with a hard reset at the stray.* It would drop the checks
+  that traffic on the other paths completes after the clear and that the RP
+  recovers through the software reset.
+
+**Where.** `uvm/seq_lib/errors/aou_id_mismatch_vseq.svh` (`+inflight=1`),
+`uvm/env/aou_t1_env.svh` (`give_up_m_port`), `uvm/env/aou_t1_remote_mgr_driver.svh`
+and `uvm/env/chk/aou_dest_rp_chk.svh` (`drop_unmatched`),
+`uvm/env/aou_t1_axi4pc_ctl.svh` (`hold_m`), `uvm/env/l3/aou_l3_model.svh`
+(`rsp_unjudged`), `uvm/env/aou_t1_tr_done_chk.svh`;
+[AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) appendix, "T1 env: where the implementation departs
+from the test layer API".
+
+**Consequences.** A DUT bug confined to the window is not caught by this test; the
+dropped responses are logged, with a count at the end of the test, so a reader can
+still see them.
+If the owners define the outcome, the window shrinks to what remains undefined and
+the defined part becomes checks. The policy is applied per test, by one env call;
+nothing else in the bench gives up on an RP.
+
 ## Open items
 
 - **Coverage closure.** The open functional-coverage work (groups for features

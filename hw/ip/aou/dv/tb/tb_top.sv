@@ -800,11 +800,13 @@ module tb_top;
   // signals are 16 bits wide (AoU v0.8 Table 31).
   // The bench stalls READY on purpose, so the recommended MAX_WAIT rules are off.
   // ARESETn comes from tb/aou_axi4pc_gate.sv: the port's reset (axi_port_rst_n),
-  // held after a reset only the DUT saw and after a link event (aou_t1_axi4pc_ctl).
+  // held after a reset only the DUT saw, after a link event, and on one port a test has
+  // given up on until its reset (aou_t1_axi4pc_ctl).
   // ---------------------------------------------------------------------------
 `define AOU_AXI4PC_PORT(P) \
     aou_axi4pc_gate u_``P``_gate ( \
-      .clk(clk), .bus_rst_n(rst_n), .port_rst_n(axi_port_rst_n), .off_set(axi4pc_ctl.off_set), \
+      .clk(clk), .bus_rst_n(rst_n), .port_rst_n(axi_port_rst_n), \
+      .off_set(axi4pc_ctl.off_set | axi4pc_ctl.P``_hold[r]), \
       .resync(axi4pc_ctl.P``_resync[r]), \
       .awvalid(P``_awvalid[r]), .awready(P``_awready[r]), .wvalid(P``_wvalid[r]), \
       .wready(P``_wready[r]), .wlast(P``_wlast[r]), .bvalid(P``_bvalid[r]), \

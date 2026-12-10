@@ -11,8 +11,9 @@
 //   transaction counters clear with the port reset: every transaction in flight at
 //   AOU_SW_RESET is lost (MAS 7.3.6) and never completes, so counting it on would
 //   hold the checker off for the rest of the test.
-// - off_set (a link event, aou_t1_axi4pc_ctl) holds the checker in reset until the
-//   port's next reset, then as above. Without a port reset it stays held.
+// - off_set (a link event, or a port a test has given up on until its reset;
+//   aou_t1_axi4pc_ctl) holds the checker in reset until the port's next reset, then
+//   as above. Without a port reset it stays held.
 // - resync (aou_t1_axi4pc_ctl, a one-cycle request) is kept pending (sync_wait) until a
 //   quiet cycle, and the checker's reset is pulsed in the high half of that cycle
 //   only: its CAMs clear (asynchronous reset), but no clock edge samples ARESETn low,

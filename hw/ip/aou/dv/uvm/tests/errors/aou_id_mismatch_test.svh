@@ -16,11 +16,15 @@ class aou_id_mismatch_test extends aou_base_test;
   // entry for it; MAS 3.10.5 does not define the outcome, so these
   // injections keep the mapping off merged routes. The subordinate side has
   // the remote die answer on every RP, so it must have them all: it sends
-  // nothing on an RP it lacks (MAS 3.10.1).
+  // nothing on an RP it lacks (MAS 3.10.1). With +inflight=1 the manager side
+  // needs them all too: the remote die keeps traffic in flight on every RP's
+  // M port.
   function void configure();
     string side = "all";
+    int inflight = 0;
     cfg.rp_map_pct = 0;
     void'($value$plusargs("side=%s", side));
-    if (side != "mgr") cfg.remote_rp_min = cfg.n_rp;
+    void'($value$plusargs("inflight=%d", inflight));
+    if (side != "mgr" || inflight != 0) cfg.remote_rp_min = cfg.n_rp;
   endfunction
 endclass
