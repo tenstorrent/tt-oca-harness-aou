@@ -1352,7 +1352,8 @@ class aou_t1_env_cfg extends uvm_object;
   // port fills to its outstanding limit (aou_axi_timing b_fill_hold,
   // r_fill_hold) and may then keep as many requests in flight as the port
   // accepts, and may hold W behind later AWs (aw_ahead); applying a timing
-  // profile turns the holds off again. Remote-die
+  // profile to an agent (aou_axi_timing::apply()) turns the holds off, and a
+  // traffic call with its own timing puts them back when it ends. Remote-die
   // response: its latency bound, a responder that serves requests concurrently,
   // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
   // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(); then the

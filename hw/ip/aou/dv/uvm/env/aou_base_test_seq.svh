@@ -22,6 +22,13 @@ class aou_base_test_seq extends ocah_sequence;
   protected int unsigned n_traffic;
   protected uvm_event    traffic_ev;
   protected bit          paused;
+  // The S-port managers' response holds and AW-ahead depth (the seed's draw,
+  // or what the test set) from before the traffic calls with their own timing
+  // in progress (n_timed): applying a timing profile clears them.
+  protected bit          sv_b_hold[AOU_RP_MAX];
+  protected bit          sv_r_hold[AOU_RP_MAX];
+  protected int unsigned sv_aw_ahead[AOU_RP_MAX];
+  protected int unsigned n_timed;
   // Results of the wait helpers (tasks cannot write outputs after waiting on
   // every simulator).
   bit                    link_ok;
@@ -622,14 +629,37 @@ class aou_base_test_seq extends ocah_sequence;
 
   // A traffic profile's timing on every local agent and the remote die for one
   // traffic call (own = 1; the stress phases leave them alone meanwhile), then
-  // the seed's draw back and the phases free to vary them again (own = 0).
+  // the seed's draw back and the phases free to vary them again (own = 0). The
+  // response holds and AW-ahead depth the S-port managers had before the call
+  // come back with the draw. Calls with own = 1 are counted and the values
+  // saved only at the first, so a sequence that owns the timing for good (no
+  // own = 0 call) keeps them saved for the rest of the test.
   protected function void apply_timing(aou_axi_timing_e local_t, int unsigned remote_max,
                                        bit own);
+    bit save = own && n_timed == 0;
+    if (own) n_timed++;
+    else if (n_timed != 0) n_timed--;
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      aou_axi_timing t;
       if (own) env.stim.own_rp(r);
-      cfg.s_mgr_cfg[r].timing.apply(local_t);
+      t = cfg.s_mgr_cfg[r].timing;
+      if (save) begin
+        sv_b_hold[r] = t.b_fill_hold;
+        sv_r_hold[r] = t.r_fill_hold;
+        sv_aw_ahead[r] = t.aw_ahead;
+      end
+      t.apply(local_t);
       cfg.m_sub_cfg[r].timing.apply(local_t);
-      if (!own) env.stim.release_rp(r);
+      if (!own) begin
+        if (sv_b_hold[r] || sv_r_hold[r] || sv_aw_ahead[r] != 0)
+          `uvm_info(get_type_name(), $sformatf({"RP%0d timing back to the draw: fill hold ",
+              "b/r %0b/%0b -> %0b/%0b, AW ahead %0d -> %0d"}, r, t.b_fill_hold,
+              t.r_fill_hold, sv_b_hold[r], sv_r_hold[r], t.aw_ahead, sv_aw_ahead[r]), UVM_MEDIUM)
+        t.b_fill_hold = sv_b_hold[r];
+        t.r_fill_hold = sv_r_hold[r];
+        t.aw_ahead = sv_aw_ahead[r];
+        env.stim.release_rp(r);
+      end
     end
     if (own) env.stim.own_remote();
     if (remote_max == 0) begin
