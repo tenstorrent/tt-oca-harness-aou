@@ -25,10 +25,15 @@
 // until the test hands them back (release_rp(), release_remote()). What the
 // test writes then lands on those agents alone and lasts through every phase,
 // never on an overlay the other RPs share; the phases keep varying everything
-// else. Static configuration (RP count, widths, mapping, credits) and the
-// per-seed fill holds, W before AW, R interleave and WriteResp batches never
-// change. The overlays are allocated once; a phase change swaps handles and
-// writes a few fields.
+// else. Static configuration (RP count, widths, mapping, credits), W before
+// AW, R interleave and WriteResp batches never change. The seed's BREADY/RREADY
+// fill holds and AW-ahead depth live in the agents' timing objects, so they
+// apply in base phases and in heavy phases on the remote or FDI points; calm
+// phases, and heavy phases on the AXI point or on all points, replace them
+// (calm is full rate, heavy AXI applies its own BREADY/RREADY stalls). A test
+// whose intent needs them through every phase owns its RPs (own_rp()). The
+// overlays are allocated once; a phase change swaps handles and writes a few
+// fields.
 class aou_t1_stim_ctl extends uvm_object;
   `uvm_object_utils(aou_t1_stim_ctl)
 

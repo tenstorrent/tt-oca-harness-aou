@@ -366,9 +366,14 @@ the agents' own timing objects if a phase has them overlaid, and the phases leav
 them alone until `release_rp(r)` / `release_remote()`, so the test's setting lands
 on those agents alone and lasts through every phase. The phases keep varying
 everything else; a traffic profile with its own timing (`stall`, `b_zero`) owns
-every agent for its traffic call. Static configuration (RP count, widths, mapping,
-credits) and the per-seed fill holds, W-before-AW, interleave and WriteResp batches
-never change. The checkers judge from pins and messages, and their time bounds already
+every agent for its traffic call and puts the seed's timing back when the call ends.
+Static configuration (RP count, widths, mapping, credits), W-before-AW, interleave
+and WriteResp batches never change. The seed's BREADY/RREADY fill holds and AW-ahead
+depth live in the agents' timing objects: they apply in base phases and in heavy
+phases on the remote or FDI points, while calm phases and heavy phases on the AXI
+point (or all points) replace them (calm is full rate, and heavy AXI applies its own
+BREADY/RREADY stalls). A test whose intent needs them through every phase owns its
+RPs with `own_rp(r)`. The checkers judge from pins and messages, and their time bounds already
 pause while the bench holds the DUT back, so they need nothing for a phase change.
 `env.cg_stim_draw` and `env.cg_stim_phase` (`AOU_FCOV.adoc`) cover the draw and
 the phases.
