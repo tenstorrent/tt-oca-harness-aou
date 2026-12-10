@@ -83,8 +83,9 @@ so nothing may be added that works only through it.
   `make plan_status` reports the plan status from the runs under `out/`.
 - `scripts/check_run.py` judges every run: PASS (no errors), XFAIL (every error
   matches an `expected_fail.yaml` entry for that test, each naming a bug), FAIL
-  (anything else, including no UVM report summary). An entry that stops matching
-  is reported as XPASS and must be reviewed: the bug may be fixed. A generic
+  (anything else, including no UVM report summary or a non-zero simulator exit
+  status). An entry that stops matching is reported as XPASS and must be
+  reviewed: the bug may be fixed. A generic
   symptom a bug causes (a stall, a scoreboard mismatch, a failed handshake) gets
   `requires: <bug>`: it explains an error only when a bug-specific entry for that
   bug matched in the same run, so it cannot hide a new failure.

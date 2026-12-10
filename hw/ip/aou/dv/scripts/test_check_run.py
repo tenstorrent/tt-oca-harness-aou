@@ -126,5 +126,36 @@ class CheckRunRtlAsserts(unittest.TestCase):
             self.assertEqual(passing_runs.scan(t)[0], [])
 
 
+class CheckRunExitStatus(unittest.TestCase):
+    """A non-zero simulator exit status fails a run whose log alone would pass."""
+    EXPECTED = CheckRunRtlAsserts.EXPECTED
+
+    def judge(self, body, rc=0):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "ef.yaml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(self.EXPECTED)
+            return check_run.judge("UVM_INFO start\n" + body + SUMMARY, "sim.log", path, "t", rc)
+
+    def test_clean_log_nonzero_exit_fails(self):
+        self.assertEqual(self.judge("", 139),
+                         ["FAIL: simulator exit status 139 after the report summary: sim.log"])
+        self.assertEqual(run_list.verdict("\n".join(self.judge("", 3))), "FAIL")
+        self.assertEqual(self.judge("", "unknown"),
+                         ["FAIL: simulator exit status unknown after the report summary: sim.log"])
+        self.assertEqual(self.judge("", "0"), ["PASS: sim.log"])
+
+    def test_known_errors_nonzero_exit_fails(self):
+        body = vcs_fail(REMAP, 239, "u_remap.hit_onehot", "Error")
+        self.assertTrue(self.judge(body)[-1].startswith("XFAIL"))
+        self.assertEqual(self.judge(body, 1)[-1],
+                         "FAIL: simulator exit status 1 after the report summary: sim.log")
+
+    def test_failure_keeps_its_errors(self):
+        lines = self.judge("UVM_ERROR x.sv(1) @ 5: chk [R] bad\n", 2)
+        self.assertEqual(lines[0], "FAIL: 1 unexpected error(s) in sim.log (simulator exit status 2)")
+        self.assertTrue(lines[1].startswith("  UVM_ERROR"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

@@ -494,16 +494,20 @@ build:
 	$(call submit,build,$(BUILD_NAME),$(LSF_BUILD_RES),$(BUILD_DIR)/build.sh,$(BUILD_DIR)/build.lsf)
 	@mv -f $(BUILD_DIR)/build.stamp.new $(BUILD_DIR)/build.stamp
 
-# A run whose job exits non-zero (a crash, a kill) is still judged (FAIL: no report summary).
+# A run whose job exits non-zero (a crash, a kill) is still judged. run.sh records the
+# simulator's exit status in exit_status itself, because a bsub wrapper may not pass the
+# job's status back; check_run.py fails the run on a non-zero or missing one, even when
+# the log ends with a clean report summary.
 run:
 	$(if $(filter 1,$(STALE_CHECK)),@$(STALE_CMD))
 	$(eval RUN_DIR := $(shell $(UVM_ROOT)/scripts/new_run_dir.sh $(OUT_DIR) $(TEST) $(RID) $(SEED)))
 	@test -n "$(RUN_DIR)" || { echo 'Could not create a run directory' >&2; exit 1; }
 	@echo "Run directory: $(RUN_DIR)"
 	$(if $(and $(filter 1,$(WAVES)),$(WAVES_TCL)),$(file >$(RUN_DIR)/waves.tcl,$(WAVES_TCL)))
-	$(file >$(RUN_DIR)/run.sh,set -o pipefail$(newline)cd $(RUN_DIR)$(newline)$(RUN_CMD) 2>&1 | tee $(RUN_LOG))
+	$(file >$(RUN_DIR)/run.sh,set -o pipefail$(newline)cd $(RUN_DIR)$(newline)$(RUN_CMD) 2>&1 | tee $(RUN_LOG)$(newline)rc=$$?; echo $$rc > $(RUN_DIR)/exit_status; exit $$rc)
 	-$(call submit,run,$(RUN_ID),$(LSF_RUN_RES),$(RUN_DIR)/run.sh,$(RUN_DIR)/job.out)
-	@set -o pipefail; python3 $(UVM_ROOT)/scripts/check_run.py --test $(TEST) --expected $(UVM_ROOT)/expected_fail.yaml $(RUN_LOG) \
+	@set -o pipefail; python3 $(UVM_ROOT)/scripts/check_run.py --test $(TEST) --expected $(UVM_ROOT)/expected_fail.yaml \
+	  --rc "$$(grep -s . $(RUN_DIR)/exit_status || echo unknown)" $(RUN_LOG) \
 	  | tee $(RUN_DIR)/verdict.txt
 
 # The whole regression (scripts/regress.py, README "Run everything"). Every make variable

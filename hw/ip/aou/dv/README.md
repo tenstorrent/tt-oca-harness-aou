@@ -305,7 +305,10 @@ validates it against the harness key set (part of `make lint`).
 
 `make build` and `make run` split the two steps, so further tests and seeds
 reuse one build. A run passes when its log reaches the UVM report summary with
-no `UVM_ERROR` or `UVM_FATAL`.
+no `UVM_ERROR` or `UVM_FATAL` and the simulator exits with status 0. The job
+writes that status to `exit_status` in the run directory and `make run` passes
+it to `scripts/check_run.py --rc`, so a crash after a clean summary (while
+writing coverage at exit, say) or a job that recorded no status is a FAIL.
 
 Run-time plusargs go in `PLUSARGS` (for example
 `make run TEST=aou_fdi_t1_linkdown_spec_test PLUSARGS=+sw_restart_delay=0`).

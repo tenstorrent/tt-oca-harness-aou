@@ -421,11 +421,12 @@ were hit in passing runs and which fired in negative runs
   demotes and counts the errors a scenario is meant to cause, every count is
   checked against `[min, max]` at end of test, and an unexpected error fails
   the test.
-* *Verdict.* `scripts/check_run.py` judges each log: `PASS` with no
-  `UVM_ERROR`/`UVM_FATAL` and a UVM report summary, `XFAIL` when every error
-  matches an entry of `expected_fail.yaml` tied to a bug's GitHub issue, `FAIL`
-  otherwise; an entry that matched nothing is reported `XPASS` for review.
-  `scripts/judge_run.py` applies the same grader to harness runs. No
+* *Verdict.* `scripts/check_run.py` judges each run: `PASS` with no
+  `UVM_ERROR`/`UVM_FATAL`, a UVM report summary and a simulator exit status of
+  0, `XFAIL` when every error matches an entry of `expected_fail.yaml` tied to a
+  bug's GitHub issue and the exit status is 0, `FAIL` otherwise; an entry that
+  matched nothing is reported `XPASS` for review. `scripts/judge_run.py`
+  applies the same log rules to harness runs. No
   testlist entry carries the harness schema's `expect_fail` /
   `expect_fail_match`.
 * *RTL assertions.* The `<target>-assert` targets compile the RTL's

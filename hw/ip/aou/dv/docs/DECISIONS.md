@@ -394,7 +394,9 @@ r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
   summary.
 - **XFAIL**: every error matches an expected-fail entry for that test, each
   entry naming its bug's issue (or, for an injected fault, what is injected).
-- **FAIL**: any unexplained error, or no report summary (crash, hang, kill).
+- **FAIL**: any unexplained error, no report summary (crash, hang, kill), or a
+  non-zero simulator exit status (`make run` passes it as `--rc`), which
+  catches a crash after a clean summary.
 - **XPASS**: an entry matched nothing in a run of its test. It is reported for
   review, because the bug may be fixed.
 

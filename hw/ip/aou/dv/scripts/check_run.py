@@ -7,7 +7,9 @@ PASS   no UVM_ERROR/UVM_FATAL or RTL assertion error, and the log reached the
        UVM report summary.
 XFAIL  every error matches an expected-fail entry for this test (a listed known
        DUT bug, or a fault injected on purpose).
-FAIL   any error that no entry explains, or no report summary (crash, hang, kill).
+FAIL   any error that no entry explains, or no report summary (crash, hang, kill),
+       or (with --rc) a simulator exit status that is not 0: a crash or error
+       after the report summary was printed, e.g. while writing coverage at exit.
 An entry that matched nothing is reported as XPASS (the bug may be fixed, so
 review the entry), unless it is marked `seed_dependent: true`. Exit status is 0 for PASS and XFAIL, 1 otherwise.
 
@@ -116,8 +118,12 @@ def load_entries(path):
     return entries
 
 
-def judge(text, log, expected, test=None):
-    """Return the verdict lines for one sim.log's text (last line PASS/XFAIL/FAIL)."""
+def judge(text, log, expected, test=None, rc=0):
+    """Return the verdict lines for one sim.log's text (last line PASS/XFAIL/FAIL).
+
+    rc is the simulator's exit status (a number, or "unknown" when none was recorded);
+    anything but 0 fails the run whatever the log says.
+    """
     if not test:
         m = TEST_RE.search(text)
         test = next((g for g in (m.groups() if m else ()) if g), "")
@@ -176,6 +182,12 @@ def judge(text, log, expected, test=None):
         out.append(f"XFAIL: {len(errors)} error(s), all known ({', '.join(sorted(bugs))}): {log}{warned}")
     else:
         out.append(f"PASS: {log}{warned}")
+    if str(rc) != "0":
+        i = next(i for i, line in enumerate(out) if line.startswith(("PASS", "XFAIL", "FAIL")))
+        if out[i].startswith("FAIL"):
+            out[i] += f" (simulator exit status {rc})"
+        else:
+            out[i] = f"FAIL: simulator exit status {rc} after the report summary: {log}{warned}"
     return out
 
 
@@ -184,10 +196,13 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--test", help="test name (default: read from the log)")
     ap.add_argument("--expected", required=True, help="expected_fail.yaml")
+    ap.add_argument("--rc", default="0",
+                    help="the simulator's exit status, or 'unknown' when the job recorded none; "
+                         "anything but 0 fails the run (default 0)")
     args = ap.parse_args()
 
     text = open(args.log, encoding="utf-8", errors="replace").read()
-    lines = judge(text, args.log, args.expected, args.test)
+    lines = judge(text, args.log, args.expected, args.test, args.rc)
     print("\n".join(lines))
     return 1 if any(line.startswith("FAIL") for line in lines) else 0
 
