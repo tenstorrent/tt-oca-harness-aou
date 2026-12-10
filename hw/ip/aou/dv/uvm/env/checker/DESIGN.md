@@ -154,7 +154,8 @@ only with evidence**.
 |------|-----|-------|------------|
 | `I_CLK`, `I_RESETN` | in | 1 | Observed clock; active-low asynchronous reset. |
 | `I_LINK_RESET` | in | 1 | Starts a new observed-link epoch (below). |
-| `I_LP_VALID`, `I_LP_IRDY`, `I_PL_TRDY` | in | 1 | Outbound handshake: a beat counts only when all three are set. |
+| `I_LP_VALID`, `I_LP_IRDY`, `I_PL_TRDY` | in | 1 | Outbound handshake: a beat counts only when all three are set and the link is Active or Active.PMNAK. |
+| `I_PL_STATE_ACTIVE` | in | 1 | `pl_state_sts` is Active or Active.PMNAK (a sub-state of Active, UCIe 3.0 10.3). Tie high where the state is not known. |
 | `I_LP_DATA` | in | `FDI_IF_WD` | Outbound beat. |
 | `I_PL_VALID` | in | 1 | Inbound handshake: FDI gives a receiver no backpressure, so valid alone. |
 | `I_PL_DATA` | in | `FDI_IF_WD` | Inbound beat. |
@@ -163,8 +164,17 @@ only with evidence**.
 The outbound stream is qualified on the full handshake because the simulation-only
 decoder's valid-only sampling is correct solely because the harness ties TRDY
 high; on a bench with backpressure it would shift every following beat and turn
-compliant traffic into false violations. Unobserved streams keep their ports and
-are tied off at the instance.
+compliant traffic into false violations. It is also qualified on
+`I_PL_STATE_ACTIVE`, Active or Active.PMNAK (a sub-state of Active, to which every
+Active rule applies, UCIe 3.0 10.3). Outside those, `pl_trdy` may be high only in
+LinkError, where an Adapter that runs the stall handshake drains the Protocol Layer
+and may drop the transfers (UCIe 3.0 10.3.3.7, Table 10-3 `pl_trdy`). Counting those
+would judge, and count in `O_LP_FLIT_SEQ`, flits the Adapter may have dropped. The
+checker flags nothing for a transfer outside these states; the FDI state rules belong
+to the FDI monitor. LinkError leaves only for Reset, which starts a new epoch
+(`I_LINK_RESET` in an integration that follows the Adapter's Reset), so a flit cut
+short there is dropped with it. Unobserved streams
+keep their ports and are tied off at the instance.
 
 `I_LINK_RESET` clears the reconstruction's beat index and half-flit state (not
 the buffer contents, which nothing reads before every beat is rewritten and

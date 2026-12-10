@@ -117,6 +117,13 @@ import aou_fdi_checker_pkg::*;
     input                                   I_LP_IRDY,
     input        [FDI_IF_WD-1:0]            I_LP_DATA,
     input                                   I_PL_TRDY,
+    // pl_state_sts is Active or Active.PMNAK (a sub-state of Active, UCIe
+    // 3.0 10.3). An outbound transfer counts only then: in LinkError the
+    // Adapter may take transfers to drain the Protocol Layer, and it may drop
+    // them (UCIe 3.0 10.3.3.7). A transfer outside these is not counted and
+    // flags nothing: the FDI state rules are the FDI monitor's. Tie high
+    // where the state is not known.
+    input                                   I_PL_STATE_ACTIVE,
 
     // Inbound (PL) flit stream, driven by the peer die through its adapter.
     // FDI gives the receiver no backpressure, so valid is the whole handshake;
@@ -323,12 +330,17 @@ localparam int HALF_BEATS   = BEATS_PER_FLIT / 2;
 
 // The outbound stream needs the full handshake -- VALID and IRDY together with
 // the receiver's TRDY. Sampling on VALID alone shifts every following beat by
-// one wherever backpressure occurs. Only the inbound stream has a cancel.
+// one wherever backpressure occurs. It also needs the link Active or
+// Active.PMNAK (a sub-state of Active): outside those, the only state with
+// TRDY is LinkError, where the Adapter may drain the Protocol Layer and drop
+// what it takes, and the link goes from there to Reset, which clears a
+// partial flit (I_LINK_RESET). Only the inbound stream has a cancel.
 logic [DIR_CNT-1:0]                 w_beat_xfer;
 logic [DIR_CNT-1:0][FDI_IF_WD-1:0]  w_beat_data;
 logic [DIR_CNT-1:0]                 w_flit_cancel;
 
-assign w_beat_xfer[DIR_LP]   = w_obs_en[DIR_LP] & I_LP_VALID & I_LP_IRDY & I_PL_TRDY;
+assign w_beat_xfer[DIR_LP]   = w_obs_en[DIR_LP] & I_LP_VALID & I_LP_IRDY & I_PL_TRDY &
+                               I_PL_STATE_ACTIVE;
 assign w_beat_data[DIR_LP]   = I_LP_DATA;
 assign w_flit_cancel[DIR_LP] = 1'b0;
 
