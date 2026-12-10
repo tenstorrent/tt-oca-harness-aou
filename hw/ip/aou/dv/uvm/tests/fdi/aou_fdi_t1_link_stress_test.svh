@@ -4,11 +4,13 @@
 // The bringup test with random Adapter-initiated link events
 // (Retrain, L1, LinkError, LinkReset, clk_req wake, a Retrain that ends in
 // LinkError, LinkReset or Disabled, and a LinkReset or Disabled that escalates
-// to LinkError) with flits between them, a random pl_trdy policy and random
-// stand-alone stalls. The events run before the AoU activation, with the core
-// DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6). pl_clk_req is held
-// through bringup so the DUT leaves WAIT_PRESENCE on it after the Adapter's
-// restart from LinkError/LinkReset.
+// to LinkError) with flits between them, a random pl_trdy policy per PHY and
+// random stand-alone stalls (2%). The plusargs +fdi_trdy, +fdi_stall_pct and
+// the other +fdi_stall_* knobs (aou_t1_env_cfg::fdi_plusargs) replace those
+// defaults. The events run before the AoU activation, with the core
+// DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6). pl_clk_req is
+// held through bringup so the DUT leaves WAIT_PRESENCE on it after the
+// Adapter's restart from LinkError/LinkReset.
 class aou_fdi_t1_link_stress_test extends aou_fdi_t1_bringup_test;
   `uvm_component_utils(aou_fdi_t1_link_stress_test)
 
@@ -24,6 +26,7 @@ class aou_fdi_t1_link_stress_test extends aou_fdi_t1_bringup_test;
     foreach (env.fdi_cfg[p]) begin
       env.fdi_cfg[p].trdy_policy = ucie_fdi_trdy_e'($urandom_range(3));
       env.fdi_cfg[p].stall_pct = 2;
+      aou_t1_env_cfg::fdi_plusargs(env.fdi_cfg[p]);
       `uvm_info(get_type_name(), env.fdi_cfg[p].convert2string(), UVM_LOW)
     end
   endfunction

@@ -1308,40 +1308,42 @@ class aou_t1_env_cfg extends uvm_object;
                             l3_cfg.profile_opt[r]);
   endfunction
 
-  // L1 corner knobs from the command line (stall and flit-cancel corners, plan
-  // 18.22/18.24): +fdi_trdy=always|random|holes|bursty, +fdi_stall_pct,
-  // +fdi_stall_mid_pct, +fdi_stall_trdy_free=0|1, +fdi_stall_hold_min,
-  // +fdi_stall_hold_max (every PHY), +l1_cancel_pct, +l1_cancel_mix=0|1.
+  // The FDI model's corner knobs from the command line (stall and flit-cancel
+  // corners): fdi_plusargs() on every PHY, then +l1_cancel_pct and
+  // +l1_cancel_mix=0|1.
   function void l1_plusargs();
+    int unsigned v;
+    foreach (fdi_cfg[p]) fdi_plusargs(fdi_cfg[p]);
+    void'($value$plusargs("l1_cancel_pct=%d", l1_cancel_pct));
+    if ($value$plusargs("l1_cancel_mix=%d", v)) l1_cancel_mix = v != 0;
+  endfunction
+
+  // The FDI model's pl_trdy and stall knobs from the command line, applied to
+  // one PHY's model config: +fdi_trdy=always|random|holes|bursty, +fdi_stall_pct,
+  // +fdi_stall_mid_pct, +fdi_stall_trdy_free=0|1, +fdi_stall_hold_min,
+  // +fdi_stall_hold_max. The FDI link-stress test applies them too, after its
+  // own defaults.
+  static function void fdi_plusargs(ucie_fdi_cfg c);
     string s;
     int unsigned v;
     if ($value$plusargs("fdi_trdy=%s", s)) begin
-      ucie_fdi_trdy_e t;
       case (s)
-        "always": t = UCIE_TRDY_ALWAYS;
-        "random": t = UCIE_TRDY_RANDOM;
-        "holes":  t = UCIE_TRDY_HOLES;
-        "bursty": t = UCIE_TRDY_BURSTY;
-        default:  `uvm_fatal(get_type_name(), {"+fdi_trdy: unknown policy ", s})
+        "always": c.trdy_policy = UCIE_TRDY_ALWAYS;
+        "random": c.trdy_policy = UCIE_TRDY_RANDOM;
+        "holes":  c.trdy_policy = UCIE_TRDY_HOLES;
+        "bursty": c.trdy_policy = UCIE_TRDY_BURSTY;
+        default:  `uvm_fatal("aou_t1_env_cfg", {"+fdi_trdy: unknown policy ", s})
       endcase
-      foreach (fdi_cfg[p]) fdi_cfg[p].trdy_policy = t;
     end
-    if ($value$plusargs("fdi_stall_pct=%d", v)) foreach (fdi_cfg[p]) fdi_cfg[p].stall_pct = v;
-    if ($value$plusargs("fdi_stall_mid_pct=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_mid_pct = v;
-    if ($value$plusargs("fdi_stall_trdy_free=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_trdy_free = v != 0;
-    if ($value$plusargs("fdi_stall_hold_min=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_hold_min = v;
-    if ($value$plusargs("fdi_stall_hold_max=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_hold_max = v;
-    foreach (fdi_cfg[p])
-      if (fdi_cfg[p].stall_hold_min > fdi_cfg[p].stall_hold_max)
-        `uvm_fatal(get_type_name(), $sformatf(
-                   "+fdi_stall_hold_min=%0d is above +fdi_stall_hold_max=%0d",
-                   fdi_cfg[p].stall_hold_min, fdi_cfg[p].stall_hold_max))
-    void'($value$plusargs("l1_cancel_pct=%d", l1_cancel_pct));
-    if ($value$plusargs("l1_cancel_mix=%d", v)) l1_cancel_mix = v != 0;
+    if ($value$plusargs("fdi_stall_pct=%d", v)) c.stall_pct = v;
+    if ($value$plusargs("fdi_stall_mid_pct=%d", v)) c.stall_mid_pct = v;
+    if ($value$plusargs("fdi_stall_trdy_free=%d", v)) c.stall_trdy_free = v != 0;
+    if ($value$plusargs("fdi_stall_hold_min=%d", v)) c.stall_hold_min = v;
+    if ($value$plusargs("fdi_stall_hold_max=%d", v)) c.stall_hold_max = v;
+    if (c.stall_hold_min > c.stall_hold_max)
+      `uvm_fatal("aou_t1_env_cfg", $sformatf(
+                 "+fdi_stall_hold_min=%0d is above +fdi_stall_hold_max=%0d",
+                 c.stall_hold_min, c.stall_hold_max))
   endfunction
 
   // The random choices of every test, per seed, drawn from the profile

@@ -605,11 +605,13 @@ Class `aou_fdi_t1_link_stress_test` extends `aou_fdi_t1_bringup_test` (`uvm/test
 *Purpose.* The bringup test with random Adapter-initiated link events
 (Retrain, L1, LinkError, LinkReset, clk_req wake, a Retrain that ends in
 LinkError, LinkReset or Disabled, and a LinkReset or Disabled that escalates
-to LinkError) with flits between them, a random pl_trdy policy and random
-stand-alone stalls. The events run before the AoU activation, with the core
-DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6). pl_clk_req is held
-through bringup so the DUT leaves WAIT_PRESENCE on it after the Adapter's
-restart from LinkError/LinkReset.
+to LinkError) with flits between them, a random pl_trdy policy per PHY and
+random stand-alone stalls (2%). The plusargs +fdi_trdy, +fdi_stall_pct and
+the other +fdi_stall_* knobs (aou_t1_env_cfg::fdi_plusargs) replace those
+defaults. The events run before the AoU activation, with the core
+DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6). pl_clk_req is
+held through bringup so the DUT leaves WAIT_PRESENCE on it after the
+Adapter's restart from LinkError/LinkReset.
 
 *Procedure.* The class's own `run_phase` (see the file).
 
@@ -624,6 +626,7 @@ restart from LinkError/LinkReset.
 | `aou_fdi_t1_link_stress_test.le_mid_flit_pct-100` | `+le_mid_flit_pct=100` | 1-3 | `1x512-sp64` | 18.16,18.23
 | `aou_fdi_t1_link_stress_test.fdi_rx_early-40` | `+fdi_rx_early=40` | 1-3 |  | 18.16,18.19
 | `aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40` | `+le_mid_flit_pct=100 +fdi_rx_early=40` | 1-3 |  | 18.16,18.19,18.23
+| `aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20` | `+fdi_trdy=bursty +fdi_stall_pct=20` | 1-2 | `1x512-sp64` | 18.16
 |===
 
 [[aou-proc-aou_link_event_test]]

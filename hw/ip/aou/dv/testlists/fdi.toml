@@ -148,6 +148,18 @@ tags = ["fdi"]
 run_modes = ["fdi"]
 args = ["+le_mid_flit_pct=100", "+fdi_rx_early=40"]
 
+# The link events under a fixed pl_trdy policy and a high stall rate from the command
+# line: the plusargs replace the test's own random policy and 2% stall rate.
+[[tests]]
+name = "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20"
+module = { uvm = "aou_fdi_t1_link_stress_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["fdi"]
+run_modes = ["fdi"]
+args = ["+fdi_trdy=bursty", "+fdi_stall_pct=20"]
+
 [[tests]]
 name = "aou_link_event_test.event-linkerror.le_mid_flit_pct-100"
 module = { uvm = "aou_link_event_test" }
@@ -265,7 +277,7 @@ args = ["+event=retrain", "+active_phy=1", "+park_idle_phy=1"]
 
 [[groups]]
 name = "fdi"
-expected_count = 23
+expected_count = 24
 tests = [
   "aou_dp_random_test.dp_dir-both.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-60.fdi_stall_trdy_free-1",
   "aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2",
@@ -279,6 +291,7 @@ tests = [
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100",
   "aou_fdi_t1_link_stress_test.fdi_rx_early-40",
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40",
+  "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20",
   "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",

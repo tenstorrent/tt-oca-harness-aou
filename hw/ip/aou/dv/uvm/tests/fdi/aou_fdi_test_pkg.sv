@@ -14,6 +14,7 @@ package aou_fdi_test_pkg;
   import aou_fdi_layer_pkg::*;
   import aou_axi_pkg::*;
   import aou_t1_env_pkg::aou_t1_rx_align_chk;
+  import aou_t1_env_pkg::aou_t1_env_cfg;
 
 `ifdef TWO_PHY
   localparam int N_PHY = 2;

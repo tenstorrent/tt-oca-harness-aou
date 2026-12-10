@@ -140,7 +140,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 288
+expected_count = 289
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -168,6 +168,7 @@ tests = [
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100",
   "aou_fdi_t1_link_stress_test.fdi_rx_early-40",
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40",
+  "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20",
   "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",
@@ -435,7 +436,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 589
+expected_count = 590
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -473,6 +474,7 @@ tests = [
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100",
   "aou_fdi_t1_link_stress_test.fdi_rx_early-40",
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40",
+  "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20",
   "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",

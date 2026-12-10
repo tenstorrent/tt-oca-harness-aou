@@ -35,6 +35,7 @@ plan_ids:
   aou_fdi_t1_link_stress_test.le_mid_flit_pct-100: '18.16,18.23'
   aou_fdi_t1_link_stress_test.fdi_rx_early-40: '18.16,18.19'
   aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40: '18.16,18.19,18.23'
+  aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20: '18.16'
   aou_link_event_test.event-linkerror.le_mid_flit_pct-100: '18.23'
   aou_link_event_test.event-disabled: '18.18'
   aou_link_event_test.event-sw_disable: '18.18'
