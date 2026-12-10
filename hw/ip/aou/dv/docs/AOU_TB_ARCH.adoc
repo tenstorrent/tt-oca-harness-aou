@@ -620,7 +620,14 @@ then holds its managers and defers its INT_ACTIVATE_START service until the test
 activates again (`release_after_reset()` in `activate()`): the reset returned the
 static configuration (DEST_RP, the RP mapping, the split lengths, ...) to its reset
 values, and software rewrites it while the DUT is DISABLED, before ACTIVATE_START
-(MAS 7.3.6, 7.1). `abort_traffic()` (bus_reset = 0,
+(MAS 7.3.6, 7.1). Before it writes AOU_SW_RESET (`sw_reset_core()`) software starts
+no new activation or deactivation service and lets every activation, deactivation or
+link-down service in progress finish on the old core (`env.sw_isr.begin_reset()`,
+`wait_idle()`): an activation or deactivation service skips a start write it has not
+yet issued and stops waiting for the state, so at most its start write and its
+interrupt clear are still to go, and a link-down service at most its AOU_INIT read or
+its clear. The flush ends that window; the new core
+raises its interrupts again if their condition still holds. `abort_traffic()` (bus_reset = 0,
 no reset) only stops waiting: a burst already on the bus is still completed. The
 managers' outstanding transactions end with `aou_axi_txn.aborted = 1` (sequences
 continue) and `sb.abort()` counts them and marks the bytes an aborted write strobes

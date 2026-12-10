@@ -935,8 +935,6 @@ class aou_base_test_seq extends ocah_sequence;
               $sformatf("FDI link down, AoU in use (DUT %s, remote %s, %0d queued): system reset",
                         env.status.disabled ? "DISABLED" : "active",
                         env.l3.model.lnk.state.name(), env.l3.model.lnk.out_q.size()), UVM_LOW)
-    env.sw_isr.cancel();
-    env.sw_isr.wait_idle();
     sw_reset_core();
   endtask
 
@@ -949,7 +947,16 @@ class aou_base_test_seq extends ocah_sequence;
   // The flush holds the local managers and software's INT_ACTIVATE_START service
   // until the test activates again (aou_t1_env::reset_flush(),
   // release_after_reset()), so software reprograms first.
+  // Software is one thread: before it requests the reset it stops starting
+  // activation and deactivation services and lets any activation, deactivation
+  // or link-down service in progress end or give up
+  // (aou_t1_sw_isr::begin_reset(); the flush ends the window). Otherwise a
+  // service's ACTIVATE_START write can queue behind the reset write and land on
+  // the new core, which then activates on its own as soon as the link is up
+  // (MAS 7.3.2), without INT_ACTIVATE_START for a remote ActivateReq (7.3.5).
   task sw_reset_core();
+    env.sw_isr.begin_reset();
+    env.sw_isr.wait_idle();
     env.sw_reset_window(1'b1);
     fork
       write_field(p_sequencer.regs.aou_con0.aou_sw_reset, 1);
@@ -1077,13 +1084,6 @@ class aou_base_test_seq extends ocah_sequence;
     link_event(LSM_EV_LINK_RESET);
     cfg.lsm_cfg.rebringup_after_down = rebringup;
     check_link_down_status();
-    // Software is one thread: a service the ISR began before the link went
-    // down (its APB write may still be queued behind this sequence's) ends or
-    // is abandoned before software requests the reset, as in sys_reset().
-    // Otherwise that write lands on the reset core (ACTIVATE_START after the
-    // reset makes the DUT activate without INT_ACTIVATE_START, T1-L05).
-    env.sw_isr.cancel();
-    env.sw_isr.wait_idle();
     sw_reset_core();
     link_event(LSM_EV_BRINGUP);
     reprogram_after_reset(reprogram);

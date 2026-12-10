@@ -543,6 +543,7 @@ class aou_t1_env extends uvm_env;
     `uvm_info(get_type_name(), $sformatf("reset: flushing the environment (%s, bus reset %0b)",
                                          which.name(), bus_reset), UVM_LOW)
     sw_isr.cancel();
+    sw_isr.end_reset();
     if (which == AOU_T1_RST_APB) return;
     if (bus_reset) n_core_resets++;
     sw_isr.hold_requests(bus_reset);
