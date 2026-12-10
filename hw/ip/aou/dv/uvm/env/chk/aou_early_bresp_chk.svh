@@ -18,6 +18,8 @@
 // among in-flight writes. A remote completion carries the wire ID, which on a
 // lane the asymmetric RP mapping merges is a remapped one (MAS 3.10.5): it is
 // translated back to the S port's own ID (aou_t1_rp_map_chk).
+// Each write is judged as soon as it is paired and its BVALID rise is known,
+// so the checker keeps only the writes still waiting for one of them.
 // The enables are per RP and may change between traffic phases (plan 16.14,
 // 16.15): the checker follows the register mirror each cycle and records each
 // change, and a write is judged by its RP's setting when its AW was accepted
@@ -113,6 +115,17 @@
 // cleared since, younger than the slack, or kept after a clear and the rise
 // follows software clearing INT_EARLY_RESP_MASK since that clear) and reports
 // any other.
+// An S-port write until aou_early_bresp_chk judges it: its remote completion
+// once paired, and its BVALID rise once known.
+class aou_early_bresp_wr;
+  aou_axi_txn s;
+  aou_axi_txn r;       // null: not paired yet
+  bit         held;    // an older same-ID write had no B yet when s was issued
+  bit         timed;   // rise and queued are known
+  time        rise;
+  bit         queued;  // the B waited behind another one (BVALID held across)
+endclass
+
 class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   `uvm_component_utils(aou_early_bresp_chk)
 
@@ -132,22 +145,23 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
   int unsigned n_normal;
 
-  protected aou_axi_txn s_all[$];
-  protected aou_axi_txn pair_s[$];
-  protected aou_axi_txn pair_r[$];
-
-  // Per RP, BVALID rise time of every B in handshake order, and the S-port
-  // writes in publication (= handshake) order.
+  // Per RP, the BVALID rise of each B not yet matched to its write, in
+  // handshake order, and the S-port writes not yet matched to their rise, in
+  // publication (= handshake) order: the two match one to one, in order.
   protected time         b_rise[4][$];
   protected bit          b_queued[4][$];
-  protected aou_axi_txn  s_ord[4][$];
+  protected aou_early_bresp_wr s_ord[4][$];
+  // Per RP and S-port ID, the issue and B times of the last write published:
+  // same-ID Bs come in issue order (AXI), so it is the one an issue waits on.
+  protected time         last_addr[4][bit [9:0]];
+  protected time         last_done[4][bit [9:0]];
   protected aou_axi_vif_t vif[4];
   protected time         en_t[4][$];   // mirror changes: times and {always, enable}, per RP
   protected bit [1:0]    en_v[4][$];
   protected uvm_reg_field f_en[4];
   protected uvm_reg_field f_alw[4];
 
-  protected aou_axi_txn s_q[string][$];
+  protected aou_early_bresp_wr s_q[string][$];
   protected aou_axi_txn r_q[string][$];
 
   // Remote errors of writes answered early (FEAT-R07), per RP, oldest first.
@@ -585,24 +599,24 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       if (in_b && vif[r].mon_cb.bready === 1'b1) begin
         b_rise[r].push_back(t0);
         b_queued[r].push_back(queued);
+        match_rise(r);
         in_b = 1'b0;
         hs_last = 1'b1;
       end
     end
   endtask
 
-  // The B waited behind another B the manager had not yet accepted, so when
-  // it became ready cannot be seen.
-  function bit b_was_queued(aou_axi_txn s);
-    foreach (s_ord[s.rp][i])
-      if (s_ord[s.rp][i] == s) return (i < b_queued[s.rp].size()) ? b_queued[s.rp][i] : 1'b0;
-    return 1'b0;
-  endfunction
-
-  function time b_time(aou_axi_txn s);
-    foreach (s_ord[s.rp][i])
-      if (s_ord[s.rp][i] == s) return (i < b_rise[s.rp].size()) ? b_rise[s.rp][i] : s.t_done;
-    return s.t_done;
+  // Gives each S-port write of RP r its BVALID rise, in handshake order, and
+  // judges those already paired. A write with no rise recorded is timed by its
+  // B handshake (t_done).
+  protected function void match_rise(int unsigned r);
+    while (s_ord[r].size() != 0 && b_rise[r].size() != 0) begin
+      aou_early_bresp_wr w = s_ord[r].pop_front();
+      w.rise = b_rise[r].pop_front();
+      w.queued = b_queued[r].pop_front();
+      w.timed = 1'b1;
+      if (w.r != null) evaluate(w);
+    end
   endfunction
 
   // The S port's own ID of a write (a remote completion carries the wire ID).
@@ -622,43 +636,48 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     return v[0] && (s.cache[0] || v[1]) && !s.lock;
   endfunction
 
-  function void judge(aou_axi_txn s, aou_axi_txn r);
-    if (sb != null) sb.landed(s);
-    if (expect_early(s) && r.bresp[1]) predict(s, r);
-    pair_s.push_back(s);
-    pair_r.push_back(r);
+  function void judge(aou_early_bresp_wr w, aou_axi_txn r);
+    if (sb != null) sb.landed(w.s);
+    if (expect_early(w.s) && r.bresp[1]) predict(w.s, r);
+    w.r = r;
+    if (w.timed) evaluate(w);
   endfunction
 
-  // An older write with the same ID had not got its B when s was issued.
-  function bit held_by_older(aou_axi_txn s);
-    foreach (s_all[i])
-      if (s_all[i] != s && s_all[i].id == s.id && s_all[i].t_addr < s.t_addr &&
-          s_all[i].t_done >= s.t_addr)
-        return 1'b1;
-    return 1'b0;
+  // The writes paired but never given a BVALID rise, timed by their B
+  // handshake; then the rise queues restart (a reset, or the end of the test).
+  protected function void judge_untimed();
+    foreach (s_ord[r]) begin
+      foreach (s_ord[r][i]) if (s_ord[r][i].r != null) evaluate(s_ord[r][i]);
+      s_ord[r].delete();
+      b_rise[r].delete();
+      b_queued[r].delete();
+    end
   endfunction
 
-  function void evaluate(aou_axi_txn s, aou_axi_txn r);
-    if (expect_early(s) && (held_by_older(s) || b_was_queued(s))) begin
+  protected function void evaluate(aou_early_bresp_wr w);
+    aou_axi_txn s = w.s;
+    aou_axi_txn r = w.r;
+    time        bt = w.timed ? w.rise : s.t_done;
+    if (expect_early(s) && (w.held || (w.timed && w.queued))) begin
       n_early_held++;
       if (s.bresp != AOU_AXI_OKAY)
         `uvm_error(get_type_name(), $sformatf("FEAT-R05: early B is %0d, not OKAY: %s", s.bresp,
                                               s.convert2string()))
     end else if (expect_early(s)) begin
       n_early++;
-      if (!(b_time(s) < r.t_done))
+      if (!(bt < r.t_done))
         `uvm_error(get_type_name(), $sformatf(
             "FEAT-R05: bufferable write's B at %0t is not before the remote completion at %0t: %s",
-            b_time(s), r.t_done, s.convert2string()))
+            bt, r.t_done, s.convert2string()))
       if (s.bresp != AOU_AXI_OKAY)
         `uvm_error(get_type_name(), $sformatf("FEAT-R05: early B is %0d, not OKAY: %s", s.bresp,
                                               s.convert2string()))
     end else begin
       n_normal++;
-      if (!(b_time(s) > r.t_done))
+      if (!(bt > r.t_done))
         `uvm_error(get_type_name(), $sformatf(
             "FEAT-R06: write's B at %0t is not after the remote completion at %0t: %s",
-            b_time(s), r.t_done, s.convert2string()))
+            bt, r.t_done, s.convert2string()))
     end
   endfunction
 
@@ -675,16 +694,12 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     while (s_fifo.try_get(t)) take(t, 1'b1);
     while (remote_fifo.try_get(t)) take(t, 1'b0);
     in_flush = 1'b0;
-    foreach (pair_s[i]) evaluate(pair_s[i], pair_r[i]);
-    pair_s.delete();
-    pair_r.delete();
-    s_all.delete();
+    judge_untimed();
     s_q.delete();
     r_q.delete();
-    foreach (s_ord[r]) begin
-      s_ord[r].delete();
-      b_rise[r].delete();
-      b_queued[r].delete();
+    foreach (last_addr[r]) begin
+      last_addr[r].delete();
+      last_done[r].delete();
     end
   endfunction
 
@@ -702,10 +717,16 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     if (t.dir != AOU_AXI_WR || t.aborted) return;
     k = key(t, is_s);
     if (is_s) begin
-      s_all.push_back(t);
-      s_ord[t.rp].push_back(t);
-      if (r_q.exists(k) && r_q[k].size() > 0) judge(t, r_q[k].pop_front());
-      else s_q[k].push_back(t);
+      aou_early_bresp_wr w = new();
+      w.s = t;
+      w.held = last_addr[t.rp].exists(t.id) && last_addr[t.rp][t.id] < t.t_addr &&
+               last_done[t.rp][t.id] >= t.t_addr;
+      last_addr[t.rp][t.id] = t.t_addr;
+      last_done[t.rp][t.id] = t.t_done;
+      s_ord[t.rp].push_back(w);
+      match_rise(t.rp);
+      if (r_q.exists(k) && r_q[k].size() > 0) judge(w, r_q[k].pop_front());
+      else s_q[k].push_back(w);
     end else begin
       if (s_q.exists(k) && s_q[k].size() > 0) judge(s_q[k].pop_front(), t);
       else r_q[k].push_back(t);
@@ -740,7 +761,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   function void check_phase(uvm_phase phase);
     int unsigned left_s = 0;
     int unsigned left_r = 0;
-    foreach (pair_s[i]) evaluate(pair_s[i], pair_r[i]);
+    judge_untimed();
     foreach (s_q[k]) left_s += s_q[k].size();
     foreach (r_q[k]) left_r += r_q[k].size();
     if (left_s + left_r != 0 && !had_reset)
