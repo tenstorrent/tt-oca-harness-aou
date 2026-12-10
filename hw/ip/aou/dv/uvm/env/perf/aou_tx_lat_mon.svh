@@ -13,15 +13,21 @@
 //            ucie_flit_item::t_beat[b] for the beat holding the granule)
 //   T_flit   the first beat of the flit the message starts in (T_g when the
 //            message starts in the first beat)
-//   latency  T_g - T_axi, the figure reported; latency_flit T_flit - T_axi
+//   latency  T_g - T_axi, the figure reported; latency_flit T_flit - T_axi,
+//            negative when the flit started before the handshake
 // Messages are the L3 unpacker's decode of the DUT's flits (l3.ap_rx_msg, with
 // start_flit and start_granule); the flit's beat times come from the L1
 // monitor (fdi mon ap_tx), both in flit order, so start_flit indexes the n-th
 // TX flit. The S-port monitors publish a local request when it completes,
 // after its flit, so WriteReq/ReadReq/WriteData messages wait for their
 // transaction; the M-port monitors publish a remote request at its B / RLAST
-// handshake, before the DUT's WriteResp / ReadData flit, so those
-// transactions wait for their messages. WriteData and
+// handshake, usually before the DUT's WriteResp / ReadData message, so those
+// transactions wait for their messages. A WriteResp / ReadData message pairs
+// with the oldest waiting transaction of its RP and ID whose B / R handshake
+// came no later than T_g: the first granule carries the ID (and the data), so
+// it cannot leave before that handshake. Its flit may have started earlier
+// (at a 32 B FDI the DUT can pack a ReadData into an 8-beat flit already under
+// way), so T_flit does not bound the pairing. WriteData and
 // ReadData beats pair one to one with messages when the remote die's bus is
 // the RP's width (aou_perf_test's default); otherwise only the first beat.
 // Reported per window and message kind (aw, ar, b, w256/w512/w1024,
@@ -193,13 +199,14 @@ class aou_tx_lat_mon extends uvm_component;
   endfunction
 
   // A WriteResp / ReadData message against the M-port transactions already
-  // published for its RP and ID: the oldest whose handshake precedes the flit.
+  // published for its RP and ID: the oldest whose B / next R handshake came no
+  // later than the beat carrying the message's first granule.
   protected function bit pair_pending(msg_t m);
     foreach (m_pend[m.rp][i]) begin
       aou_axi_txn t = m_pend[m.rp][i].t;
       if (t.id != m.id) continue;
       if (m.kind == "b") begin
-        if (t.dir != AOU_AXI_WR || t.t_done > m.t_flit) continue;
+        if (t.dir != AOU_AXI_WR || t.t_done > m.t_g) continue;
         m_pend[m.rp].delete(i);
         measure(m, t.t_done);
         return 1;
@@ -207,7 +214,7 @@ class aou_tx_lat_mon extends uvm_component;
       if (t.dir != AOU_AXI_RD) continue;
       begin
         int unsigned j = m_pend[m.rp][i].beat;
-        if (j >= t.t_r.size() || t.t_r[j] > m.t_flit) continue;
+        if (j >= t.t_r.size() || t.t_r[j] > m.t_g) continue;
         measure(m, t.t_r[j]);
         if (j + 1 >= t.t_r.size()) m_pend[m.rp].delete(i);
         else m_pend[m.rp][i].beat = j + 1;
@@ -228,7 +235,7 @@ class aou_tx_lat_mon extends uvm_component;
     p.beat = 0;
     if (t.dir == AOU_AXI_WR) begin
       foreach (wresp_q[r][i]) begin
-        if (wresp_q[r][i].id == t.id && wresp_q[r][i].t_flit >= t.t_done) begin
+        if (wresp_q[r][i].id == t.id && wresp_q[r][i].t_g >= t.t_done) begin
           msg_t m = wresp_q[r][i];
           wresp_q[r].delete(i);
           measure(m, t.t_done);
@@ -240,7 +247,7 @@ class aou_tx_lat_mon extends uvm_component;
     end
     if (rdata_q[r].exists(t.id)) begin
       while (p.beat < t.t_r.size() && rdata_q[r][t.id].size() > 0 &&
-             rdata_q[r][t.id][0].t_flit >= t.t_r[p.beat]) begin
+             rdata_q[r][t.id][0].t_g >= t.t_r[p.beat]) begin
         msg_t m = rdata_q[r][t.id].pop_front();
         measure(m, t.t_r[p.beat]);
         p.beat++;
@@ -256,8 +263,10 @@ class aou_tx_lat_mon extends uvm_component;
 
   // ---- measurement --------------------------------------------------------
   protected function void measure(msg_t m, time t_axi);
-    real lat = cycles(m.t_g - t_axi);
-    real lat_f = cycles(m.t_flit - t_axi);
+    // time is unsigned and a message's flit may start before its handshake
+    // (latency_flit < 0), so subtract as real.
+    real lat = cycles(m.t_g) - cycles(t_axi);
+    real lat_f = cycles(m.t_flit) - cycles(t_axi);
     n_paired++;
     `uvm_info(get_type_name(), $sformatf("%s rp%0d g%0d: axi->granule %0.0f, axi->flit %0.0f",
                                          m.kind, m.rp, m.sg, lat, lat_f), UVM_HIGH)
