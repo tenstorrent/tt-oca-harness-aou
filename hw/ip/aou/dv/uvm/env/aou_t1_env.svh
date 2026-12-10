@@ -69,6 +69,10 @@ class aou_t1_env extends uvm_env;
   // cycles that moved nothing while the bench held nothing back.
   int unsigned            n_prog;
   int unsigned            n_idle;
+  // +rp_map_bad: the invalid mapping was written (aou_base_test_seq::
+  // program_bad_rp_map()), once per test whatever sequences run; aou_base_test
+  // reports a test that ends without it.
+  bit                     rp_map_bad_done;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -248,6 +252,7 @@ class aou_t1_env extends uvm_env;
     rp_map.model = l3.model;
     rp_map.s_vif = new[cfg.n_rp];
     foreach (s_mgr[r]) rp_map.s_vif[r] = s_mgr[r].cfg.vif;
+    rp_map.apb_vif = apb.cfg.vif;
     crd_chk.rp_map = rp_map;
     early_tbl.rp_map = rp_map;
     if (attr_chk != null) attr_chk.rp_map = rp_map;
@@ -322,10 +327,16 @@ class aou_t1_env extends uvm_env;
       l4a.early = early;
       early.rp_map = rp_map;
       early.rm = regs.model;
+      early.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
       // Writes answered early may be lost by a core reset (MAS 7.3.6): the
       // checker's pairings tell the scoreboard which have landed.
       early.sb = sb;
       sb.track_landing = 1'b1;
+      // A remote error of a write answered early is reported by interrupt,
+      // not on B (MAS 3.7.3): the checker tells the scoreboard and the
+      // interrupt watcher which writes and rises that explains.
+      sb.early = early;
+      status.early = early;
     end
     if (fdi_chk != null) fdi_chk.l3_cfg = cfg.l3_cfg;
     lsm.mon.add_observer(axi4pc);

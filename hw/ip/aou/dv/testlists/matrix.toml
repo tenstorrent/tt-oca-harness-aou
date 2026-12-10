@@ -1189,6 +1189,27 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+remote_rp_count=2", "+rp_map_pct=100"]
 
+# 12.24: an invalid lane select (ASYMMETRIC_RP_EN with an RPn_TX_RP_SEL of
+# RP_COUNT or above, which only 2- and 3-RP builds can have) for 400 cycles
+# while DISABLED, then corrected; FEAT-R32 checks every S port meanwhile.
+[[tests]]
+name = "aou_mrp_test.rp_map_bad-400.3x512-sp64"
+module = { uvm = "aou_mrp_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+rp_map_bad=400"]
+
+[[tests]]
+name = "aou_mrp_test.rp_map_bad-400.2xmix41-sp128"
+module = { uvm = "aou_mrp_test" }
+target = "2xmix41-sp128"
+seed = 1
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+rp_map_bad=400"]
+
 [[tests]]
 name = "aou_mrp_test.remote_rp_count-1.rp_map_pct-100.2xmix41-sp128"
 module = { uvm = "aou_mrp_test" }
@@ -1442,7 +1463,7 @@ args = ["+attr_excl=1", "+remote_max_burst=1", "+remote_bytes=32"]
 
 [[groups]]
 name = "matrix"
-expected_count = 141
+expected_count = 143
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_dp_random_test.small_size_pct-5.remote_bytes-32_128_64_32",
@@ -1549,6 +1570,8 @@ tests = [
   "aou_mrp_test.remote_rp_count-3.rp_map_pct-100.4xmix2144-sp64",
   "aou_mrp_test.remote_rp_count-2.rp_map_pct-100.3x512-sp64",
   "aou_mrp_test.remote_rp_count-1.rp_map_pct-100.2xmix41-sp128",
+  "aou_mrp_test.rp_map_bad-400.3x512-sp64",
+  "aou_mrp_test.rp_map_bad-400.2xmix41-sp128",
   "aou_split_test.remote_bytes-128.split-255.4xmix4211-sp128",
   "aou_split_test.remote_bytes-128.split-3.4xmix4211-sp128",
   "aou_split_test.remote_bytes-64.split-15.4xmix4211-sp128",

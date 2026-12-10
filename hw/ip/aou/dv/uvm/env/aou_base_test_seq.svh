@@ -231,8 +231,47 @@ class aou_base_test_seq extends ocah_sequence;
   // only when the registers do not hold the values already, so calling this
   // again is harmless.
   task program_static_cfg();
+    program_bad_rp_map();
     program_rp_map();
     program_features();
+  endtask
+
+  // +rp_map_bad (cfg.rp_map_bad): once per test, an invalid mapping for that
+  // many core cycles, then the register's previous value back; the seed's own
+  // mapping follows in program_rp_map(). One port's select is RP_COUNT or
+  // above, the others a lane below it. Only RP_COUNT 2 and 3 have an invalid
+  // select (MAS 3.10.3, Misconfiguration Behavior; RDL ASYMMETRIC_RP_PROC_CON);
+  // written, like every mapping, while the DUT is DISABLED with no S-port
+  // transaction outstanding. The port and the selects come from a stream of
+  // their own ("rp_map_bad"), so the rest of the seed's traffic stays as it
+  // was. aou_base_test reports a test that ends without it applied
+  // (env.rp_map_bad_done).
+  task program_bad_rp_map();
+    aou_reg_rp_map_seq s;
+    aou_t1_draw        d;
+    bit [8:0]          old;
+    bit [8:0]          v = 9'h001;
+    int unsigned       bad_port;
+    if (cfg.rp_map_bad == 0 || env.rp_map_bad_done || !(cfg.n_rp inside {2, 3})) return;
+    if (!env.status.disabled || s_port_busy()) return;
+    env.rp_map_bad_done = 1'b1;
+    d = new("rp_map_bad");
+    old = 9'(p_sequencer.regs.asymmetric_rp_proc_con.get_mirrored_value());
+    bad_port = d.below(cfg.n_rp);
+    for (int unsigned r = 0; r < 4; r++)
+      v[1 + 2 * r +: 2] = (r == bad_port) ? 2'(d.in_range(3, cfg.n_rp)) : 2'(d.below(cfg.n_rp));
+    `uvm_info(get_type_name(), $sformatf({"invalid asymmetric RP mapping for %0d cycles: ",
+                                          "ASYMMETRIC_RP_PROC_CON = %0h"}, cfg.rp_map_bad, v),
+              UVM_LOW)
+    s = aou_reg_rp_map_seq::type_id::create("s");
+    prep_reg(s);
+    s.value = v;
+    s.start(null);
+    wait_cycles(cfg.rp_map_bad);
+    s = aou_reg_rp_map_seq::type_id::create("s");
+    prep_reg(s);
+    s.value = old;
+    s.start(null);
   endtask
 
   // The seed's asymmetric RP mapping (cfg.rp_map), written while the DUT is
@@ -621,15 +660,17 @@ class aou_base_test_seq extends ocah_sequence;
 
   // n transactions per RP (of p.rp_mask) and direction with profile p (null: "rand").
   task traffic(aou_t1_dir_e dir, int unsigned n, aou_t1_traffic_cfg p = null);
+    bit [63:0] base;
     if (p == null) p = aou_t1_traffic_cfg::named("rand");
+    base = p.base + (p.far_ok ? cfg.addr_far : 64'd0);
     if (p.shape_draw) begin
       p.max_len = 8'(cfg.rand_max_len);
       p.lock_pct = cfg.rand_lock_pct;
       p.small_pct = cfg.rand_small_pct;
       p.small_long_pct = cfg.rand_small_long_pct;
     end
-    `uvm_info(get_type_name(), $sformatf("traffic %s n=%0d: %s", dir.name(), n,
-                                         p.convert2string()), UVM_LOW)
+    `uvm_info(get_type_name(), $sformatf("traffic %s n=%0d: %s, windows from %0h", dir.name(),
+                                         n, p.convert2string(), base), UVM_LOW)
     if (!p.keep_timing) apply_timing(p.timing, p.timing == AOU_AXI_TIMING_ZERO ? 0 : 20, 1'b1);
     // The outer fork keeps disable fork away from the caller's other threads.
     fork
@@ -642,11 +683,11 @@ class aou_base_test_seq extends ocah_sequence;
                 automatic int unsigned rr = r;
                 begin
                   if (dir != AOU_T1_R2L && l2r_reach(rr))
-                    run_seq(p_sequencer.s_mgr_sqr[rr], n, p, p.base + 64'(rr) * p.rp_stride);
+                    run_seq(p_sequencer.s_mgr_sqr[rr], n, p, base + 64'(rr) * p.rp_stride);
                 end
                 begin
                   if (dir != AOU_T1_L2R && r2l_reach(rr))
-                    run_seq(p_sequencer.r_mgr_sqr[rr], n, p, p.base + 64'(rr) * p.rp_stride);
+                    run_seq(p_sequencer.r_mgr_sqr[rr], n, p, base + 64'(rr) * p.rp_stride);
                 end
               join_none
             end
@@ -776,9 +817,9 @@ class aou_base_test_seq extends ocah_sequence;
   // raises it: the watcher reports a rise no test declared, and the upper
   // bound a second one per event. With the mask set the pin never rises (no
   // declaration, so any rise is an error) and the status bit is checked
-  // instead (check_link_down_status()).
-  protected function void expect_link_down(ucie_lsm_ev_e kind);
-    if (!(kind inside {LSM_EV_LINKERROR, LSM_EV_LINK_RESET, LSM_EV_DISABLED})) return;
+  // instead (check_link_down_status()). `down`: the event takes the link down.
+  protected function void expect_link_down(bit down);
+    if (!down) return;
     if (env.fdi_layer.model.st inside {BRG_RESET, BRG_LINKERROR, BRG_LINKDOWN}) return;
     if (!env.status.disabled &&
         env.fdi_layer.model.st inside {BRG_ACTIVE, BRG_RETRAIN, BRG_L1, BRG_L1_CLK_WAKE}) begin
@@ -807,15 +848,20 @@ class aou_base_test_seq extends ocah_sequence;
                  "T1-L49: AOU_INIT.INT_FDI_LINK_DOWN reads 0 after a link loss with AoU in use")
   endtask
 
-  task link_event(ucie_lsm_ev_e kind, int unsigned cycles = 0);
-    ucie_lsm_event_seq s = ucie_lsm_event_seq::type_id::create("ev");
+  // `s`, when given, is the event to send (an abort with its fields set);
+  // kind and cycles then go into it. An abort ending in LinkError, LinkReset
+  // or Disabled takes the link down like those events.
+  task link_event(ucie_lsm_ev_e kind, int unsigned cycles = 0, ucie_lsm_event_seq s = null);
+    bit down = kind inside {LSM_EV_LINKERROR, LSM_EV_LINK_RESET, LSM_EV_DISABLED} ||
+               kind == LSM_EV_ABORT && s != null &&
+               s.ev_to inside {LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED};
+    if (s == null) s = ucie_lsm_event_seq::type_id::create("s");
     // A link-down the Adapter brings back up by itself while AoU state is in
     // use: the system resets both dies while the link is down, then they
     // activate again (cfg.sysrst_on_linkdown).
-    if (cfg.lsm_cfg.rebringup_after_down && kind inside {LSM_EV_LINKERROR, LSM_EV_LINK_RESET,
-        LSM_EV_DISABLED} && sysrst_due()) begin
+    if (cfg.lsm_cfg.rebringup_after_down && down && sysrst_due()) begin
       cfg.lsm_cfg.rebringup_after_down = 1'b0;
-      link_event(kind, cycles);
+      link_event(kind, cycles, s);
       cfg.lsm_cfg.rebringup_after_down = 1'b1;
       check_link_down_status();
       sys_reset();
@@ -824,14 +870,13 @@ class aou_base_test_seq extends ocah_sequence;
       activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
       return;
     end
-    expect_link_down(kind);
+    expect_link_down(down);
     s.ev_kind = kind;
     s.ev_cycles = cycles;
     `uvm_info(get_type_name(), {"link event ", kind.name()}, UVM_LOW)
     s.start(p_sequencer.lsm_sqr);
     if (kind inside {LSM_EV_RETRAIN, LSM_EV_L1_EXIT, LSM_EV_BRINGUP} ||
-        (cfg.lsm_cfg.rebringup_after_down &&
-         kind inside {LSM_EV_LINKERROR, LSM_EV_LINK_RESET, LSM_EV_DISABLED})) begin
+        (cfg.lsm_cfg.rebringup_after_down && down)) begin
       wait_link(cfg.link_timeout);
       if (!link_ok) `uvm_error(get_type_name(), {"T1-V07: link not Active after ", kind.name()})
     end

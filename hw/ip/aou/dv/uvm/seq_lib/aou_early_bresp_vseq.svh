@@ -134,6 +134,7 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
     p.num_slots = 1;
     p.base = ERR_BASE + 64'(i) * 64'h1000;
     p.span = 64'h1000;
+    p.far_ok = 1'b0;   // the error regions sit at ERR_BASE
     traffic(AOU_T1_L2R, 1, p);
     drain();
     wait_cycles(20);

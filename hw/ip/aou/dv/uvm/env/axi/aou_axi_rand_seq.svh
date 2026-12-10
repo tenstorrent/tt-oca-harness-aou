@@ -252,6 +252,8 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
         addr >= base; addr <= base + 64'hfff;
       })
     end
+    // The drawn ID stands for the agent's ID of that index (aou_axi_cfg::id_map).
+    t.id = p_sequencer.cfg.map_id(t.id);
     if (wr) t.fill_wdata(strb_mode);
   endfunction
 endclass

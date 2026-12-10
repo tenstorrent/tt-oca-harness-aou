@@ -93,6 +93,19 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+part=fifo", "+dbg_len=63", "+dbg_cache=2", "+agg_en=1", "+remote_bytes=32"]
 
+# The same with 16-byte pops on every RP width (1024, 512 and 256 bits): a
+# modifiable multi-beat write narrower than any RP, which the aggregator would
+# merge on each of them, must still reach the window whole.
+[[tests]]
+name = "aou_axi_err_resp_test.part-fifo.dbg_len-3.dbg_cache-2.dbg_pop_size-4.agg_en-1.remote_bytes-32.4xmix4211-sp128"
+module = { uvm = "aou_axi_err_resp_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+part=fifo", "+dbg_len=3", "+dbg_cache=2", "+dbg_pop_size=4", "+agg_en=1", "+remote_bytes=32"]
+
 # Failing reads the read aggregator merged: two 32-byte remote beats become one
 # 64-byte M-port beat whose error pushes one entry per remote beat (MAS 3.8.3,
 # 7.2.4); the pops drain them. The debug accesses stay single-beat.
@@ -421,6 +434,27 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+mode=race"]
 
+# Every mode in one run: the race follows the multi part's link recovery, whose core
+# reset the subordinate ID check must survive.
+[[tests]]
+name = "aou_int_test.mode-all"
+module = { uvm = "aou_int_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+mode=all"]
+
+[[tests]]
+name = "aou_int_test.mode-all.4xmix4211-sp128"
+module = { uvm = "aou_int_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+mode=all"]
+
 # Nothing pending: status reads with the masks clear and all set, and a write of 1
 # to every clear W1C status bit, which leaves it clear and raises nothing.
 [[tests]]
@@ -479,7 +513,7 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 43
+expected_count = 46
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
@@ -489,6 +523,7 @@ tests = [
   "aou_axi_err_resp_test.part-fifo.dbg_len-max",
   "aou_axi_err_resp_test.part-fifo.dbg_len-3.max_awburstlen-0.max_arburstlen-0",
   "aou_axi_err_resp_test.part-fifo.dbg_len-63.dbg_cache-2.agg_en-1.remote_bytes-32.4x512-sp64",
+  "aou_axi_err_resp_test.part-fifo.dbg_len-3.dbg_cache-2.dbg_pop_size-4.agg_en-1.remote_bytes-32.4xmix4211-sp128",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.pair_writes-3.4x512-sp64",
@@ -519,6 +554,8 @@ tests = [
   "aou_int_test.mode-multi",
   "aou_int_test.mode-multi.4x512-sp64",
   "aou_int_test.mode-race",
+  "aou_int_test.mode-all",
+  "aou_int_test.mode-all.4xmix4211-sp128",
   "aou_int_test.mode-idle",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq.dbg_on-5",

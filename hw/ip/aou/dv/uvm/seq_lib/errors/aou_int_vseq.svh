@@ -44,7 +44,6 @@ class aou_int_vseq extends aou_err_base_vseq;
   static const bit [63:0] EARLY_BASE = 64'h0000_0064_0000_0000;
 
   bit          masked;
-  int unsigned n_early;     // early-response errors provoked (scoreboard AXI-S01)
 
   function new(string name = "aou_int_vseq");
     super.new(name);
@@ -73,9 +72,8 @@ class aou_int_vseq extends aou_err_base_vseq;
   task body();
     string mode = arg_str("mode", "all");
     masked = arg_int("mask", 0) != 0;
-    // Every early OKAY replaces the error the scoreboard expects.
-    if (mode inside {"all", "early", "multi", "race"}) expect_event("AXI-S01", 1, 0);
-    if (mode inside {"all", "early", "multi", "race"}) expect_event("INT_EARLY_RESP_ERR", 1, 0);
+    // The early OKAYs and INT_EARLY_RESP_ERR are predicted by the scoreboard
+    // and aou_early_bresp_chk (MAS 3.7.3), which the test builds.
     if (mode inside {"all", "multi", "race"}) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
     if (mode inside {"all", "w1c", "multi"}) begin
       expect_event("INT_REQ_LINKRESET", 1, mode == "all" ? 2 : 1);
@@ -86,8 +84,13 @@ class aou_int_vseq extends aou_err_base_vseq;
     // activation FSM DISABLED.
     if (mode inside {"all", "w1c"}) w1c_part();
     // MAS 7.2.2: AXI_SLV_ID_MISMATCH_EN is programmed while DISABLED, before
-    // any AXI traffic.
-    if (mode inside {"all", "multi", "race"}) enable_slv_id_check();
+    // any AXI traffic. A core reset clears it, so it goes through
+    // program_cfg(): the recoveries below write it again before activating.
+    if (mode inside {"all", "multi", "race"}) begin
+      aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("idchk");
+      for (int unsigned r = 0; r < cfg.n_rp; r++) f.slv_id_chk[r] = 1;
+      program_cfg(f);
+    end
     sw_activate();
     check_traffic(num_txns);
     if (mode inside {"all", "idle"}) idle_part();
@@ -110,10 +113,6 @@ class aou_int_vseq extends aou_err_base_vseq;
     end
     check_traffic(num_txns);
     sw_deactivate();
-    if (env.expects.is_expected("AXI-S01") && env.expects.count("AXI-S01") != n_early)
-      `uvm_error(get_type_name(), $sformatf(
-          "T1-E09: %0d early OKAYs replaced an error, %0d provoked",
-                                            env.expects.count("AXI-S01"), n_early))
   endtask
 
   // ---------------------------------------------------------------------
@@ -322,7 +321,6 @@ class aou_int_vseq extends aou_err_base_vseq;
   // block: early OKAY, then the remote error.
   task early_err(int unsigned rp, int unsigned k, bit [9:0] id);
     aou_axi_txn t = mk(1'b0, rp, AOU_AXI_WR, id, early_addr(rp, k), 0, 4'b0011);
-    n_early++;
     run_one(1'b0, rp, t);
   endtask
 
@@ -439,7 +437,9 @@ class aou_int_vseq extends aou_err_base_vseq;
       for (int unsigned j = 0; j < order.size(); j++)
         check_pin(order[j], j > i, "T1-E12", $sformatf("after clearing %s", order[i]));
     end
-    recover();
+    // The recovery's software reset clears AXI_SLV_ID_MISMATCH_EN (MAS
+    // interrupts-errors 4); the race part that follows in mode all needs it.
+    recover(last_prog);
   endtask
 
   // ---------------------------------------------------------------------
@@ -507,7 +507,20 @@ class aou_int_vseq extends aou_err_base_vseq;
 
   task race_part();
     aou_core rm = p_sequencer.regs;
+    string off = "";
     drain();
+    // With AXI_SLV_ID_MISMATCH_EN clear an unrequested response sets no error
+    // bit and no interrupt (MAS 7.2.2), so every subordinate trial would fail.
+    // A core reset since the enable was written, not reprogrammed, would do
+    // that: report it once instead.
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      uvm_reg_data_t v;
+      rd(rpf("axi_slv_id_mismatch_err", r, "axi_slv_id_mismatch_en"), v);
+      if (v != 1) off = {off, $sformatf(" RP%0d", r)};
+    end
+    if (off != "")
+      `uvm_fatal(get_type_name(), {"race needs the subordinate response-ID check on ",
+                                   "(AXI_SLV_ID_MISMATCH_EN), but it is clear on", off})
     if (masked) wr(rm.aou_interrupt_mask.int_early_resp_mask, 0);
     // Fixed latencies make the sweep land where it aims.
     apply_timing(AOU_AXI_TIMING_ZERO, 0, 1'b1);
@@ -522,7 +535,7 @@ class aou_int_vseq extends aou_err_base_vseq;
     // as from any undefined state, with AOU_SW_RESET (MAS 7.3.6), and
     // activates again.
     drain();
-    sw_reset();
+    sw_reset(last_prog);
   endtask
 
   // The sweep aims each trial at a clear-minus-set offset t (core cycles) and

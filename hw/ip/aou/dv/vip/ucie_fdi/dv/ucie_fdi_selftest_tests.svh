@@ -187,12 +187,13 @@ class ucie_fdi_cov_test extends ucie_fdi_events_test;
   endtask
 
   protected task abort(ucie_lsm_abort_e at, ucie_lsm_state_e to, int unsigned gap,
-                       bit in_l1 = 1'b0);
+                       bit in_l1 = 1'b0, bit early = 1'b0);
     ucie_lsm_event_seq s = ucie_lsm_event_seq::of(LSM_EV_ABORT);
     s.ev_to = to;
     s.ev_at = at;
     s.ev_gap = gap;
     s.ev_in_l1 = in_l1;
+    s.ev_early = early;
     s.start(env.lsm.sqr);
     cev(LSM_EV_IDLE);
   endtask
@@ -341,7 +342,9 @@ endclass
 // L1 exits; two pl_inband_pres drops in Reset (one while the stub requests
 // Active); and aborts at the points the cov test leaves out (a pl_inband_pres
 // drop sent with its pl_clk_req, LinkReset or Disabled the cycle the
-// Protocol Layer requests Active, a LinkError reported before its pl_clk_req).
+// Protocol Layer requests Active, a LinkError reported before its pl_clk_req,
+// LinkReset or Disabled in the first clock of the wait for a trigger and of
+// L1 under a pl_clk_req held from before).
 // +clk_hold=0|1 sets clk_req_hold_bringup (default 1). The model's self-checks
 // (FDI-R20, R21, R22) and the stub's must stay silent; the stub must have
 // been gated at all.
@@ -412,6 +415,10 @@ class ucie_fdi_clk_req_test extends ucie_fdi_cov_test;
     abort(LSM_AB_RESET, LSM_LINKERROR, 0);
     abort(LSM_AB_WAKE, LSM_LINKERROR, 0);
     abort(LSM_AB_WAKE, LSM_LINKRESET, 1);
+    // LinkReset or Disabled in the first clock of the wait for a trigger and
+    // of L1, under a pl_clk_req held from before either.
+    abort(LSM_AB_WAKE, LSM_DISABLED, 0, 1'b0, 1'b1);
+    abort(LSM_AB_WAKE, LSM_LINKRESET, 0, 1'b1, 1'b1);
     super.events();
   endtask
 

@@ -1225,8 +1225,13 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // PM entry: stall the Protocol Layer's TX at a flit boundary first (r3.0 §10.3.2,
   // FDI-R38). A request the Protocol Layer makes meanwhile waits until the
   // stall handshake is complete (no_cut): LinkError need not wait for it
-  // (§10.3.3.7) but may.
-  task do_l1_entry();
+  // (§10.3.3.7) but may. With `cut` LinkReset or Disabled (do_abort, it.early)
+  // the status moves on to it, and pl_inband_pres falls, in the first clock
+  // of L1, under a pl_clk_req the caller raised before the entry (§10.2.3.2
+  // rule 7). The stall handshake then completes all four phases before L1 is
+  // reported, the alternate order the §10.3.2 Implementation Note allows,
+  // so the PM entry is complete before the status changes again.
+  task do_l1_entry(ucie_lsm_state_e cut = LSM_UNKNOWN);
     if (state != LSM_ACTIVE) begin
       `uvm_error(get_type_name(), $sformatf("L1 entry requested in %s; ignored", state.name()))
       return;
@@ -1235,6 +1240,15 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     no_cut = 1'b1;
     foreach (rsp[i]) if (rsp[i] != null && !parked(i)) rsp[i].stall_begin();
     rx_active(1'b0);
+    if (cut != LSM_UNKNOWN) begin
+      foreach (rsp[i]) if (rsp[i] != null && !parked(i)) rsp[i].stall_end();
+      set_state(LSM_L1);
+      @(lsm_vif.drv_cb);
+      set_state(cut);
+      set_inband(1'b0);
+      no_cut = 1'b0;
+      return;
+    end
     set_state(LSM_L1);
     wait_cycles(cfg.lat());
     foreach (rsp[i]) if (rsp[i] != null && !parked(i)) rsp[i].stall_end();
@@ -1312,28 +1326,43 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   //                      in Reset once pl_inband_pres is 1 and pl_clk_req was
   //                      released (the Protocol Layer waits for a trigger),
   //                      or in L1;
-  //                      it.gap 0 sends the status first and the clk_req after;
+  //                      it.gap 0 sends the status first and the clk_req after,
+  //                      which only a LinkError may do;
+  //                      with it.early (LinkReset or Disabled only) there is
+  //                      no waking request and no gap: the change comes in the
+  //                      first clock of the waiting state, under a pl_clk_req
+  //                      raised before it (before pl_inband_pres rises in
+  //                      Reset, before the L1 entry) and held, as when the
+  //                      remote die takes the link down just as it comes up
+  //                      or enters PM (§10.3.3.1 rules 2 and 3, §10.3.3.8).
+  //                      In L1 that L1 is the model's own entry, which UCIe
+  //                      r3.0 does not define without a Protocol Layer request
+  //                      (README "Known limits");
   //   LSM_AB_REQ_ACTIVE  it.gap cycles after the Protocol Layer, woken by pl_clk_req,
   //                      requests Active, before the Active entry starts.
   // it.hold_wake_ack keeps pl_wake_ack low until then. pl_clk_req follows UCIe
   // r3.0 §10.2.3.2: for a LinkError (rule 6) before the status change and held
   // until it, or after it with the ack awaited; for LinkReset and Disabled
-  // (rule 7) strictly before, so those need it.gap of at least 1 at
-  // LSM_AB_WAKE (at LSM_AB_REQ_ACTIVE a request raised in the cycle the Protocol Layer is
-  // found requesting Active is held a clock before the change). The request
+  // (rule 7) strictly before: at LSM_AB_WAKE it.gap cycles before the change,
+  // or with it.early from before the waiting state (at LSM_AB_REQ_ACTIVE a
+  // request raised in the cycle the Protocol Layer is found requesting Active
+  // is held a clock before the change). The request
   // is held through the dwell and until the status has left LinkReset or
   // Disabled for Reset; a pl_inband_pres drop (it.to Reset) is covered by it
   // too (rule 5). After the dwell the Adapter reports Reset and, with
   // cfg.rebringup_after_down, trains again.
   task do_abort(ucie_lsm_item it, int unsigned dwell);
     bit linkdown = it.to inside {LSM_LINKRESET, LSM_DISABLED};
+    bit early = it.early;
     if (!(it.to inside {LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED, LSM_RESET}))
       `uvm_fatal(get_type_name(), {"an abort cannot end in ", it.to.name()})
     if (it.to == LSM_RESET && (it.in_l1 || it.at == LSM_AB_RESET))
       `uvm_fatal(get_type_name(), "pl_inband_pres can fall only in Reset, after it rose")
     if (it.in_l1 && it.at == LSM_AB_RESET)
       `uvm_fatal(get_type_name(), "LSM_AB_RESET is no point of a PM exit")
-    if (linkdown && it.at != LSM_AB_REQ_ACTIVE && it.gap == 0)
+    if (early && !(linkdown && it.at == LSM_AB_WAKE))
+      `uvm_fatal(get_type_name(), "it.early is a LinkReset or Disabled at LSM_AB_WAKE only")
+    if (linkdown && it.at != LSM_AB_REQ_ACTIVE && it.gap == 0 && !early)
       `uvm_fatal(get_type_name(), {"pl_clk_req must come before ", it.to.name(),
                                    " (UCIe r3.0 §10.2.3.2 rule 7; it.gap 0)"})
     `uvm_info(get_type_name(), {"abort: ", it.convert2string()}, UVM_LOW)
@@ -1342,21 +1371,27 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
         `uvm_error(get_type_name(), $sformatf("L1 abort requested in %s; ignored", state.name()))
         return;
       end
-      do_l1_entry();
-      wait_cycles(dwell);
+      if (early) clk_handshake(1'b1);
+      do_l1_entry(early ? it.to : LSM_UNKNOWN);
+      if (!early) wait_cycles(dwell);
     end else begin
       if (state != LSM_RESET) link_down(LSM_LINKRESET, dwell);
       restart_wait();
       wait_cycles(cfg.lat());
       if (it.at != LSM_AB_RESET) begin
         // Training done; pl_clk_req released with pl_inband_pres rising, so
-        // the Protocol Layer waits for a trigger (a cold start).
+        // the Protocol Layer waits for a trigger (a cold start). An early
+        // LinkReset or Disabled keeps it and comes a clock after the rise.
         clk_handshake(1'b1);
         set_recenter(1'b1);
         wait_cycles(cfg.lat());
         set_inband(1'b1);
-        clk_handshake(1'b0);
-        wait_cycles(cfg.lat());
+        if (early) begin
+          @(lsm_vif.drv_cb);
+        end else begin
+          clk_handshake(1'b0);
+          wait_cycles(cfg.lat());
+        end
       end
     end
     wake_ack_hold = it.hold_wake_ack;
@@ -1367,7 +1402,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       if (it.in_l1) wait_req(LSM_REQ_ACTIVE, "FDI-R41");
       else wait_reset_active();
       wait_cycles(it.gap);
-    end else if (it.gap != 0) begin
+    end else if (it.gap != 0 && !early) begin
       set_clk_req(1'b1);
       wait_cycles(it.gap);
     end
@@ -1388,8 +1423,11 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       clk_release();
       return;
     end
-    if (linkdown) move_to(it.to);
-    else set_state(it.to);
+    if (linkdown) begin
+      if (state != it.to) move_to(it.to);
+    end else begin
+      set_state(it.to);
+    end
     set_inband(1'b0);
     // A LinkError reported first: the clk_req handshake follows, and the
     // Adapter waits for the ack before its next transition (rule 6).

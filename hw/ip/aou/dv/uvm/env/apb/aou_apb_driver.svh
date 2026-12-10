@@ -2,13 +2,17 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // APB3 requester. Drives SETUP then ACCESS, holds ACCESS while PREADY is low, and
-// returns PRDATA/PSLVERR in the request item. Every drive and sample goes
-// through drv_cb, so the loop below always resumes on a PCLK edge.
+// returns PRDATA/PSLVERR in the request item. A read drives random PWDATA from
+// the driver's own generator (an xorshift seeded from +aou_seed), so it takes
+// no draw from the thread's RNG and the idle gaps of a seed stay as they were.
+// Every drive and sample goes through drv_cb, so the loop below always resumes
+// on a PCLK edge.
 class aou_apb_driver extends uvm_driver #(aou_apb_item);
   `uvm_component_utils(aou_apb_driver)
 
   aou_apb_cfg cfg;
   virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)) vif;
+  protected bit [31:0] pw_state = 32'h9E37_79B9;   // read-PWDATA generator
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -18,6 +22,17 @@ class aou_apb_driver extends uvm_driver #(aou_apb_item);
     super.build_phase(phase);
     if (cfg == null) `uvm_fatal(get_type_name(), "no aou_apb_cfg set by the agent")
     vif = cfg.vif;
+    void'($value$plusargs("aou_seed=%d", pw_state));
+    pw_state ^= 32'h9E37_79B9;
+    if (pw_state == '0) pw_state = 32'h1;
+  endfunction
+
+  // Next word of the read-PWDATA generator (xorshift32).
+  protected function bit [31:0] next_pwdata();
+    pw_state ^= pw_state << 13;
+    pw_state ^= pw_state >> 17;
+    pw_state ^= pw_state << 5;
+    return pw_state;
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -71,7 +86,9 @@ class aou_apb_driver extends uvm_driver #(aou_apb_item);
     vif.drv_cb.penable <= 1'b0;
     vif.drv_cb.paddr   <= it.addr;
     vif.drv_cb.pwrite  <= (it.dir == AOU_APB_WRITE);
-    vif.drv_cb.pwdata  <= (it.dir == AOU_APB_WRITE) ? it.data : '0;
+    // PWDATA carries data only on a write; on a read its value is not used, so
+    // a read drives a random word there, which a completer must ignore.
+    vif.drv_cb.pwdata  <= (it.dir == AOU_APB_WRITE) ? it.data : next_pwdata();
     @(vif.drv_cb);
     vif.drv_cb.penable <= 1'b1;
     @(vif.drv_cb);

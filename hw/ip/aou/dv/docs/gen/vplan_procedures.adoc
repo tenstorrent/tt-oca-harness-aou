@@ -93,9 +93,14 @@ in seven, 1 to clk_req_window clocks after the drop
 (+ucie_inband_drop_clk_lag=N forces it);
 2. the DUT reaches Active (O_FDI_LINK_UP); empty flits with cancels,
 poisoned cancelled halves and bubbles go to the DUT RX;
-3. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
+3. L1 entry and exit while the AoU core is still DISABLED: L1 is entered
+only from DISABLED (MAS 7.3.6), and this bench has no remote die to
+answer the activation below, so the core never leaves ACTIVATE after it;
+4. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
 ActivateReq, which the L1 monitor must capture on the DUT TX;
-4. link events (Retrain, L1 entry/exit) and more flits.
+5. link events (Retrain) and more flits.
+Derived tests replace step 3 (pre_activate()) and step 5 (link_events());
+any L1 entry belongs in step 3.
 The bringup model and the L1/L2 rule checks run throughout. Software's
 part of LinkError recovery (MAS §7.3.6) runs in the background: once
 O_FDI_FSM_STATE reports LinkError it writes AOU_CON0.AOU_SW_RESET after a
@@ -113,6 +118,7 @@ Adapter has reached Reset. Until then the DUT must hold the link down
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_fdi_t1_bringup_test` |  | 1 |  | 18.10,22.1,22.2,22.3
+| `aou_fdi_t1_bringup_test.ucie_inband_drop_clk_lag-2` | `+ucie_inband_drop_clk_lag=2` | 1-2 |  | 22.1,18.21
 |===
 
 [[aou-proc-aou_fdi_t1_bringup_spec_test]]
@@ -218,25 +224,34 @@ The bringup model checks the DUT side throughout.
 ===== 8. `aou_fdi_t1_abort_test`
 Class `aou_fdi_t1_abort_test` extends `aou_fdi_t1_bringup_test` (`uvm/tests/fdi/aou_fdi_t1_abort_test.svh`).
 
-*Purpose.* The bringup test, then the Adapter abandoning a bringup or a PM exit from
+*Purpose.* The bringup test, with the Adapter abandoning a bringup or a PM exit from
 L1 part-way (ucie_lsm_driver::do_abort), once at every point, in random
-order, with flits between:
+order, with flits between. They run before the AoU activation, with the
+core DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6):
 - from Reset: LinkError before pl_inband_pres (status first, or pl_clk_req
 first); LinkError with the DUT waiting for a trigger, one cycle after the
 waking pl_clk_req, and with pl_wake_ack held back; LinkReset or Disabled
 one cycle after the waking pl_clk_req, and with pl_wake_ack held back;
+LinkReset or Disabled a cycle after pl_inband_pres rises, under a
+pl_clk_req held from before it, the DUT still waiting for a trigger;
 LinkError, LinkReset or Disabled after the DUT requested Active, before
 the Active entry; and pl_inband_pres falling again, with pl_wake_ack held
 back or after the Active request (UCIe r3.0 §10.2.3: the DUT must return
 lp_state_req to NOP);
 - from L1: LinkError before the pl_clk_req; LinkError, LinkReset or
 Disabled one cycle after it; LinkReset or Disabled two cycles after it;
-LinkError, LinkReset or Disabled with pl_wake_ack held back, and after
-the DUT requested Active.
+LinkReset or Disabled in the first cycle of L1, under a pl_clk_req raised
+before the L1 entry (the model's own L1 entry, which UCIe r3.0 does not
+define without a Protocol Layer request, with the stall handshake
+complete before L1 is reported); LinkError, LinkReset or Disabled with pl_wake_ack
+held back, and after the DUT requested Active.
 pl_clk_req always comes before a LinkReset or Disabled (UCIe r3.0 §10.2.3.2
-rule 7) and before or after a LinkError (rule 6). LinkReset or Disabled
-straight from L1 or from the DUT waiting for a trigger needs the request in
-the same cycle as the status change, so neither is sent. The same moves one
+rule 7) and before or after a LinkError (rule 6). The DUT leaves L1, and
+its wait for a trigger, on pl_clk_req in the next cycle, so LinkReset or
+Disabled straight from either needs a pl_clk_req raised before the DUT
+entered it and held: the remote die takes the link down just as it comes
+up (Reset -> LinkReset or Disabled, §10.3.3.1 rules 2 and 3) or enters PM
+(L1 -> LinkReset or Disabled, §10.3.3.8). The same moves one
 cycle after the waking pl_clk_req in Reset, or two cycles after it in L1,
 land in the clock the DUT spends on its wake step, before it waits for
 pl_wake_ack (Reset -> LinkReset or Disabled on the remote partner's request,
@@ -269,9 +284,10 @@ Class `aou_t1_link_event_test` extends `aou_base_test` (`uvm/tests/aou_t1_link_e
 *Procedure.* Virtual sequence `aou_t1_link_event_vseq` (`uvm/seq_lib/aou_t1_link_event_vseq.svh`):
 
 FDI link events with AoU traffic: Adapter-initiated Retrain while traffic
-runs both ways, then L1 entry/exit and a clk_req wake on an idle link, then
-more traffic. Retrain and L1 are transparent to AOU_CORE (MAS 7.3.7): ENABLED
-and every transaction survive.
+runs both ways, which is transparent to AOU_CORE (MAS 7.3.7): ENABLED and
+every transaction survive. Then L1 entry/exit and a clk_req wake: software
+first lets the traffic finish and deactivates AoU, since L1 is entered only
+from DISABLED (MAS 7.3.6), and activates again afterwards for more traffic.
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -413,6 +429,7 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.8
 | `aou_dp_random_test.dp_dir-both.dp_profile-stall` | `+dp_dir=both +dp_profile=stall` | 1-3 |  | 7.16
 | `aou_dp_random_test.dp_dir-both.small_size_pct-5` | `+dp_dir=both +small_size_pct=5` | 1-3 |  | 4.1,5.1,14.10,14.11
+| `aou_dp_random_test.dp_dir-both.feat-early_on.remote_err_pct-10` | `+dp_dir=both +feat=early:on +remote_err_pct=10` | 1-3 |  | 16.4,16.5
 | `aou_dp_random_test.dp_dir-both.profile-stress` | `+dp_dir=both +profile=stress +dp_n=1500` | 1-4 |  | 7.16
 | `aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64` | `+dp_dir=both +profile=stress +remote_kind=more` | 1-2 | `1x512-sp64` | 7.16
 | `aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128` | `+dp_dir=both +profile=stress +remote_kind=more` | 1-2 | `2xmix41-sp128` | 7.16
@@ -585,11 +602,12 @@ less) in both directions.
 ===== 18. `aou_fdi_t1_link_stress_test`
 Class `aou_fdi_t1_link_stress_test` extends `aou_fdi_t1_bringup_test` (`uvm/tests/fdi/aou_fdi_t1_link_stress_test.svh`).
 
-*Purpose.* The bringup test followed by random Adapter-initiated link events
+*Purpose.* The bringup test with random Adapter-initiated link events
 (Retrain, L1, LinkError, LinkReset, clk_req wake, a Retrain that ends in
 LinkError, LinkReset or Disabled, and a LinkReset or Disabled that escalates
-to LinkError) with flits between them,
-a random pl_trdy policy and random stand-alone stalls. pl_clk_req is held
+to LinkError) with flits between them, a random pl_trdy policy and random
+stand-alone stalls. The events run before the AoU activation, with the core
+DISABLED, since L1 is entered only from DISABLED (MAS 7.3.6). pl_clk_req is held
 through bringup so the DUT leaves WAIT_PRESENCE on it after the Adapter's
 restart from LinkError/LinkReset.
 
@@ -623,7 +641,21 @@ retrain, clk_wake  transparent: AoU stays ENABLED, no interrupt, every
 transaction completes with correct data;
 l1                 software deactivates first (MAS §7.3.6), the adapter
 enters and leaves L1 (clk_req wake, Retrain, Active),
-and the link activates again;
+and the link activates again. In +early_down_pct=N
+percent of these cycles (default 25), with AoU
+deactivated all the same, the remote die instead takes
+the link down just as it enters PM or comes up, half
+of each: the Adapter reports LinkReset or Disabled in
+the first clock of L1 (the model's own L1 entry, which
+UCIe r3.0 does not define without a Protocol Layer
+request), or, not an L1 cycle at all, it takes the
+link down through LinkReset and reports LinkReset or
+Disabled in the clock after pl_inband_pres rises as it
+trains again; either under a pl_clk_req held from
+before (UCIe r3.0 §10.2.3.2 rule 7, §10.3.3.1 rules 2
+and 3, §10.3.3.8). Both dies are DISABLED, so no
+system reset is due: the Adapter trains the link again
+and software activates;
 linkerror,         the link is lost mid-traffic; INT_REQ_LINKRESET may
 link_reset,        rise; software resets AOU_CORE while the link is down,
 inband_drop,       brings it up and activates again. In-flight
@@ -678,7 +710,7 @@ sw_disable|l1_act|retrain_act|l1_traffic|rand (rand never picks disabled,
 sw_disable, l1_act, retrain_act or l1_traffic) +event_at +link_down_mask +loops
 
 ----
-+T1_TXN.
++early_down_pct +T1_TXN.
 ----
 
 *Rules named.* `T1-L48`, `T1-L50`
@@ -854,13 +886,39 @@ reached; the DUT must
 back-pressure without an error or a lost transfer.
 
 ----
-+dp_sfull=1: local-originated only, the S-port managers may keep the port's
++dp_sfull=1|2: local-originated only, the S-port managers may keep more
 ----
 
-outstanding limit (S_RD_MO_CNT, S_WR_MO_CNT) in flight and hold BREADY and
-RREADY low until it is, sometimes for over 1000 cycles (aou_axi_timing
-b_fill_hold, r_fill_hold), so each S port reaches its limit with its
-responses backed up; the DUT must neither lose nor reorder a response.
+requests than the port's outstanding limit (S_RD_MO_CNT, S_WR_MO_CNT) in
+flight: 8 more with 1, twice the limit with 2. They hold BREADY and RREADY
+low until they have, or until the port stops accepting, sometimes for over
+1000 cycles (aou_axi_timing b_fill_hold, r_fill_hold), so each S port reaches
+its limit with its responses backed up; the DUT must neither lose nor reorder
+a response. AXI sets no limit, so where the DUT enforces one (the subordinate
+ID check, early write response; MAS 7.2.2, integration guide "Outstanding
+Transaction Limits") it holds the requests past it back, and elsewhere it
+takes them (up to 1023; MAS 3.10.5). On a multi-RP build with 2 the remote
+die has fewer RPs and the asymmetric RP mapping merges ports onto its lanes,
+so a merged port's ID remap table fills (more than S_*_MO_CNT distinct IDs,
+or requests of one ID, outstanding) and holds AW or AR until an entry frees
+(MAS 3.10.5, overview 2.2).
+Deep downsized reads: +dp_mfull with +remote_bytes=128 +dp_full_size=1 makes
+every remote read 1024 bits wide, so on a narrower RP all the requests the
+M port keeps in service pass the downsizer.
+
+----
++dp_err=1: one 4 KB page in eight of every RP's window answers SLVERR or
+----
+
+DECERR, so with +dp_mfull the M port's error responses meet full split and
+downsize tables (the scoreboard expects them). The pages are in the local
+memory, which remote-originated traffic reaches; when the test's traffic is
+local-originated only (+dp_sfull without +dp_mfull), they are in the remote
+die's memory instead, so the S ports' error responses meet full ports (a bufferable write
+answered early gets OKAY and the error is reported by interrupt, MAS
+3.7.3). The pages follow the window when the seed moves it
+(aou_t1_env_cfg::addr_far), so they are placed once the env has drawn the
+move (connect_phase).
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
 
@@ -874,14 +932,22 @@ responses backed up; the DUT must neither lose nor reorder a response.
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high` | `+dp_batch=16 +dp_ids=high` | 1-2 |  | 8.15
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1,8.3
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1,8.6
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1,8.3
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.6
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.6
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.3
-| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `+dp_sfull=1 +dp_wr_pct=100` | 1-2 |  | 8.1
-| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `+dp_sfull=1 +dp_wr_pct=0` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `+dp_sfull=1 +dp_wr_pct=100 +feat=idchk:on` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `+dp_sfull=1 +dp_wr_pct=0 +feat=idchk:on` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off` | `+dp_sfull=2 +dp_wr_pct=100 +feat=idchk:off,early:off` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.feat-idchk_off` | `+dp_sfull=2 +dp_wr_pct=0 +feat=idchk:off` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off` | `+dp_sfull=2 +dp_ids=same +feat=idchk:off,early:off` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off` | `+dp_sfull=2 +feat=idchk:on,early:off` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-a1.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128` | `+dp_sfull=2 +dp_wr_pct=0 +rp_map=a1 +remote_rp_count=2 +feat=idchk:off` | 1 | `4xmix4211-sp128` | 8.1,12.23
+| `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-83.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128` | `+dp_sfull=2 +dp_wr_pct=0 +rp_map=83 +remote_rp_count=2 +feat=idchk:off` | 1 | `4xmix4211-sp128` | 8.1,12.23
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.dp_err-1.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100 +dp_err=1` | 1-2 | `4xmix4211-sp128` | 9.20,9.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.dp_err-1.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +dp_err=1` | 1-2 | `4xmix4211-sp128` | 9.20,9.2
 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-same.rtl_asserts-1` | `+dp_batch=16 +dp_ids=same +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
 |===
 
@@ -1161,7 +1227,8 @@ completion.
 ----
 
 with SLVERR, then DECERR: the early OKAY stands, INT_EARLY_RESP_ERR rises and
-WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7).
+WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7); the
+scoreboard and aou_early_bresp_chk predict all of it (MAS 3.7.3).
 
 ----
 +early_full=1 (16.11/16.12): every write bufferable and single-beat, the
@@ -2539,6 +2606,19 @@ the 4 KB window; the window answers any length).
 
 ----
 +dbg_cache=N    AxCACHE of every debug-window read and pop (default 0).
++dbg_pop_size=N AxSIZE of every debug-window pop where it is narrower than
+----
+
+the remote die (default: the remote die's width). With
+
+----
++dbg_cache=2, +dbg_len above 0 and +agg_en=1 a pop narrower
+----
+
+than any RP is a write the aggregator would merge on every
+RP width, 256-bit included.
+
+----
 +agg_en=0|1     RPn_AXI_AGGREGATOR_EN on every RP before activation. With
 +dbg_cache=2, +dbg_len above 0 and a remote die narrower
 ----
@@ -2668,6 +2748,7 @@ in flight, returns the same entry.
 | `aou_axi_err_resp_test.part-fifo.dbg_len-max` | `+part=fifo +dbg_len=max` | 1 |  | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.dbg_len-3.max_awburstlen-0.max_arburstlen-0` | `+part=fifo +dbg_len=3 +max_awburstlen=0 +max_arburstlen=0` | 1-2 |  | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.dbg_len-63.dbg_cache-2.agg_en-1.remote_bytes-32.4x512-sp64` | `+part=fifo +dbg_len=63 +dbg_cache=2 +agg_en=1 +remote_bytes=32` | 1-2 | `4x512-sp64` | 9.13,9.14
+| `aou_axi_err_resp_test.part-fifo.dbg_len-3.dbg_cache-2.dbg_pop_size-4.agg_en-1.remote_bytes-32.4xmix4211-sp128` | `+part=fifo +dbg_len=3 +dbg_cache=2 +dbg_pop_size=4 +agg_en=1 +remote_bytes=32` | 1-2 | `4xmix4211-sp128` | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.4x512-sp64` | `+part=fifo +err_len=1 +agg_en=1 +remote_bytes=32` | 1-2 | `4x512-sp64` | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.take_pair-1.dbg_len-15` | `+part=fifo +take_pair=1 +dbg_len=15` | 1-2 |  | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.take_pair-1.take_group-3.take_wflood-6.dbg_len-3.wresp_crd-1.crd_delay-48` | `+part=fifo +take_pair=1 +take_group=3 +take_wflood=6 +dbg_len=3 +wresp_crd=1 +crd_delay=48` | 1-2 |  | 9.13,9.14
@@ -2867,6 +2948,8 @@ Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 | `aou_int_test.mode-multi` | `+mode=multi` | 1-2 |  | 19.12
 | `aou_int_test.mode-multi.4x512-sp64` | `+mode=multi` | 1 | `4x512-sp64` | 19.12
 | `aou_int_test.mode-race` | `+mode=race` | 1-2 |  | 19.11
+| `aou_int_test.mode-all` | `+mode=all` | 1-2 |  | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21
+| `aou_int_test.mode-all.4xmix4211-sp128` | `+mode=all` | 1-2 | `4xmix4211-sp128` | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21
 | `aou_int_test.mode-idle` | `+mode=idle` | 1-2 |  | 19.7,19.8,19.9,19.10,19.11,16.21
 | `aou_int_test.mode-w1c.pclk_ps-40000` | `+mode=w1c +pclk_ps=40000` | 1 |  | 11.17
 | `aou_int_test.mode-w1c.pclk_ps-600` | `+mode=w1c +pclk_ps=600` | 1 |  | 11.17
@@ -3087,6 +3170,8 @@ indep and crd_rr choose among the listed RPs that carry traffic.
 | `aou_mrp_test.remote_rp_count-2.rp_map_pct-100.4xmix4211-sp128` | `+remote_rp_count=2 +rp_map_pct=100` | 1-3 | `4xmix4211-sp128` | 12.20,12.22
 | `aou_mrp_test.remote_rp_count-3.rp_map_pct-100.4xmix2144-sp64` | `+remote_rp_count=3 +rp_map_pct=100` | 1-3 | `4xmix2144-sp64` | 12.20,12.22
 | `aou_mrp_test.remote_rp_count-2.rp_map_pct-100.3x512-sp64` | `+remote_rp_count=2 +rp_map_pct=100` | 1-3 | `3x512-sp64` | 12.20,12.22
+| `aou_mrp_test.rp_map_bad-400.3x512-sp64` | `+rp_map_bad=400` | 1 | `3x512-sp64` | 12.24
+| `aou_mrp_test.rp_map_bad-400.2xmix41-sp128` | `+rp_map_bad=400` | 1 | `2xmix41-sp128` | 12.24
 | `aou_mrp_test.remote_rp_count-1.rp_map_pct-100.2xmix41-sp128` | `+remote_rp_count=1 +rp_map_pct=100` | 1-3 | `2xmix41-sp128` | 12.20,12.22
 | `aou_mrp_test.mrp_scn-interleave.rtl_asserts-1` | `+mrp_scn=interleave +rtl_asserts=1` | 1-2 | `4x512-sp64-assert` | 11.18
 | `aou_mrp_test.mrp_scn-indep.rtl_asserts-1` | `+mrp_scn=indep +rtl_asserts=1` | 1 | `4xmix4211-sp128-assert` | 11.18

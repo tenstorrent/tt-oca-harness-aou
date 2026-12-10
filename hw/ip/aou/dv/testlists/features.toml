@@ -143,6 +143,19 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+early_en=1", "+early_overlap=1"]
 
+# Random traffic both ways with early write response on every RP and remote
+# error pages: a bufferable write into one gets OKAY, and the remote error is
+# reported by INT_EARLY_RESP_ERR and the WRITE_EARLY_RESPONSE_RPn capture
+# (MAS 3.7.3), which the scoreboard and aou_early_bresp_chk predict.
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.feat-early_on.remote_err_pct-10"
+module = { uvm = "aou_dp_random_test" }
+seed = 1
+reseed = 3
+tags = ["features"]
+run_modes = ["features"]
+args = ["+dp_dir=both", "+feat=early:on", "+remote_err_pct=10"]
+
 [[tests]]
 name = "aou_qos_test.arb_mode-0"
 module = { uvm = "aou_qos_test" }
@@ -523,7 +536,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 49
+expected_count = 50
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -539,6 +552,7 @@ tests = [
   "aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same",
   "aou_early_bresp_test.early_en-1.early_err-1",
   "aou_early_bresp_test.early_en-1.early_overlap-1",
+  "aou_dp_random_test.dp_dir-both.feat-early_on.remote_err_pct-10",
   "aou_qos_test.arb_mode-0",
   "aou_qos_test.arb_mode-1",
   "aou_qos_test.arb_mode-2.qos_bounds-1",

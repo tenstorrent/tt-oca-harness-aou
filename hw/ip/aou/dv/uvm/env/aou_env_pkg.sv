@@ -11,5 +11,6 @@ package aou_env_pkg;
   `uvm_analysis_imp_decl(_remote)
 
   `include "aou_sb_rd_filter.svh"
+  `include "aou_sb_early_resp.svh"
   `include "aou_scoreboard.svh"
 endpackage
