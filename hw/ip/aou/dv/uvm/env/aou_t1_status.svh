@@ -18,15 +18,17 @@
 // only after the remote die has sent its DeactivateAck: when the DUT turns
 // DISABLED while the remote die, in DEACTIVATE, has sent its DeactivateReq and
 // received the DUT's DeactivateAck but not sent its own Ack, and no LinkReset
-// request, link loss or reset explains it within ABORT_CYCLES, the DUT went
-// DISABLED early. An error abort needs no handshake and is invisible with a
-// LinkReset cause masked (AOU_INTERRUPT_MASK, from the register mirror), so
-// the check is off while any is. It judges legal traffic only: after the
-// remote die sent an injected DeactivateAck in ENABLED, which no compliant
-// peer sends and the spec does not define, the DUT may legitimately take that
-// Ack as the remote die's, so the check stands down for the next deactivation
-// (until the remote die reaches DISABLED, or a reset).
-// Cost: one comparison per DISABLED entry.
+// request, link loss or reset explains it within ABORT_CYCLES (a link loss
+// also in the cycles before it within which the DUT must report DISABLED
+// after a link loss, T1-L48), the DUT went DISABLED early. An error abort
+// needs no handshake and is invisible with a LinkReset cause masked
+// (AOU_INTERRUPT_MASK, from the register mirror), so the check is off while
+// any is. It judges legal traffic only: after the remote die sent an injected
+// DeactivateAck in ENABLED, which no compliant peer sends and the spec does
+// not define, the DUT may legitimately take that Ack as the remote die's, so
+// the check stands down for the next deactivation (until the remote die
+// reaches DISABLED, or a reset).
+// Cost: one comparison per DISABLED entry, and one counter increment per cycle.
 // Coverage (cg_stray_dack) records how the DUT handled such a stray
 // DeactivateAck. Acceptable is either that the stray is absorbed and the link
 // keeps working, or that it ends in a reported error (LinkReset or interrupt)
@@ -50,6 +52,9 @@ class aou_t1_status extends uvm_component;
   localparam int N_INT = 8;
   // INT_EARLY_RESP_ERR's bit in sample() (and in aou_wdt_if.ints).
   localparam int unsigned INT_EARLY_RESP = 3;
+  // A bench margin, not taken from any source: the MAS, the integration
+  // guide ("INT_FDI_LINK_DOWN" in their interrupt sections) and the RTL all
+  // return the activation FSM to DISABLED in the same cycle as the interrupt.
   localparam int unsigned LINK_DOWN_DISABLE_CYCLES = 8;
   localparam int unsigned ABORT_CYCLES = 4;
   // Cycles after the remote die's TX toward the DUT empties within which the
@@ -77,6 +82,9 @@ class aou_t1_status extends uvm_component;
   protected bit          stray_open;      // a stray DeactivateAck awaits its outcome
   protected bit          stray_prev;      // model.lnk.stray_dack_enabled last cycle
   protected int unsigned stray_lr0, stray_ld0, stray_idle;
+  // Samples since INT_FDI_LINK_DOWN last rose (saturating; a reset sets it to
+  // the maximum, as if none had).
+  protected int unsigned since_ld = '1;
   int unsigned s_outcome;
   covergroup cg_stray_dack;
     cp_outcome: coverpoint s_outcome {
@@ -150,23 +158,27 @@ class aou_t1_status extends uvm_component;
     end
   endtask
 
-  // AOU-R37 at a DISABLED entry: the remote die's view at that moment, judged
-  // after ABORT_CYCLES so an error abort (which needs no handshake) is excused.
-  task check_deact_handshake();
+  // At a DISABLED entry, whether the deactivation handshake was complete from
+  // the remote die's view at that moment (AOU-R37), judged after ABORT_CYCLES
+  // so an error abort (which needs no handshake) is excused.
+  // lr0/ld0 are the link-reset and link-down rise counts from before the sample
+  // that saw DISABLED, so a link loss in that same sample also excuses it.
+  // ld_before: INT_FDI_LINK_DOWN rose in one of the LINK_DOWN_DISABLE_CYCLES - 1
+  // samples before that sample, within which the DUT must report DISABLED after
+  // a link loss (T1-L48), so a DISABLED entry that follows the link loss there
+  // is excused too.
+  task check_deact_handshake(int unsigned lr0, int unsigned ld0, bit ld_before);
     aou_link_ctrl l;
-    int unsigned lr0, ld0;
     if (model == null || model.lnk == null) return;
     l = model.lnk;
     if (l.stray_dack_enabled || linkreset_masked()) return;
     aou_rule_log::check("AOU-R37", get_type_name());
     if (!(l.state == AOU_LS_DEACTIVATE && l.dreq_sent && l.dack_rcvd && !l.dack_sent)) return;
-    lr0 = rises["INT_REQ_LINKRESET"];
-    ld0 = rises["INT_FDI_LINK_DOWN"];
     repeat (ABORT_CYCLES) begin
       @(vif.mon_cb);
       if (vif.mon_cb.rst_n !== 1'b1) return;
     end
-    if (rises["INT_REQ_LINKRESET"] != lr0 || rises["INT_FDI_LINK_DOWN"] != ld0 ||
+    if (ld_before || rises["INT_REQ_LINKRESET"] != lr0 || rises["INT_FDI_LINK_DOWN"] != ld0 ||
         l.state == AOU_LS_ERROR)
       return;
     aou_rule_log::fire("AOU-R37", get_type_name());
@@ -233,14 +245,22 @@ class aou_t1_status extends uvm_component;
       @(vif.mon_cb);
       if (vif.mon_cb.rst_n !== 1'b1) begin
         prev = '0;
+        since_ld = '1;
         continue;
       end
+      if (since_ld != '1) since_ld++;
       if (vif.mon_cb.act_st_enabled !== enabled || vif.mon_cb.act_st_disabled !== disabled) begin
         if (vif.mon_cb.act_st_enabled === 1'b1 && !enabled) n_enabled++;
         if (vif.mon_cb.act_st_disabled === 1'b1 && !disabled) begin
           n_disabled++;
+          // The counts are taken here: the forked task starts only when this
+          // loop waits for the next sample, after this sample's rises are
+          // counted below.
           fork
-            check_deact_handshake();
+            automatic int unsigned lr0 = rises["INT_REQ_LINKRESET"];
+            automatic int unsigned ld0 = rises["INT_FDI_LINK_DOWN"];
+            automatic bit ld_before = since_ld < LINK_DOWN_DISABLE_CYCLES;
+            check_deact_handshake(lr0, ld0, ld_before);
           join_none
         end
         enabled = vif.mon_cb.act_st_enabled === 1'b1;
@@ -255,6 +275,7 @@ class aou_t1_status extends uvm_component;
           if (i == 5) deact_start_ev.trigger();
           if (i == 2) mi0_id_mismatch_ev.trigger();
           if (i == 6) begin
+            since_ld = 0;
             link_down_ev.trigger();
             fork
               check_link_down_disable();
