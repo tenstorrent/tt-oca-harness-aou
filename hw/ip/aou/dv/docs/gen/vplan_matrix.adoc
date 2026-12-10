@@ -9,11 +9,11 @@
 [cols="1,5,1,4",options="header"]
 |===
 | Item | Requirement | Priority | Scenarios
-| 18.1 | Configure `FDI_CFG_SP_32B`; verify 32-byte chunks | P1 | `aou_dw_test.remote_bytes-64.1x256-sp32`, `aou_perf_test.perf_scn-S1.1x256-sp32`
+| 18.1 | Configure `FDI_CFG_SP_32B`; verify 32-byte chunks | P1 | `aou_dw_test.remote_bytes-64.1x256-sp32`
 | 18.2 | Configure `FDI_CFG_SP_64B`; verify 64-byte chunks | P0 | `aou_dp_random_test.dp_dir-r2l`, `aou_t1_slice_test`
-| 18.3 | Configure `FDI_CFG_SP_128B`; verify 128-byte chunks | P1 | `aou_dw_test.remote_bytes-64.4xmix4211-sp128`, `aou_perf_test.perf_scn-S1.4xmix4211-sp128`
-| 18.4 | Configure `FDI_CFG_TP_32B_64B` with `+define+TWO_PHY` | P2 | `aou_dw_test.remote_bytes-64.2x512-tp32_64`, `aou_perf_test.perf_scn-S1.active_phy-0.2x512-tp32_64`
-| 18.5 | Configure `FDI_CFG_TP_64B_128B` with `+define+TWO_PHY` | P2 | `aou_dw_test.remote_bytes-64.2xmix-tp64_128`, `aou_perf_test.perf_scn-S1.active_phy-0.2xmix-tp64_128`
+| 18.3 | Configure `FDI_CFG_SP_128B`; verify 128-byte chunks | P1 | `aou_dw_test.remote_bytes-64.4xmix4211-sp128`
+| 18.4 | Configure `FDI_CFG_TP_32B_64B` with `+define+TWO_PHY` | P2 | `aou_dw_test.remote_bytes-64.2x512-tp32_64`
+| 18.5 | Configure `FDI_CFG_TP_64B_128B` with `+define+TWO_PHY` | P2 | `aou_dw_test.remote_bytes-64.2xmix-tp64_128`
 | 18.6 | A flit cancelled with pl_valid high in the cancel cycle is dropped, and its resent copy is delivered once | P1 | `aou_t1_slice_test`
 | 18.7 | Partial chunk valid; verify correct data forwarded | P1 | merged into 18.24; its own case: `aou_t1_slice_test`
 | 18.8 | A flit cancelled with pl_valid low in the cancel cycle is dropped, and its resent copy is delivered once | P1 | `aou_t1_slice_test`
