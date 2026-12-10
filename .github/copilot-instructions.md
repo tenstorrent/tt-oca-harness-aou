@@ -24,9 +24,9 @@ works:
   `make run SIM=verilator TEST=aou_fdi_t1_bringup_test SEED=1` passes). The local
   path times each job with GNU `/usr/bin/time` (Ubuntu package `time`).
 - **Setup:** `cd hw/ip/aou/dv && make setup` needs network access (uvm-core from
-  GitHub, z3, PeakRDL and pywellen from PyPI) and Python 3 with `venv`.
+  GitHub, z3, PeakRDL and pywellen from PyPI) and Python 3.12 or later with `venv`.
 - **What runs** (from `hw/ip/aou/dv`):
-  - `make lint` (also needs `verible-verilog-lint` on PATH);
+  - `make lint` (also needs `ruff` and `verible-verilog-lint` on PATH);
   - `make build SIM=verilator JOBS=<cores>`: a T1 build takes 10 to 15 CPU-minutes
     and up to about 3 GB of memory, so match `JOBS` to the runner's cores;
   - `make run` / `make test`, and short run lists with `scripts/run_list.py -j <cores>`;

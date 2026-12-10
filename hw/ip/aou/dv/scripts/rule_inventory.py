@@ -105,7 +105,7 @@ def evidence(led, rule, who):
 
 def fmt_fires(fires):
     best = {}
-    for test, n, kind, build in fires:
+    for test, n, kind, _build in fires:
         k = (kind, test)
         best[k] = best.get(k, 0) + n
     order = {"negative": 0, "failing": 1}

@@ -126,7 +126,7 @@ class RunListControl(unittest.TestCase):
             path = os.path.join(self.bin, name)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(text)
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
         self.n = 0
         self.events = self.bmod_log = self.ctl = self.gate = self.log = ""
         self.gates, self.procs = [], []

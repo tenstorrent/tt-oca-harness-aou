@@ -127,7 +127,7 @@ def match_bin(pat, name):
     pf, nf = pat.split(","), name.split(",")
     return len(pf) == len(nf) and all(
         any(re.fullmatch(".*".join(map(re.escape, alt.split("*"))), f) for alt in p.split("|"))
-        for p, f in zip(pf, nf))
+        for p, f in zip(pf, nf, strict=True))
 
 
 class _Stats(dict):
@@ -317,7 +317,7 @@ def write_html(fh, db, counts, build):
                     f"</td></tr>")
     out.append(f"<p class=meta>Total {th}/{tt} bins ({pct(th, tt):.2f}%)</p>")
     for t in specs(db):
-        sh, stt = (sum(x) for x in zip(*(tally(g["points"], t) for g in db["groups"].values())))
+        sh, stt = (sum(x) for x in zip(*(tally(g["points"], t) for g in db["groups"].values()), strict=True))
         out.append(f"<p class=meta>{e(tag_line(t, sh, stt, th, tt))} (holes marked [{e(t)}])</p>")
     for g, pn, bn, n in illegal_hits(db):
         out.append(f"<p class=meta>Illegal bin hit: {e(g)}.{e(pn)} {e(bn)} ({n})</p>")

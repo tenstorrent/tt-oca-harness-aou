@@ -83,7 +83,7 @@ def cmd_multi(wave, names, args):
             continue
         row = tuple(value_before(ch[s], t) for s in sigs)
         if args.every or row != prev:
-            cols = " ".join(f"{short[s]}={v}" for s, v in zip(sigs, row))
+            cols = " ".join(f"{short[s]}={v}" for s, v in zip(sigs, row, strict=True))
             print(f"edge={i} t={waveio.fmt_time(t)} {cols}")
         prev = row
 
@@ -94,7 +94,7 @@ def cmd_find(wave, names, args):
     match_eq = args.eq is not None
     start = None
     ch = [(t, v) for t, v in wave.changes([name])[name]]
-    for i, (t, v) in enumerate(ch):
+    for t, v in ch:
         hit = (v == want) == match_eq
         if hit and start is None:
             start = t

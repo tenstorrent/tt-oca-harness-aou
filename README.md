@@ -45,7 +45,7 @@ scripts/                Collateral generation and validation scripts
 
 The fastest way to explore this IP:
 
-1. **Clone and setup environment:**
+1. **Clone and setup environment** (Python 3.12 or later):
    ```bash
    git clone https://github.com/tenstorrent/tt-oca-harness-aou.git
    cd tt-oca-harness-aou
@@ -79,7 +79,7 @@ See sections below for detailed documentation, integration guidance, and tool re
 
 ## Tool Requirements
 
-A Python virtual environment is needed for register-map and documentation tooling (PeakRDL):
+A Python virtual environment (Python 3.12 or later) is needed for register-map and documentation tooling (PeakRDL):
 
 ```bash
 python3 -m venv venv
@@ -115,7 +115,7 @@ that harness's runner is a separate, later step.
 
 ```bash
 cd hw/ip/aou/dv
-make setup               # once: fetch uvm-core and the Python tools
+make setup               # once: fetch uvm-core and the Python tools (needs Python 3.12 or later)
 make test                # build and run the default T1 test (VCS when available)
 make test SIM=verilator  # the same on Verilator
 ```

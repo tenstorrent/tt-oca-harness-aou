@@ -32,7 +32,9 @@ def merge(template_path: str, regmap_path: str, output_path: str) -> None:
 
     memory_maps = reg_root.find("ipxact:memoryMaps", NS)
     if memory_maps is None:
-        comp = reg_root.find("ipxact:component", NS) or reg_root
+        comp = reg_root.find("ipxact:component", NS)
+        if comp is None:
+            comp = reg_root
         memory_maps = comp.find("ipxact:memoryMaps", NS)
     if memory_maps is None:
         raise RuntimeError(f"No <memoryMaps> found in {regmap_path}")

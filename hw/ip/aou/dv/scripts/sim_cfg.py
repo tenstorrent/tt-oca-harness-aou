@@ -23,15 +23,18 @@ Command line (every command takes --tb t1|reg|l3_unit|axi_selftest, default t1):
                                      across the T1 and register benches, keys are the
                                      harness's
 
-TOML is read with tomllib (Python 3.11+); on older interpreters a small
-parser covering what these files use (tables, arrays of tables, inline
-tables, strings, integers, booleans, arrays) stands in.
+The scripts need Python 3.12 or later; TOML is read with the standard library's tomllib.
 """
 
 import argparse
 import os
-import re
 import sys
+
+if sys.version_info < (3, 12):
+    sys.exit(f"the bench scripts need Python 3.12 or later; {sys.executable} is "
+             f"{sys.version.split()[0]}")
+
+import tomllib  # noqa: E402
 
 UVM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The bench's path in the repository: hw/ip/aou/dv, three levels below the root.
@@ -74,203 +77,9 @@ RUN_MODE_KEYS = {"description", "timeout_sec", "args", "plusargs"}
 # TOML
 # -----------------------------------------------------------------------------
 def load_toml(path):
-    """Parse a TOML file into dicts/lists (tomllib, or the subset parser below)."""
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:
-        tomllib = None
+    """Parse a TOML file into dicts and lists."""
     with open(path, "rb") as fh:
-        data = fh.read()
-    if tomllib is not None:
-        return tomllib.loads(data.decode("utf-8"))
-    return _SubsetToml(data.decode("utf-8"), path).parse()
-
-
-class _SubsetToml:
-    """Tables, arrays of tables, dotted keys, inline tables, arrays, strings,
-    integers, floats, booleans and comments: the TOML these files use."""
-
-    def __init__(self, text, path):
-        self.text = text
-        self.path = path
-        self.pos = 0
-        self.line = 1
-
-    def error(self, msg):
-        raise ValueError(f"{self.path}:{self.line}: {msg}")
-
-    # -- lexing helpers --------------------------------------------------------
-    def peek(self, n=1):
-        return self.text[self.pos:self.pos + n]
-
-    def advance(self, n=1):
-        for ch in self.text[self.pos:self.pos + n]:
-            if ch == "\n":
-                self.line += 1
-        self.pos += n
-
-    def skip_ws(self, newlines):
-        while self.pos < len(self.text):
-            ch = self.text[self.pos]
-            if ch in " \t\r" or (newlines and ch == "\n"):
-                self.advance()
-            elif ch == "#":
-                while self.pos < len(self.text) and self.text[self.pos] != "\n":
-                    self.advance()
-            else:
-                break
-
-    def expect(self, s):
-        if not self.text.startswith(s, self.pos):
-            self.error(f"expected {s!r}")
-        self.advance(len(s))
-
-    # -- grammar ---------------------------------------------------------------
-    def parse(self):
-        root = {}
-        cur = root
-        while True:
-            self.skip_ws(True)
-            if self.pos >= len(self.text):
-                return root
-            if self.peek(2) == "[[":
-                self.advance(2)
-                keys = self.parse_key_path()
-                self.skip_ws(False)
-                self.expect("]]")
-                parent = root
-                for k in keys[:-1]:
-                    parent = parent.setdefault(k, {})
-                    if isinstance(parent, list):
-                        parent = parent[-1]
-                arr = parent.setdefault(keys[-1], [])
-                if not isinstance(arr, list):
-                    self.error(f"{'.'.join(keys)} is not an array of tables")
-                cur = {}
-                arr.append(cur)
-            elif self.peek() == "[":
-                self.advance()
-                keys = self.parse_key_path()
-                self.skip_ws(False)
-                self.expect("]")
-                cur = root
-                for k in keys:
-                    cur = cur.setdefault(k, {})
-                    if isinstance(cur, list):
-                        cur = cur[-1]
-            else:
-                keys = self.parse_key_path()
-                self.skip_ws(False)
-                self.expect("=")
-                self.skip_ws(False)
-                value = self.parse_value()
-                tgt = cur
-                for k in keys[:-1]:
-                    tgt = tgt.setdefault(k, {})
-                if keys[-1] in tgt:
-                    self.error(f"duplicate key {keys[-1]}")
-                tgt[keys[-1]] = value
-            self.skip_ws(False)
-            if self.pos < len(self.text) and self.text[self.pos] != "\n":
-                self.error("trailing characters")
-
-    def parse_key_path(self):
-        keys = []
-        while True:
-            self.skip_ws(False)
-            if self.peek() == '"':
-                keys.append(self.parse_string())
-            else:
-                m = re.compile(r"[A-Za-z0-9_-]+").match(self.text, self.pos)
-                if not m:
-                    self.error("expected a key")
-                keys.append(m.group(0))
-                self.advance(len(m.group(0)))
-            self.skip_ws(False)
-            if self.peek() == ".":
-                self.advance()
-                continue
-            return keys
-
-    def parse_string(self):
-        quote = self.peek()
-        if self.peek(3) in ('"""', "'''"):
-            self.error("multi-line strings are not used in sim configs")
-        self.advance()
-        out = []
-        while True:
-            if self.pos >= len(self.text):
-                self.error("unterminated string")
-            ch = self.text[self.pos]
-            if ch == quote:
-                self.advance()
-                return "".join(out)
-            if ch == "\\" and quote == '"':
-                esc = self.text[self.pos + 1]
-                mapping = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
-                if esc not in mapping:
-                    self.error(f"unsupported escape \\{esc}")
-                out.append(mapping[esc])
-                self.advance(2)
-                continue
-            if ch == "\n":
-                self.error("newline in string")
-            out.append(ch)
-            self.advance()
-
-    def parse_value(self):
-        ch = self.peek()
-        if ch in "\"'":
-            return self.parse_string()
-        if ch == "[":
-            self.advance()
-            items = []
-            while True:
-                self.skip_ws(True)
-                if self.peek() == "]":
-                    self.advance()
-                    return items
-                items.append(self.parse_value())
-                self.skip_ws(True)
-                if self.peek() == ",":
-                    self.advance()
-                elif self.peek() != "]":
-                    self.error("expected ',' or ']'")
-        if ch == "{":
-            self.advance()
-            table = {}
-            self.skip_ws(False)
-            if self.peek() == "}":
-                self.advance()
-                return table
-            while True:
-                keys = self.parse_key_path()
-                self.skip_ws(False)
-                self.expect("=")
-                self.skip_ws(False)
-                tgt = table
-                for k in keys[:-1]:
-                    tgt = tgt.setdefault(k, {})
-                tgt[keys[-1]] = self.parse_value()
-                self.skip_ws(False)
-                if self.peek() == ",":
-                    self.advance()
-                    self.skip_ws(False)
-                    continue
-                self.expect("}")
-                return table
-        m = re.compile(r"true|false|[+-]?\d[\d_]*(\.\d+)?([eE][+-]?\d+)?").match(self.text, self.pos)
-        if not m:
-            self.error("unsupported value")
-        tok = m.group(0)
-        self.advance(len(tok))
-        if tok == "true":
-            return True
-        if tok == "false":
-            return False
-        if m.group(1) or m.group(2):
-            return float(tok.replace("_", ""))
-        return int(tok.replace("_", ""))
+        return tomllib.load(fh)
 
 
 # -----------------------------------------------------------------------------

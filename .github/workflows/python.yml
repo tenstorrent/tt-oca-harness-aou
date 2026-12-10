@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
+#
+# Python checks for the repository's scripts: `ruff check` with the rule set in
+# ruff.toml, and the bench's script self-tests (hw/ip/aou/dv/scripts/test_*.py and
+# scripts/bugs/test_*.py) on Python 3.12, the floor the scripts support. Both jobs
+# are fatal: the scripts start clean, so any finding is new. Besides the Python
+# files, the paths list the bench files the self-tests read: the sim configs,
+# testlists, plan and perf-scenario data, and the SystemVerilog sources under
+# uvm/env and cov/sv. A change to any of them can break a self-test without
+# touching a script.
+
+name: Python
+
+on:
+  pull_request:
+    paths:
+      - '**/*.py'
+      - 'hw/ip/aou/dv/*_sim_cfg.toml'
+      - 'hw/ip/aou/dv/testlists/**'
+      - 'hw/ip/aou/dv/docs/*.yaml'
+      - 'hw/ip/aou/dv/uvm/env/**'
+      - 'hw/ip/aou/dv/cov/sv/**'
+      - 'ruff.toml'
+      - 'requirements.txt'
+      - '.github/tool-versions.env'
+      - '.github/workflows/python.yml'
+  push:
+    branches: [main, design]
+    paths:
+      - '**/*.py'
+      - 'hw/ip/aou/dv/*_sim_cfg.toml'
+      - 'hw/ip/aou/dv/testlists/**'
+      - 'hw/ip/aou/dv/docs/*.yaml'
+      - 'hw/ip/aou/dv/uvm/env/**'
+      - 'hw/ip/aou/dv/cov/sv/**'
+      - 'ruff.toml'
+      - 'requirements.txt'
+      - '.github/tool-versions.env'
+      - '.github/workflows/python.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    name: Ruff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install ruff
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source .github/tool-versions.env
+          set +a
+          pip install "ruff==${RUFF_VERSION}"
+
+      - name: Run ruff
+        run: ruff check --output-format=github
+
+  selftest:
+    name: Script self-tests (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      # Deprecation warnings are errors, so a call the next Python removes fails here
+      # (in the tests and the scripts they start, except those started with python -I).
+      - name: Run the self-tests
+        working-directory: hw/ip/aou/dv
+        env:
+          PYTHONWARNINGS: error::DeprecationWarning
+        run: |
+          set -e
+          for t in scripts/test_*.py scripts/*/test_*.py; do
+            echo "::group::$t"
+            python3 "$t"
+            echo "::endgroup::"
+          done

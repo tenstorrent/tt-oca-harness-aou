@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
+#
+# Python lint for the repository's scripts. Run `ruff check` from the repository
+# root; CI runs the same (.github/workflows/python.yml). The rule set is small on
+# purpose: rules that catch real defects, not style.
+
+target-version = "py312"  # the Python floor
+
+[lint]
+select = [
+  "E9",                   # E902: a file ruff cannot read fails the check (syntax errors are always reported)
+  "F",                    # pyflakes: unused imports and variables, undefined names
+  "B",                    # bugbear: loop-variable and default-argument traps, zip() without strict=
+  "S103",                 # permissive file modes in chmod
+  "S602", "S604", "S605", # a shell command line: the scripts call subprocesses with argument lists, never a shell
+  "S307", "S506",         # eval() and unsafe yaml.load()
+]
