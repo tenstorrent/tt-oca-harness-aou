@@ -200,6 +200,28 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+when=queued"]
 
+# INT_ACTIVATE_START seen by software inside the reset window (after it decides
+# to reset the core, before the reset): it starts no activation service, the
+# DUT stays DISABLED until software has reprogrammed it (T1-L59), and the remote die's
+# activation afterwards is serviced and traffic passes.
+[[tests]]
+name = "aou_reset_test.reset-sw.act_irq_in_reset-1"
+module = { uvm = "aou_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=sw", "+act_irq_in_reset=1"]
+
+[[tests]]
+name = "aou_reset_test.reset-core.act_irq_in_reset-1"
+module = { uvm = "aou_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=core", "+act_irq_in_reset=1"]
+
 [[tests]]
 name = "aou_reset_test"
 module = { uvm = "aou_reset_test" }
@@ -343,7 +365,7 @@ run_modes = ["lifecycle"]
 
 [[groups]]
 name = "lifecycle"
-expected_count = 38
+expected_count = 40
 tests = [
   "aou_link_event_test.event-retrain",
   "aou_link_event_test.event-clk_wake",
@@ -366,6 +388,8 @@ tests = [
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
   "aou_reset_test.when-queued",
+  "aou_reset_test.reset-sw.act_irq_in_reset-1",
+  "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",

@@ -24,7 +24,8 @@
            or verilator_coverage) and functional coverage (fc_report.py).
   summary  One table per bench (T1, reg, assert, l3_unit, axi_selftest) of PASS, XFAIL,
            FAIL and XPASS from the results CSVs run_list.py wrote, with every FAIL and
-           XPASS run listed and the command that reruns it with waves.
+           XPASS run listed and the command that reruns it with waves. A run whose
+           simulator never started (NOSTART) counts as FAIL.
 
 Builds and runs go through make, so LSF works as it does for make build/run: with bsub
 on PATH every build and run_list.py is started at once and each job is submitted
@@ -626,7 +627,8 @@ def main(argv=None):
                          "'all' is every list, '-name' drops one, e.g. 'all,-perf' (default: all); "
                          "a value starting with '-' goes after '=', as in --lists=-perf")
     ap.add_argument("--rerun-failed", default="", metavar="RID",
-                    help="run only the scenarios that had a FAIL or XPASS run in that earlier RID")
+                    help="run only the scenarios that had a FAIL (NOSTART included) or XPASS run "
+                         "in that earlier RID")
     ap.add_argument("--reseed", type=int, default=0, help="run_list.py --reseed N")
     ap.add_argument("--fresh-seeds", action="store_true",
                     help="run_list.py --fresh-seeds: new random seeds instead of the testlists' "

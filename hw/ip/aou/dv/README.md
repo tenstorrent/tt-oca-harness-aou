@@ -105,7 +105,8 @@ What it does, in steps (`STEPS=build,run,summary`, plus `cov` with `COV=1`):
 4. **summary**: a table per bench (T1, reg, assert, l3_unit, axi_selftest) of runs, PASS,
    XFAIL, FAIL and XPASS from the results CSVs, every FAIL and XPASS run with its run
    directory and the `make run ... WAVES=1` line that repeats it, and an overall
-   result. The exit status is 1 when any run is FAIL or XPASS, or a build has no results.
+   result. A run whose simulator never started (`NOSTART`) counts as FAIL. The exit
+   status is 1 when any run is FAIL or XPASS, or a build has no results.
 
 Under LSF every build starts at once, then every `run_list.py`, each with `RUN_JOBS`
 runs in flight (default 8; the CPU count with `LSF=0`), steerable live through its
@@ -303,9 +304,16 @@ Each bench's sim config lists its sources, include directories and the
 (`make build` puts `RTL/filelist.f` and uvm-core in front) and `sim_cfg.py check`
 validates it against the harness key set (part of `make lint`).
 
-`make build` and `make run` split the two steps, so further tests and seeds
-reuse one build. A run passes when its log reaches the UVM report summary with
-no `UVM_ERROR` or `UVM_FATAL`.
+`make build` and `make run` split the two steps, so further tests and seeds reuse
+one build. A run passes when its log reaches the UVM report summary with no
+`UVM_ERROR` or `UVM_FATAL` and the simulator exits with status 0. The job writes
+that status (of the simulator command, or of writing its log) to `exit_status` in
+the run directory and `make run` passes it to `scripts/check_run.py --rc`, so a
+crash after a clean summary (while writing coverage at exit, say) or a job that
+recorded no status is a FAIL, unless the simulator never started at all (`NOSTART`,
+see "Regressions"). The build records its exit status the same way, in `exit_status`
+in the build directory, and `make build` fails unless it is 0. So a failed build is
+reported as a failed build even where the scheduler returns 0 for a failed job.
 
 Run-time plusargs go in `PLUSARGS` (for example
 `make run TEST=aou_fdi_t1_linkdown_spec_test PLUSARGS=+sw_restart_delay=0`).
@@ -640,6 +648,36 @@ python3 scripts/run_list.py ...         # --lsf-extra-opts; default $LSF_EXTRA_O
 also set `LSF_VERILATOR_BUILD_OPTS` for Verilator compiles only (hosts that can't
 build them), next to `LSF_VCS_BUILD_OPTS` for VCS compiles.
 
+A run whose simulator never started gets the verdict `NOSTART`, not `FAIL`:
+`check_run.py` finds no `sim.log`; or a `sim.log` holding nothing but the dynamic
+loader's or the shell's "could not execute" messages (a farm host without the
+simulator's install, say) and no exit status of 0 recorded by `run.sh`. Any other
+line, a recorded exit status of 0, or an empty `sim.log` (a simulator that buffers
+its output, as Verilator does, loses it when it is killed or crashes) means the run
+is judged as usual, so an empty log is a `FAIL`. A `NOSTART` run has no result, so
+`run_list.py` reruns it, up to `--retry-nostart N` times (default 2), and logs the
+host it died on with the last lines of `make run`'s output. It keeps the hosts where
+a run of this process never started off all its later runs, passing them to `make
+run` as `SUBMIT_AVOID_HOSTS` (space-separated); once it has stopped retrying it adds
+no more, and with `--retry-nostart 0` it learns none. The hosts are learned at run
+time and forgotten when `run_list.py` exits. After 10 such hosts, or when its first
+20 attempts all never started, it stops retrying, because the cause is then not one
+host. That limit assumes a farm with many more than 10 eligible hosts. On a smaller
+one, a cause that is not a host (a build directory removed part-way through) can put
+every host on the list, and the scheduler then keeps every later job pending with no
+message; there, run with `--retry-nostart 0` or leave `SUBMIT_AVOID_OPTS` unmapped.
+A run still `NOSTART` after its retries stays `NOSTART` in the results; it counts as
+not passing, and the summary line counts it apart ("N never started").
+
+`SUBMIT_AVOID_HOSTS` is scheduler-neutral; the site maps it to its scheduler with
+`SUBMIT_AVOID_OPTS` in `site/site.mk`, which every job's submit line includes.
+Without a mapping the hosts are ignored and a rerun may land anywhere. For LSF:
+
+```make
+SUBMIT_AVOID_OPTS = $(if $(strip $(SUBMIT_AVOID_HOSTS)),-R "select[$(subst ' hname,' && hname,$(strip \
+  $(patsubst %,hname!='%',$(SUBMIT_AVOID_HOSTS))))]")
+```
+
 A running regression can be changed without restarting it. At startup
 `run_list.py` writes a control file, `out/<build>/<rid>.ctl` (or `--ctl PATH`),
 and prints its path; it re-reads it every second. Each change it applies is
@@ -659,7 +697,7 @@ python3 scripts/run_ctl.py out/vcs-t1-1x512-sp64/nightly.ctl           # show th
 |---|---|
 | `jobs=N` | Runs in flight at most. Lowering it never kills a running job. |
 | `pause=0\|1` | 1 stops launching; running jobs finish. 0 resumes. |
-| `drain=0\|1` | 1 lets the running jobs finish, then exits; the runs not launched are listed as `notrun` and the exit status is 1. |
+| `drain=0\|1` | 1 lets the running jobs finish, then exits; the runs not launched are listed as `notrun` and the exit status is 1. This is the way to stop a regression: a job killed in the scheduler (`bkill`) before it started leaves no `sim.log`, so it reads `NOSTART` and is submitted again. |
 | `priority=P` | Scheduler priority of runs launched from now on (make `JOB_PRIORITY`, `bsub -sp`). Empty means the default. |
 | `queue=Q` | Scheduler queue of runs launched from now on (make `JOB_QUEUE`, `bsub -q`). Empty means `LSF_QUEUE`. |
 | `order=O` | Launch order of the remaining runs: `fifo` (testlist order), `shortest` (by past run time in `build/metrics.jsonl`) or `failed-first` (tests with a failure in an earlier `results*.csv` or in this run). |
@@ -749,11 +787,11 @@ make cov_report COV=1
 ```
 
 Only runs whose verdict is PASS count: `make run` writes each verdict to
-`<run>/verdict.txt`, and `cov_report` skips FAIL, XFAIL and unjudged runs,
-printing how many it merged and excluded. It merges every passing run under
-`out/<build>/`; `COV_RID=<rid>` (`make cov_report COV=1 COV_RID=cov4`) takes only
-the runs of that RID, for the T1 and the folded-in register runs alike, so a
-report never mixes two regressions.
+`<run>/verdict.txt`, and `cov_report` skips FAIL, XFAIL, NOSTART and unjudged runs,
+printing how many it merged and excluded (a NOSTART run is counted as unjudged). It
+merges every passing run under `out/<build>/`; `COV_RID=<rid>` (`make cov_report
+COV=1 COV_RID=cov4`) takes only the runs of that RID, for the T1 and the folded-in
+register runs alike, so a report never mixes two regressions.
 
 The register bench takes the same `CONFIG` as T1, so it builds the same DUT
 parameters, and `make cov_report TB=t1` folds in its passing runs from the same

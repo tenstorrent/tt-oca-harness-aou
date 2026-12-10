@@ -8,6 +8,15 @@
 // the remote die start activation or deactivation on its own. enable = 0
 // leaves the interrupts to the test. hold_act defers the INT_ACTIVATE_START
 // service while software reprograms after a core reset (MAS 7.3.6).
+// Software is one thread: once it decides to reset the core (begin_reset())
+// it starts no new activation or deactivation service until the core reset has
+// been seen (the env's flush ends the window). An interrupt that rises in that
+// window is the old core's: the reset clears it, and the new core raises it
+// again if its condition still holds. Without this, a service starting just
+// before a core reset sends its ACTIVATE_START write after the reset: behind
+// the AOU_SW_RESET write for a software reset, or, for a hard reset (I_RESETN),
+// held by the reset agent until the resets are released. Either way it lands
+// on the new core before software has reprogrammed it.
 // Before DEACTIVATE_START (quiesce(), also used when the test itself starts a
 // deactivation) software stops its AXI managers from issuing new requests
 // until DISABLED; requests already issued complete normally. It sets
@@ -49,6 +58,7 @@ class aou_t1_sw_isr extends uvm_component;
   bit               drain_before_deact = 1'b0;
   bit               held = 1'b0;
   bit               hold_act = 1'b0; // defer INT_ACTIVATE_START (reprogramming after a core reset)
+  bit               resetting = 1'b0; // software is resetting the core: start no service
   bit               service_id_mismatch = 1'b1;
   bit               service_link_down = 1'b1;
   int unsigned      n_link_down;
@@ -81,6 +91,21 @@ class aou_t1_sw_isr extends uvm_component;
   // LinkReset the state it waits for may never come).
   function void cancel();
     gen++;
+  endfunction
+
+  // Software has decided to reset the core: from here until the env's flush
+  // (end_reset()) no activation or deactivation service starts, and one in
+  // progress that has not yet written ACTIVATE_START or DEACTIVATE_START skips
+  // the write. The caller (sw_reset_core(), hard_reset()) waits for
+  // wait_idle() before it writes AOU_SW_RESET or drives I_RESETN, so the APB
+  // transfers a service still has to make complete on the old core.
+  function void begin_reset();
+    resetting = 1'b1;
+    cancel();
+  endfunction
+
+  function void end_reset();
+    resetting = 1'b0;
   endfunction
 
   // Stops (on = 1) or resumes new requests from every local AXI manager.
@@ -282,11 +307,11 @@ class aou_t1_sw_isr extends uvm_component;
       forever begin
         status.act_start_ev.wait_trigger();
         while (hold_act) @(status.vif.mon_cb);
-        if (enable) service(1'b1);
+        if (enable && !resetting) service(1'b1);
       end
       forever begin
         status.deact_start_ev.wait_trigger();
-        if (enable) service(1'b0);
+        if (enable && !resetting) service(1'b0);
       end
     join
   endtask

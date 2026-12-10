@@ -40,7 +40,7 @@ tests = [
 # the fix merges, and its testlist entry cites the issue.
 [[groups]]
 name = "ci"
-expected_count = 87
+expected_count = 89
 tests = [
   "aou_sanity_test",
   "aou_fdi_t1_bringup_test",
@@ -74,6 +74,8 @@ tests = [
   "aou_link_event_test.event-inband_drop",
   "aou_lp_mode_traffic_test",
   "aou_reset_test.reset-both.when-activating",
+  "aou_reset_test.reset-sw.act_irq_in_reset-1",
+  "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_aggregator_test.agg_en-0",
   "aou_aggregator_test.agg_en-1",
   "aou_aggregator_test.agg_en-1.dp_n-1",
@@ -138,7 +140,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 286
+expected_count = 288
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -402,6 +404,8 @@ tests = [
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
   "aou_reset_test.when-queued",
+  "aou_reset_test.reset-sw.act_irq_in_reset-1",
+  "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
@@ -431,7 +435,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 587
+expected_count = 589
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -782,6 +786,8 @@ tests = [
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
   "aou_reset_test.when-queued",
+  "aou_reset_test.reset-sw.act_irq_in_reset-1",
+  "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",

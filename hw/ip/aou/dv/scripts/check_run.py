@@ -7,9 +7,20 @@ PASS   no UVM_ERROR/UVM_FATAL or RTL assertion error, and the log reached the
        UVM report summary.
 XFAIL  every error matches an expected-fail entry for this test (a listed known
        DUT bug, or a fault injected on purpose).
-FAIL   any error that no entry explains, or no report summary (crash, hang, kill).
+FAIL   any error that no entry explains, or no report summary (crash, hang, kill),
+       or (with --rc) a simulator exit status that is not 0: a crash or error
+       after the report summary was printed, e.g. while writing coverage at exit.
+       An empty sim.log is a FAIL too: a killed or crashed simulator may lose
+       the output it buffered.
+NOSTART the simulator never executed: no sim.log; or a sim.log holding nothing
+       but the shell's or the dynamic loader's "could not execute" messages (a
+       host without the simulator's install, say) and no recorded exit status of
+       0 (without --rc the log alone decides). The run has no result; rerun it.
+       scripts/run_list.py does so by itself, avoiding that host where the site
+       maps SUBMIT_AVOID_HOSTS (README "Regressions").
 An entry that matched nothing is reported as XPASS (the bug may be fixed, so
-review the entry), unless it is marked `seed_dependent: true`. Exit status is 0 for PASS and XFAIL, 1 otherwise.
+review the entry), unless it is marked `seed_dependent: true`. Exit status is 0
+for PASS and XFAIL, 3 for NOSTART, 1 otherwise.
 
 An entry with `requires: <bug>` is a follow-on: a generic symptom (traffic did
 not complete, not drained, ...) that the bug causes but that any other failure
@@ -55,6 +66,16 @@ VCS_SEVERITY_RE = re.compile(r'^(Error|Warning|Fatal): "([^"]+)", (\d+): (\S+): 
 # Verilator: '[<time>] %<Severity>: <file base name>:<line>: <scope>[: message]'. The
 # '%Error: <file>:<line>: Verilog $stop' that may follow has no time prefix.
 VLT_SEVERITY_RE = re.compile(r"^\[[^\]]*\]\s*%(Error|Warning|Fatal): ([^\s:]+):(\d+): (.*)$")
+# What a process that could not be executed leaves in sim.log, in the forms the dynamic
+# loader and bash (running run.sh) print them, and nothing else:
+#   <program>: error while loading shared libraries: <library>: <why>
+#   <script>: line <n>: <path>: No such file or directory | Permission denied |
+#                               command not found | cannot execute binary file[: <why>] |
+#                               cannot execute: required file not found (bash 5.2 and later)
+NOSTART_RE = re.compile(r"\S+: error while loading shared libraries: \S+: .*|"
+                        r"\S+: line \d+: \S+: (?:No such file or directory|Permission denied|"
+                        r"command not found|cannot execute binary file(?:: .*)?|"
+                        r"cannot execute: required file not found)")
 RTL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), *[os.pardir] * 5, "RTL")
 # By base name: Verilator prints only that, and RTL_PATCH builds compile a copy of RTL/.
 RTL_FILES = frozenset(f for _, _, files in os.walk(RTL_DIR) for f in files)
@@ -93,6 +114,31 @@ def rtl_asserts(lines):
     return errors, warnings
 
 
+def not_started(text):
+    """Why the simulator never started, judged from its sim.log text, or None if it ran.
+
+    Only positive evidence counts: a log whose every line is a "could not execute"
+    message. Any other line (the simulator's banner, a UVM message, anything) means
+    it ran, and the run is judged as usual. So does an empty log: a simulator that
+    buffers its output (Verilator does) and is killed or crashes loses what it
+    printed.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and all(NOSTART_RE.fullmatch(line) for line in lines):
+        # The program's directory (an absolute build path) would crowd out the message.
+        return re.sub(r"^\S*/(?=\S+: )", "", lines[0])[:160]
+    return None
+
+
+def status_note(rc):
+    """The note " (simulator exit status N)" for a known exit status that is not 0, else ""."""
+    return f" (simulator exit status {rc})" if rc is not None and str(rc) != "0" else ""
+
+
+def nostart_line(reason, log, rc=None):
+    return f"NOSTART: the simulator never started ({reason}): {log}{status_note(rc)}"
+
+
 def load_entries(path):
     """Read the simple list-of-maps YAML used by expected_fail.yaml."""
     entries, cur = [], None
@@ -116,14 +162,25 @@ def load_entries(path):
     return entries
 
 
-def judge(text, log, expected, test=None):
-    """Return the verdict lines for one sim.log's text (last line PASS/XFAIL/FAIL)."""
+def judge(text, log, expected, test=None, rc=None):
+    """Return the verdict lines for one sim.log's text (last line PASS/XFAIL/FAIL/NOSTART).
+
+    rc is the simulator's exit status (a number, or "unknown" when none was recorded;
+    None when not known to the caller); anything but 0 or None fails the run whatever
+    the log says.
+    """
+    # Before anything else: a run that never started has no errors or entries to match.
+    # A recorded exit status of 0 means the simulator ran, whatever its log holds.
+    reason = not_started(text) if str(rc) != "0" else None
+    if reason:
+        return [nostart_line(reason, log, rc)]
     if not test:
         m = TEST_RE.search(text)
         test = next((g for g in (m.groups() if m else ()) if g), "")
 
     if "UVM Report Summary" not in text:
-        return [f"FAIL: no UVM report summary (crash, kill or timeout): {log}"]
+        # The exit status tells a kill (143) from a crash (139, say).
+        return [f"FAIL: no UVM report summary (crash, kill or timeout): {log}{status_note(rc)}"]
 
     errors = [m.group(0).strip() for m in map(ERR_RE.match, text.splitlines()) if m]
     errors = [e for e in errors if not AXI4PC_STOP_RE.search(e)]
@@ -176,6 +233,12 @@ def judge(text, log, expected, test=None):
         out.append(f"XFAIL: {len(errors)} error(s), all known ({', '.join(sorted(bugs))}): {log}{warned}")
     else:
         out.append(f"PASS: {log}{warned}")
+    if rc is not None and str(rc) != "0":
+        i = next(i for i, line in enumerate(out) if line.startswith(("PASS", "XFAIL", "FAIL")))
+        if out[i].startswith("FAIL"):
+            out[i] += status_note(rc)
+        else:
+            out[i] = f"FAIL: simulator exit status {rc} after the report summary: {log}{warned}"
     return out
 
 
@@ -184,11 +247,24 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--test", help="test name (default: read from the log)")
     ap.add_argument("--expected", required=True, help="expected_fail.yaml")
+    ap.add_argument("--rc",
+                    help="the simulator's exit status, or 'unknown' when the job recorded none; "
+                         "anything but 0 fails the run (default: none given, the log alone decides)")
     args = ap.parse_args()
 
-    text = open(args.log, encoding="utf-8", errors="replace").read()
-    lines = judge(text, args.log, args.expected, args.test)
+    try:
+        with open(args.log, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        # The job never ran run.sh (or ran it where the run directory is not visible).
+        lines = [nostart_line("no sim.log", args.log, args.rc)]
+    except OSError as err:
+        lines = [f"FAIL: cannot read {args.log} ({err.strerror or err})"]
+    else:
+        lines = judge(text, args.log, args.expected, args.test, args.rc)
     print("\n".join(lines))
+    if lines[-1].startswith("NOSTART"):
+        return 3
     return 1 if any(line.startswith("FAIL") for line in lines) else 0
 
 

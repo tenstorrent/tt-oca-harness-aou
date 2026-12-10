@@ -5,9 +5,10 @@
 
 Walks one or more run_dv run directories for the leaf result.json files
 (schema 1: `item`, `seed`, `status`, `log`, `target`, `flow`), reads each
-leaf's simulation log and judges it exactly as `make run` does
-(scripts/check_run.py against expected_fail.yaml: PASS, XFAIL, FAIL, plus
-XPASS notes), so a harness regression and a standalone one can be compared
+leaf's simulation log and judges it as `make run` judges a log, without the
+simulator's exit status (scripts/check_run.py against expected_fail.yaml:
+PASS, XFAIL, FAIL, plus XPASS notes; a log whose simulator never started
+counts as FAIL), so a harness regression and a standalone one can be compared
 with scripts/compare_results.py. The CSV has run_list.py's columns
 (test, seed, plusargs, status, plan_ids, run_dir, name) plus harness_status,
 the runner's own verdict (PASS, FAIL, ERROR, TIMEOUT, UNKNOWN; an expect_fail
@@ -122,7 +123,7 @@ def harness_status(data):
 
 
 def judge_leaf(leaf_dir, data, entry, root, expected):
-    """(status, run_dir) for one leaf, judged the way `make run` judges."""
+    """(status, run_dir) for one leaf, judged as `make run` judges its log (no exit status)."""
     log = find_log(leaf_dir, data, root)
     if log is None:
         return "FAIL", leaf_dir

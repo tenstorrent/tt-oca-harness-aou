@@ -22,11 +22,12 @@ scripts/run_list.py runs it on any. Each item is then:
   not covered                    no entry lists it, or its entries have no judged runs
 
 The report counts items per feature area of the plan (docs/plan_areas.yaml).
---rid takes only one regression's runs. Only PASS counts, as for coverage. A run's verdict is the PASS/XFAIL/FAIL line
-of its verdict.txt (scripts/check_run.py). Runs without one are unjudged and
-ignored unless --judge, which judges their sim.log with check_run.py's rules
-(read-only); a run whose sim.log is still being written is skipped. Dropped items
-are listed but not counted.
+--rid takes only one regression's runs. Only PASS counts, as for coverage. A run's
+verdict is the PASS/XFAIL/FAIL line of its verdict.txt (scripts/check_run.py); a run
+whose simulator never started (NOSTART) has no such line and counts as incomplete.
+Runs without a verdict.txt are unjudged and ignored unless --judge, which judges
+their sim.log with check_run.py's rules (read-only); a run whose sim.log is still
+being written is skipped. Dropped items are listed but not counted.
 
 A merged item (merged_into in the plan) reports through its surviving ID: the
 scenarios and bins that name it count for that item. It is not counted in the

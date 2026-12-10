@@ -169,7 +169,13 @@ JOB_QUEUE ?=
 JOB_PRIORITY ?=
 JOB_MODIFY_QUEUE ?=
 JOB_MODIFY_PRIORITY ?=
-LSF_BSUB = bsub -K -q $(or $(JOB_QUEUE),$(LSF_QUEUE)) $(if $(JOB_PRIORITY),-sp $(JOB_PRIORITY)) $(LSF_SITE_OPTS) $(LSF_EXTRA_OPTS) -env all
+# SUBMIT_AVOID_HOSTS: hosts a job must not run on, space-separated. scripts/run_list.py sets it
+# when it reruns a run whose simulator never started, naming the hosts where that happened.
+# The site maps it to its scheduler in SUBMIT_AVOID_OPTS (README "Regressions"); without a
+# mapping the hosts are ignored and the rerun may land anywhere.
+SUBMIT_AVOID_HOSTS ?=
+SUBMIT_AVOID_OPTS ?=
+LSF_BSUB = bsub -K -q $(or $(JOB_QUEUE),$(LSF_QUEUE)) $(if $(JOB_PRIORITY),-sp $(JOB_PRIORITY)) $(LSF_SITE_OPTS) $(SUBMIT_AVOID_OPTS) $(LSF_EXTRA_OPTS) -env all
 
 # The bench's build parameters come from its sim config. TARGET is the
 # [targets.<name>] table: CONFIG for the T1 and register benches (plus -assert
@@ -480,6 +486,10 @@ ral:
 docs:
 	python3 -I $(UVM_ROOT)/scripts/gen_dv_docs.py
 
+# build.sh records its own exit status in exit_status, as run.sh does, because a bsub
+# wrapper may return 0 for a job that failed. "none" means build.sh did not run to its
+# end (never started, or killed).
+# Anything but 0 fails the build and leaves build.stamp as it was.
 build:
 	@test -f "$(UVM_CORE_ROOT)/src/uvm_pkg.sv" || { echo 'Run make setup first' >&2; exit 1; }
 	@test -f "$(RAL_PKG)" || { echo "$(RAL_PKG) is missing; run make ral" >&2; exit 1; }
@@ -489,21 +499,28 @@ build:
 	$(if $(XPROP),$(file >$(BUILD_DIR)/xprop.cfg,merge = $(XPROP);$(newline)instance {$(TOP).u_dut} {xpropOn};))
 	$(if $(RTL_PATCH),@rm -rf $(RTL_HOME) && mkdir -p $(RTL_HOME) && cp -r $(ROOT)/RTL $(RTL_HOME)/ && \
 	  patch -d $(RTL_HOME) -p1 -s --no-backup-if-mismatch < $(RTL_PATCH) && echo "Patch $(RTL_PATCH) applied to $(RTL_HOME)/RTL")
-	$(file >$(BUILD_DIR)/build.sh,set -e$(newline)$(BUILD_CMD))
+	$(file >$(BUILD_DIR)/build.sh,(set -e$(newline)$(BUILD_CMD)$(newline))$(newline)rc=$$?; echo $$rc > $(BUILD_DIR)/exit_status; exit $$rc)
 	@printf '%s\n' $(DEFINES) > $(BUILD_DIR)/build.stamp.new
+	@echo none > $(BUILD_DIR)/exit_status
 	$(call submit,build,$(BUILD_NAME),$(LSF_BUILD_RES),$(BUILD_DIR)/build.sh,$(BUILD_DIR)/build.lsf)
+	@st=$$(cat $(BUILD_DIR)/exit_status); test "$$st" = 0 || { \
+	  echo "Build failed: build.sh exit status $$st; see $(BUILD_DIR)/build.lsf" >&2; exit 1; }
 	@mv -f $(BUILD_DIR)/build.stamp.new $(BUILD_DIR)/build.stamp
 
-# A run whose job exits non-zero (a crash, a kill) is still judged (FAIL: no report summary).
+# A run whose job exits non-zero (a crash, a kill) is still judged. run.sh records the
+# simulator's exit status in exit_status itself, because a bsub wrapper may not pass the
+# job's status back; check_run.py fails the run on a non-zero or missing one, even when
+# the log ends with a clean report summary.
 run:
 	$(if $(filter 1,$(STALE_CHECK)),@$(STALE_CMD))
 	$(eval RUN_DIR := $(shell $(UVM_ROOT)/scripts/new_run_dir.sh $(OUT_DIR) $(TEST) $(RID) $(SEED)))
 	@test -n "$(RUN_DIR)" || { echo 'Could not create a run directory' >&2; exit 1; }
 	@echo "Run directory: $(RUN_DIR)"
 	$(if $(and $(filter 1,$(WAVES)),$(WAVES_TCL)),$(file >$(RUN_DIR)/waves.tcl,$(WAVES_TCL)))
-	$(file >$(RUN_DIR)/run.sh,set -o pipefail$(newline)cd $(RUN_DIR)$(newline)$(RUN_CMD) 2>&1 | tee $(RUN_LOG))
+	$(file >$(RUN_DIR)/run.sh,set -o pipefail$(newline)cd $(RUN_DIR)$(newline)$(RUN_CMD) 2>&1 | tee $(RUN_LOG)$(newline)rc=$$?; echo $$rc > $(RUN_DIR)/exit_status; exit $$rc)
 	-$(call submit,run,$(RUN_ID),$(LSF_RUN_RES),$(RUN_DIR)/run.sh,$(RUN_DIR)/job.out)
-	@set -o pipefail; python3 $(UVM_ROOT)/scripts/check_run.py --test $(TEST) --expected $(UVM_ROOT)/expected_fail.yaml $(RUN_LOG) \
+	@set -o pipefail; python3 $(UVM_ROOT)/scripts/check_run.py --test $(TEST) --expected $(UVM_ROOT)/expected_fail.yaml \
+	  --rc "$$(grep -s . $(RUN_DIR)/exit_status || echo unknown)" $(RUN_LOG) \
 	  | tee $(RUN_DIR)/verdict.txt
 
 # The whole regression (scripts/regress.py, README "Run everything"). Every make variable

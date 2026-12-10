@@ -40,12 +40,13 @@ and its AXI side. It uses no commercial verification IP, so it can be published
 with the RTL and run on an open simulator; VCS is the day-to-day simulator and
 Verilator the open one it must also pass on. Every check reports under a rule
 ID traced to a specification section. Every run gets a verdict (PASS, XFAIL,
-FAIL, XPASS). A failure from a known DUT bug stays a FAIL until its fix merges,
-so the bug stays in view (only the older expected-fail entries, for #127 and
-#131, still grade theirs XFAIL), and the `ci` group leaves out the scenarios that fail
-on known bugs. Coverage, code and functional, counts only passing runs, and the
-test plan is tied to the testlists by scripts, so that coverage of the plan is
-measured rather than asserted.
+FAIL, XPASS, or NOSTART when its simulator never started). A failure from a
+known DUT bug stays a FAIL until its fix merges, so the bug stays in view (only
+the older expected-fail entries, for #127 and #131, still grade theirs XFAIL),
+and the `ci` group leaves out the scenarios that fail on known bugs. Coverage,
+code and functional, counts only passing runs, and the test plan is tied to the
+testlists by scripts, so that coverage of the plan is measured rather than
+asserted.
 
 ## D0. Starting point: the PR 80 smoke flow
 
@@ -385,7 +386,7 @@ fact; their comments and expected-fail notes name the draft. When an answer
 arrives, the check changes to match it and cites the source. Concrete UCIe
 r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
 
-## D6. Verdict model: PASS, XFAIL, FAIL, XPASS
+## D6. Verdict model: PASS, XFAIL, FAIL, XPASS, NOSTART
 
 **Decision.** `scripts/check_run.py` judges every run from its `sim.log` against
 `expected_fail.yaml`:
@@ -394,7 +395,13 @@ r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
   summary.
 - **XFAIL**: every error matches an expected-fail entry for that test, each
   entry naming its bug's issue (or, for an injected fault, what is injected).
-- **FAIL**: any unexplained error, or no report summary (crash, hang, kill).
+- **FAIL**: any unexplained error, no report summary (crash, hang, kill), or a
+  non-zero simulator exit status (`make run` passes it as `--rc`), which
+  catches a crash after a clean summary. An empty `sim.log` is a FAIL too.
+- **NOSTART**: the simulator never executed: no `sim.log`; or a `sim.log` holding
+  nothing but the dynamic loader's or the shell's "could not execute" messages,
+  with no recorded exit status of 0. The run has no result; `run_list.py` reruns
+  it, avoiding that host where the site maps `SUBMIT_AVOID_HOSTS`.
 - **XPASS**: an entry matched nothing in a run of its test. It is reported for
   review, because the bug may be fixed.
 

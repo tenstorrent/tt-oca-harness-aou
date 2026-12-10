@@ -193,14 +193,15 @@ reports any reset asserted otherwise. A test that resets mid-access on purpose
 passes `quiesce = 0` and says so in its header.
 
 Every agent, model, monitor and checker implements `reset_flush()`.
-`I_RESETN` drops queued and in-flight AXI items, requests at the subordinates
-and the monitors' in-flight transactions; `I_PRESETN` alone cancels only the
-software ISR; `AOU_SW_RESET` (`sw_reset()`) leaves the AXI ports alive, so a
-burst already on the bus completes. Outstanding transactions end
+`I_RESETN` and `AOU_SW_RESET` (`sw_reset()`) drop queued and in-flight AXI
+items, requests at the subordinates and the monitors' in-flight transactions:
+both reset the DUT's AXI ports, and the local AXI agents share that reset (see
+"Reset contract as implemented" below). Outstanding transactions end
 `aborted`, the scoreboard counts them and marks the bytes an aborted write
 strobed unknown until a checked write defines them again; within the
 `stale_window` a response on an ID with an aborted request is taken as the
-stale one. The remote die always drops everything.
+stale one. On a core reset the remote die always drops everything. `I_PRESETN`
+alone cancels only the software ISR.
 
 === Stimulus Strategy
 
@@ -421,11 +422,13 @@ were hit in passing runs and which fired in negative runs
   demotes and counts the errors a scenario is meant to cause, every count is
   checked against `[min, max]` at end of test, and an unexpected error fails
   the test.
-* *Verdict.* `scripts/check_run.py` judges each log: `PASS` with no
-  `UVM_ERROR`/`UVM_FATAL` and a UVM report summary, `XFAIL` when every error
-  matches an entry of `expected_fail.yaml` tied to a bug's GitHub issue, `FAIL`
-  otherwise; an entry that matched nothing is reported `XPASS` for review.
-  `scripts/judge_run.py` applies the same grader to harness runs. No
+* *Verdict.* `scripts/check_run.py` judges each run: `PASS` with no
+  `UVM_ERROR`/`UVM_FATAL`, a UVM report summary and a simulator exit status of
+  0, `XFAIL` when every error matches an entry of `expected_fail.yaml` tied to a
+  bug's GitHub issue and the exit status is 0, `NOSTART` when the simulator
+  never executed, `FAIL` otherwise; an entry that matched nothing is reported
+  `XPASS` for review. `scripts/judge_run.py`
+  applies the same log rules to harness runs. No
   testlist entry carries the harness schema's `expect_fail` /
   `expect_fail_match`.
 * *RTL assertions.* The `<target>-assert` targets compile the RTL's
@@ -618,8 +621,19 @@ then holds its managers and defers its INT_ACTIVATE_START service until the test
 activates again (`release_after_reset()` in `activate()`): the reset returned the
 static configuration (DEST_RP, the RP mapping, the split lengths, ...) to its reset
 values, and software rewrites it while the DUT is DISABLED, before ACTIVATE_START
-(MAS 7.3.6, 7.1). `abort_traffic()` (bus_reset = 0,
-no reset) only stops waiting: a burst already on the bus is still completed. The
+(MAS 7.3.6, 7.1). Before it writes AOU_SW_RESET (`sw_reset_core()`), and before a
+hard reset of the core (`hard_reset()` with I_RESETN), software starts no new
+activation or deactivation service and lets every activation, deactivation or
+link-down service in progress finish on the old core (`env.sw_isr.begin_reset()`,
+`wait_idle()`): an activation or deactivation service skips a start write it has not
+yet issued and stops waiting for the state, so at most its start write and its
+interrupt clear are still to go, and a link-down service at most its AOU_INIT read or
+its clear. The flush ends that window; the new core
+raises its interrupts again if their condition still holds. `aou_reset_test` with
+`+act_irq_in_reset=1` raises the INT_ACTIVATE_START event in that window for both
+resets and checks that the DUT stays DISABLED until software has reprogrammed
+it (T1-L59). `abort_traffic()` (bus_reset = 0, no reset) only stops
+waiting: a burst already on the bus is still completed. The
 managers' outstanding transactions end with `aou_axi_txn.aborted = 1` (sequences
 continue) and `sb.abort()` counts them and marks the bytes an aborted write strobes
 unknown: each may hold its old value or the write's until a checked write defines
