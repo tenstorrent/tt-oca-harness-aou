@@ -187,7 +187,7 @@ T1-V02,aou_base_test_seq,,DUT,The remote side (L3) reaches ENABLED within act_ti
 T1-V03,aou_base_test_seq,aou_int_vseq,DUT,ACTIVATE_STATE_ENABLED is set within act_timeout of an activation,MAS software-operation 7.1/7.3.2
 T1-V04,aou_base_test_seq,,DUT,The remote side (L3) reaches DISABLED within act_timeout of a deactivation,AoU 8.4; MAS software-operation 7.3.3
 T1-V05,aou_base_test_seq,aou_int_vseq,DUT,ACTIVATE_STATE_DISABLED is set within act_timeout of a deactivation,MAS software-operation 7.1/7.3.3
-T1-V06,aou_base_test_seq,,DUT,Nothing stays outstanding for drain_timeout cycles once traffic stops (drain()),test self-check
+T1-V06,aou_base_test_seq,,DUT,"Once traffic stops, nothing stays outstanding through drain_timeout cycles without progress; cycles in which the bench holds the DUT back do not count (drain())",test self-check
 T1-V07,aou_base_test_seq,,DUT,The FDI link is Active again after a Retrain/L1 exit/bringup event (or a LinkError/LinkReset with re-bringup),UCIe r1.1 8.3.3.4; integrator guide 6.6
 T1-V08,aou_base_test_seq,,DUT,Traffic keeps making progress: never drain_timeout cycles with no AXI handshake and no FDI message while the bench holds nothing back (a DUT that stops responding ends the test with errors instead of a hang),test self-check
 T1-L01,aou_link_base_vseq,,DUT,The provoked LP_LINKRESET sticky error bit is set,MAS software-operation 7.2.3
