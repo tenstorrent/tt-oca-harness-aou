@@ -304,13 +304,16 @@ Each bench's sim config lists its sources, include directories and the
 (`make build` puts `RTL/filelist.f` and uvm-core in front) and `sim_cfg.py check`
 validates it against the harness key set (part of `make lint`).
 
-`make build` and `make run` split the two steps, so further tests and seeds
-reuse one build. A run passes when its log reaches the UVM report summary with
-no `UVM_ERROR` or `UVM_FATAL` and the simulator exits with status 0. The job
-writes that status (of the simulator command, or of writing its log) to `exit_status` in the run directory and `make run` passes
-it to `scripts/check_run.py --rc`, so a crash after a clean summary (while
-writing coverage at exit, say) or a job that recorded no status is a FAIL, unless
-the simulator never started at all (`NOSTART`, see "Regressions").
+`make build` and `make run` split the two steps, so further tests and seeds reuse
+one build. A run passes when its log reaches the UVM report summary with no
+`UVM_ERROR` or `UVM_FATAL` and the simulator exits with status 0. The job writes
+that status (of the simulator command, or of writing its log) to `exit_status` in
+the run directory and `make run` passes it to `scripts/check_run.py --rc`, so a
+crash after a clean summary (while writing coverage at exit, say) or a job that
+recorded no status is a FAIL, unless the simulator never started at all (`NOSTART`,
+see "Regressions"). The build records its exit status the same way, in `exit_status`
+in the build directory, and `make build` fails unless it is 0. So a failed build is
+reported as a failed build even where the scheduler returns 0 for a failed job.
 
 Run-time plusargs go in `PLUSARGS` (for example
 `make run TEST=aou_fdi_t1_linkdown_spec_test PLUSARGS=+sw_restart_delay=0`).

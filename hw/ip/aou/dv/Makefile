@@ -486,6 +486,10 @@ ral:
 docs:
 	python3 -I $(UVM_ROOT)/scripts/gen_dv_docs.py
 
+# build.sh records its own exit status in exit_status, as run.sh does, because a bsub
+# wrapper may return 0 for a job that failed. "none" means build.sh did not run to its
+# end (never started, or killed).
+# Anything but 0 fails the build and leaves build.stamp as it was.
 build:
 	@test -f "$(UVM_CORE_ROOT)/src/uvm_pkg.sv" || { echo 'Run make setup first' >&2; exit 1; }
 	@test -f "$(RAL_PKG)" || { echo "$(RAL_PKG) is missing; run make ral" >&2; exit 1; }
@@ -495,9 +499,12 @@ build:
 	$(if $(XPROP),$(file >$(BUILD_DIR)/xprop.cfg,merge = $(XPROP);$(newline)instance {$(TOP).u_dut} {xpropOn};))
 	$(if $(RTL_PATCH),@rm -rf $(RTL_HOME) && mkdir -p $(RTL_HOME) && cp -r $(ROOT)/RTL $(RTL_HOME)/ && \
 	  patch -d $(RTL_HOME) -p1 -s --no-backup-if-mismatch < $(RTL_PATCH) && echo "Patch $(RTL_PATCH) applied to $(RTL_HOME)/RTL")
-	$(file >$(BUILD_DIR)/build.sh,set -e$(newline)$(BUILD_CMD))
+	$(file >$(BUILD_DIR)/build.sh,(set -e$(newline)$(BUILD_CMD)$(newline))$(newline)rc=$$?; echo $$rc > $(BUILD_DIR)/exit_status; exit $$rc)
 	@printf '%s\n' $(DEFINES) > $(BUILD_DIR)/build.stamp.new
+	@echo none > $(BUILD_DIR)/exit_status
 	$(call submit,build,$(BUILD_NAME),$(LSF_BUILD_RES),$(BUILD_DIR)/build.sh,$(BUILD_DIR)/build.lsf)
+	@st=$$(cat $(BUILD_DIR)/exit_status); test "$$st" = 0 || { \
+	  echo "Build failed: build.sh exit status $$st; see $(BUILD_DIR)/build.lsf" >&2; exit 1; }
 	@mv -f $(BUILD_DIR)/build.stamp.new $(BUILD_DIR)/build.stamp
 
 # A run whose job exits non-zero (a crash, a kill) is still judged. run.sh records the
