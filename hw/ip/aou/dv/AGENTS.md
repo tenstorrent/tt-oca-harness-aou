@@ -84,8 +84,11 @@ so nothing may be added that works only through it.
 - `scripts/check_run.py` judges every run: PASS (no errors), XFAIL (every error
   matches an `expected_fail.yaml` entry for that test, each naming a bug), FAIL
   (anything else, including no UVM report summary or a non-zero simulator exit
-  status). An entry that stops matching is reported as XPASS and must be
-  reviewed: the bug may be fixed. A generic
+  status), NOSTART (the simulator never started: no `sim.log`, or only the
+  loader's or shell's "could not execute" messages; no result, so `run_list.py`
+  reruns it by itself, avoiding that host where the site maps
+  `SUBMIT_AVOID_HOSTS`). An entry that stops matching is reported
+  as XPASS and must be reviewed: the bug may be fixed. A generic
   symptom a bug causes (a stall, a scoreboard mismatch, a failed handshake) gets
   `requires: <bug>`: it explains an error only when a bug-specific entry for that
   bug matched in the same run, so it cannot hide a new failure.

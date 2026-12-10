@@ -26,6 +26,8 @@ Reported separately, not degradations:
   XPASS notes appearing or disappearing, XFAIL -> PASS (a bug may be fixed, or
   a check went missing: review), FAIL -> PASS/XFAIL (fixed), and runs that are
   on the after side only (new).
+A run whose simulator never started (NOSTART) ranks as FAIL, so PASS -> NOSTART is
+a degradation and FAIL -> NOSTART is not.
 
 Usage:
   compare_results.py BASELINE AFTER [-o report.md] [--sim-agnostic] [--rid RID]

@@ -4,7 +4,8 @@
 """List the run directories under out/<build>/ whose verdict is PASS.
 
 Coverage merges only passing runs: a FAIL or XFAIL run stopped early or went
-somewhere wrong, and an unjudged run (no verdict.txt) can't be trusted. `make
+somewhere wrong, and an unjudged run (no verdict.txt, or a NOSTART one: the
+simulator never started) can't be trusted. `make
 run` writes each run's check_run.py verdict to <run>/verdict.txt.
 
   passing_runs.py out/vcs-cov                          # run directories

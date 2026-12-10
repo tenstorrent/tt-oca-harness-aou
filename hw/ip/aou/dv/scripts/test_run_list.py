@@ -70,7 +70,10 @@ FAKE_MAKE = textwrap.dedent("""\
     def unread():
         return struct.unpack("i", fcntl.ioctl(1, termios.FIONREAD, b"\\0" * 4))[0]
 
-    run_dir = os.path.join(v["OUT_DIR"], v["TEST"] + ".seed." + v["SEED"])
+    # A rerun (a run that never started) gets a new directory, as with the real make run.
+    base = v["TEST"] + ".seed." + v["SEED"]
+    attempt = sum(1 for d in os.listdir(v["OUT_DIR"]) if d == base or d.startswith(base + ".try"))
+    run_dir = os.path.join(v["OUT_DIR"], base + (".try%d" % attempt if attempt else ""))
     os.makedirs(run_dir)
     print("Run directory: " + run_dir, flush=True)
     print("Job <%d> is submitted to queue <%s>." % (os.getpid(), v.get("JOB_QUEUE") or "normal"), flush=True)
@@ -83,6 +86,15 @@ FAKE_MAKE = textwrap.dedent("""\
         hold("dispatch")
     else:
         time.sleep(float(os.environ.get("FAKE_PEND", "0")))
+    # A test named *nostart* never starts on its first FAKE_NOSTART attempts, each on a new host
+    # (with FAKE_HOST_PER_RUN, a new host for every seed too).
+    if "nostart" in v["TEST"] and attempt < int(os.environ.get("FAKE_NOSTART") or 99):
+        seed = v["SEED"] + "." if os.environ.get("FAKE_HOST_PER_RUN") else ""
+        print("<<Starting on fakehost%s%d>>" % (seed, attempt), flush=True)
+        print("Exited with exit code 127.", flush=True)
+        print("NOSTART: the simulator never started (./simv: error while loading shared libraries: "
+              "libvirsim.so: ...): " + run_dir + "/sim.log", flush=True)
+        sys.exit(2)
     print("<<Starting on fakehost>>", flush=True)
     event("start")
     if gate:
@@ -138,7 +150,7 @@ class RunListControl(unittest.TestCase):
         return path
 
     def start(self, lists, *opts, sleep=1.5, pend=0.0, gated=False, pend_gate=False, hooks=False,
-              xpass=False, env_extra=None):
+              xpass=False, env_extra=None, nostart=None):
         """Start run_list.py. gated: each fake run holds after it starts until release();
         pend_gate: it also holds before it starts (submitted, not dispatched)."""
         self.n += 1
@@ -156,7 +168,7 @@ class RunListControl(unittest.TestCase):
                    FAKE_EVENTS=self.events, FAKE_SLEEP=str(sleep), FAKE_PEND=str(pend),
                    FAKE_BMOD_LOG=self.bmod_log, FAKE_HOOKS="1" if hooks else "",
                    FAKE_XPASS="1" if xpass else "", FAKE_ARGS=self.args_log, FAKE_GATE=self.gate,
-                   FAKE_PEND_GATE="1" if pend_gate else "")
+                   FAKE_PEND_GATE="1" if pend_gate else "", FAKE_NOSTART="" if nostart is None else str(nostart))
         env.pop("LSF_EXTRA_OPTS", None)
         env.update(env_extra or {})
         cmd = [sys.executable, os.path.join(SCRIPTS, "run_list.py"), "--rid", "t", "--out-dir", out,
@@ -448,6 +460,82 @@ class RunListControl(unittest.TestCase):
         self.assertIn("ctl: ignored jobs=many", text)
         self.assertEqual(self.concurrency(), 1)
 
+    def avoided(self):
+        """SUBMIT_AVOID_HOSTS of each make run call, in order ('' when none)."""
+        return [next((a.split("=", 1)[1] for a in argv if a.startswith("SUBMIT_AVOID_HOSTS=")), "")
+                for argv in self.make_args() if "run" in argv]
+
+    def test_nostart_retried_on_other_hosts(self):
+        lst = self.runlist("a", [("t_nostart", 1), ("t_a", 1)])
+        proc, out = self.start([lst], "-j", "1", sleep=0.1, nostart=2)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 0, text)
+        rows = self.rows(os.path.join(out, "results_rid.t.csv"), out)[1:]
+        self.assertEqual([(r[0], r[3], r[5]) for r in rows],
+                         [("t_a", "PASS", "<out>/t_a.seed.1"), ("t_nostart", "PASS", "<out>/t_nostart.seed.1.try2")])
+        self.assertIn("retry  t_nostart seed=1 (never started on fakehost0; try 1/2, avoiding 1 host(s))", text)
+        self.assertIn("retry  t_nostart seed=1 (never started on fakehost1; try 2/2, avoiding 2 host(s))", text)
+        self.assertIn("  | Exited with exit code 127.", text)
+        # Every later run, of any test, avoids the hosts learned so far.
+        self.assertEqual(self.avoided(), ["", "fakehost0", "fakehost0 fakehost1", "fakehost0 fakehost1"])
+        self.assertIn("2/2 PASS/XFAIL; results in", text)
+
+    def test_nostart_recorded_after_retries(self):
+        lst = self.runlist("a", [("t_nostart", 1), ("t_a", 1)])
+        proc, out = self.start([lst], "-j", "1", "--retry-nostart", "0", sleep=0.1)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual([r[3] for r in self.rows(os.path.join(out, "results_rid.t.csv"), out)[1:]],
+                         ["PASS", "NOSTART"])
+        self.assertNotIn("retry  ", text)
+        self.assertIn("1/2 PASS/XFAIL, 1 never started; results in", text)
+        # Without retries no host is avoided.
+        self.assertEqual(self.avoided(), ["", ""])
+        proc, out = self.start([lst], "-j", "1", sleep=0.1, nostart=5)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(text.count("retry  t_nostart"), 2)
+        self.assertEqual(self.rows(os.path.join(out, "results_rid.t.csv"), out)[2][3:6:2],
+                         ["NOSTART", "<out>/t_nostart.seed.1.try2"])
+
+    def test_nostart_circuit_breaker(self):
+        # Every run of the process never starts: retries stop after the first attempts.
+        lst = self.runlist("a", [("t_nostart", run_list.NOSTART_MAX_FIRST + 5)])
+        proc, out = self.start([lst], "-j", "4", sleep=0.1)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(text.count("no more retries of runs that never started"), 1)
+        rows = self.rows(os.path.join(out, "results_rid.t.csv"), out)[1:]
+        self.assertEqual({r[3] for r in rows}, {"NOSTART"})
+        self.assertEqual(len(rows), run_list.NOSTART_MAX_FIRST + 5)
+        self.assertLess(text.count("retry  "), run_list.NOSTART_MAX_FIRST)
+
+    def test_nostart_host_limit(self):
+        # After a run that started, every run dies on a host of its own: retries stop at the host limit.
+        lst = self.runlist("a", [("t_a", 1), ("t_nostart", 6)])
+        proc, out = self.start([lst], "-j", "1", sleep=0.1, env_extra={"FAKE_HOST_PER_RUN": "1"})
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 1, text)
+        self.assertEqual(text.count("no more retries of runs that never started"), 1)
+        self.assertIn(f"({run_list.NOSTART_MAX_HOSTS} host(s) avoided", text)
+        self.assertEqual(len(self.avoided()[-1].split()), run_list.NOSTART_MAX_HOSTS)
+        rows = self.rows(os.path.join(out, "results_rid.t.csv"), out)[1:]
+        self.assertEqual(sorted(r[3] for r in rows), ["NOSTART"] * 6 + ["PASS"])
+
+    def test_nostart_while_draining(self):
+        # A run that never started after drain was set is recorded, not retried.
+        lst = self.runlist("a", [("t_nostart", 1)])
+        proc, out = self.start([lst], "-j", "1", gated=True, pend_gate=True)
+        self.wait_events("submit", 1)
+        self.wait_ctl()
+        run_ctl.write(self.ctl, {"drain": 1})
+        self.wait_log("ctl: drain 0 -> 1")
+        self.release()
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 1, text)
+        self.assertNotIn("retry  ", text)
+        self.assertEqual([r[3] for r in self.rows(os.path.join(out, "results_rid.t.csv"), out)[1:]], ["NOSTART"])
+
 
 class Verdict(unittest.TestCase):
 
@@ -463,6 +551,16 @@ class Verdict(unittest.TestCase):
         self.assertEqual(run_list.verdict("XPASS: x\nFAIL t\n"), "FAIL")
         self.assertEqual(run_list.verdict("XPASS: x\n"), "FAIL")
         self.assertEqual(run_list.verdict(""), "FAIL")
+        self.assertEqual(run_list.verdict("NOSTART: the simulator never started (no sim.log): x\n"), "NOSTART")
+
+    def test_job_start_host(self):
+        # Only a plain host name is taken: it is passed on to the submit command.
+        for line, host in (("<<Starting on fakehost-12.example.com>>", "fakehost-12.example.com"),
+                           ("<<Starting on host_a1>>", "host_a1")):
+            self.assertEqual(run_list.JOB_START_RE.match(line).group(1), host)
+        for line in ("<<Starting on a'b>>", '<<Starting on a"]">>', "<<Starting on a;b>>",
+                     "<<Starting on a b>>", "<<Starting on $(x)>>", "<<Starting on >>"):
+            self.assertIsNone(run_list.JOB_START_RE.match(line), line)
 
 
 class FreshSeeds(unittest.TestCase):

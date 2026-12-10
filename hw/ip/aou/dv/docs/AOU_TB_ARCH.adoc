@@ -424,8 +424,9 @@ were hit in passing runs and which fired in negative runs
 * *Verdict.* `scripts/check_run.py` judges each run: `PASS` with no
   `UVM_ERROR`/`UVM_FATAL`, a UVM report summary and a simulator exit status of
   0, `XFAIL` when every error matches an entry of `expected_fail.yaml` tied to a
-  bug's GitHub issue and the exit status is 0, `FAIL` otherwise; an entry that
-  matched nothing is reported `XPASS` for review. `scripts/judge_run.py`
+  bug's GitHub issue and the exit status is 0, `NOSTART` when the simulator
+  never executed, `FAIL` otherwise; an entry that matched nothing is reported
+  `XPASS` for review. `scripts/judge_run.py`
   applies the same log rules to harness runs. No
   testlist entry carries the harness schema's `expect_fail` /
   `expect_fail_match`.

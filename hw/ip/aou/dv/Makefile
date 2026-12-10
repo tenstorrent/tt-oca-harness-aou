@@ -169,7 +169,13 @@ JOB_QUEUE ?=
 JOB_PRIORITY ?=
 JOB_MODIFY_QUEUE ?=
 JOB_MODIFY_PRIORITY ?=
-LSF_BSUB = bsub -K -q $(or $(JOB_QUEUE),$(LSF_QUEUE)) $(if $(JOB_PRIORITY),-sp $(JOB_PRIORITY)) $(LSF_SITE_OPTS) $(LSF_EXTRA_OPTS) -env all
+# SUBMIT_AVOID_HOSTS: hosts a job must not run on, space-separated. scripts/run_list.py sets it
+# when it reruns a run whose simulator never started, naming the hosts where that happened.
+# The site maps it to its scheduler in SUBMIT_AVOID_OPTS (README "Regressions"); without a
+# mapping the hosts are ignored and the rerun may land anywhere.
+SUBMIT_AVOID_HOSTS ?=
+SUBMIT_AVOID_OPTS ?=
+LSF_BSUB = bsub -K -q $(or $(JOB_QUEUE),$(LSF_QUEUE)) $(if $(JOB_PRIORITY),-sp $(JOB_PRIORITY)) $(LSF_SITE_OPTS) $(SUBMIT_AVOID_OPTS) $(LSF_EXTRA_OPTS) -env all
 
 # The bench's build parameters come from its sim config. TARGET is the
 # [targets.<name>] table: CONFIG for the T1 and register benches (plus -assert

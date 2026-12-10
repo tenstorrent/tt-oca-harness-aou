@@ -26,6 +26,13 @@ the start (make stale-check).
 Several testlists share one pool of -j runs; with --per-list each list a
 scenario is defined in (an area of all.toml, say) gets its own
 results_<list>.rid.<rid>.csv and summary line.
+A run whose simulator never started (check_run.py's NOSTART: no sim.log, or only
+the loader's or shell's "could not execute" messages) is rerun, up to
+--retry-nostart times, and, where the site maps SUBMIT_AVOID_HOSTS to its
+scheduler (README "Regressions"), not on a host where a run of this process failed
+that way: those hosts are passed to make as SUBMIT_AVOID_HOSTS. The hosts are kept
+only for the life of the process, and none are learned with --retry-nostart 0.
+A run still NOSTART after its retries is recorded as NOSTART.
 Exit status 0 when every run is PASS or XFAIL and drain left none out.
 """
 
@@ -55,7 +62,14 @@ POLL_S = 1.0
 MAKE = os.environ.get("MAKE") or shutil.which("gmake") or "make"
 # What `bsub -K` prints as a job is submitted and dispatched (the Makefile passes it through).
 JOB_ID_RE = re.compile(r"^Job <(\d+)> is submitted")
-JOB_START_RE = re.compile(r"^<<Starting on ")
+# Only host-name characters, since the name is passed on to the submit command.
+JOB_START_RE = re.compile(r"^<<Starting on ([\w.-]+)>>")
+# Retries of runs that never started stop for the rest of the process when this many hosts are
+# avoided, or when this many attempts in a row from the start all never started: then the
+# cause is systemic (the install gone everywhere, a bad submit option, a deleted build), and
+# more retries only add load.
+NOSTART_MAX_HOSTS = 10
+NOSTART_MAX_FIRST = 20
 
 CONTROL_HELP = """\
 live control:
@@ -89,13 +103,15 @@ live control:
 
 
 class Run:
-    """One scenario/seed. job_id and started come from make's output while it runs."""
+    """One scenario/seed. job_id, started and host come from make's output while it runs;
+    tail keeps its last lines, the only record of why a job that never started died."""
 
     def __init__(self, idx, lst, test, seed, plusargs, plan_ids, name=None):
         self.idx, self.lst = idx, lst
         self.test, self.seed, self.plusargs, self.plan_ids = test, seed, plusargs, plan_ids
         self.name = name or test
         self.job_id, self.started, self.run_dir, self.status = None, False, "", ""
+        self.host, self.tail, self.tries = "", [], 0
 
     def result(self):
         return self.test, self.seed, self.plusargs, self.status, self.plan_ids, self.run_dir, self.name
@@ -123,7 +139,7 @@ def stale_warning(args):
     return (p.stdout + p.stderr).strip() if p.returncode == 0 else ""
 
 
-def make_cmd(args, run, priority, queue_name):
+def make_cmd(args, run, priority, queue_name, avoid_hosts=()):
     # The build was checked for staleness once at start; don't repeat it per run.
     cmd = [MAKE, "--no-print-directory", "run", *build_vars(args), f"TEST={run.test}", f"SEED={run.seed}",
            f"RID={args.rid}", "STALE_CHECK=0"]
@@ -135,6 +151,8 @@ def make_cmd(args, run, priority, queue_name):
         cmd.append(f"JOB_PRIORITY={priority}")
     if queue_name:
         cmd.append(f"JOB_QUEUE={queue_name}")
+    if avoid_hosts:
+        cmd.append(f"SUBMIT_AVOID_HOSTS={' '.join(sorted(avoid_hosts))}")
     if run.plusargs:
         cmd.append(f"PLUSARGS={run.plusargs}")
     return cmd
@@ -150,8 +168,8 @@ def run_one(cmd, run, done):
                 m = JOB_ID_RE.match(line)
                 if m:
                     run.job_id = m.group(1)
-                elif JOB_START_RE.match(line):
-                    run.started = True
+                elif m := JOB_START_RE.match(line):
+                    run.started, run.host = True, m.group(1)
                 else:
                     m = re.match(r"Run directory: (\S+)", line)
                     if m:
@@ -159,15 +177,17 @@ def run_one(cmd, run, done):
     except OSError as e:
         out.append(f"run_list: {e}\n")
     run.status = verdict("".join(out))
+    run.tail = [line.rstrip() for line in out[-6:]]
     done.put(run)
 
 
 def verdict(text):
-    """The run's status from make run's output: PASS, XFAIL or FAIL, +XPASS if XPASS notes."""
+    """The run's status from make run's output: PASS, XFAIL, FAIL or NOSTART, +XPASS if XPASS
+    notes. No verdict at all (a broken judge, say) is FAIL."""
     # XPASS lines are notes check_run.py prints before the verdict, not a verdict.
-    m = re.search(r"^(PASS|XFAIL|FAIL)\b.*$", text, re.M)
+    m = re.search(r"^(PASS|XFAIL|FAIL|NOSTART)\b.*$", text, re.M)
     status = m.group(1) if m else "FAIL"
-    if re.search(r"^XPASS", text, re.M) and status != "FAIL":
+    if re.search(r"^XPASS", text, re.M) and status in ("PASS", "XFAIL"):
         status += "+XPASS"
     return status
 
@@ -322,7 +342,7 @@ class Order:
                 if re.fullmatch(r"results(_.*)?\.csv", name):
                     with open(os.path.join(self.out_dir, name), newline="", encoding="utf-8") as fh:
                         self._failed |= {row.get("test") for row in csv.DictReader(fh)
-                                         if not row.get("status", "").startswith(("PASS", "XFAIL"))}
+                                         if not row.get("status", "").startswith(("PASS", "XFAIL", "NOSTART"))}
         return self._failed
 
     def key(self, order):
@@ -371,8 +391,43 @@ def write_results(log, out_dir, name, rid, group):
         w.writerow(["test", "seed", "plusargs", "status", "plan_ids", "run_dir", "name"])
         w.writerows(rows)
     bad = [r for r in rows if not r[3].startswith(("PASS", "XFAIL"))]
-    log(f"{len(rows) - len(bad)}/{len(rows)} PASS/XFAIL; results in {csv_path}", stamp=False)
+    nostart = sum(r[3] == "NOSTART" for r in rows)
+    never = f", {nostart} never started" if nostart else ""
+    log(f"{len(rows) - len(bad)}/{len(rows)} PASS/XFAIL{never}; results in {csv_path}", stamp=False)
     return bool(bad)
+
+
+class NoStart:
+    """Reruns of runs whose simulator never started, and the hosts they died on (this process only)."""
+
+    def __init__(self, retries, log):
+        self.retries, self.log = retries, log
+        self.avoid, self.attempts, self.any_started, self.stopped = set(), 0, False, False
+
+    def retry(self, r, draining):
+        """Record one finished attempt; True when r (a NOSTART) should be launched again."""
+        self.attempts += 1
+        if r.status != "NOSTART":
+            self.any_started = True
+            return False
+        self.log(f"never started: {r.name} seed={r.seed} {r.plusargs} {r.run_dir} on {r.host or 'unknown host'}; "
+                 "make's last lines:", stamp=False)
+        for line in r.tail:
+            self.log(f"  | {line}", stamp=False)
+        if r.host and self.retries and not self.stopped:
+            self.avoid.add(r.host)
+        if self.retries and not self.stopped and (len(self.avoid) >= NOSTART_MAX_HOSTS
+                                                  or (not self.any_started and self.attempts >= NOSTART_MAX_FIRST)):
+            self.stopped = True
+            self.log(f"run_list: no more retries of runs that never started ({len(self.avoid)} host(s) "
+                     f"avoided, {self.attempts} attempt(s) so far); the cause looks systemic")
+        if self.stopped or draining or r.tries >= self.retries:
+            return False
+        r.tries += 1
+        self.log(f"retry  {r.name} seed={r.seed} (never started on {r.host or 'an unknown host'}; "
+                 f"try {r.tries}/{self.retries}, avoiding {len(self.avoid)} host(s))")
+        r.job_id, r.started, r.run_dir, r.status, r.host, r.tail = None, False, "", "", "", []
+        return True
 
 
 def schedule(args, ctl, order, runs):
@@ -382,6 +437,7 @@ def schedule(args, ctl, order, runs):
     signal.signal(signal.SIGUSR2, lambda *_: signals.append(-1))
     hooks = None
     pending, running, results = list(runs), set(), []
+    nostart = NoStart(args.retry_nostart, ctl.log)
     done = queue.Queue()
     while True:
         for key, _, new in ctl.poll():
@@ -399,7 +455,7 @@ def schedule(args, ctl, order, runs):
                 r = min(pending, key=keyfn)
                 pending.remove(r)
                 running.add(r)
-                cmd = make_cmd(args, r, ctl.get("priority"), ctl.get("queue"))
+                cmd = make_cmd(args, r, ctl.get("priority"), ctl.get("queue"), nostart.avoid)
                 threading.Thread(target=run_one, args=(cmd, r, done), daemon=True).start()
         try:
             r = done.get(timeout=POLL_S)
@@ -407,10 +463,13 @@ def schedule(args, ctl, order, runs):
             continue
         while r is not None:
             running.discard(r)
-            results.append(r)
-            if not r.status.startswith(("PASS", "XFAIL")):
-                order.failed_now.add(r.test)
-            ctl.log(f"{r.status:6} {r.name} seed={r.seed} {r.plusargs} {r.run_dir}", stamp=False)
+            if nostart.retry(r, ctl.get("drain")):
+                pending.append(r)
+            else:
+                results.append(r)
+                if not r.status.startswith(("PASS", "XFAIL", "NOSTART")):
+                    order.failed_now.add(r.test)
+                ctl.log(f"{r.status:7} {r.name} seed={r.seed} {r.plusargs} {r.run_dir}", stamp=False)
             try:
                 r = done.get_nowait()
             except queue.Empty:
@@ -459,9 +518,14 @@ def main():
     ap.add_argument("--priority", default="", help="scheduler priority at start (JOB_PRIORITY)")
     ap.add_argument("--queue", default="", help="scheduler queue at start (JOB_QUEUE)")
     ap.add_argument("--out-dir", default="", help="run directories and results (default out/<build>)")
+    ap.add_argument("--retry-nostart", type=int, default=2, metavar="N",
+                    help="rerun a run whose simulator never started, up to N times, avoiding the hosts "
+                         "runs died on (default 2; 0 records it as NOSTART at once and avoids no host)")
     args = ap.parse_args()
     if args.jobs < 1:
         ap.error("-j must be at least 1")
+    if args.retry_nostart < 0:
+        ap.error("--retry-nostart must be at least 0")
     for key in ("priority", "queue"):
         try:
             run_ctl.check(key, getattr(args, key))
