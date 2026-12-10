@@ -3024,8 +3024,22 @@ non-empty by zero WREQ credit).
 After the reset software checks the registers, reprograms, brings the
 link up and activates; in-flight transactions count as aborted and all
 later traffic must complete with correct data.
+With +act_irq_in_reset=1 the software model sees an INT_ACTIVATE_START rise
+inside the reset window of every core reset (sw, core, both): after software
+has decided to reset the core and before the reset takes effect, that is as
+the AOU_SW_RESET write is on APB, or as I_RESETN falls. Software must not
+answer it (the reset clears the interrupt; MAS 7.3.6 orders the recovery as
+reset, link restart, reprogramming, then ACTIVATE_START): an ACTIVATE_START
+write that reached the new core would make the DUT activate as soon as the
+link is up (MAS 7.3.2), before software has reprogrammed it. So from the
+reset until software has reprogrammed it, the DUT must stay DISABLED
+(T1-L59). The activation after it is started by the remote die alone, so
+software must then service the real INT_ACTIVATE_START (7.3.5), and traffic
+must pass.
 Knobs: +reset=sw|core|apb|both|rand +when=idle|traffic|activating|queued|
-rand +loops +T1_TXN.
+rand +loops +act_irq_in_reset=0|1 +T1_TXN.
+
+*Rules named.* `T1-L59`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -3039,6 +3053,8 @@ rand +loops +T1_TXN.
 | `aou_reset_test.reset-apb.when-traffic` | `+reset=apb +when=traffic` | 1 |  | 11.11,11.16
 | `aou_reset_test.reset-both.when-activating` | `+reset=both +when=activating` | 1 |  | 11.10
 | `aou_reset_test.when-queued` | `+when=queued` | 1-2 |  | 11.12
+| `aou_reset_test.reset-sw.act_irq_in_reset-1` | `+reset=sw +act_irq_in_reset=1` | 1-2 |  | 11.15
+| `aou_reset_test.reset-core.act_irq_in_reset-1` | `+reset=core +act_irq_in_reset=1` | 1-2 |  | 11.16
 | `aou_reset_test` |  | 1-3 |  | 11.10,11.11,11.12,11.15
 | `aou_reset_test.reset-apb.when-traffic.pclk_ps-40000` | `+reset=apb +when=traffic +pclk_ps=40000` | 1 |  | 11.17
 | `aou_reset_test.reset-apb.when-traffic.pclk_ps-600` | `+reset=apb +when=traffic +pclk_ps=600` | 1 |  | 11.17
