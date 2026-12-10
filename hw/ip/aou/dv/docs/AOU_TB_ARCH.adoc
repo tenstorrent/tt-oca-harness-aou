@@ -897,7 +897,7 @@ depends on this API, so a change to it is a change to every test.
 | `s_mgr[r]`, `m_sub[r]` | `aou_axi_mgr_agent` on the DUT's S port, `aou_axi_sub_agent` on its M port, per RP
 | `fdi[p]`, `lsm` | L1 agent per PHY, L2 link-state agent
 | `l3`, `remote` | `aou_l3_agent` (remote die protocol layer), `aou_remote_axi_model` (remote AXI side, behind the L4a adapter)
-| `apb`, `regs` | APB agent, `aou_reg_env` (`regs.model` is the register block)
+| `apb`, `regs` | APB agent, `aou_reg_env` (`regs.model` is the register block). `apb.mon.ap` publishes each completed transfer; `apb.mon.ap_setup` also publishes each write in its SETUP cycle, for a checker that must know of a write before PREADY
 | `rst` | reset agent driving `I_RESETN`/`I_PRESETN` through `aou_rst_if` (config_db key `rst`)
 | `sb`, `status`, `fdi_chk`, `expect` | scoreboard, interrupt/status watcher, FDI checker adapter, expectation registry
 | `dbg_chk` | `aou_t1_dbg_fifo_chk`: predicts each RP's response error debug FIFO and checks every debug-window read and pop

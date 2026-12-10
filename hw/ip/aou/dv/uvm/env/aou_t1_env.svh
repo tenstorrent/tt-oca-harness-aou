@@ -267,6 +267,7 @@ class aou_t1_env extends uvm_env;
     foreach (fdi[p]) crd_chk.mb_vif[p] = fdi[p].vif;
     l3.ap_rx_msg.connect(crd_blk.rx_msg_imp);
     apb.mon.ap.connect(crd_blk.apb_imp);
+    apb.mon.ap_setup.connect(crd_blk.apb_setup_imp);
     crd_blk.rm = regs.model;
     crd_chk.blk = crd_blk;
     l3.ap_rx_msg.connect(wr_order.rx_msg_imp);

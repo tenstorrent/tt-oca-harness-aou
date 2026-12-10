@@ -10,26 +10,33 @@
 //
 // The checker knows the error is set from what software can see: the
 // INT_MI0_ID_MISMATCH pin rising, or an APB read of ERROR_INFO_RPn returning a
-// mismatch bit set. A write of 1 to the bit (the clear) ends it; a reset ends
+// mismatch bit set. A write of 1 to the bit (the clear) ends it from the
+// write's SETUP cycle, not its completion: the DUT lifts the hold while the write
+// is still in its access phase, before PREADY, and may send at once. A reset ends
 // everything. The pin is the OR of every RP's errors, so if it is still high
 // rearm_cycles after a clear, another RP's error remains and the hold resumes.
 // With the interrupt masked the pin stays low and only a read reveals the error. Messages already on their way when the block began may still
 // leave: up to slack_granules of credited messages (a few flits of TX
 // pipeline) after the block is known, nothing after that.
 `uvm_analysis_imp_decl(_apb)
+`uvm_analysis_imp_decl(_apb_setup)
 
 class aou_t1_crd_block_chk extends uvm_component;
   `uvm_component_utils(aou_t1_crd_block_chk)
 
   uvm_analysis_imp #(aou_msg, aou_t1_crd_block_chk) rx_msg_imp;
-  uvm_analysis_imp_apb #(aou_apb_item, aou_t1_crd_block_chk) apb_imp;
+  uvm_analysis_imp_apb #(aou_apb_item, aou_t1_crd_block_chk) apb_imp;  // completed transfers
+  // Writes, at their SETUP cycle.
+  uvm_analysis_imp_apb_setup #(aou_apb_item, aou_t1_crd_block_chk) apb_setup_imp;
 
   aou_core           rm;
   aou_t1_env_cfg     cfg;
   virtual aou_irq_if vif;
   bit                enable = 1'b1;
   int unsigned       slack_granules = 240;
-  // Core cycles for a clear to reach the pin: the APB crossing, with margin.
+  // Core cycles for a clear to reach the pin, counted from the clear's SETUP:
+  // the whole APB write and its crossing, with margin. Enough at the clock
+  // ratios the testlists use; a much slower PCLK would need a larger count.
   int unsigned       rearm_cycles = 256;
 
   // Per RP, the mismatch bits software has seen set (bit 0 BID, bit 1 RID).
@@ -53,6 +60,7 @@ class aou_t1_crd_block_chk extends uvm_component;
     super.new(name, parent);
     rx_msg_imp = new("rx_msg_imp", this);
     apb_imp = new("apb_imp", this);
+    apb_setup_imp = new("apb_setup_imp", this);
   endfunction
 
   function void build_phase(uvm_phase phase);
@@ -103,22 +111,34 @@ class aou_t1_crd_block_chk extends uvm_component;
     return f != null && d[f.get_lsb_pos()];
   endfunction
 
+  protected function int rp_of(bit [31:0] addr);
+    for (int unsigned r = 0; r < AOU_RP_MAX; r++)
+      if (err_reg[r] != null && uvm_reg_addr_t'(addr) == err_reg[r].get_address()) return r;
+    return -1;
+  endfunction
+
+  // A read of ERROR_INFO_RPn shows software which mismatch bits are set.
   function void write_apb(aou_apb_item it);
-    if (!enable || rm == null) return;
-    for (int unsigned r = 0; r < AOU_RP_MAX; r++) begin
-      if (err_reg[r] == null || uvm_reg_addr_t'(it.addr) != err_reg[r].get_address()) continue;
-      if (it.dir == AOU_APB_WRITE) begin
-        // Write 1 clears: the block ends with it.
-        if (bit_of(f_bid[r], it.data)) seen[r][0] = 1'b0;
-        if (bit_of(f_rid[r], it.data)) seen[r][1] = 1'b0;
-        if (bit_of(f_bid[r], it.data) || bit_of(f_rid[r], it.data)) begin
-          pin_set = 1'b0;
-          rearm_wait = rearm_cycles;
-        end
-      end else if (!it.slverr) begin
-        seen[r][0] = bit_of(f_bid[r], it.data);
-        seen[r][1] = bit_of(f_rid[r], it.data);
-      end
+    int r;
+    if (!enable || rm == null || it.dir != AOU_APB_READ || it.slverr) return;
+    r = rp_of(it.addr);
+    if (r < 0) return;
+    seen[r][0] = bit_of(f_bid[r], it.data);
+    seen[r][1] = bit_of(f_rid[r], it.data);
+    update();
+  endfunction
+
+  // A write of 1 clears: the block ends when the write starts.
+  function void write_apb_setup(aou_apb_item it);
+    int r;
+    if (!enable || rm == null || it.dir != AOU_APB_WRITE) return;
+    r = rp_of(it.addr);
+    if (r < 0) return;
+    if (bit_of(f_bid[r], it.data)) seen[r][0] = 1'b0;
+    if (bit_of(f_rid[r], it.data)) seen[r][1] = 1'b0;
+    if (bit_of(f_bid[r], it.data) || bit_of(f_rid[r], it.data)) begin
+      pin_set = 1'b0;
+      rearm_wait = rearm_cycles;
     end
     update();
   endfunction
