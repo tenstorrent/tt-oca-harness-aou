@@ -28,7 +28,7 @@ Trieu and Quang Le (VNCHIPLabs); see [Acknowledgements](#acknowledgements).
 
 | Need | Why | Notes |
 | --- | --- | --- |
-| Python 3.9 or later | every script | `tomllib` (3.11) is used when present; a subset TOML reader covers older interpreters; `scripts/bugs/*` also need PyYAML (`pip install -r requirements.txt` at the repository root) |
+| Python 3.12 or later | every script | TOML is read with the standard library's `tomllib`; `scripts/bugs/*` also need PyYAML (`pip install -r requirements.txt` at the repository root) |
 | GNU Make, Git, a C++ compiler | the standalone flow | |
 | Verilator 5.052 or later | `SIM=verilator` | CI builds the version pinned in `.github/tool-versions.env` (`VERILATOR_VERSION`, `.github/workflows/uvm-smoke.yml`); `--timing` and `randomize()` through z3 |
 | Verible (`verible-verilog-lint`) | `make lint` | The version CI pins in `.github/tool-versions.env` (`VERIBLE_VERSION`) |
