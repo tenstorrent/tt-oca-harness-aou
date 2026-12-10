@@ -122,6 +122,11 @@ class aou_l3_cfg extends uvm_object;
   // order (a write lands before the next same-ID one) and respond in order.
   // Otherwise requests are served in arrival order per RP and class.
   aou_l4a_if_c       l4a;
+  // The remote die's downstream never drains while set: the responder takes
+  // no request out of the modelled RX buffer, so no credit is freed on
+  // consume and no response is sent (sustained backpressure). Set it with
+  // aou_l3_agent::set_rx_stall(), which wakes the responder.
+  bit                rx_stall;
   bit                resp_fork;
   // With resp_fork: after each ReadData beat but the last, a read waits for
   // the next flit, so beats of reads on other IDs interleave with it.

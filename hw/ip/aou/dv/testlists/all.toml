@@ -140,7 +140,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 289
+expected_count = 295
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -313,6 +313,12 @@ tests = [
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_deact_ctrl_test.mode-tov",
   "aou_deact_ctrl_test.mode-property",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1",
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
@@ -436,7 +442,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 590
+expected_count = 596
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -696,6 +702,12 @@ tests = [
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_deact_ctrl_test.mode-tov",
   "aou_deact_ctrl_test.mode-property",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1",
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",

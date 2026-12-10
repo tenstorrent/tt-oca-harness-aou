@@ -270,7 +270,7 @@
 | `aou_act_after_deact_test.feat-tmo_on` | `aou_act_after_deact_test` | `+feat=tmo:on` | 18 | `1x512-sp64` | 1.6,2.12 | 
 | `aou_dp_random_test.feat-idchk_on.4x512-sp64` | `aou_dp_random_test` | `+feat=idchk:on` | 1-2 | `4x512-sp64` | 9.22 | 
 |===
-===== `testlists/link.toml` (57 scenarios)
+===== `testlists/link.toml` (63 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -325,6 +325,12 @@
 | `aou_zero_credit_test.credit-wresp.deact-1` | `aou_zero_credit_test` | `+credit=wresp +deact=1` | 1-2 |  | 2.5 | 
 | `aou_deact_ctrl_test.mode-tov` | `aou_deact_ctrl_test` | `+mode=tov` | 1-3 |  | 2.12 | 
 | `aou_deact_ctrl_test.mode-property` | `aou_deact_ctrl_test` | `+mode=property` | 1-2 |  | 2.10 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wreq` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wreq +remote_deact=1` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=rreq` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=rreq +remote_deact=1` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wdata` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wdata +remote_deact=1` | 1 |  | 2.7 | 
 | `aou_remote_react_test` | `aou_remote_react_test` |  | 1-3 |  | 1.6,6.20,18.17 | 
 | `aou_act_flit_test.mode-act_req.v0p9draft` | `aou_act_flit_test` | `+mode=act_req +v0p9draft` | 1-3 |  | 1.12 | 
 | `aou_act_flit_test.mode-deact_rsp.v0p9draft` | `aou_act_flit_test` | `+mode=deact_rsp +v0p9draft` | 1-3 |  | 2.14 | 

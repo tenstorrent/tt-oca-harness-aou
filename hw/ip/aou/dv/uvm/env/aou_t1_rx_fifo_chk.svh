@@ -299,6 +299,12 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     return n_held - from;
   endfunction
 
+  // A request a local manager handed to the DUT is unanswered at some S port.
+  function bit s_busy();
+    foreach (s_out[r]) if (s_out[r] != 0) return 1'b1;
+    return 1'b0;
+  endfunction
+
   // Updates the transactions outstanding at S port (is_s) or M port r with
   // this cycle's handshakes. Returns bit 0: a new AW or AR; bit 1: a B or last R.
   protected function bit [1:0] count_out(int unsigned r, bit is_s);
@@ -417,9 +423,8 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   endfunction
 
   protected function void sample_event(int unsigned ev);
-    bit s = 1'b0;
+    bit s = s_busy();
     bit m = 1'b0;
-    foreach (s_out[r]) if (s_out[r] != 0) s = 1'b1;
     foreach (m_out[r]) if (m_out[r] != 0) m = 1'b1;
     cv_event = int'(ev);
     cv_act = int'(model.lnk.state);

@@ -102,6 +102,12 @@ class aou_l3_agent extends uvm_component;
     resp_gen++;
   endfunction
 
+  // Stops (on = 1) or restarts the remote die's downstream (cfg.rx_stall).
+  function void set_rx_stall(bit on);
+    cfg.rx_stall = on;
+    resp_gen++;
+  endfunction
+
   // ---- L1 boundary -----------------------------------------------------
   function void write(aou_l3_flit_item it);
     model.rx_flit(it.to_flit());
@@ -196,7 +202,7 @@ class aou_l3_agent extends uvm_component;
   task write_worker(int rp);
     forever begin
       aou_l3_wr_txn t;
-      while (wr_ready[rp].size() == 0) wait_resp(resp_gen);
+      while (wr_ready[rp].size() == 0 || cfg.rx_stall) wait_resp(resp_gen);
       t = wr_ready[rp].pop_front();
       if (cfg.resp_fork) begin
         fork
@@ -212,7 +218,7 @@ class aou_l3_agent extends uvm_component;
     forever begin
       aou_msg_rreq rq;
       int unsigned t;
-      while (rd_ready[rp].size() == 0) wait_resp(resp_gen);
+      while (rd_ready[rp].size() == 0 || cfg.rx_stall) wait_resp(resp_gen);
       rq = rd_ready[rp].pop_front();
       t = rd_tickets[rp].pop_front();
       if (cfg.resp_fork) begin

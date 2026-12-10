@@ -36,6 +36,29 @@
 // The endings are alternatives and one DUT shows one or two of them, so the
 // target is that one was reached; the log names which.
 `define AOU_T1_STRAY_FC_OUTCOME(B) `B``_BIN(accepted_ending, 0, 2)
+// aou_t1_force_deact_chk: each DEACTIVATE_FORCE write that owes a DeactivateReq,
+// by the DUT's activation state at the write (ENABLED, or DEACTIVATE after the
+// remote die's DeactivateReq) and whether a request a local manager handed to
+// the DUT at an S port was still unanswered (the deactivation is held up).
+`define AOU_T1_FORCE_FC_STATE(B) `B``_BIN(enabled, 0, 0) `B``_BIN(deactivate, 1, 1)
+`define AOU_T1_FORCE_FC_OUT(B) `B``_BIN(none, 0, 0) `B``_BIN(outstanding, 1, 1)
+// The request class whose credit runs out when the deactivation-control test
+// stalls the deactivation (aou_cred_class_e): the remote die's downstream
+// never drains, so the first requests wait unanswered in its buffer and the
+// rest wait in the DUT for credit of the class. In a WriteData stall those
+// writes hold back their WriteReqs too: the RTL sends a WriteReq only with
+// credit for its first WriteData (taken from the RTL). Stalls on response
+// credit (ReadData, WriteResp) are not built. A force with no stall set up is
+// no target here (cp_state and cp_out count it).
+`define AOU_T1_FORCE_FC_CLS(B) \
+  `B``_BIN(wreq, 0, 0) `B``_BIN(rreq, 1, 1) `B``_BIN(wdata, 2, 2) `B``_IGN(no_stall, 5, 5)
+// In DEACTIVATE with nothing outstanding at the S ports, only software's
+// DEACTIVATE_START and the quiet window stand before the DUT's DeactivateReq:
+// the deactivation is not stuck, so the force is no target there. (A write
+// answered early can still wait in the DUT with its S port idle; the stalled
+// deactivation keeps early write response off for its write classes, so its
+// stuck cases count as outstanding.)
+`define AOU_T1_FORCE_FC_X_IDLE(B) `B``_XIGN("deactivate,none")
 // aou_t1_irq_chk: the interrupt outputs (aou_t1_status::sample() order), and at
 // every read of a register holding one of an interrupt's status bits, the
 // combination read: status (any of its bits in that register set), mask, pin

@@ -383,6 +383,7 @@ class aou_t1_env extends uvm_env;
     force_chk.l3_cfg = cfg.l3_cfg;
     force_chk.cfg = cfg;
     foreach (fdi[p]) force_chk.mb_vif[p] = fdi[p].vif;
+    force_chk.rx_fifo = rx_fifo_chk;
     l3.ap_rx_msg.connect(force_chk.dut_imp);
     rx_align.rst_vif = rst.vif;
     l3.ap_tx_msg.connect(rx_gran.rem_msg_imp);

@@ -10,8 +10,9 @@
 // The AOU_INIT status bits are read back at every step.
 // Knobs: +loops +who=apb|remote|both|rand +order=dut|remote|simul|rand
 // +deact_who=... +busy=0|1 (-1 random)
-// +T1_TXN=<per RP and direction>. Forced deactivation (DEACTIVATE_FORCE) has its
-// own test, aou_link_force_deact_vseq.
+// +T1_TXN=<per RP and direction>. Forced deactivation (DEACTIVATE_FORCE) is
+// elsewhere: aou_link_force_deact_vseq forces deactivations that would complete,
+// and aou_deact_ctrl_vseq's +mode=force_stuck one that cannot.
 // +early_act=1 (plan 1.11; MAS 7.3.2): every activation is software's
 // ACTIVATE_START written while the FDI link is down (at power-on, then after
 // an Adapter LinkReset). The register reads back 1 with the DUT still DISABLED

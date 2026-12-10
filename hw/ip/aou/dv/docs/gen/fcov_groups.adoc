@@ -10,6 +10,7 @@
 | `cg_crd` | `env.cg_crd` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_cls`, `cp_ev` | `x_cls_ev`
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
+| `cg_force_deact` | `env.cg_force_deact` | `aou_t1_force_deact_chk` | `uvm/env/aou_t1_force_deact_chk.svh` | `cp_state`, `cp_out`, `cp_cls` | `x_out`, `x_cls`
 | `cg_irq` | `env.cg_irq` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_state` | `x_state`
 | `cg_irq_w1c` | `env.cg_irq_w1c` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_w1c` | `x_w1c`
 | `cg_lp_switch` | `env.cg_lp_switch` | `aou_t1_lp_cfg_chk` | `uvm/env/aou_t1_lp_cfg_chk.svh` | `cp_switch` | -
