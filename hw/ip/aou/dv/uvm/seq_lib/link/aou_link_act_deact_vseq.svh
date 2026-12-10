@@ -65,8 +65,9 @@ class aou_link_act_deact_vseq extends aou_link_base_vseq;
   // Adapter brings the link up, then the DUT activates without further help.
   task early_activate();
     aou_core rm = p_sequencer.regs;
-    // After a deactivation the DUT may have dropped the link already (BUGS/011)
-    // while the Adapter is still Active: the Adapter resets it either way.
+    // A deactivation leaves the FDI link Active (only the AoU core returns to
+    // DISABLED), so after the previous loop the Adapter takes the link down
+    // with a LinkReset; at power-on it is still in Reset and nothing is needed.
     if (env.lsm.drv.state != LSM_RESET) begin
       bit keep = cfg.lsm_cfg.rebringup_after_down;
       cfg.lsm_cfg.rebringup_after_down = 1'b0;
