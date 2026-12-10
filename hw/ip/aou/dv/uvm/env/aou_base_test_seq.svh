@@ -1053,7 +1053,26 @@ class aou_base_test_seq extends ocah_sequence;
   // software rewrites the static configuration and the test's last one, and
   // activation runs again. Without it the caller reprograms, then activates.
   task hard_reset(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit reactivate = 1'b1);
-    // The reset agent's on_reset makes the env flush (reset_flush(which)).
+    // A core reset clears ACTIVATE_START and DEACTIVATE_START, so software
+    // starts no activation or deactivation service from here until the reset
+    // has been seen, as in sw_reset_core(). The reset agent holds APB writes
+    // from the start of its quiesce until both resets are released, so a
+    // service write requested in that window would otherwise go out on the new
+    // core: with ACTIVATE_START set the DUT activates as soon as the link is up
+    // (MAS 7.3.2), before software has reprogrammed it. A service already under
+    // way skips a start write it has not yet issued and stops waiting, so
+    // wait_idle() waits only for its remaining APB transfers, all on the old
+    // core (the start write and the interrupt clear at most, and the link-down
+    // service's AOU_INIT read or clear), and a few clocks. The reset is delayed
+    // by that much and can still come from any state. An I_PRESETN-only reset
+    // leaves the core running and an interrupt that rose meanwhile would not
+    // rise again, so it is left alone.
+    if (which != AOU_T1_RST_APB) begin
+      env.sw_isr.begin_reset();
+      env.sw_isr.wait_idle();
+    end
+    // The reset agent's on_reset makes the env flush (reset_flush(which)),
+    // which also ends begin_reset()'s window.
     env.rst.do_reset(which);
     // The SFRs are on the core reset (integration guide 3.1.1): I_PRESETN alone keeps them.
     if (which != AOU_T1_RST_APB) p_sequencer.regs.reset();

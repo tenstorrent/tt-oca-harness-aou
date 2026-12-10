@@ -13,8 +13,10 @@
 // been seen (the env's flush ends the window). An interrupt that rises in that
 // window is the old core's: the reset clears it, and the new core raises it
 // again if its condition still holds. Without this, a service starting just
-// before AOU_SW_RESET queues its ACTIVATE_START write behind the reset write,
-// and it lands on the new core before software has reprogrammed it.
+// before a core reset sends its ACTIVATE_START write after the reset: behind
+// the AOU_SW_RESET write for a software reset, or, for a hard reset (I_RESETN),
+// held by the reset agent until the resets are released. Either way it lands
+// on the new core before software has reprogrammed it.
 // Before DEACTIVATE_START (quiesce(), also used when the test itself starts a
 // deactivation) software stops its AXI managers from issuing new requests
 // until DISABLED; requests already issued complete normally. It sets
@@ -94,8 +96,9 @@ class aou_t1_sw_isr extends uvm_component;
   // Software has decided to reset the core: from here until the env's flush
   // (end_reset()) no activation or deactivation service starts, and one in
   // progress that has not yet written ACTIVATE_START or DEACTIVATE_START skips
-  // the write. The caller waits for wait_idle() before it requests the reset,
-  // so a write already issued completes on the old core.
+  // the write. The caller (sw_reset_core(), hard_reset()) waits for
+  // wait_idle() before it writes AOU_SW_RESET or drives I_RESETN, so the APB
+  // transfers a service still has to make complete on the old core.
   function void begin_reset();
     resetting = 1'b1;
     cancel();
