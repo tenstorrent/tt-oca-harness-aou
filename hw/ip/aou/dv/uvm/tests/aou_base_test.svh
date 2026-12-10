@@ -139,7 +139,8 @@ class aou_base_test extends ocah_test;
     // profile (+<group>_wts), then single features forced on or off (+feat).
     cfg.wts_plusargs();
     if ($value$plusargs("feat=%s", rb)) cfg.set_feat(rb);
-    // The S-port fill past its limit (a share of seeds), drawn with the knobs.
+    // The S-port fill past its limit (a share of the filling S-port
+    // directions), drawn with the knobs.
     void'($value$plusargs("fill_over_pct=%d", cfg.fill_over_pct));
     cfg.randomize_knobs();
     void'($value$plusargs("T1_TXN=%d", num_txns));

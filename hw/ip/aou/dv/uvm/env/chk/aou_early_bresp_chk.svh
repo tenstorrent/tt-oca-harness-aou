@@ -328,8 +328,11 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   // older than the slack, so wait until no error that no clear has followed
   // is within it, at most 4 slacks of core cycles. The count pauses while an
   // S port refuses a B or the FDI is not Active (a test may end with the link
-  // down), so it may not get there: the errors still within the slack are then
-  // left unjudged, as the message says. A core reset drops them and ends the wait.
+  // down), and new errors may be predicted during the wait, so it may not get
+  // there: the errors still within the slack are then left unjudged, as the
+  // message says. A core reset drops them; the wait then ends with the current
+  // chunk, at most one slack later, and if the reset is released by then the
+  // reads still run, with nothing pending.
   task wait_not_young();
     longint unsigned limit = 4 * err_slack;
     longint unsigned waited = 0;
@@ -342,8 +345,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     end
     if (n != 0)
       `uvm_info(get_type_name(), $sformatf({"closing read after %0d core cycles with remote ",
-          "errors still within the slack (the count paused: a B refused or the FDI not ",
-          "Active); those are not judged"}, waited), UVM_LOW)
+          "errors still within the slack (the count paused or new errors kept arriving); ",
+          "those are not judged"}, waited), UVM_LOW)
   endtask
 
   // The remote die answered s, a write answered early, with r's error.
