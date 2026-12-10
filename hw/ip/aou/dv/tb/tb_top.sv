@@ -765,10 +765,8 @@ module tb_top;
 
   for (genvar r = 0; r < RP_COUNT; r++) begin : g_axi_cfg
     initial begin
-      uvm_config_db #(virtual aou_axi_bus_if #(.DATA_W(AXI_W)))::set(
-          null, "*", $sformatf("s_axi%0d", r), s_axi[r]);
-      uvm_config_db #(virtual aou_axi_bus_if #(.DATA_W(AXI_W)))::set(
-          null, "*", $sformatf("m_axi%0d", r), m_axi[r]);
+      uvm_config_db #(aou_axi_vif_t)::set(null, "*", $sformatf("s_axi%0d", r), s_axi[r]);
+      uvm_config_db #(aou_axi_vif_t)::set(null, "*", $sformatf("m_axi%0d", r), m_axi[r]);
     end
   end
 

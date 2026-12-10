@@ -24,7 +24,7 @@ module aou_axi_selftest_top;
   aou_axi_bus_if #(.DATA_W(1024)) axi0 (.clk(clk), .resetn(resetn));
 
   initial begin
-    uvm_config_db#(virtual aou_axi_bus_if #(.DATA_W(1024)))::set(null, "*", "axi0", axi0);
+    uvm_config_db#(aou_axi_pkg::aou_axi_vif_t)::set(null, "*", "axi0", axi0);
     run_test("aou_axi_selftest_test");
   end
 endmodule

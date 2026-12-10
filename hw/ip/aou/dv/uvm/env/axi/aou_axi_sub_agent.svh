@@ -21,8 +21,7 @@ class aou_axi_sub_agent extends uvm_agent;
       `uvm_fatal(get_type_name(), "no aou_axi_cfg under config_db key cfg")
     cfg.check_cfg(get_type_name());
     if (cfg.vif == null &&
-        !uvm_config_db#(virtual aou_axi_bus_if #(.DATA_W(1024)))::get(this, "", cfg.vif_key,
-                                                                       cfg.vif))
+        !uvm_config_db#(aou_axi_vif_t)::get(this, "", cfg.vif_key, cfg.vif))
       `uvm_fatal(get_type_name(), $sformatf("no aou_axi_bus_if under config_db key '%s'",
                                             cfg.vif_key))
     if (cfg.mem == null) cfg.mem = aou_mem::type_id::create("mem");

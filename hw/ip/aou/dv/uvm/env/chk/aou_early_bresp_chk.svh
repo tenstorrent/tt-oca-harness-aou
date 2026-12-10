@@ -250,8 +250,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     for (int unsigned r = 0; r < n_rp; r++)
-      if (!uvm_config_db#(virtual aou_axi_bus_if #(.DATA_W(1024)))::get(
-              this, "", $sformatf("s_axi%0d", r), vif[r]))
+      if (!uvm_config_db#(aou_axi_vif_t)::get(this, "", $sformatf("s_axi%0d", r), vif[r]))
         `uvm_fatal(get_type_name(), $sformatf("no s_axi%0d interface", r))
     if (!uvm_config_db #(virtual aou_wdt_if)::get(this, "", "wdt", apb))
       `uvm_fatal(get_type_name(), "no aou_wdt_if under config_db key wdt")
