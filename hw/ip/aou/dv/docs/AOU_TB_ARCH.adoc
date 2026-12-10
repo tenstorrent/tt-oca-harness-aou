@@ -342,7 +342,8 @@ with a short split are capped so its M port stays within the outstanding bursts 
 Axi4PC checker tracks (`cap_m_lens()`, README "Optional: Arm AXI4 protocol
 assertions"; a write that loopback reads back is held to the read cap too). The
 feature checkers are built by the env and read the register mirror: `aou_t1_mshape_chk` (splitter and aggregator shapes,
-per burst), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
+per burst; no M-port burst without a remote request, and after a clean drain no
+predicted burst left unissued), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
 `aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
 when early response is on or set by the test, `aou_early_bresp_chk`. On an RP
 where the draw (or the test) sets early response, the scoreboard does not compare

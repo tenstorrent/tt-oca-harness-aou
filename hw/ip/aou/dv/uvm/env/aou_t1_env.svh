@@ -607,8 +607,18 @@ class aou_t1_env extends uvm_env;
     rmgr.reset_flush(aborted, 1'b0);
     foreach (aborted[i]) sb.abort(aborted[i]);
     mrp.acct_ok = 1'b0;
+    mshape.gave_up = 1'b1;
     `uvm_info(get_type_name(), $sformatf("traffic stopped: %0d transactions aborted",
                                          aborted.size()), UVM_LOW)
+  endfunction
+
+  // The M-port bursts of the remote die's requests that were never issued
+  // (aou_t1_mshape_chk FEAT-R33) are judged only once the drain has every
+  // request answered; otherwise the hang is reported already (T1-T01).
+  function void check_phase(uvm_phase phase);
+    string why;
+    super.check_phase(phase);
+    mshape.check_left(outstanding(why) == 0);
   endfunction
 
   // Transactions still in flight anywhere in the env.
