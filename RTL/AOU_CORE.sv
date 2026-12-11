@@ -799,6 +799,7 @@ import packet_def_pkg::*;
     logic  [RP_COUNT-1:0]                                 w_tmp_early_bresp_ctrl_wready       ;
     
     logic  [RP_COUNT-1:0]                                 w_aou_rx_axi_s_rvalid               ;
+    logic  [RP_COUNT-1:0]                                 w_aou_rx_axi_s_rready_pop           ;
 
     logic  [RP_COUNT-1:0][AXI_ID_WD-1:0]                  w_early_bresp_ctrl_bid              ; 
     logic  [RP_COUNT-1:0][1:0]                            w_early_bresp_ctrl_bresp            ; 
@@ -1250,7 +1251,7 @@ import packet_def_pkg::*;
         .O_AOU_AXI_S_RLAST              ( O_AOU_RX_AXI_S_RLAST              ),
         .O_AOU_AXI_S_RUSER              ( O_AOU_RX_AXI_S_RUSER              ),
         .O_AOU_AXI_S_RVALID             ( w_aou_rx_axi_s_rvalid             ),
-        .I_AOU_AXI_S_RREADY             ( I_AOU_RX_AXI_S_RREADY             ),
+        .I_AOU_AXI_S_RREADY             ( w_aou_rx_axi_s_rready_pop         ),
                             
         .I_AOU_AXI_S_AWID               ( w_early_bresp_ctrl_awid           ),
         .I_AOU_AXI_S_AWADDR             ( w_early_bresp_ctrl_awaddr         ),
@@ -1871,6 +1872,7 @@ import packet_def_pkg::*;
                 .I_AOU_RX_AXI_S_RVALID                     ( w_aou_rx_axi_s_rvalid[i]          ),
                 .I_AOU_RX_AXI_S_RREADY                     ( I_AOU_RX_AXI_S_RREADY[i]          ),
                 .O_AOU_RX_AXI_S_RVALID_BLOCKED             ( O_AOU_RX_AXI_S_RVALID_BLOCKED[i]  ),
+                .O_AOU_RX_AXI_S_RREADY_POP                 ( w_aou_rx_axi_s_rready_pop[i]      ),
 
                 .I_AOU_TX_AXI_S_AWID                       ( I_AOU_TX_AXI_S_AWID[i]            ),
                 .I_AOU_TX_AXI_S_AWADDR                     ( I_AOU_TX_AXI_S_AWADDR[i]          ),
