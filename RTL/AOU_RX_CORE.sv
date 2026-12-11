@@ -25,6 +25,24 @@
 //  Decodes one half flit (24 granules; a whole 256 B flit, 48 granules, on a
 //  2048-bit FDI) per cycle, independent of the FDI beat width.
 //
+//  NOP flits: a flit whose Flit Header carries Protocol Identifier 00b (byte 0
+//  bits [7:6]) is a D2D Adapter NOP flit. One that arrives without
+//  pl_flit_cancel is discarded (UCIe r3.0 Table 10-3): no granule, MsgStart or
+//  MsgCredit is taken from it, and a message pending from the flit before
+//  continues in the next AoU flit. No state is kept for a NOP. A half flit
+//  presented where the first half of a flit is expected is dropped when its
+//  byte 0 bits [7:6] are 00b, and r_hf_phase advances on AoU half flits only.
+//  That drops each half of a NOP on its own and does not need both halves to
+//  arrive. On a 2048-bit FDI the whole flit is one output and its header is
+//  tested. This relies on the Adapter for three things:
+//    - the body of a NOP flit is all zero (UCIe r3.0 3.1), so byte 0 bits
+//      [7:6] of its second half flit are 00b like its Protocol Identifier;
+//    - the first half of an AoU flit never has 00b there (Table 3-5: a
+//      Streaming Protocol Layer must not send 00b; AOU_TX_CORE sends 11b);
+//    - no NOP half flit is presented between the two halves of an AoU flit,
+//      i.e. while r_hf_phase is 1: the half flit presented there is taken as
+//      the second half, whose bits [7:6] are MsgCredit and are not tested.
+//
 //  Stage A (on the half flit AOU_RX_FDI_IF presents): every MsgStart granule
 //  gives a message length from its header; a message that runs past the last
 //  granule leaves a remainder that covers the first granules of the next half
@@ -181,6 +199,10 @@ import packet_def_pkg::*;
 //-----------------------------------------------------------------------------
 // Half flit input
 //-----------------------------------------------------------------------------
+    // w_fdi_hf_valid: a complete half flit that was not canceled, NOP or not.
+    // w_hf_valid:     the same less the half flits of NOP flits; everything
+    //                 below decodes on this one.
+    logic                           w_fdi_hf_valid;
     logic                           w_hf_valid;
     logic   [HF_WD-1:0]             w_hf_data;
 
@@ -193,7 +215,7 @@ import packet_def_pkg::*;
         .I_FDI_PL_VALID             ( I_FDI_PL_VALID        ),
         .I_FDI_PL_DATA              ( I_FDI_PL_DATA         ),
         .I_FDI_PL_FLIT_CANCEL       ( I_FDI_PL_FLIT_CANCEL  ),
-        .O_AOU_RX_HF_VALID          ( w_hf_valid            ),
+        .O_AOU_RX_HF_VALID          ( w_fdi_hf_valid        ),
         .O_AOU_RX_HF_DATA           ( w_hf_data             )
     );
 
@@ -203,7 +225,15 @@ import packet_def_pkg::*;
     logic   [G_CNT-1:0]             a_start;
     logic   [15:0]                  a_msgcrdt;
     logic                           a_msgcrdt_valid;
-    logic                           r_hf_phase;
+    logic                           r_hf_phase;     // 1: the second half of an AoU flit is next
+    logic                           w_pid_nop;      // byte 0 bits [7:6] are 00b
+    logic                           w_hf_nop;       // the presented half flit belongs to a NOP flit
+
+    // Byte 0 bits [7:6] are the Protocol Identifier in the first half of a
+    // flit and all-zero body in the second half of a NOP flit. In the second
+    // half of an AoU flit they are MsgCredit and say nothing.
+    assign w_pid_nop  = (w_hf_data[7:6] == 2'b00);
+    assign w_hf_valid = w_fdi_hf_valid & ~w_hf_nop;
 
     generate
         genvar gh, gj;
@@ -216,14 +246,20 @@ import packet_def_pkg::*;
             assign a_start[gh*24 + 12 +: 12] = w_hf_data[gh*1024 + 64*8 + 4 +: 12] & {12{w_hf_valid}};
         end
 
-        // MsgCredit is the header of the second half flit of each flit.
+        // MsgCredit is the header of the second half flit of each AoU flit.
         if (HF_CNT == 2) begin : gen_msgcrdt_flit
             assign a_msgcrdt       = w_hf_data[1024 +: 16];
             assign a_msgcrdt_valid = w_hf_valid;
             assign r_hf_phase      = 1'b0;
+            assign w_hf_nop        = w_pid_nop;
         end else begin : gen_msgcrdt_hf
             assign a_msgcrdt       = w_hf_data[0 +: 16];
             assign a_msgcrdt_valid = w_hf_valid & r_hf_phase;
+            // Where a first half is expected, 00b marks either half of a NOP
+            // flit. The phase advances on w_hf_valid, so a NOP half flit
+            // leaves it at 0 and the half flit after a NOP, or after a NOP of
+            // which only one half was presented, is again taken as a first half.
+            assign w_hf_nop        = ~r_hf_phase & w_pid_nop;
             always_ff @(posedge I_CLK or negedge I_RESETN) begin
                 if (!I_RESETN)
                     r_hf_phase <= 1'b0;
