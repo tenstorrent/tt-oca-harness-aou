@@ -118,7 +118,7 @@ Within a merge group of the asymmetric RP mapping, each source port has an equiv
 [[figure-8]]
 image::rx-path-block-diagram.svg[Figure 8. Block Diagram of the RX path]
 
-xref:figure-8[] shows the simplified block diagram of the receive path of one RP: AOU_RX_CORE, the RP's message storage ([.monospaced]#++AOU_FIFO_RP++#, xref:aou-message-fifo[]) and the part of [.monospaced]#++AOU_CORE_RP++# that takes the stored messages to the AXI ports. The lane counts and depths in the figure are the defaults at the 64 B and 128 B FDI widths. AOU_RX_CORE is a submodule that interfaces directly with the D2D adapter, receiving I_FDI_PL_VALID, I_FDI_PL_DATA, and I_FDI_PL_FLIT_CANCEL signals to determine the validity of incoming beats, and unpacking messages in accordance with the AOU specification. Within RX_CORE, there is a submodule called RX_FDI_IF, which collects the FDI beats of a half flit (a whole flit at the 256 B width) and presents the half flit to the decoder only once it is complete and has not been cancelled (xref:aou-ucie-flit-cancel-mechanism[]).
+xref:figure-8[] shows the simplified block diagram of the receive path of one RP: AOU_RX_CORE, the RP's message storage ([.monospaced]#++AOU_FIFO_RP++#, xref:aou-message-fifo[]) and the part of [.monospaced]#++AOU_CORE_RP++# that takes the stored messages to the AXI ports. The lane counts and depths in the figure are the defaults at the 64 B and 128 B FDI widths. AOU_RX_CORE is a submodule that interfaces directly with the D2D adapter, receiving I_FDI_PL_VALID, I_FDI_PL_DATA, and I_FDI_PL_FLIT_CANCEL signals to determine the validity of incoming beats, and unpacking messages in accordance with the AOU specification. Within RX_CORE, there is a submodule called RX_FDI_IF, which collects the FDI beats of a half flit (a whole flit at the 256 B width) and presents the half flit to the decoder only once it is complete and has not been cancelled (xref:aou-ucie-flit-cancel-mechanism[]). RX_CORE discards the half flits of a D2D adapter NOP flit that RX_FDI_IF presents between AoU flits, so they do not reach the decoder; xref:aou-nop-flits[] gives the mechanism and what it requires of the D2D adapter.
 
 To ensure that the local die can support AXI transfers regardless of the AXI data width of the remote die, the receive path includes both Downsizer and Upsizer modules (xref:aou-data-width-converter[]).
 
@@ -836,7 +836,7 @@ O_AOU_RX_HF_VALID = r_valid && !pl_flit_cancel
 O_AOU_RX_HF_DATA  = r_data
 ....
 
-So a half flit is presented exactly once, in the cycle after its last beat, unless [.monospaced]#++pl_flit_cancel++# is asserted in that cycle, in which case it is never presented. RX_CORE receives only complete, uncancelled half flits and has no phase or beat state of its own: it decodes each half flit it is given in that cycle (xref:aou-rx_core[]), so a cancel costs the decoder nothing but the cancelled half flit itself.
+So a half flit is presented exactly once, in the cycle after its last beat, unless [.monospaced]#++pl_flit_cancel++# is asserted in that cycle, in which case it is never presented. RX_CORE receives only complete, uncancelled half flits and has no beat state of its own. Below the 256 B FDI width it keeps one bit, [.monospaced]#++r_hf_phase++#, that says whether the next half flit is the second half of an AoU flit, the half whose first two bytes are the MsgCredit field. It decodes each half flit it is given in that cycle (xref:aou-rx_core[]), except the NOP half flits it discards as described in xref:aou-nop-flits[], so a cancel costs the decoder nothing but the cancelled half flit itself.
 
 [[aou-timing]]
 ==== Timing
@@ -854,3 +854,21 @@ Each half flit reaches RX_CORE exactly once, and every dropped half flit is one 
 .Figure 21. Example of selecting valid half flits for RX_CORE
 [[figure-21]]
 image::rx-half-flit-cancel.svg[Figure 21. Example of selecting valid half flits for RX_CORE]
+
+[[aou-nop-flits]]
+==== NOP Flits
+
+A NOP flit is a flit of the D2D adapter: the Protocol Identifier in its Flit Header (byte 0 bits [7:6]) is 00b and its body is all zero (UCIe r3.0 section 3.1, Table 3-5). UCIe permits the adapter to cancel a NOP flit, and requires a Protocol Layer that receives one without [.monospaced]#++pl_flit_cancel++# to discard it (UCIe r3.0 Table 10-3). A NOP flit may arrive between two flits that one AoU message spans.
+
+RX_CORE discards a NOP flit that [.monospaced]#++AOU_RX_FDI_IF++# presents between AoU flits; what this requires of the D2D adapter and the remote die is listed at the end of this section. No granule, MsgStart bit or MsgCredit field is taken from the NOP, the message carry and the decoder's data registers hold their values, and a message pending from the flit before continues in the first granules of the next AoU flit. AOU_TX_CORE sends Protocol Identifier 11b, so the test never rejects the first half of a flit from another AOU_CORE.
+
+* *32 B, 64 B and 128 B FDI.* The decoder works on half flits, and only the first half flit of a flit carries the Flit Header. Where the first half of a flit is expected ([.monospaced]#++r_hf_phase = 0++#), a half flit whose byte 0 bits [7:6] are 00b is discarded and [.monospaced]#++r_hf_phase++# stays 0. Any other half flit is decoded as the first half of an AoU flit, and the half flit after it is decoded as its second half without this test, because there the two bits belong to the MsgCredit field. Each half of a NOP flit is therefore discarded on its own (the second half has 00b in these bits because the body is zero), and no state is kept for a NOP: a NOP of which the adapter presents only one half, the other being cancelled and not replayed, is discarded as well.
+* *256 B FDI.* The whole flit is presented at once, and a flit whose Flit Header has Protocol Identifier 00b is discarded.
+
+The discard is a gate on the half-flit valid inside RX_CORE and adds no register and no latency.
+
+This relies on the D2D adapter and the remote die for the following. The integration guide states them as requirements (xref:{aou-integration-xref}#aou-ig-nop-flits[integration guide, NOP flits]).
+
+* The body of a NOP flit is all zero, as UCIe defines it.
+* The remote Protocol Layer never sends Protocol Identifier 00b, as UCIe requires of a Streaming Protocol Layer.
+* Below the 256 B FDI width, no NOP half flit is presented between the two half flits of an AoU flit, that is between a first half that was presented and its second half, including while a cancelled second half waits for its replay. A NOP half flit presented there is decoded as the second half of the AoU flit. The real second half that follows is then discarded or decoded as a first half, and the half flits after it can be taken for the wrong half until a second half with 00b in these bits arrives. No Protocol Layer can tell the two apart: the first half of a NOP flit and the second half of an AoU flit can be identical in every bit.

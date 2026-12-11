@@ -149,7 +149,8 @@ AOU_TX_CORE and creates final credits that can be used for TX.
 ** AOU_RX_CORE This block receives the FDI-width beats (32, 64, 128 or
 256 bytes per [.monospaced]#++FDI_CONFIG++#) passed by the UCIe controller over the FDI
 interface, assembles them into half flits (AOU_RX_FDI_IF, which also
-applies the UCIe flit cancel), and decodes one half flit (24 granules,
+applies the UCIe flit cancel), discards the D2D adapter's NOP flits
+(xref:aou-ig-nop-flits[]), and decodes one half flit (24 granules,
 or a whole flit of 48 at 256 B) per cycle. Requests, write responses and
 activation messages are decoded here; WriteData and ReadData granules
 are only tagged with their RP, class and message start and handed to the
@@ -913,7 +914,7 @@ xref:aou-ig-fdi_config-values[]).
 |Signal |Direction |Width |Description
 |I_FDI_PL_0_VALID |input |1 |PHY0 flit valid from PHY.
 |I_FDI_PL_0_DATA |input |[.monospaced]#++FDI_IF_WD0++# |PHY0 flit data.
-|I_FDI_PL_0_FLIT_CANCEL |input |1 |PHY0 flit cancel.
+|I_FDI_PL_0_FLIT_CANCEL |input |1 |PHY0 flit cancel. NOP flits: xref:aou-ig-nop-flits[].
 |I_FDI_PL_0_TRDY |input |1 |PHY0 ready.
 |I_FDI_PL_0_STALLREQ |input |1 |PHY0 stall request.
 |I_FDI_PL_0_STATE_STS |input |[3:0] |PHY0 state status.
@@ -931,7 +932,7 @@ xref:aou-ig-fdi_config-values[]).
 |Signal |Direction |Width |Description
 |I_FDI_PL_1_VALID |input |1 |PHY1 flit valid from PHY.
 |I_FDI_PL_1_DATA |input |[.monospaced]#++FDI_IF_WD1++# |PHY1 flit data.
-|I_FDI_PL_1_FLIT_CANCEL |input |1 |PHY1 flit cancel.
+|I_FDI_PL_1_FLIT_CANCEL |input |1 |PHY1 flit cancel. NOP flits: xref:aou-ig-nop-flits[].
 |I_FDI_PL_1_TRDY |input |1 |PHY1 ready.
 |I_FDI_PL_1_STALLREQ |input |1 |PHY1 stall request.
 |I_FDI_PL_1_STATE_STS |input |[3:0] |PHY1 state status.
@@ -950,6 +951,45 @@ xref:aou-ig-fdi_config-values[]).
 |I_PHY_TYPE |input |1 |PHY selector for state-status / stall-request
 multiplexing: 0 = PHY0, 1 = PHY1. See xref:aou-ig-phy-type-mux[].
 |=======================================================================
+
+[[aou-ig-nop-flits]]
+==== NOP flits
+
+A NOP flit of the D2D adapter has Flit Header Protocol Identifier 00b
+and an all-zero body. The core discards a NOP flit that is presented
+between AoU flits without [.monospaced]#++pl_flit_cancel++#, as UCIe r3.0 Table 10-3
+requires of a Protocol Layer: nothing is decoded from it, and an AoU
+message that continues from the flit before the NOP into the flit after
+it is received intact. A NOP flit of which only one half flit is presented,
+the other being cancelled and not replayed, is discarded as well. This
+holds on both PHYs of a two-PHY build.
+
+The discard relies on the D2D adapter and the remote die for the
+following integration requirements:
+
+* The body of a NOP flit is all zero (UCIe r3.0 section 3.1). At the 32 B,
+64 B and 128 B widths the core recognises the second half flit of a NOP
+by the 00b its zero body puts in byte 0 bits [7:6] of that half flit.
+* A flit of the remote AoU Protocol Layer never has Protocol Identifier
+00b (UCIe r3.0 Table 3-5). The core sends 11b. A flit with 00b is
+discarded without an error report.
+* At the 32 B, 64 B and 128 B widths, no NOP half flit is presented
+without a cancel between the two half flits of an AoU flit. The case to
+check is a flit whose first half flit was presented and whose second
+half flit was cancelled: until that second half flit is replayed, the
+adapter must cancel or drop NOP flits rather than present them. If a
+NOP half flit is presented there without a cancel, the core decodes it
+as the second half of the AoU flit, and the real second half that
+follows is discarded or decoded as a first half. This can corrupt a
+pending message, and later flits can be decoded on the wrong half until
+a second half flit with 00b in byte 0 bits [7:6] arrives. The core
+reports no error. The first half of a NOP flit and the second half of an
+AoU flit can be identical in every bit, so the core cannot tell them
+apart. The 256 B width is not affected, because a whole flit is
+presented at once.
+
+The mechanism is described in the MAS ([.monospaced]#++DOC/MAS/architecture.adoc++#,
+UCIe Flit cancel mechanism, NOP Flits).
 
 [[aou-ig-interrupt-and-error-to-error-handler]]
 === Interrupt and Error (to Error Handler)
