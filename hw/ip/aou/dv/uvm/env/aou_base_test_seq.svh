@@ -613,6 +613,7 @@ class aou_base_test_seq extends ocah_sequence;
         s.addr_lo = base;
         s.addr_hi = base + p.span - 64'd1;
         s.wr_pct = p.wr_pct;
+        s.mix_first = p.mix_first;
         s.lock_pct = p.lock_pct;
         s.fixed_pct = p.fixed_pct;
         s.wrap_pct = p.wrap_pct;

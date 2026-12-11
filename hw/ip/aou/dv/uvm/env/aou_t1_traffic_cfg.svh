@@ -11,6 +11,7 @@ class aou_t1_traffic_cfg extends uvm_object;
   // aou_axi_rand_seq knobs. The AoU wire has no AxBURST and the DUT sends
   // every burst as INCR (spec §2.5), so FIXED and WRAP stay off by default.
   int unsigned   wr_pct    = 50;
+  bit            mix_first = 1'b0;   // first request a write, second a read (aou_axi_rand_seq)
   int unsigned   lock_pct  = 0;
   int unsigned   fixed_pct = 0;
   int unsigned   wrap_pct  = 0;

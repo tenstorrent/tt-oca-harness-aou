@@ -2918,7 +2918,9 @@ bench caps a wider remote die's bursts lower, aou_t1_env_cfg::cap_m_lens()):
 with the two-beat limit the DUT splits every one of them on its M port; with
 the 32-beat limit it splits none while the remote die is no wider than the RP
 (the limit counts M-port beats, so a long request from a wider remote die can
-still be split). mgr: the remote die issues
+still be split). Each in-flight batch opens with one write and then one read,
+so both directions are always in flight; the rest of its requests draw their
+direction at random. mgr: the remote die issues
 writes and reads to RP r's M port, whose subordinate holds back its responses
 until at least one write and one read wait for theirs; the orphan's ID is one the
 in-flight traffic never uses (stray_id()). A stray response means the subordinate
@@ -2958,14 +2960,12 @@ supported with +inflight=1.
 sub: the local manager on RP r issues writes and reads to the remote die, which
 holds back its responses until at least one of each waits; then the stray
 response arrives, and after its checks and clear the held responses go and the
-traffic must complete with no further mismatch. +inflight_txns (default 16) sets
-the requests per RP. The in-flight scenarios run one side at a time:
-
-----
-+inflight=1 is not supported with +side=all, nor with +mask=1, +slv_en=0 or
-+detect_only=1, and the test stops at once with a fatal error if given one.
-----
-
+traffic must complete with no further mismatch. +inflight_txns (default 16,
+at least 2 for the guaranteed write and read) sets the requests per RP. The
+in-flight scenarios run one side at a time: +inflight=1 is not supported
+with +side=all, nor with +mask=1, +slv_en=0, +detect_only=1 or
+an +inflight_txns below 2, and the test stops at once with a fatal error
+if given one.
 Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
 

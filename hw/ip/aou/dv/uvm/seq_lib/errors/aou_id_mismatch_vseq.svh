@@ -58,7 +58,9 @@
 // with the two-beat limit the DUT splits every one of them on its M port; with
 // the 32-beat limit it splits none while the remote die is no wider than the RP
 // (the limit counts M-port beats, so a long request from a wider remote die can
-// still be split). mgr: the remote die issues
+// still be split). Each in-flight batch opens with one write and then one read,
+// so both directions are always in flight; the rest of its requests draw their
+// direction at random. mgr: the remote die issues
 // writes and reads to RP r's M port, whose subordinate holds back its responses
 // until at least one write and one read wait for theirs; the orphan's ID is one the
 // in-flight traffic never uses (stray_id()). A stray response means the subordinate
@@ -98,10 +100,12 @@
 // sub: the local manager on RP r issues writes and reads to the remote die, which
 // holds back its responses until at least one of each waits; then the stray
 // response arrives, and after its checks and clear the held responses go and the
-// traffic must complete with no further mismatch. +inflight_txns (default 16) sets
-// the requests per RP. The in-flight scenarios run one side at a time:
-// +inflight=1 is not supported with +side=all, nor with +mask=1, +slv_en=0 or
-// +detect_only=1, and the test stops at once with a fatal error if given one.
+// traffic must complete with no further mismatch. +inflight_txns (default 16,
+// at least 2 for the guaranteed write and read) sets the requests per RP. The
+// in-flight scenarios run one side at a time: +inflight=1 is not supported
+// with +side=all, nor with +mask=1, +slv_en=0, +detect_only=1 or
+// an +inflight_txns below 2, and the test stops at once with a fatal error
+// if given one.
 // Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 // and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
 class aou_id_mismatch_vseq extends aou_err_base_vseq;
@@ -124,6 +128,8 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   protected int skip_plane = -1;
   // +split, or this seed's draw (+inflight).
   protected int split_len;
+  // Requests per RP in an in-flight batch (+inflight_txns).
+  protected int inflight_txns;
 
   function new(string name = "aou_id_mismatch_vseq");
     super.new(name);
@@ -140,6 +146,10 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       `uvm_fatal(get_type_name(), {"+inflight=1 is supported only with +side=mgr or sub, ",
                                    "+mask=0, +slv_en=1 and +detect_only=0"})
     if (inflight) begin
+      inflight_txns = arg_int("inflight_txns", 16);
+      if (inflight_txns < 2)
+        `uvm_fatal(get_type_name(), $sformatf({"+inflight_txns=%0d: at least 2 are needed, ",
+                   "one write and one read in flight"}, inflight_txns))
       split_len = arg_int("split", ($urandom_range(1) != 0) ? 31 : 1);
       if (!(split_len inside {1, 31}))
         `uvm_fatal(get_type_name(), $sformatf("+split=%0d: only 1 and 31 are supported",
@@ -206,9 +216,12 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   endfunction
 
   // Requests asking for 16 to 32 beats (capped lower for a wider remote die),
-  // IDs 0 to INFLIGHT_MAX_ID, from the managers of mask.
+  // IDs 0 to INFLIGHT_MAX_ID, from the managers of mask. The first is a write
+  // and the second a read, ahead of any limit on outstanding requests, so both
+  // directions are in flight whatever the seed draws.
   function aou_t1_traffic_cfg inflight_profile(bit [3:0] mask);
     aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named("short");
+    p.mix_first = 1'b1;
     p.min_len = 8'd15;
     p.max_len = 8'd31;
     p.max_id = INFLIGHT_MAX_ID;
@@ -391,7 +404,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     end
     drv.hold_rsp = 1'b1;
     held_drv = drv;
-    traffic_nb(AOU_T1_R2L, arg_int("inflight_txns", 16), inflight_profile(4'(1) << src_rp(rp)));
+    traffic_nb(AOU_T1_R2L, inflight_txns, inflight_profile(4'(1) << src_rp(rp)));
     while ((drv.rsp_waiting(1'b0) == 0 || drv.rsp_waiting(1'b1) == 0) && n++ < 20000)
       wait_cycles(1);
     if (drv.rsp_waiting(1'b0) == 0 || drv.rsp_waiting(1'b1) == 0) begin
@@ -450,7 +463,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     end
     env.l3.hold_responses();
     held_remote = 1'b1;
-    traffic_nb(AOU_T1_L2R, arg_int("inflight_txns", 16), inflight_profile(4'(1) << rp));
+    traffic_nb(AOU_T1_L2R, inflight_txns, inflight_profile(4'(1) << rp));
     while ((env.l3.n_held[0] == 0 || env.l3.n_held[1] == 0) && n++ < 20000) wait_cycles(1);
     if (env.l3.n_held[0] == 0 || env.l3.n_held[1] == 0) begin
       `uvm_error(get_type_name(), $sformatf({"RP%0d: no write and read held at the remote die ",
