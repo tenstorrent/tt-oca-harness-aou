@@ -140,7 +140,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 288
+expected_count = 303
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -168,6 +168,7 @@ tests = [
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100",
   "aou_fdi_t1_link_stress_test.fdi_rx_early-40",
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40",
+  "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20",
   "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",
@@ -312,6 +313,12 @@ tests = [
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_deact_ctrl_test.mode-tov",
   "aou_deact_ctrl_test.mode-property",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1",
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
@@ -369,6 +376,14 @@ tests = [
   "aou_id_mismatch_test.side-sub.kind-b.4x512-sp64",
   "aou_id_mismatch_test.side-sub.kind-r",
   "aou_id_mismatch_test.side-sub.kind-b.mask-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-sub.kind-b.inflight-1",
+  "aou_id_mismatch_test.side-sub.kind-r.inflight-1",
   "aou_int_test.mode-w1c",
   "aou_int_test.mode-early",
   "aou_int_test.mode-early.4x512-sp64",
@@ -435,7 +450,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 589
+expected_count = 604
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -473,6 +488,7 @@ tests = [
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100",
   "aou_fdi_t1_link_stress_test.fdi_rx_early-40",
   "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40",
+  "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20",
   "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",
@@ -694,6 +710,12 @@ tests = [
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_deact_ctrl_test.mode-tov",
   "aou_deact_ctrl_test.mode-property",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1",
   "aou_remote_react_test",
   "aou_act_profile_test",
   "aou_act_profile_test.loops-3.skip_reset-1",
@@ -751,6 +773,14 @@ tests = [
   "aou_id_mismatch_test.side-sub.kind-b.4x512-sp64",
   "aou_id_mismatch_test.side-sub.kind-r",
   "aou_id_mismatch_test.side-sub.kind-b.mask-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-sub.kind-b.inflight-1",
+  "aou_id_mismatch_test.side-sub.kind-r.inflight-1",
   "aou_int_test.mode-w1c",
   "aou_int_test.mode-early",
   "aou_int_test.mode-early.4x512-sp64",

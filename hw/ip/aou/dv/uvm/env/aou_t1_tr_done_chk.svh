@@ -46,7 +46,11 @@
 // sends with no request of the DUT's left to answer (an injected ID mismatch,
 // MAS 7.2.2) is stimulus outside the protocol: the documents define only its
 // error report, not the counts behind SLV_TR_COMPLETE afterwards, so R17
-// stands down until the next core reset.
+// stands down until the next core reset. The same holds on the manager side
+// for a response the local subordinate presents on purpose while bursts are
+// outstanding on its port (stray_on_m_port(), test intent): its ID matches
+// none of them, but the DUT may take it in place of one, so R18, R19 and R20
+// stand down until the next core reset.
 // Cost: per cycle a few comparisons; queues bounded by the requests in flight.
 class aou_t1_tr_done_chk extends uvm_component;
   `uvm_component_utils(aou_t1_tr_done_chk)
@@ -83,6 +87,7 @@ class aou_t1_tr_done_chk extends uvm_component;
   protected longint unsigned mst_popped;
   protected bit              mst_off;          // R19/R20 stand down until a core reset
   protected bit              slv_off;          // R17 stands down until a core reset
+  protected bit              m_stray;          // R18-R20 stand down until a core reset
   protected int unsigned     epoch;
   // R19 reads awaiting their deadline: need = responses that must have come.
   protected longint unsigned jd_need[$];
@@ -137,6 +142,7 @@ class aou_t1_tr_done_chk extends uvm_component;
     mst_deliv = 0;
     mst_off = 1'b0;
     slv_off = 1'b0;
+    m_stray = 1'b0;
     epoch = model.lnk.epoch;
     jd_need.delete();
     jd_left.delete();
@@ -181,6 +187,13 @@ class aou_t1_tr_done_chk extends uvm_component;
       if (mst_deliv > 0) mst_deliv--;
       mst_popped++;
     end
+  endfunction
+
+  // Test intent (header): a stray response is about to be presented on an M
+  // port with bursts outstanding.
+  function void stray_on_m_port();
+    m_stray = 1'b1;
+    forget_mst();
   endfunction
 
   protected function void forget_mst();
@@ -310,8 +323,8 @@ class aou_t1_tr_done_chk extends uvm_component;
              "request the DUT sent answered"}, d, idle))
       end
     end
-    aou_rule_log::check("REG-R18", get_type_name());
-    if (d[10] && rd_mst_busy) begin
+    if (!m_stray) aou_rule_log::check("REG-R18", get_type_name());
+    if (d[10] && rd_mst_busy && !m_stray) begin
       aou_rule_log::fire("REG-R18", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
           "REG-R18: MST_TR_COMPLETE read 1 (AOU_INIT 0x%08h) with a manager-port burst outstanding",

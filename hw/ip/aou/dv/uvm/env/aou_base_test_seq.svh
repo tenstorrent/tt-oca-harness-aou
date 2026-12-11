@@ -22,6 +22,13 @@ class aou_base_test_seq extends ocah_sequence;
   protected int unsigned n_traffic;
   protected uvm_event    traffic_ev;
   protected bit          paused;
+  // The S-port managers' response holds and AW-ahead depth (the seed's draw,
+  // or what the test set) from before the traffic calls with their own timing
+  // in progress (n_timed): applying a timing profile clears them.
+  protected bit          sv_b_hold[AOU_RP_MAX];
+  protected bit          sv_r_hold[AOU_RP_MAX];
+  protected int unsigned sv_aw_ahead[AOU_RP_MAX];
+  protected int unsigned n_timed;
   // Results of the wait helpers (tasks cannot write outputs after waiting on
   // every simulator).
   bit                    link_ok;
@@ -606,6 +613,7 @@ class aou_base_test_seq extends ocah_sequence;
         s.addr_lo = base;
         s.addr_hi = base + p.span - 64'd1;
         s.wr_pct = p.wr_pct;
+        s.mix_first = p.mix_first;
         s.lock_pct = p.lock_pct;
         s.fixed_pct = p.fixed_pct;
         s.wrap_pct = p.wrap_pct;
@@ -622,14 +630,37 @@ class aou_base_test_seq extends ocah_sequence;
 
   // A traffic profile's timing on every local agent and the remote die for one
   // traffic call (own = 1; the stress phases leave them alone meanwhile), then
-  // the seed's draw back and the phases free to vary them again (own = 0).
+  // the seed's draw back and the phases free to vary them again (own = 0). The
+  // response holds and AW-ahead depth the S-port managers had before the call
+  // come back with the draw. Calls with own = 1 are counted and the values
+  // saved only at the first, so a sequence that owns the timing for good (no
+  // own = 0 call) keeps them saved for the rest of the test.
   protected function void apply_timing(aou_axi_timing_e local_t, int unsigned remote_max,
                                        bit own);
+    bit save = own && n_timed == 0;
+    if (own) n_timed++;
+    else if (n_timed != 0) n_timed--;
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      aou_axi_timing t;
       if (own) env.stim.own_rp(r);
-      cfg.s_mgr_cfg[r].timing.apply(local_t);
+      t = cfg.s_mgr_cfg[r].timing;
+      if (save) begin
+        sv_b_hold[r] = t.b_fill_hold;
+        sv_r_hold[r] = t.r_fill_hold;
+        sv_aw_ahead[r] = t.aw_ahead;
+      end
+      t.apply(local_t);
       cfg.m_sub_cfg[r].timing.apply(local_t);
-      if (!own) env.stim.release_rp(r);
+      if (!own) begin
+        if (sv_b_hold[r] || sv_r_hold[r] || sv_aw_ahead[r] != 0)
+          `uvm_info(get_type_name(), $sformatf({"RP%0d timing back to the draw: fill hold ",
+              "b/r %0b/%0b -> %0b/%0b, AW ahead %0d -> %0d"}, r, t.b_fill_hold,
+              t.r_fill_hold, sv_b_hold[r], sv_r_hold[r], t.aw_ahead, sv_aw_ahead[r]), UVM_MEDIUM)
+        t.b_fill_hold = sv_b_hold[r];
+        t.r_fill_hold = sv_r_hold[r];
+        t.aw_ahead = sv_aw_ahead[r];
+        env.stim.release_rp(r);
+      end
     end
     if (own) env.stim.own_remote();
     if (remote_max == 0) begin
@@ -782,16 +813,23 @@ class aou_base_test_seq extends ocah_sequence;
   endtask
 
   // Waits until nothing is outstanding anywhere for 50 consecutive cycles.
+  // It reports T1-V06 once `timeout` cycles (default cfg.drain_timeout) pass
+  // with no progress, counted as the traffic watchdog counts them (stalled()):
+  // cycles in which the bench holds the DUT back do not count, so a drain that
+  // keeps moving under backpressure, however slowly, is not a failure.
   task drain(int unsigned timeout = 0);
     int unsigned n = 0;
     int unsigned quiet = 0;
+    int unsigned pm = env.n_prog;
+    int unsigned im = env.n_idle;
     string why;
     if (timeout == 0) timeout = cfg.drain_timeout;
     while (quiet < 50) begin
       @(env.lsm_vif.mon_cb);
+      n++;
       if (env.outstanding(why) == 0) quiet++;
       else quiet = 0;
-      if (++n >= timeout) begin
+      if (stalled(pm, im) >= timeout) begin
         `uvm_error(get_type_name(), {"T1-V06: not drained:", why})
         return;
       end
@@ -913,7 +951,9 @@ class aou_base_test_seq extends ocah_sequence;
   // or received leaves it out of DISABLED (it moves on the hand-over), and
   // one on its way to or queued in the remote die leaves the remote out of
   // DISABLED or its queue non-empty, so the two states and the remote's queue
-  // cover every place an activation message can be.
+  // cover every place an activation message can be. Other messages are not
+  // covered: a CrdtGrant or any other non-activation message still in a TX
+  // path, on either die, does not make it false.
   function bit aou_quiet();
     return env.status.disabled && env.l3.model.lnk.state == AOU_LS_DISABLED &&
            env.l3.model.lnk.out_q.size() == 0;

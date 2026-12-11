@@ -766,7 +766,7 @@
   title: 'Bursts that end exactly at a 4 KB boundary or start right after one (a burst across it is illegal AXI and not run)'
   note: 'Was "accesses crossing 4KB boundary (should be split or error)"; aou_addr_test runs the boundary cases.'
 - id: '2.7'
-  title: 'DEACTIVATE_FORCE: a DeactivateReq leaves promptly; nothing more is guaranteed, and each case ends with a software reset'
+  title: 'DEACTIVATE_FORCE, including on a deactivation stuck because the remote die''s downstream never drains: a DeactivateReq leaves promptly; nothing more is guaranteed, and each case ends with a software reset'
   note: 'Was "verify immediate deactivation". DEACTIVATE_FORCE is an escape hatch with no guarantees beyond the request.'
 - id: '18.11'
   title: 'RX reassembles each flit correctly from the chunks of every FDI width'

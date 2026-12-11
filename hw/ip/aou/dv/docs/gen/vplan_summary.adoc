@@ -34,7 +34,7 @@
 | `aou_t1_sw_reset_test` | `aou_t1_sw_reset_test` |  | 1-3 |  | 1.6,2.4 | 
 | `aou_t1_hard_reset_test` | `aou_t1_hard_reset_test` |  | 1-3 |  | 1.6,2.4,20.14 | 
 |===
-===== `testlists/fdi.toml` (23 scenarios)
+===== `testlists/fdi.toml` (24 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -50,6 +50,7 @@
 | `aou_fdi_t1_link_stress_test.le_mid_flit_pct-100` | `aou_fdi_t1_link_stress_test` | `+le_mid_flit_pct=100` | 1-3 | `1x512-sp64` | 18.16,18.23 | 
 | `aou_fdi_t1_link_stress_test.fdi_rx_early-40` | `aou_fdi_t1_link_stress_test` | `+fdi_rx_early=40` | 1-3 |  | 18.16,18.19 | 
 | `aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40` | `aou_fdi_t1_link_stress_test` | `+le_mid_flit_pct=100 +fdi_rx_early=40` | 1-3 |  | 18.16,18.19,18.23 | 
+| `aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20` | `aou_fdi_t1_link_stress_test` | `+fdi_trdy=bursty +fdi_stall_pct=20` | 1-2 | `1x512-sp64` | 18.16 | 
 | `aou_link_event_test.event-linkerror.le_mid_flit_pct-100` | `aou_link_event_test` | `+event=linkerror +le_mid_flit_pct=100` | 1-2 |  | 18.23 | 
 | `aou_link_event_test.event-disabled` | `aou_link_event_test` | `+event=disabled` | 1-2 |  | 18.18 | 
 | `aou_link_event_test.event-sw_disable` | `aou_link_event_test` | `+event=sw_disable` | 1-2 |  | 18.18 | 
@@ -269,7 +270,7 @@
 | `aou_act_after_deact_test.feat-tmo_on` | `aou_act_after_deact_test` | `+feat=tmo:on` | 18 | `1x512-sp64` | 1.6,2.12 | 
 | `aou_dp_random_test.feat-idchk_on.4x512-sp64` | `aou_dp_random_test` | `+feat=idchk:on` | 1-2 | `4x512-sp64` | 9.22 | 
 |===
-===== `testlists/link.toml` (57 scenarios)
+===== `testlists/link.toml` (63 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -324,6 +325,12 @@
 | `aou_zero_credit_test.credit-wresp.deact-1` | `aou_zero_credit_test` | `+credit=wresp +deact=1` | 1-2 |  | 2.5 | 
 | `aou_deact_ctrl_test.mode-tov` | `aou_deact_ctrl_test` | `+mode=tov` | 1-3 |  | 2.12 | 
 | `aou_deact_ctrl_test.mode-property` | `aou_deact_ctrl_test` | `+mode=property` | 1-2 |  | 2.10 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wreq` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wreq +remote_deact=1` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=rreq` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=rreq +remote_deact=1` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wdata` | 1 |  | 2.7 | 
+| `aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1` | `aou_deact_ctrl_test` | `+mode=force_stuck +stall_credit=wdata +remote_deact=1` | 1 |  | 2.7 | 
 | `aou_remote_react_test` | `aou_remote_react_test` |  | 1-3 |  | 1.6,6.20,18.17 | 
 | `aou_act_flit_test.mode-act_req.v0p9draft` | `aou_act_flit_test` | `+mode=act_req +v0p9draft` | 1-3 |  | 1.12 | 
 | `aou_act_flit_test.mode-deact_rsp.v0p9draft` | `aou_act_flit_test` | `+mode=deact_rsp +v0p9draft` | 1-3 |  | 2.14 | 
@@ -355,7 +362,7 @@
 | `aou_slv_id_mismatch_test.4x512-sp64` | `aou_slv_id_mismatch_test` |  | 1-2 | `4x512-sp64` | 9.11,9.12 | 
 | `aou_slv_id_mismatch_test.1x512-sp64` | `aou_slv_id_mismatch_test` |  | 1 | `1x512-sp64` | 9.11,9.12 | 
 |===
-===== `testlists/err_int.toml` (46 scenarios)
+===== `testlists/err_int.toml` (54 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -381,16 +388,24 @@
 | `aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64` | `aou_axi_err_resp_test` | `+part=fifo +pop_lead=16 +wresp_crd=1 +crd_delay=256` | 1-2 | `4x512-sp64` | 9.13,9.14 | 
 | `aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32` | `aou_axi_err_resp_test` | `+part=fifo +err_off=32` | 1-2 | `1x256-sp32` | 9.13,9.14 | 
 | `aou_before_enable_test` | `aou_before_enable_test` |  | 1-2 |  | 9.6,1.12 | 
-| `aou_id_mismatch_test.side-mgr.kind-b` | `aou_id_mismatch_test` | `+side=mgr +kind=b` | 1 |  | 9.9,15.14,19.4,19.11 | 
-| `aou_id_mismatch_test.side-mgr.kind-r` | `aou_id_mismatch_test` | `+side=mgr +kind=r` | 1 |  | 9.10,15.15,19.4,19.11 | 
+| `aou_id_mismatch_test.side-mgr.kind-b` | `aou_id_mismatch_test` | `+side=mgr +kind=b` | 1 |  | 9.9,19.4,19.11 | 
+| `aou_id_mismatch_test.side-mgr.kind-r` | `aou_id_mismatch_test` | `+side=mgr +kind=r` | 1 |  | 9.10,19.4,19.11 | 
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +mask=1` | 1 |  | 19.8 | 
-| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,15.14,19.4 | 
-| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,15.15,19.4 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,19.4 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,19.4 | 
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8 | 
 | `aou_id_mismatch_test.side-sub.kind-b` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13 | 
 | `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `aou_id_mismatch_test` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3 | 
 | `aou_id_mismatch_test.side-sub.kind-r` | `aou_id_mismatch_test` | `+side=sub +kind=r` | 1 |  | 9.12,19.3 | 
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `aou_id_mismatch_test` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1` | `aou_id_mismatch_test` | `+side=mgr +kind=b +inflight=1 +split=1` | 1-2 |  | 9.9,15.14 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31` | `aou_id_mismatch_test` | `+side=mgr +kind=b +inflight=1 +split=31` | 1-2 |  | 9.9 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=1` | 1-2 |  | 9.10,15.15 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=31` | 1-2 |  | 9.10 | 
+| `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128` | `aou_id_mismatch_test` | `+side=mgr +kind=b +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.9,15.14 | 
+| `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.10,15.15 | 
+| `aou_id_mismatch_test.side-sub.kind-b.inflight-1` | `aou_id_mismatch_test` | `+side=sub +kind=b +inflight=1` | 1-2 |  | 9.11 | 
+| `aou_id_mismatch_test.side-sub.kind-r.inflight-1` | `aou_id_mismatch_test` | `+side=sub +kind=r +inflight=1` | 1-2 |  | 9.12 | 
 | `aou_int_test.mode-w1c` | `aou_int_test` | `+mode=w1c` | 1-2 |  | 19.1,19.2,19.11 | 
 | `aou_int_test.mode-early` | `aou_int_test` | `+mode=early` | 1-2 |  | 19.5,19.11 | 
 | `aou_int_test.mode-early.4x512-sp64` | `aou_int_test` | `+mode=early` | 1 | `4x512-sp64` | 19.5,19.11 | 
@@ -606,13 +621,13 @@
 | `aou_perf_test.perf_scn-S1.1x512-sp64` | `aou_perf_test` | `+perf_scn=S1 +aou_config=1x512-sp64` | 1 | `1x512-sp64` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S1.4x512-sp64` | `aou_perf_test` | `+perf_scn=S1 +aou_config=4x512-sp64` | 1 | `4x512-sp64` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S1.3x512-sp64` | `aou_perf_test` | `+perf_scn=S1 +aou_config=3x512-sp64` | 1 | `3x512-sp64` | 10.1,10.2,10.3,10.6,10.8 | 
-| `aou_perf_test.perf_scn-S1.4xmix4211-sp128` | `aou_perf_test` | `+perf_scn=S1 +aou_config=4xmix4211-sp128` | 1 | `4xmix4211-sp128` | 10.1,10.2,10.3,10.6,10.8,18.3 | 
+| `aou_perf_test.perf_scn-S1.4xmix4211-sp128` | `aou_perf_test` | `+perf_scn=S1 +aou_config=4xmix4211-sp128` | 1 | `4xmix4211-sp128` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S1.4xmix2144-sp64` | `aou_perf_test` | `+perf_scn=S1 +aou_config=4xmix2144-sp64` | 1 | `4xmix2144-sp64` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S1.2xmix41-sp128` | `aou_perf_test` | `+perf_scn=S1 +aou_config=2xmix41-sp128` | 1 | `2xmix41-sp128` | 10.1,10.2,10.3,10.6,10.8 | 
-| `aou_perf_test.perf_scn-S1.1x256-sp32` | `aou_perf_test` | `+perf_scn=S1 +aou_config=1x256-sp32` | 1 | `1x256-sp32` | 10.1,10.2,10.3,10.6,10.8,18.1 | 
-| `aou_perf_test.perf_scn-S1.active_phy-0.2xmix-tp64_128` | `aou_perf_test` | `+perf_scn=S1 +active_phy=0 +aou_config=2xmix-tp64_128` | 1 | `2xmix-tp64_128` | 10.1,10.2,10.3,10.6,10.8,18.5 | 
+| `aou_perf_test.perf_scn-S1.1x256-sp32` | `aou_perf_test` | `+perf_scn=S1 +aou_config=1x256-sp32` | 1 | `1x256-sp32` | 10.1,10.2,10.3,10.6,10.8 | 
+| `aou_perf_test.perf_scn-S1.active_phy-0.2xmix-tp64_128` | `aou_perf_test` | `+perf_scn=S1 +active_phy=0 +aou_config=2xmix-tp64_128` | 1 | `2xmix-tp64_128` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S1.active_phy-1.2xmix-tp64_128` | `aou_perf_test` | `+perf_scn=S1 +active_phy=1 +aou_config=2xmix-tp64_128` | 1 | `2xmix-tp64_128` | 10.1,10.2,10.3,10.6,10.8 | 
-| `aou_perf_test.perf_scn-S1.active_phy-0.2x512-tp32_64` | `aou_perf_test` | `+perf_scn=S1 +active_phy=0 +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.1,10.2,10.3,10.6,10.8,18.4 | 
+| `aou_perf_test.perf_scn-S1.active_phy-0.2x512-tp32_64` | `aou_perf_test` | `+perf_scn=S1 +active_phy=0 +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S1.active_phy-1.2x512-tp32_64` | `aou_perf_test` | `+perf_scn=S1 +active_phy=1 +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.1,10.2,10.3,10.6,10.8 | 
 | `aou_perf_test.perf_scn-S2.1x512-sp64` | `aou_perf_test` | `+perf_scn=S2 +aou_config=1x512-sp64` | 1 | `1x512-sp64` | 10.10 | 
 | `aou_perf_test.perf_scn-S2.1x256-sp32` | `aou_perf_test` | `+perf_scn=S2 +aou_config=1x256-sp32` | 1 | `1x256-sp32` | 10.10 | 

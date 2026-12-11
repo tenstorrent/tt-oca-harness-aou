@@ -342,7 +342,8 @@ with a short split are capped so its M port stays within the outstanding bursts 
 Axi4PC checker tracks (`cap_m_lens()`, README "Optional: Arm AXI4 protocol
 assertions"; a write that loopback reads back is held to the read cap too). The
 feature checkers are built by the env and read the register mirror: `aou_t1_mshape_chk` (splitter and aggregator shapes,
-per burst), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
+per burst; no M-port burst without a remote request, and after a clean drain no
+predicted burst left unissued), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
 `aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
 when early response is on or set by the test, `aou_early_bresp_chk`. On an RP
 where the draw (or the test) sets early response, the scoreboard does not compare
@@ -365,9 +366,14 @@ the agents' own timing objects if a phase has them overlaid, and the phases leav
 them alone until `release_rp(r)` / `release_remote()`, so the test's setting lands
 on those agents alone and lasts through every phase. The phases keep varying
 everything else; a traffic profile with its own timing (`stall`, `b_zero`) owns
-every agent for its traffic call. Static configuration (RP count, widths, mapping,
-credits) and the per-seed fill holds, W-before-AW, interleave and WriteResp batches
-never change. The checkers judge from pins and messages, and their time bounds already
+every agent for its traffic call and puts the seed's timing back when the call ends.
+Static configuration (RP count, widths, mapping, credits), W-before-AW, interleave
+and WriteResp batches never change. The seed's BREADY/RREADY fill holds and AW-ahead
+depth live in the agents' timing objects: they apply in base phases and in heavy
+phases on the remote or FDI points, while calm phases and heavy phases on the AXI
+point (or all points) replace them (calm is full rate, and heavy AXI applies its own
+BREADY/RREADY stalls). A test whose intent needs them through every phase owns its
+RPs with `own_rp(r)`. The checkers judge from pins and messages, and their time bounds already
 pause while the bench holds the DUT back, so they need nothing for a phase change.
 `env.cg_stim_draw` and `env.cg_stim_phase` (`AOU_FCOV.adoc`) cover the draw and
 the phases.
@@ -657,9 +663,27 @@ PL driver: flits built before the reset) always drops everything. `traffic()` an
 pass with no progress: no AXI handshake on any port, no message across the FDI, and
 the bench holding nothing back (`aou_t1_env::watch_progress()`). Backpressure is a
 stress scenario, so cycles in which a bench ready or valid holds the DUT back don't
-count, and any progress restarts the count. After `stop_traffic()` the managers count
-the responses the DUT still owes the aborted transactions as outstanding, so `drain()`
-waits for them.
+count, and any progress restarts the count. `drain()` counts its T1-V06 time-out
+the same way. After `stop_traffic()` the managers count the responses the DUT still
+owes the aborted transactions as outstanding, so `drain()` waits for them. A test that
+gives up on one RP's traffic after a deliberate error whose outcome no document defines
+(the ID-mismatch test's stray response with traffic in flight) aborts it this way and calls `aou_t1_env::give_up_m_port()`. Until the next
+reset, a response the DUT sends for that RP that answers no request is dropped,
+logged and counted, not reported (the remote die's manager and `aou_dest_rp_chk`, each
+with its count at the end of the test), that M port's Axi4PC is held as after a link
+event, the remote die's ReadData size rule (AOU-R13) skips that RP's ReadData, which
+need not answer its reads in order (`aou_l3_model::rsp_unjudged()`), and the
+manager-side completion-status rules (REG-R18 to REG-R20) stand down.
+Every per-RP check stays on for the other RPs; the completion-status rules judge one
+bit (MST_TR_COMPLETE) for all M ports, so they stand down for every RP until the reset,
+with which the test ends the episode. The policy's reason: what the DUT does after
+such an error is not specified, and the recovery is the software reset (DECISIONS.md
+D22). Three DUT behaviours seen in that window in the ID-mismatch test fall under it:
+once the held real responses are released, the DUT reports a second ID mismatch on
+the RP (the interrupt rises again, although every released response answers a real
+request); after a ReadData stray it usually sends the remote die one ReadData that
+answers no request; and on some seeds a ReadData's size fits a different read on its
+ID than the oldest one outstanding.
 
 Reset rule (integration guide 3.1.1): I_RESETN or I_PRESETN is asserted only with the
 APB master idle (PSEL low, nothing waiting on PREADY) and the asynchronous APB bridge's
@@ -761,7 +785,8 @@ L3 API (`aou_l3_agent`, `aou_l3_cfg` set directly or via `uvm_config_db` key `"c
 | `ap_rx_msg`, `ap_tx_msg` | Decoded DUT messages (every type) / messages L3 put into a flit.
 | `ap_tx_flit` | Flits handed to L1.
 | `sqr` (`aou_l3_sequencer`) | Message sequencer; `p_sequencer.model` reaches the model for non-message injections.
-| `cfg.l4a` (`aou_l4a_if_c`) | Responder callback: `task handle_write(aou_msg_wreq, aou_msg_wdata[$], output bresp)`, `task handle_read(aou_msg_rreq, output bit[1023:0] data[$], output bit[1:0] resp[$])`. L3 groups AWLEN+1 WriteData per WriteReq (per RP, in order), sets RP/RID/RLAST/DLENGTH (from ARSIZE) on ReadData, and sends WriteResp/ReadData through the packer. Dequeue to L4a frees the RX credits. `cfg.resp_fork` runs requests concurrently (ordered within an ID). With no `l4a`, DUT requests are consumed without a response. An env adapter implements this over `aou_remote_axi_model.execute()`.
+| `cfg.l4a` (`aou_l4a_if_c`) | Responder callback: `task handle_write(aou_msg_wreq, aou_msg_wdata[$], output bresp)`, `task handle_read(aou_msg_rreq, output bit[1023:0] data[$], output bit[1:0] resp[$])`. L3 groups AWLEN+1 WriteData per WriteReq (per RP, in order), sets RP/RID/RLAST/DLENGTH (from ARSIZE) on ReadData, and sends WriteResp/ReadData through the packer. Dequeue to L4a frees the RX credits. `cfg.resp_fork` runs requests concurrently (ordered within an ID). With no `l4a`, DUT requests are consumed without a response. `set_rx_stall(1)` (`cfg.rx_stall`) stops the dequeue: the remote die's downstream never drains, so its buffers fill and, with on-consume return, no credit is freed and no response sent. An env adapter implements this over `aou_remote_axi_model.execute()`.
+| `hold_responses()`, `release_responses()`, `n_held[2]` | Hold back the response of every request L3 has executed until the release; messages queued with `send()` still go. `n_held` counts the write ([0]) and read ([1]) responses waiting at the hold. A reset ends the hold.
 | `cfg.spec_rev`, `rp_count`, `fdid`, `dest_rp[]` | v0.7 or v0.8 (the DUT environment's default; the 4-granule ActivateReq with the profile fields, `cfg.profile_*` per RP); RP count; FDId; DEST_RP map for responses.
 | `cfg.rx_depth[]`, `ret_policy[]`, `ret_delay`, `tx_cred_max` | Modelled RX buffer per class (= credits advertised), return policy (immediate, on consume, delayed, withheld), TX saturation.
 | `cfg.pol` (`aou_packer_policy`) | Layout: `set_dut_like/sparse/min_density/max_density/random`, `start_granule`, `split_at`, `hole_pct`, `max_msgs_per_flit`, `allow_span`, `random_order`, `cred_method`, `misc_per_half_max` (v0.8 4.4: at most 2; an Activation always travels alone), `hold_credited`, `prof_pct` (random FLEX in AXI messages to the DUT; v0.8 FLEX = USER[15:0], the name predates it), `zero_grants` (extra zero-credit CrdtGrants).
@@ -888,10 +913,10 @@ depends on this API, so a change to it is a change to every test.
 |===
 | Handle | Type
 | `cfg` | `aou_t1_env_cfg`: RP count and per-RP data bytes, `spec_rev`, L1/L2/L3/AXI agent configs, timing profiles, check enables
-| `s_mgr[r]`, `m_sub[r]` | `aou_axi_mgr_agent` on the DUT's S port, `aou_axi_sub_agent` on its M port, per RP
+| `s_mgr[r]`, `m_sub[r]` | `aou_axi_mgr_agent` on the DUT's S port, `aou_axi_sub_agent` on its M port, per RP. `m_sub[r].drv.hold_rsp` holds back every response that has not started (an orphan still goes; a reset clears it), `rsp_waiting(rd)` counts the bursts waiting for a response on B or R, and `id_busy(rd, id)` says whether an ID is outstanding
 | `fdi[p]`, `lsm` | L1 agent per PHY, L2 link-state agent
 | `l3`, `remote` | `aou_l3_agent` (remote die protocol layer), `aou_remote_axi_model` (remote AXI side, behind the L4a adapter)
-| `apb`, `regs` | APB agent, `aou_reg_env` (`regs.model` is the register block)
+| `apb`, `regs` | APB agent, `aou_reg_env` (`regs.model` is the register block). `apb.mon.ap` publishes each completed transfer; `apb.mon.ap_setup` also publishes each write in its SETUP cycle, for a checker that must know of a write before PREADY
 | `rst` | reset agent driving `I_RESETN`/`I_PRESETN` through `aou_rst_if` (config_db key `rst`)
 | `sb`, `status`, `fdi_chk`, `expect` | scoreboard, interrupt/status watcher, FDI checker adapter, expectation registry
 | `dbg_chk` | `aou_t1_dbg_fifo_chk`: predicts each RP's response error debug FIFO and checks every debug-window read and pop

@@ -14,8 +14,8 @@ attribute at every port, and every RP width pairing. It doesn't judge the
 DUT; the always-on checkers do. A hit bin means the situation occurred in a
 passing run, so the checkers looked at it.
 
-The model has 40 testbench covergroups and a generic AXI4 monitor bound to
-every S and M port. The full regression of the model as it stood at PR #142
+The model has 56 testbench covergroups and a generic AXI4 monitor (eight more)
+bound to every S and M port. The full regression of the model as it stood at PR #142
 (11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
 headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
 and AR stall lengths, both outcomes of a stall at the limit), the FLEX and
@@ -137,7 +137,8 @@ request is illegal.
 The remote-die model's activation state machine, which follows the DUT's
 handshake, and every Activation message sent or received.
 Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_status.svh`,
-`uvm/env/aou_t1_rx_fifo_chk.svh` (bins in `aou_t1_link_obs_fc_bins.svh`).
+`uvm/env/aou_t1_rx_fifo_chk.svh` (bins in `aou_t1_link_obs_fc_bins.svh`),
+`uvm/env/aou_t1_force_deact_chk.svh` (bins in `aou_t1_env_fc_bins.svh`).
 
 [cols="2,3,5,2",options="header"]
 |===
@@ -146,6 +147,7 @@ Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_status.svh`,
 | `cg_act_op` | Every Activation message by op, direction and legality in the current state | {ActivateReq, ActivateAck, DeactivateReq, DeactivateAck, reserved op} × tx/rx × legal/illegal | `l3.cg_act_op`
 | `cg_crdtgrant` | Each CrdtGrant the DUT sends | first of its activation, or later (tagged rtl-limit: AoU v0.8 allows a CrdtGrant at any time, this DUT sends only the initial advertisement as one, MAS 3.9) | `env.cg_crdtgrant`
 | `cg_quiet` | Each DeactivateReq the DUT sends (not DEACTIVATE_FORCE's) | DEACTIVATE_TIME_OUT_VALUE {0-7} × quiet time before it {at the window, up to four windows, longer: already quiet} | `env.cg_quiet`
+| `cg_force_deact` | Each DEACTIVATE_FORCE write that owes a DeactivateReq (MAS 7.1: in ENABLED or DEACTIVATE, before the DUT's own DeactivateReq) | the DUT's state at the write {ENABLED, DEACTIVATE (after the remote die's DeactivateReq)} × a request a local manager handed to the DUT still unanswered at an S port {none, outstanding}; and the state × the request class whose credit runs out when the deactivation-control test's stalled-deactivation mode builds a deactivation that cannot complete, the remote die's downstream never draining {WriteReq, ReadReq, WriteData} (a force with no stall set up is not counted there; stalls on response credit, ReadData or WriteResp, are not built). The older forced-deactivation test also reaches ENABLED with requests outstanding when it leaves traffic in flight, so the class cross is what shows the stalled mode was reached, in each state and for each class. Not sampled when the RX FIFO checker is off (`rx_fifo_chk_en`), whose S-port counts it uses | `env.cg_force_deact`
 | `cg_deact_race` | A request at an S port against the cycle the DUT may decide its DeactivateReq (MAS 7.3.3) | from the cycle after the B or last R that leaves every S port idle, with DEACTIVATE_START written, the quiet window over and no DeactivateReq yet: the next AW or AR handshake in that cycle (the decision cycle, where the request must hold the DeactivateReq back), the cycle after, 2-3 cycles or later; or the DeactivateReq with no request first. Only `aou_deact_decision_test` issues requests after DEACTIVATE_START | `env.cg_deact_race`
 | `cg_link_event` | Link events with traffic in flight | each FDI Retrain, LinkError, L1 entry, LinkReset or Disabled (as `pl_state_sts` shows it) and each core reset × the activation state {DISABLED, ACTIVATE, ENABLED, DEACTIVATE, ERROR (`v0.8`)}; and × transactions outstanding at the DUT's ports {none, S only, M only, S and M}. The cells at a handshake come from the link-event test's `+event_at`, which fires a Retrain or a link loss as the remote die enters ACTIVATE or DEACTIVATE. L1 entry in ACTIVATE, ENABLED or DEACTIVATE, or with a transaction outstanding, is ignored: L1 is entered only from DISABLED with nothing outstanding (MAS 7.3.6 documents only that entry; the project's rule) | `env.cg_link_event`
 | `cg_act_flit` | What shares a flit with an Activation message | ActivateReq or ActivateAck alone or with one CrdtGrant; DeactivateReq alone or with responses; DeactivateAck alone; × tx/rx. AoU v0.8 4.4 puts an Activation message alone in its flit; the shared layouts follow the v0.9 draft of 4.4 and are tagged `v0.9draft`, so they stay out of the headline figure | `l3.cg_act_flit`
@@ -153,6 +155,14 @@ Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_status.svh`,
 | `cg_act_order` | Who started each activation and deactivation, seen from the remote die when the DUT's ActivateReq or DeactivateReq arrives | {activation, deactivation} × {the DUT (the remote die had not decided to send its own), the remote die (its own was already on the wire), crossing (the remote die had decided on its own but its request was not on the wire yet)}. A deactivation the remote die wants waits for its own requests to complete (AoU v0.8 8.4); an activation it wants waits for the FDI link to come up | `l3.cg_act_order`
 | `cg_deact_traffic` | Traffic in DEACTIVATE (AoU v0.8 8.4): each credited message a side sent while its link was in DEACTIVATE | class {WriteReq, ReadReq, WriteData, ReadData, WriteResp} × after the other side's DeactivateReq only (requests may still go) or after the sender's own (responses, and the WriteData of writes already requested) × tx/rx. On rx, "after the other's" means after the remote die sent its DeactivateReq: when the DUT received it is not visible | `l3.cg_deact_traffic`
 |===
+
+Ignored in `cg_force_deact`: DEACTIVATE with nothing outstanding. There only
+software's DEACTIVATE_START and the quiet window stand before the DUT's
+DeactivateReq, so the deactivation is not stuck and the force, which is for a
+deactivation that is not completing, is no target. A write answered early (MAS
+3.7.1) can still wait in the DUT with its S port idle, so the deactivation-control
+test keeps early write response off when it stalls a write class: its stuck
+deactivations always count as outstanding.
 
 Ignored in `cg_quiet`: the "up to four windows" cell at values 0 and 1. It
 needs W + 64 < gap ≤ 4W for the window W = 2^(v+3), so W > 21, and W is 8 and
@@ -340,6 +350,7 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 | `cg_stim_draw` | What each test ran with, once per test (after the test's own settings) | profile {perf, default, stress}; the local agents' AXI timing profile {zero, random, stall, slow subordinate, slow manager}; `pl_trdy` {ideal, holes, odd}; FDI stalls, a fill hold on any port, WriteResp batches, each off/on; remote-die kind {matched, other width, fewer RPs, more RPs, mixed}; the breadth draws, each off/on: random traffic windows moved to 2^39 or above, random IDs spread over the 10-bit ID space, a filling local manager allowed past the S port's outstanding limit, an invalid lane select applied (`+rp_map_bad`; its "on" bin is ignored on builds other than 2 and 3 RPs); profile × timing, × `pl_trdy`, × remote kind (perf's non-ideal cells and default's and stress's ideal `pl_trdy` excluded: never drawn) | `env.cg_stim_draw`
 | `cg_stim_phase` | The stress phases, once per phase | kind {calm, base, heavy}; the pressure point of a heavy phase {local AXI, remote responses, DUT TX on the FDI, DUT RX on the FDI, all}; previous kind × kind, every transition | `env.cg_stim_phase`
 | `cg_feat` | The DUT features in effect, from the register mirror, at each completed activation and each deactivation the bench starts | event {activation, deactivation after no traffic, local-to-remote, remote-to-local, both}; aggregator on {no, some, every} RP; shortest split {under 16, 16, over 16}; remote-die kind; early response {off, on, EARLY_ALWAYS_EN}; ARB_MODE {0-3}; RP mapping {off, permutation, merged}; low-power mode {off, threshold 0, 1-4, more}; the remote die's response-ID check (`AXI_SLV_ID_MISMATCH_EN`) {off, on}, credited to plan 9.22; aggregator × split × remote kind, early response × event, QoS × mapping, low-power × event | `env.cg_feat`
+| `cg_stray_rsp` | Each stray AXI response the ID-mismatch test injects, after which its status, captured ID and interrupt are checked | side {the local subordinate on an M port, the remote die towards an S port}; kind {B, R}; the port's traffic when it arrives {none, requests outstanding, outstanding requests the DUT split}; side × kind × traffic (the S side has no splitter: its split cells are excluded); credited to plan 9.9-9.12, and to 15.14 and 15.15 from the M-port split cells only | `env.cg_stray_rsp`
 | `cg_lp_switch` | Low-power mode switched between activation sessions (plan 21.7), at each activation after the first since a core reset | the setting in effect against the previous activation's {same, turned off, turned on, heartbeat threshold changed}; a threshold change with low-power mode off counts as the same | `env.cg_lp_switch`
 |===
 
@@ -412,14 +423,14 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 |===
 | Plan area | Groups
 | FDI bring-up and link events | `cg_fdi_xfer`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`
-| Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`
+| Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`, `cg_force_deact`
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, outstanding, back-pressure); data integrity has no group of its own: the scoreboard checks every transfer these count
 | Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_wdt`
-| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_fdi_abandon`
+| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`
 | TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits)
 | Registers; resets, clocks, DFT and RTL assertions; performance | none (<<aou-fcov-not-covered>>)
 |===

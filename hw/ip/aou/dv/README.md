@@ -544,8 +544,12 @@ trains again; 0 turns it off),
 cycles after the rx_active handshake while `pl_state_sts` is still Reset, as UCIe r3.0
 §10.2.7 rule 3 allows when the remote die went Active first; off by default) and, in
 two-PHY builds, `+active_phy=1 +park_idle_phy=1` (the unselected PHY stays in Reset,
-so state and stalls must come from the selected one). The `l1.cg_fdi_stall`,
-`cg_fdi_cancel` and `cg_fdi_abandon` bins show the corners were reached.
+so state and stalls must come from the selected one). The FDI link-stress test
+(`aou_fdi_t1_link_stress_test`) takes `+fdi_trdy` and the `+fdi_stall_*` knobs too,
+applied after its own defaults: a `pl_trdy` policy drawn uniformly from the four for
+each PHY and 2% stand-alone stalls, the other stall knobs at the FDI model's defaults. The
+`l1.cg_fdi_stall`, `cg_fdi_cancel` and `cg_fdi_abandon` bins show the corners were
+reached.
 
 Build output is kept under the ignored `build/<sim>-<tb>[-<config>]/` directory. Each run gets
 its own directory, `out/<build>/<test>.rid.<RID>.seed.<SEED>.time.<timestamp>.uid.<uid>/`

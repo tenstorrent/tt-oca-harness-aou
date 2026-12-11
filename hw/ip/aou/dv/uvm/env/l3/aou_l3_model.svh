@@ -33,6 +33,10 @@ class aou_l3_model extends uvm_object;
   int unsigned    our_rd_out[AOU_RP_MAX];
   // ARSIZE of our ReadReqs per (RP, ID), for AOU-R13.
   bit [2:0]       our_rd_size[int][$];
+  // Planes whose DUT responses AOU-R13 no longer judges until recover()
+  // (rsp_unjudged()): after a stray response on the DUT's M port they need
+  // not answer our requests in order.
+  bit             rsp_off[AOU_RP_MAX];
   // ARSIZE of the DUT's ReadReqs per (RP, ID), for coverage of the ReadData
   // we answer with (cg_rd_size); kept only with coverage on.
   bit [2:0]       dut_rd_size[int][$];
@@ -162,6 +166,7 @@ class aou_l3_model extends uvm_object;
     rx_q.delete();
     our_rd_size.delete();
     dut_rd_size.delete();
+    rsp_off = '{default: 1'b0};
     foreach (our_wr_out[r]) begin
       our_wr_out[r] = 0;
       our_rd_out[r] = 0;
@@ -675,10 +680,20 @@ class aou_l3_model extends uvm_object;
     rx_ev.trigger();
   endfunction
 
+  // Test intent: the DUT's responses on our plane p no longer answer our
+  // requests in a known order (aou_t1_env::give_up_m_port()), so AOU-R13 and
+  // its coverage skip them until recover(). Counting is unchanged.
+  function void rsp_unjudged(int unsigned p);
+    rsp_off[p] = 1'b1;
+  endfunction
+
   // ReadData DLENGTH matches the ARSIZE of the ReadReq it answers (5.7).
   function void rx_rdata(aou_msg_rdata rd);
     int key = int'(rd.rp) * 1024 + int'(rd.id);
-    if (our_rd_size.exists(key) && our_rd_size[key].size() > 0) begin
+    if (rsp_off[rd.rp]) begin
+      if (rd.last && our_rd_size.exists(key) && our_rd_size[key].size() > 0)
+        void'(our_rd_size[key].pop_front());
+    end else if (our_rd_size.exists(key) && our_rd_size[key].size() > 0) begin
       bit [1:0] exp = aou_dl_for_size(our_rd_size[key][0]);
       ledger_chk("AOU-R13");
       if (rd.dlength != exp)

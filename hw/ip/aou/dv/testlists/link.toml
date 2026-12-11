@@ -512,6 +512,61 @@ tags = ["link"]
 run_modes = ["link"]
 args = ["+mode=property"]
 
+# 2.7: DEACTIVATE_FORCE on a deactivation that cannot complete (the remote
+# die's downstream never drains, so requests stay unanswered and the rest wait
+# for credit); a prompt DeactivateReq (T1-L52), then AOU_SW_RESET, a fresh
+# activation and traffic. One entry per request class whose credit runs out
+# (WriteReq, ReadReq, WriteData), each written in ENABLED and, with
+# +remote_deact=1 (the remote die sends its DeactivateReq into the stalled
+# deactivation first), in DEACTIVATE. Without +stall_credit the class is drawn.
+[[tests]]
+name = "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq"
+module = { uvm = "aou_deact_ctrl_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+mode=force_stuck", "+stall_credit=wreq"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1"
+module = { uvm = "aou_deact_ctrl_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+mode=force_stuck", "+stall_credit=wreq", "+remote_deact=1"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq"
+module = { uvm = "aou_deact_ctrl_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+mode=force_stuck", "+stall_credit=rreq"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1"
+module = { uvm = "aou_deact_ctrl_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+mode=force_stuck", "+stall_credit=rreq", "+remote_deact=1"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata"
+module = { uvm = "aou_deact_ctrl_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+mode=force_stuck", "+stall_credit=wdata"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1"
+module = { uvm = "aou_deact_ctrl_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+mode=force_stuck", "+stall_credit=wdata", "+remote_deact=1"]
+
 # The remote die re-activates in the flit after its DeactivateAck (AoU 8.4). The
 # Req must find the DUT DISABLED, not DEACTIVATE (no INVALID_ACTMSG); the FDI
 # link stays Active across the deactivation (a deactivation never takes it
@@ -563,7 +618,7 @@ args = ["+fdi_trdy=always"]
 
 [[groups]]
 name = "link"
-expected_count = 57
+expected_count = 63
 tests = [
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
@@ -615,6 +670,12 @@ tests = [
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_deact_ctrl_test.mode-tov",
   "aou_deact_ctrl_test.mode-property",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-rreq.remote_deact-1",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata",
+  "aou_deact_ctrl_test.mode-force_stuck.stall_credit-wdata.remote_deact-1",
   "aou_remote_react_test",
   "aou_act_flit_test.mode-act_req.v0p9draft",
   "aou_act_flit_test.mode-deact_rsp.v0p9draft",

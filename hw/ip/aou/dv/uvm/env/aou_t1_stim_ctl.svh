@@ -25,10 +25,15 @@
 // until the test hands them back (release_rp(), release_remote()). What the
 // test writes then lands on those agents alone and lasts through every phase,
 // never on an overlay the other RPs share; the phases keep varying everything
-// else. Static configuration (RP count, widths, mapping, credits) and the
-// per-seed fill holds, W before AW, R interleave and WriteResp batches never
-// change. The overlays are allocated once; a phase change swaps handles and
-// writes a few fields.
+// else. Static configuration (RP count, widths, mapping, credits), W before
+// AW, R interleave and WriteResp batches never change. The seed's BREADY/RREADY
+// fill holds and AW-ahead depth live in the agents' timing objects, so they
+// apply in base phases and in heavy phases on the remote or FDI points; calm
+// phases, and heavy phases on the AXI point or on all points, replace them
+// (calm is full rate, heavy AXI applies its own BREADY/RREADY stalls). A test
+// whose intent needs them through every phase owns its RPs (own_rp()). The
+// overlays are allocated once; a phase change swaps handles and writes a few
+// fields.
 class aou_t1_stim_ctl extends uvm_object;
   `uvm_object_utils(aou_t1_stim_ctl)
 
@@ -74,6 +79,7 @@ class aou_t1_stim_ctl extends uvm_object;
   protected int cv_kind;
   protected int cv_prev;
   protected int cv_point;
+  protected int sv[3];   // cg_stray_rsp: side, kind, traffic
   protected int fv[9];   // cg_feat: event, agg, split, remote, early, qos, map, lp, idchk
   protected int unsigned sb_at_act[2];   // scoreboard l2r/r2l counts at the last activation
 
@@ -166,6 +172,20 @@ class aou_t1_stim_ctl extends uvm_object;
   endgroup
   aou_fc_group fc_phase;
 
+  covergroup cg_stray_rsp;
+    cp_side: coverpoint sv[0] {
+      `AOU_T1_STRAY_RSP_FC_SIDE(AOU_FC_CG)
+    }
+    cp_kind: coverpoint sv[1] {
+      `AOU_T1_STRAY_RSP_FC_KIND(AOU_FC_CG)
+    }
+    cp_ctx: coverpoint sv[2] {
+      `AOU_T1_STRAY_RSP_FC_CTX(AOU_FC_CG)
+    }
+    x_stray: cross cp_side, cp_kind, cp_ctx;
+  endgroup
+  aou_fc_group fc_stray;
+
   function new(string name = "aou_t1_stim_ctl");
     aou_fc_db db;
     aou_fc_point p;
@@ -174,6 +194,7 @@ class aou_t1_stim_ctl extends uvm_object;
     cg_stim_draw = new();
     cg_stim_phase = new();
     cg_feat = new();
+    cg_stray_rsp = new();
     db = aou_fc_db::get();
     fc_draw = db.group("env.cg_stim_draw", fresh);
     if (fresh) begin
@@ -235,11 +256,38 @@ class aou_t1_stim_ctl extends uvm_object;
       p = fc_phase.cp("cp_point"); `AOU_T1_STIM_FC_POINT(AOU_FC_REG)
       void'(fc_phase.add_cross("x_trans", "cp_prev cp_kind"));
     end
+    fc_stray = db.group("env.cg_stray_rsp", fresh);
+    if (fresh) begin
+      p = fc_stray.cp("cp_side"); `AOU_T1_STRAY_RSP_FC_SIDE(AOU_FC_REG)
+      p = fc_stray.cp("cp_kind"); `AOU_T1_STRAY_RSP_FC_KIND(AOU_FC_REG)
+      p = fc_stray.cp("cp_ctx"); `AOU_T1_STRAY_RSP_FC_CTX(AOU_FC_REG)
+      p = fc_stray.add_cross("x_stray", "cp_side cp_kind cp_ctx");
+      `AOU_T1_STRAY_RSP_FC_X(AOU_FC_REG)
+      // Each stray is followed by its checks (status, captured ID, interrupt),
+      // which a passing run has met.
+      // A stray among split traffic is the unexpected sub-burst ID of 15.14
+      // and 15.15; on an idle port nothing compares IDs.
+      fc_stray.plan("9.9", "x_stray", "mgr,b,idle|inflight");
+      fc_stray.plan("9.9 15.14", "x_stray", "mgr,b,inflight_split");
+      fc_stray.plan("9.10", "x_stray", "mgr,r,idle|inflight");
+      fc_stray.plan("9.10 15.15", "x_stray", "mgr,r,inflight_split");
+      fc_stray.plan("9.11", "x_stray", "sub,b,*");
+      fc_stray.plan("9.12", "x_stray", "sub,r,*");
+    end
   endfunction
 
   protected function int unsigned fld(string rg, string f);
     uvm_reg r = rm.get_reg_by_name(rg);
     return (r == null) ? 0 : int'(r.get_field_by_name(f).get_mirrored_value());
+  endfunction
+
+  // cg_stray_rsp: a stray response the test injected (sub: towards an S port;
+  // rd: R/ReadData; ctx: 0 port idle, 1 requests outstanding, 2 outstanding
+  // requests split on the M port).
+  function void sample_stray_rsp(bit sub, bit rd, int ctx);
+    sv = '{int'(sub), int'(rd), ctx};
+    cg_stray_rsp.sample();
+    fc_stray.sample(sv[0], sv[1], sv[2]);
   endfunction
 
   // cg_feat at a completed activation (act = 1) or at the start of a

@@ -27,6 +27,9 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
   bit [63:0]   addr_lo   = 64'h0;
   bit [63:0]   addr_hi   = 64'h0000_FFFF_FFFF_FFFF;
   int unsigned wr_pct    = 50;
+  // The first request is a write and the second a read, whatever wr_pct
+  // draws; the rest follow wr_pct. Guarantees both directions are in flight.
+  bit          mix_first = 1'b0;
   int unsigned lock_pct  = 3;
   int unsigned fixed_pct = 10;
   int unsigned wrap_pct  = 15;
@@ -43,6 +46,7 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
   protected bit [63:0] slot_base[$];
   protected bit        slot_busy[$];
   protected semaphore  slot_sem;
+  protected int unsigned n_drawn;
 
   function new(string name = "aou_axi_rand_seq");
     super.new(name);
@@ -175,6 +179,8 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
     bit          is_small;
     bit [2:0]    mn;
     wr = ($urandom_range(99) < wr_pct);
+    if (mix_first && n_drawn < 2) wr = (n_drawn == 0);
+    n_drawn++;
     l  = ($urandom_range(99) < lock_pct) && p_sequencer.cfg.lock_en;
     b  = AOU_AXI_INCR;
     randcase

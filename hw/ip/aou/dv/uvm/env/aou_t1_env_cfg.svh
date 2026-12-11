@@ -218,7 +218,7 @@ class aou_t1_env_cfg extends uvm_object;
   // Time-outs in core clock cycles
   int unsigned   link_timeout = 20000;
   int unsigned   act_timeout = 20000;
-  int unsigned   drain_timeout = 200000;   // also cycles without progress for T1-V08
+  int unsigned   drain_timeout = 200000;   // cycles without progress for T1-V06 and T1-V08
 
   function new(string name = "aou_t1_env_cfg");
     super.new(name);
@@ -1308,40 +1308,42 @@ class aou_t1_env_cfg extends uvm_object;
                             l3_cfg.profile_opt[r]);
   endfunction
 
-  // L1 corner knobs from the command line (stall and flit-cancel corners, plan
-  // 18.22/18.24): +fdi_trdy=always|random|holes|bursty, +fdi_stall_pct,
-  // +fdi_stall_mid_pct, +fdi_stall_trdy_free=0|1, +fdi_stall_hold_min,
-  // +fdi_stall_hold_max (every PHY), +l1_cancel_pct, +l1_cancel_mix=0|1.
+  // The FDI model's corner knobs from the command line (stall and flit-cancel
+  // corners): fdi_plusargs() on every PHY, then +l1_cancel_pct and
+  // +l1_cancel_mix=0|1.
   function void l1_plusargs();
+    int unsigned v;
+    foreach (fdi_cfg[p]) fdi_plusargs(fdi_cfg[p]);
+    void'($value$plusargs("l1_cancel_pct=%d", l1_cancel_pct));
+    if ($value$plusargs("l1_cancel_mix=%d", v)) l1_cancel_mix = v != 0;
+  endfunction
+
+  // The FDI model's pl_trdy and stall knobs from the command line, applied to
+  // one PHY's model config: +fdi_trdy=always|random|holes|bursty, +fdi_stall_pct,
+  // +fdi_stall_mid_pct, +fdi_stall_trdy_free=0|1, +fdi_stall_hold_min,
+  // +fdi_stall_hold_max. The FDI link-stress test applies them too, after its
+  // own defaults.
+  static function void fdi_plusargs(ucie_fdi_cfg c);
     string s;
     int unsigned v;
     if ($value$plusargs("fdi_trdy=%s", s)) begin
-      ucie_fdi_trdy_e t;
       case (s)
-        "always": t = UCIE_TRDY_ALWAYS;
-        "random": t = UCIE_TRDY_RANDOM;
-        "holes":  t = UCIE_TRDY_HOLES;
-        "bursty": t = UCIE_TRDY_BURSTY;
-        default:  `uvm_fatal(get_type_name(), {"+fdi_trdy: unknown policy ", s})
+        "always": c.trdy_policy = UCIE_TRDY_ALWAYS;
+        "random": c.trdy_policy = UCIE_TRDY_RANDOM;
+        "holes":  c.trdy_policy = UCIE_TRDY_HOLES;
+        "bursty": c.trdy_policy = UCIE_TRDY_BURSTY;
+        default:  `uvm_fatal("aou_t1_env_cfg", {"+fdi_trdy: unknown policy ", s})
       endcase
-      foreach (fdi_cfg[p]) fdi_cfg[p].trdy_policy = t;
     end
-    if ($value$plusargs("fdi_stall_pct=%d", v)) foreach (fdi_cfg[p]) fdi_cfg[p].stall_pct = v;
-    if ($value$plusargs("fdi_stall_mid_pct=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_mid_pct = v;
-    if ($value$plusargs("fdi_stall_trdy_free=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_trdy_free = v != 0;
-    if ($value$plusargs("fdi_stall_hold_min=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_hold_min = v;
-    if ($value$plusargs("fdi_stall_hold_max=%d", v))
-      foreach (fdi_cfg[p]) fdi_cfg[p].stall_hold_max = v;
-    foreach (fdi_cfg[p])
-      if (fdi_cfg[p].stall_hold_min > fdi_cfg[p].stall_hold_max)
-        `uvm_fatal(get_type_name(), $sformatf(
-                   "+fdi_stall_hold_min=%0d is above +fdi_stall_hold_max=%0d",
-                   fdi_cfg[p].stall_hold_min, fdi_cfg[p].stall_hold_max))
-    void'($value$plusargs("l1_cancel_pct=%d", l1_cancel_pct));
-    if ($value$plusargs("l1_cancel_mix=%d", v)) l1_cancel_mix = v != 0;
+    if ($value$plusargs("fdi_stall_pct=%d", v)) c.stall_pct = v;
+    if ($value$plusargs("fdi_stall_mid_pct=%d", v)) c.stall_mid_pct = v;
+    if ($value$plusargs("fdi_stall_trdy_free=%d", v)) c.stall_trdy_free = v != 0;
+    if ($value$plusargs("fdi_stall_hold_min=%d", v)) c.stall_hold_min = v;
+    if ($value$plusargs("fdi_stall_hold_max=%d", v)) c.stall_hold_max = v;
+    if (c.stall_hold_min > c.stall_hold_max)
+      `uvm_fatal("aou_t1_env_cfg", $sformatf(
+                 "+fdi_stall_hold_min=%0d is above +fdi_stall_hold_max=%0d",
+                 c.stall_hold_min, c.stall_hold_max))
   endfunction
 
   // The random choices of every test, per seed, drawn from the profile
@@ -1350,7 +1352,8 @@ class aou_t1_env_cfg extends uvm_object;
   // port fills to its outstanding limit (aou_axi_timing b_fill_hold,
   // r_fill_hold) and may then keep as many requests in flight as the port
   // accepts, and may hold W behind later AWs (aw_ahead); applying a timing
-  // profile turns the holds off again. Remote-die
+  // profile to an agent (aou_axi_timing::apply()) turns the holds off, and a
+  // traffic call with its own timing puts them back when it ends. Remote-die
   // response: its latency bound, a responder that serves requests concurrently,
   // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
   // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(); then the

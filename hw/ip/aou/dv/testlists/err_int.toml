@@ -371,6 +371,88 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=sub", "+kind=b", "+mask=1"]
 
+# Stray response while traffic is outstanding on the port: detection must compare
+# IDs (plan 9.9-9.12). On the M port, +split=1 has the DUT split every in-flight
+# burst into two-beat sub-bursts and +split=31 sets the 32-beat limit, which
+# leaves them whole unless the remote die is wider than the RP; on the S port
+# each seed draws the limit. On the M port the RP's in-flight traffic is not
+# judged after the stray; the RP recovers with AOU_SW_RESET (aou_id_mismatch_vseq).
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=b", "+inflight=1", "+split=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=b", "+inflight=1", "+split=31"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=31"]
+
+# The same on 4 RPs of 1024, 512, 256 and 256 bits on a 128 B FDI: the other RPs'
+# traffic runs and is judged while one RP is given up on.
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128"
+module = { uvm = "aou_id_mismatch_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=b", "+inflight=1", "+split=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128"
+module = { uvm = "aou_id_mismatch_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=1"]
+
+# The two S-port scenarios can fail on a known DUT issue: a stray ReadData reaches
+# the S port while RREADY is low (tenstorrent/tt-oca-harness-aou#208).
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-b.inflight-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=b", "+inflight=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-r.inflight-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=r", "+inflight=1"]
+
 [[tests]]
 name = "aou_int_test.mode-w1c"
 module = { uvm = "aou_int_test" }
@@ -513,7 +595,7 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 46
+expected_count = 54
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
@@ -547,6 +629,14 @@ tests = [
   "aou_id_mismatch_test.side-sub.kind-b.4x512-sp64",
   "aou_id_mismatch_test.side-sub.kind-r",
   "aou_id_mismatch_test.side-sub.kind-b.mask-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-sub.kind-b.inflight-1",
+  "aou_id_mismatch_test.side-sub.kind-r.inflight-1",
   "aou_int_test.mode-w1c",
   "aou_int_test.mode-early",
   "aou_int_test.mode-early.4x512-sp64",

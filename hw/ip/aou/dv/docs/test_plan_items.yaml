@@ -177,7 +177,7 @@
 - id: '2.7'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: 'DEACTIVATE_FORCE: a DeactivateReq leaves promptly; nothing more is guaranteed, and each case ends with a software reset'
+  title: 'DEACTIVATE_FORCE, including on a deactivation stuck because the remote die''s downstream never drains: a DeactivateReq leaves promptly; nothing more is guaranteed, and each case ends with a software reset'
   priority: P2
   old_test: aou_force_deactivation_test
   old_title: 'Test `deactivate_force` CSR field; verify immediate deactivation'

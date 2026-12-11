@@ -36,6 +36,17 @@
 // pieces_done() tells aou_t1_crd_flow_chk how many bursts of the request in
 // progress on an RP, direction and ID have completed: the DUT answers the
 // request only after its last burst (MAS "Response Reassembly").
+//   FEAT-R33: every M-port burst belongs to a remote request on its RP,
+//             direction and ID, and every burst a request predicts is issued.
+//             The DUT answers a remote request only after its last M-port
+//             burst, so once the end-of-test drain has every request answered
+//             a burst still expected was never issued (the DUT answered without
+//             the access, used another ID or RP, or issued fewer bursts). Every
+//             core reset empties the queues and ends a give-up; a test that
+//             gave up its traffic after reporting a hang (gave_up,
+//             env.abort_traffic()) and did not reset since, or that ends with
+//             traffic outstanding, has its failure reported already, so the
+//             leftovers are only counted then (check_left()).
 `uvm_analysis_imp_decl(_msh_rem)
 
 class aou_t1_mshape_chk extends uvm_component;
@@ -50,6 +61,7 @@ class aou_t1_mshape_chk extends uvm_component;
   int unsigned        rp_bytes[4] = '{default: 64};
   int unsigned        need_from = 0;
   int unsigned        need_to = 0;
+  bit                 gave_up = 1'b0;   // the test abandoned its traffic (abort_traffic())
 
   typedef struct {
     bit [63:0] addr;
@@ -68,6 +80,7 @@ class aou_t1_mshape_chk extends uvm_component;
   protected int unsigned n_req;
   protected int unsigned n_m;
   protected int unsigned n_bad;
+  protected int unsigned n_stray;   // M-port bursts no remote request predicts
   protected int unsigned n_promoted[string];
 
   protected int cv_dir;
@@ -265,7 +278,19 @@ class aou_t1_mshape_chk extends uvm_component;
         bad("FEAT-R01", $sformatf("RP%0d M-port burst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
                                   t.beats(), rd ? "AR" : "AW", per - 1, t.convert2string()));
     end
-    if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) return;
+    if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) begin
+      // A request in the debug window queues nothing (whether or not the
+      // window was enabled when it was sent), and a burst of a request that a
+      // reset flushed is dropped by the M-port monitor with the bus.
+      bit en;
+      if (dbg != null && align(t.addr, 7) == dbg.window_of(x, en)) return;
+      aou_rule_log::check("FEAT-R33", get_type_name());
+      if (++n_stray <= 8)
+        bad("FEAT-R33", $sformatf("RP%0d M-port %s burst no remote request predicts: %s", x,
+                                  rd ? "read" : "write", t.convert2string()));
+      else n_bad++;
+      return;
+    end
     e = exp_q[x][rd][int'(t.id)].pop_front();
     done_pc[x][rd][t.id] = e.last ? 0 : done_pc[x][rd][t.id] + 1;
     if (exp_q[x][rd][int'(t.id)].size() == 0) exp_q[x][rd].delete(int'(t.id));
@@ -331,10 +356,42 @@ class aou_t1_mshape_chk extends uvm_component;
     return -1;
   endfunction
 
-  // Reset contract: requests in service are lost with the core.
+  // Reset contract: requests in service are lost with the core. Abandoned
+  // traffic goes with them, so traffic after the reset is judged in full.
   function void reset_flush();
     foreach (exp_q[x, d]) exp_q[x][d].delete();
     done_pc = '{default: 0};
+    gave_up = 1'b0;
+  endfunction
+
+  // FEAT-R33 at the end of the test (the env calls it from its check_phase):
+  // drained says the drain left nothing outstanding anywhere. Lists the first
+  // few bursts still expected.
+  function void check_left(bit drained);
+    int unsigned left = 0;
+    string       first = "";
+    foreach (exp_q[x, d]) foreach (exp_q[x][d][id]) foreach (exp_q[x][d][id][k]) begin
+      exp_t e = exp_q[x][d][id][k];
+      if (++left <= 4)
+        first = {first, $sformatf("; RP%0d %s ID %0h addr %0h size %0d len %0d", x,
+                                  d != 0 ? "read" : "write", id, e.addr, e.size, e.len)};
+    end
+    if (n_stray > 8)
+      `uvm_error(get_type_name(), $sformatf(
+          "FEAT-R33: %0d M-port bursts in all that no remote request predicts", n_stray))
+    if (gave_up || !drained) begin
+      if (left != 0)
+        `uvm_info(get_type_name(), $sformatf(
+            "%0d M-port bursts still expected after the traffic %s (not judged)%s", left,
+            gave_up ? "was abandoned" : "did not drain", first), UVM_LOW)
+      return;
+    end
+    aou_rule_log::check("FEAT-R33", get_type_name());
+    if (left == 0) return;
+    aou_rule_log::fire("FEAT-R33", get_type_name());
+    `uvm_error(get_type_name(), $sformatf(
+        "FEAT-R33: %0d M-port bursts of answered remote requests were never issued%s%s", left,
+        first, left > 4 ? "; ..." : ""))
   endfunction
 
   function void check_phase(uvm_phase phase);

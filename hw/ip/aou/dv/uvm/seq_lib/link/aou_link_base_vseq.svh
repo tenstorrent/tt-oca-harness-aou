@@ -9,6 +9,11 @@ class aou_link_base_vseq extends aou_base_test_seq;
 
   int unsigned poll_max = 400;
 
+  // Core cycles force_deactivate() waits for the checker's verdict; the checker
+  // times the DeactivateReq itself, this only keeps a missing verdict from
+  // hanging the test.
+  localparam int unsigned VERDICT_WAIT = 20000;
+
   function new(string name = "aou_link_base_vseq");
     super.new(name);
   endfunction
@@ -195,6 +200,28 @@ class aou_link_base_vseq extends aou_base_test_seq;
     if (link_is_up()) return;
     `uvm_info(get_type_name(), "link down before activation: adapter LinkReset", UVM_LOW)
     relink();
+  endtask
+
+  // AOU_CON0.DEACTIVATE_FORCE from software (MAS software-operation 7.1), then
+  // the verdict of aou_t1_force_deact_chk on the DeactivateReq it owes. The
+  // remote die is told not to answer, as when the deactivation is not
+  // completing; the caller ends the case with sw_reset() and restores
+  // l3_cfg.auto_deactivate and auto_deact_ack afterwards.
+  task force_deactivate();
+    aou_reg_activation_seq s = aou_reg_activation_seq::type_id::create("force");
+    int unsigned n0 = env.force_chk.resolved();
+    int unsigned k = 0;
+    `uvm_info(get_type_name(), "DEACTIVATE_FORCE", UVM_LOW)
+    cfg.l3_cfg.auto_deactivate = 1'b0;
+    cfg.l3_cfg.auto_deact_ack = 1'b0;
+    prep_reg(s);
+    s.op = AOU_REG_FORCE_DEACTIVATE;
+    s.wait_done = 1'b0;
+    s.start(null);
+    while (env.force_chk.resolved() == n0 && k++ < VERDICT_WAIT) wait_cycles(1);
+    if (env.force_chk.resolved() == n0)
+      `uvm_error(get_type_name(), $sformatf(
+          "no verdict on a forced DeactivateReq %0d cycles after DEACTIVATE_FORCE", VERDICT_WAIT))
   endtask
 
   // ---------------------------------------------------------------------

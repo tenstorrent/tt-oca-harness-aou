@@ -22,8 +22,10 @@
 //   but the DUT may start the window as soon as the message is packed into
 //   that flit; no document says which. Backpressure is a stress scenario, so
 //   the cycles the Adapter holds the DUT's TX meanwhile are added to the
-//   allowance: on any PHY, lp_valid high with pl_trdy low, or a stall
-//   handshake (pl_stallreq or lp_stallack high). The packing is not visible
+//   allowance: on the PHY carrying the link (the active PHY of a two-PHY
+//   build; the other carries no traffic, so its stalls delay nothing),
+//   lp_valid high with pl_trdy low, or a stall handshake (pl_stallreq or
+//   lp_stallack high). The packing is not visible
 //   on the ports, so they are counted from the end of the flit before the
 //   message's flit, or from the last cycle the DUT presented nothing and no
 //   stall was under way if that is later (it had no flit ready then), to the
@@ -47,7 +49,8 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   uvm_analysis_imp_rxf_flit #(ucie_flit_item, aou_t1_rx_fifo_chk) tx_flit_imp;
 
   aou_axi_vif_t  vif[];                        // M ports
-  virtual ucie_fdi_mb_if #(.DATA_W(BUS_W)) mb_vif[AOU_T1_N_PHY];   // FDI backpressure (T1-L46)
+  // FDI backpressure (T1-L46): the PHY carrying the link
+  virtual ucie_fdi_mb_if #(.DATA_W(BUS_W)) mb_vif;
   aou_l3_model   model;
   aou_t1_status  status;
   aou_core       rm;
@@ -71,8 +74,8 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   protected bit              req_seen;
   protected longint          last_msg = -1;
   // FDI backpressure on the DUT's TX, for T1-L46: n_held counts the cycles the
-  // Adapter held it; held_idle is n_held at the last cycle no PHY presented a
-  // beat or had a stall under way; end_t and end_held are the end time and
+  // Adapter held it; held_idle is n_held at the last cycle the PHY presented
+  // no beat and had no stall under way; end_t and end_held are the end time and
   // n_held of the last two flits (one entry per beat on a wide FDI), [0]
   // newest; msg_bp is the backpressure charged to the last credited message.
   protected longint unsigned n_held;
@@ -264,21 +267,16 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     end
   endtask
 
-  // Per cycle: whether the Adapter holds the DUT's TX on any PHY (lp_valid
-  // with pl_trdy low, or a stall handshake), or the TX is idle (no PHY
-  // presenting and none stalled).
+  // Per cycle: whether the Adapter holds the DUT's TX on the PHY carrying the
+  // link (lp_valid with pl_trdy low, or a stall handshake), or that TX is idle
+  // (nothing presented and no stall).
   protected function void sample_fdi();
-    bit held = 1'b0;
-    bit busy = 1'b0;
-    foreach (mb_vif[p]) begin
-      if (mb_vif[p] == null) continue;
-      if (mb_vif[p].mon_cb.pl_stallreq === 1'b1 || mb_vif[p].mon_cb.lp_stallack === 1'b1 ||
-          mb_vif[p].mon_cb.lp_valid === 1'b1 && mb_vif[p].mon_cb.pl_trdy !== 1'b1)
-        held = 1'b1;
-      if (mb_vif[p].mon_cb.lp_valid === 1'b1) busy = 1'b1;
-    end
-    if (held) n_held++;
-    else if (!busy) held_idle = n_held;
+    if (mb_vif == null) return;
+    if (mb_vif.mon_cb.pl_stallreq === 1'b1 || mb_vif.mon_cb.lp_stallack === 1'b1 ||
+        mb_vif.mon_cb.lp_valid === 1'b1 && mb_vif.mon_cb.pl_trdy !== 1'b1)
+      n_held++;
+    else if (mb_vif.mon_cb.lp_valid !== 1'b1)
+      held_idle = n_held;
   endfunction
 
   // A DUT TX flit has ended (FDI monitor, on its last beat). The monitor
@@ -299,6 +297,12 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     longint unsigned from = held_idle;
     if (n_ends == 2 && end_held[1] > from) from = end_held[1];
     return n_held - from;
+  endfunction
+
+  // A request a local manager handed to the DUT is unanswered at some S port.
+  function bit s_busy();
+    foreach (s_out[r]) if (s_out[r] != 0) return 1'b1;
+    return 1'b0;
   endfunction
 
   // Updates the transactions outstanding at S port (is_s) or M port r with
@@ -419,9 +423,8 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   endfunction
 
   protected function void sample_event(int unsigned ev);
-    bit s = 1'b0;
+    bit s = s_busy();
     bit m = 1'b0;
-    foreach (s_out[r]) if (s_out[r] != 0) s = 1'b1;
     foreach (m_out[r]) if (m_out[r] != 0) m = 1'b1;
     cv_event = int'(ev);
     cv_act = int'(model.lnk.state);

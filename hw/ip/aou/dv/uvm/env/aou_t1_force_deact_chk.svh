@@ -27,8 +27,16 @@
 // by aou_unpacker and aou_fdi_chk_adapter for AOU-R11); outside it the bit is
 // still a reserved-field violation.
 //
+// Coverage (env.cg_force_deact): each write that owes a DeactivateReq, by the
+// DUT's state (ENABLED or DEACTIVATE) and whether a local request was still
+// unanswered at an S port (aou_t1_rx_fifo_chk's count; not sampled without
+// that checker), and by the request class whose credit ran out in a stalled
+// deactivation (stall_cls, which the deactivation-control test sets when the
+// remote die's downstream never drains; AOU_CC_NONE when no stall was set
+// up, not a target).
+//
 // Cost: one sample per PCLK edge (the APB setup phase) and per core clock while
-// a forced DeactivateReq is owed.
+// a forced DeactivateReq is owed; one coverage sample per such write.
 class aou_t1_force_deact_chk extends uvm_component;
   `uvm_component_utils(aou_t1_force_deact_chk)
 
@@ -45,6 +53,10 @@ class aou_t1_force_deact_chk extends uvm_component;
   aou_core               rm;
   aou_t1_status          status;
   aou_l3_cfg             l3_cfg;
+  aou_t1_rx_fifo_chk     rx_fifo;   // S-port outstanding counts, for the coverage (may be null)
+  // The request class whose credit ran out in a stalled deactivation, set by
+  // the sequence that builds the stall (coverage only).
+  aou_cred_class_e       stall_cls = AOU_CC_NONE;
 
   int unsigned n_forced;     // forced deactivations judged
   int unsigned n_late;       // T1-L52 reports
@@ -58,9 +70,42 @@ class aou_t1_force_deact_chk extends uvm_component;
   protected bit      dut_deact_sent; // the DUT's DeactivateReq of this session went out
   protected bit      was_enabled;   // the DUT reached ENABLED since it was last DISABLED
 
+  protected int cv_state;
+  protected int cv_out;
+  protected int cv_cls;
+  covergroup cg_force_deact;
+    cp_state: coverpoint cv_state {
+      `AOU_T1_FORCE_FC_STATE(AOU_FC_CG)
+    }
+    cp_out: coverpoint cv_out {
+      `AOU_T1_FORCE_FC_OUT(AOU_FC_CG)
+    }
+    cp_cls: coverpoint cv_cls {
+      `AOU_T1_FORCE_FC_CLS(AOU_FC_CG)
+    }
+    x_out: cross cp_state, cp_out;
+    x_cls: cross cp_state, cp_cls;
+  endgroup
+  aou_fc_group fc_force;
+
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
     dut_imp = new("dut_imp", this);
+    cg_force_deact = new();
+    db = aou_fc_db::get();
+    fc_force = db.group("env.cg_force_deact", fresh);
+    if (fresh) begin
+      p = fc_force.cp("cp_state"); `AOU_T1_FORCE_FC_STATE(AOU_FC_REG)
+      p = fc_force.cp("cp_out"); `AOU_T1_FORCE_FC_OUT(AOU_FC_REG)
+      p = fc_force.cp("cp_cls"); `AOU_T1_FORCE_FC_CLS(AOU_FC_REG)
+      p = fc_force.add_cross("x_out", "cp_state cp_out");
+      `AOU_T1_FORCE_FC_X_IDLE(AOU_FC_REG)
+      p = fc_force.add_cross("x_cls", "cp_state cp_cls");
+      fc_force.plan("2.7");
+    end
   endfunction
 
   // Forced deactivations resolved so far, in time or late: a test waits on it.
@@ -119,6 +164,13 @@ class aou_t1_force_deact_chk extends uvm_component;
       l3_cfg.force_deact_t = t_write;
       l3_cfg.force_deact_win = bound;
       `uvm_info(get_type_name(), "DEACTIVATE_FORCE written: DeactivateReq owed", UVM_MEDIUM)
+      if (rx_fifo != null) begin
+        cv_state = status.enabled ? 0 : 1;
+        cv_out = rx_fifo.s_busy() ? 1 : 0;
+        cv_cls = int'(stall_cls);
+        cg_force_deact.sample();
+        fc_force.sample(cv_state, cv_out, cv_cls);
+      end
     end
   endtask
 

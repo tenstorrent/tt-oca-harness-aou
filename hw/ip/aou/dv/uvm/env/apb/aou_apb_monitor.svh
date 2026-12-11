@@ -2,13 +2,17 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // Publishes one item per completed APB transfer, on the PCLK edge that
-// completes it, and checks the PREADY time-out (APB-R14).
+// completes it, and checks the PREADY time-out (APB-R14). ap_setup also
+// publishes each write when it starts (its SETUP cycle), for checkers that must
+// know of a write before it completes: the DUT may act on a write before
+// PREADY. Its items carry no response fields.
 class aou_apb_monitor extends uvm_monitor;
   `uvm_component_utils(aou_apb_monitor)
 
   aou_apb_cfg cfg;
   virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)) vif;
   uvm_analysis_port #(aou_apb_item) ap;
+  uvm_analysis_port #(aou_apb_item) ap_setup;
 
   int unsigned n_transfers;
 
@@ -21,6 +25,7 @@ class aou_apb_monitor extends uvm_monitor;
     if (cfg == null) `uvm_fatal(get_type_name(), "no aou_apb_cfg set by the agent")
     vif = cfg.vif;
     ap = new("ap", this);
+    ap_setup = new("ap_setup", this);
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -42,6 +47,7 @@ class aou_apb_monitor extends uvm_monitor;
         in_transfer = 1'b1;
         waits = 0;
         t_setup = $time;
+        if (vif.mon_cb.pwrite === 1'b1 && ap_setup.size() > 0) publish_setup();
         continue;
       end
       if (vif.mon_cb.pready !== 1'b1) begin
@@ -69,6 +75,15 @@ class aou_apb_monitor extends uvm_monitor;
     n_transfers++;
     `uvm_info(get_type_name(), it.convert2string(), UVM_HIGH)
     ap.write(it);
+  endfunction
+
+  function void publish_setup();
+    aou_apb_item it = aou_apb_item::type_id::create("it");
+    it.dir     = AOU_APB_WRITE;
+    it.addr    = vif.mon_cb.paddr;
+    it.data    = vif.mon_cb.pwdata;
+    it.t_start = $time;
+    ap_setup.write(it);
   endfunction
 
   function void report_phase(uvm_phase phase);

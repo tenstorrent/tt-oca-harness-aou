@@ -10,8 +10,9 @@
 // The AOU_INIT status bits are read back at every step.
 // Knobs: +loops +who=apb|remote|both|rand +order=dut|remote|simul|rand
 // +deact_who=... +busy=0|1 (-1 random)
-// +T1_TXN=<per RP and direction>. Forced deactivation (DEACTIVATE_FORCE) has its
-// own test, aou_link_force_deact_vseq.
+// +T1_TXN=<per RP and direction>. Forced deactivation (DEACTIVATE_FORCE) is
+// elsewhere: aou_link_force_deact_vseq forces deactivations that would complete,
+// and aou_deact_ctrl_vseq's +mode=force_stuck one that cannot.
 // +early_act=1 (plan 1.11; MAS 7.3.2): every activation is software's
 // ACTIVATE_START written while the FDI link is down (at power-on, then after
 // an Adapter LinkReset). The register reads back 1 with the DUT still DISABLED
@@ -65,8 +66,9 @@ class aou_link_act_deact_vseq extends aou_link_base_vseq;
   // Adapter brings the link up, then the DUT activates without further help.
   task early_activate();
     aou_core rm = p_sequencer.regs;
-    // After a deactivation the DUT may have dropped the link already (BUGS/011)
-    // while the Adapter is still Active: the Adapter resets it either way.
+    // A deactivation leaves the FDI link Active (only the AoU core returns to
+    // DISABLED), so after the previous loop the Adapter takes the link down
+    // with a LinkReset; at power-on it is still in Reset and nothing is needed.
     if (env.lsm.drv.state != LSM_RESET) begin
       bit keep = cfg.lsm_cfg.rebringup_after_down;
       cfg.lsm_cfg.rebringup_after_down = 1'b0;

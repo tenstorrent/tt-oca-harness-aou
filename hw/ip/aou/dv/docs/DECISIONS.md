@@ -707,10 +707,12 @@ twice.
   generic memory macros, are cut out of the coverage database at compile time
   through `cov/config/vcs/cov_exclude.hier`, each entry with its reason and a citation: the
   CDC synchroniser, the glitch-free DFT reset mux and the scan-reset buffer
-  (integration guide 8.7 and 3.13.1), and the behavioural two-port SRAM model
-  (`AOU_TPSRAM`, a stand-in for a compiled macro; the controllers around it stay
-  in). IP-specific logic, including the asynchronous APB bridge, stays in. The same
-  file excludes, by name (`-node`), the signals that can never toggle in any build:
+  (integration guide 8.7 and 3.13.1), and the RX granule store's two-port RAM
+  (`AOU_TPSRAM`, flip-flops or a compiled SRAM at the integrator's choice, which the
+  bench treats as a memory macro for coverage, as integration guide 8.7.2 states; the
+  store's control logic around it stays in). IP-specific logic, including the
+  asynchronous APB bridge, stays in. The same file excludes, by name (`-node`), the
+  signals that can never toggle in any build:
   declared but never driven or read, or tied to a constant,
   each group with the RTL lines that show it. Live logic that only illegal
   stimulus reaches is not among them (below).
@@ -1282,6 +1284,135 @@ profiles".
 values differ (the draws consume the random stream in a new order), so an old
 failure's seed may not reproduce: the run log's `stimulus:` line gives the values
 to pin. Traffic shape is still each test's own.
+
+## D21. Scope and interim expectations for the DUT's own behaviour
+
+**Decision.**
+
+- **Use case.** Several RPs on one link is the main use case. A 1024-bit RP
+  sharing a 128-byte FDI with a 256- or 512-bit RP is a throughput target, not
+  only a functional configuration (`4xmix4211-sp128` in the all-RP throughput
+  runs).
+- **Profiles.** The RTL implements the Basic Profile only: `PROFILE_CFG_RP0-3`
+  read 0 and ignore writes.
+- **Deactivation credits.** AoU v0.8 8.4 lets a die send request credits
+  after its own DeactivateAck. The DUT is held to the narrower MAS 7.3.1
+  windows: no request credit (WriteReq, ReadReq, WriteData) after its
+  DeactivateAck, and no response credit after its DeactivateReq. This is the
+  DUT's only deactivation behaviour since `AOU_CON0.CREDIT_MANAGE` was
+  removed.
+- **Forced deactivation.** `DEACTIVATE_FORCE` is implementation-defined. The
+  bench checks only that the DUT's DeactivateReq leaves within a fixed bound
+  after the write, and nothing after it.
+- **Errors.** Every condition that ends in a LinkReset is recovered with
+  AOU_SW_RESET (D18). The paths that lead up to it need no extra hardening,
+  and the bench adds no checks for that.
+- **Activation messages in a flit** (#127). An Activation message shares its
+  flit with nothing, except one CrdtGrant with an ActivateReq or ActivateAck,
+  and WriteResp or ReadData with a DeactivateReq; a DeactivateAck shares its
+  flit with nothing. This is a later AoU draft's rule, so it is checked on the
+  DUT's flits only with `+v0p9draft`, and always on the bench's own.
+- **Width conversion.** ReadData has the size of its ReadReq's ARSIZE, and at
+  least 256 bits (AoU 5.7). WriteData the DUT sends is at least the AWSIZE of
+  the write it came from, and at least 256 bits. A burst is split only where it
+  is longer than the receiver's maximum burst length (MAS 3.6).
+- **ACTIVATE_START in L1 or Retrain.** The write starts the activation
+  handshake and its timer and does not wake the link; the handshake completes
+  when the link is Active again. A time-out while the link stays down is
+  acceptable. The bench checks that the write leaves the link in L1 and that
+  the handshake completes once the link is Active again; no check exercises
+  the timer or a time-out.
+- **QoS and the write watchdog.** QoS orders requests (MAS 3.2.1). A lower
+  tier's WriteData may go ahead of a higher tier's when that write has no W
+  beat ready. The write watchdog expires at most once per core reset.
+- **Stimulus limits.** Requests narrower than 32 bytes (AxSIZE below 5) are
+  tested, but in few seeds and runs. Exclusive accesses are at most 64 bytes.
+- **Early write response.** With early response on (MAS 3.7), the DUT does
+  not hold a later read of the same bytes behind a write it has already
+  answered. AXI4 A6.5 puts that duty on the component that answers early; the
+  DUT has no hardware for it, so the bench takes the feature to be for
+  integrators who ensure that no read overlaps such a write. The bench does
+  not check the data of a read that may have raced such a write; it still
+  checks every other read and every write.
+
+**Why.** Each of these is a place where the specifications leave the choice to
+the implementation, the DUT's documents are silent, or the use case decides
+what is worth testing. Stating the expectation lets the checks be strict about
+everything else, and the owners can still change it.
+
+**Rejected.** *Treating each choice as a DUT bug until the owners rule*: it
+would hold failures open on behaviour the specifications allow. *Checking
+behaviour only illegal stimulus reaches*: the bench drives only legal AXI and
+UCIe FDI traffic, and illegal stimulus is out of scope.
+
+**Where.** `uvm/env/checkers/rules.csv` (the rules for profiles, deactivation
+credits, forced deactivation, activation messages, ReadData size, the write
+watchdog and burst splitting), `uvm/seq_lib/lifecycle/aou_link_event_vseq.svh`
+(ACTIVATE_START in L1 or Retrain),
+`uvm/seq_lib/aou_attr_one_seq.svh` (exclusive size),
+`uvm/env/aou_scoreboard.svh` (the early-response read rule),
+`docs/perf_scenarios.yaml` and `scripts/perf_model.py` (throughput targets).
+
+**Consequences.** When a document defines one of these behaviours, the
+expectation changes to match it and cites the source.
+
+## D22. After an error with an undefined outcome, one RP is not judged until the reset
+
+**Decision.**
+
+- When a test injects an error whose effect on the traffic in flight no document
+  defines, and whose recovery the documents name as a reset, the bench stops judging
+  that RP's traffic from the error to the reset. The ID-mismatch test's stray
+  response on an M port with traffic in flight is the case today
+  (`aou_t1_env::give_up_m_port()`).
+- In that window the RP's in-flight transactions end as aborted, a response for the
+  RP that answers no request is dropped and logged (not reported), the M port's
+  Axi4PC is held, the remote die's ReadData size rule skips the RP's ReadData, and
+  the manager-side completion-status rules stand down for every RP. Every other check stays on, and traffic on every other path must still
+  complete correctly.
+- The reset ends the window. After it, new traffic on every RP is judged in full,
+  and the RP must report no mismatch.
+- What the DUT does in the window is recorded in the test's header and
+  [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc), not checked: after the held responses are
+  released it reports a second ID mismatch, after a ReadData stray it usually
+  sends the remote die one ReadData that answers no request, and on some seeds a
+  ReadData's size fits a different read on its ID than the oldest one outstanding.
+
+**Why.** MAS 7.2.2 defines how the DUT detects and reports the stray response and
+that it holds credited TX traffic until the clear. It does not say what becomes of
+the RP's outstanding transactions, and the recovery it names is a reset of the
+subordinate and AOU_CORE. Any expectation for that traffic would be the bench's own
+invention, and a failure on it would not be a DUT bug. Judging the rest of the DUT
+through the error, and the RP again after the reset, keeps every check the
+documents support.
+
+**Rejected.**
+
+- *Judging the RP's held responses and in-flight traffic.* The outcome is not
+  specified; the check would encode a guess.
+- *Reporting the second mismatch, the unmatched ReadData or a ReadData size that
+  fits another read as failures.* All come after the error, before the reset, where
+  no behaviour is specified.
+- *Keeping the completion-status rules on for the other RPs.* They judge one bit
+  (MST_TR_COMPLETE) for all M ports, so the other RPs cannot be told apart.
+- *Ending the scenario with a hard reset at the stray.* It would drop the checks
+  that traffic on the other paths completes after the clear and that the RP
+  recovers through the software reset.
+
+**Where.** `uvm/seq_lib/errors/aou_id_mismatch_vseq.svh` (`+inflight=1`),
+`uvm/env/aou_t1_env.svh` (`give_up_m_port`), `uvm/env/aou_t1_remote_mgr_driver.svh`
+and `uvm/env/chk/aou_dest_rp_chk.svh` (`drop_unmatched`),
+`uvm/env/aou_t1_axi4pc_ctl.svh` (`hold_m`), `uvm/env/l3/aou_l3_model.svh`
+(`rsp_unjudged`), `uvm/env/aou_t1_tr_done_chk.svh`;
+[AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) appendix, "T1 env: where the implementation departs
+from the test layer API".
+
+**Consequences.** A DUT bug confined to the window is not caught by this test; the
+dropped responses are logged, with a count at the end of the test, so a reader can
+still see them.
+If the owners define the outcome, the window shrinks to what remains undefined and
+the defined part becomes checks. The policy is applied per test, by one env call;
+nothing else in the bench gives up on an RP.
 
 ## Open items
 

@@ -174,7 +174,7 @@ class ucie_fdi_monitor extends uvm_monitor;
       irdy_grace = prev_sts == FDI_STS_LINKERROR ? cfg.irdy_reset_grace : 0;
     else if (irdy_grace != 0)
       irdy_grace--;
-    if (prev_sts == FDI_STS_ACTIVE && sts == FDI_STS_LINKERROR)
+    if (fdi_sts_active(prev_sts) && sts == FDI_STS_LINKERROR)
       abandon(vif.mon_cb.pl_flit_cancel === 1'b1);
     // A drain ends with LinkError (nothing was framed during it).
     if (prev_sts == FDI_STS_LINKERROR && sts != FDI_STS_LINKERROR) tx_beat = 0;
@@ -268,9 +268,10 @@ class ucie_fdi_monitor extends uvm_monitor;
     // rule 9), and rule 6 keeps lp_valid and lp_irdy low while lp_stallack is
     // high. Every transfer needs pl_trdy, so none happens outside those
     // either. Presenting a flit and waiting through Retrain, LinkReset or
-    // Disabled is legal: the Adapter keeps pl_trdy low.
+    // Disabled is legal: the Adapter keeps pl_trdy low. Active includes its
+    // sub-state Active.PMNAK (§10.3).
     if (t) chk(R43);
-    if (t && sts != FDI_STS_ACTIVE &&
+    if (t && !fdi_sts_active(sts) &&
         !(sts == FDI_STS_LINKERROR &&
           (vif.mon_cb.pl_stallreq === 1'b1 || vif.mon_cb.lp_stallack === 1'b1)))
       err(R43, $sformatf("pl_trdy high while pl_state_sts=0x%0h%s", sts,
@@ -472,7 +473,7 @@ class ucie_fdi_monitor extends uvm_monitor;
       rx_err_unit = 1'b0;
       rx_err_wait = c;
     end
-    if (sts != FDI_STS_ACTIVE) rx_err_wait = 1'b0;
+    if (!fdi_sts_active(sts)) rx_err_wait = 1'b0;
     if (rx_err_wait && v) begin
       chk(R06);
       err(R06, "RX data after a pl_error before the link left Active to retrain");
@@ -521,12 +522,13 @@ class ucie_fdi_monitor extends uvm_monitor;
 
     // FDI-R35, UCIe r3.0 10.2.7: flits only while the Receiver is Active,
     // pl_rx_active_req and lp_rx_active_sts both 1 with pl_state_sts Reset,
-    // Retrain or Active (rule 3; Reset with +ucie_rx_early). In Active with the
-    // request low no flit may be sent either (rule 6).
+    // Retrain or Active (rule 3; Reset with +ucie_rx_early; Active includes
+    // Active.PMNAK, 10.3). In Active with the request low no flit may be sent
+    // either (rule 6).
     if (v) chk(R35);
     if (v && sts == FDI_STS_RESET) n_rx_beats_reset++;
     if (v && !(vif.mon_cb.rx_active === 1'b1 &&
-               sts inside {FDI_STS_RESET, FDI_STS_RETRAIN, FDI_STS_ACTIVE}))
+               (sts inside {FDI_STS_RESET, FDI_STS_RETRAIN} || fdi_sts_active(sts))))
       err(R35, $sformatf("pl_valid while pl_state_sts=0x%0h with the Receiver %s", sts,
                          vif.mon_cb.rx_active === 1'b1 ? "active" : "not active"));
     if (!v) begin

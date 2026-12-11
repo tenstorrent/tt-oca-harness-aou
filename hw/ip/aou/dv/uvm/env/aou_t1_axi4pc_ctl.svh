@@ -24,6 +24,12 @@
 // the stale entry), and so is a checker still held with no link event behind it (the
 // bench side of the port never went idle after a port reset, so Axi4PC was off). Holds
 // a link event caused are logged as before.
+// Test intent: a test that gives up on an M port's in-flight traffic after a deliberate
+// error whose outcome no document defines (hold_m()) holds that port's checker as a link
+// event would, until the port's next reset. The bench's response-tracking counters
+// (tb/aou_axi4pc_gate.sv) cannot tell an injected response from a real one while real
+// transactions are outstanding, so they would resync the checker before the last of them
+// completed.
 // It follows the link state as an observer of the UCIe model's link-state
 // monitor (the env registers it).
 class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
@@ -35,6 +41,7 @@ class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
   int unsigned n_events;
 
   protected bit             pending;
+  protected bit [7:0]       hold_req;
   protected bit             off_s[8];
   protected bit             off_m[8];
   protected time            since_s[8];
@@ -71,6 +78,15 @@ class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
               "reset (MAS 7.3.6)"}, cur.sts.name()), UVM_LOW)
   endfunction
 
+  // Holds m_axi<r>'s checker in reset until the port's next reset (header).
+  function void hold_m(int unsigned r);
+    if (vif == null || vif.present !== 1'b1 || r >= 8) return;
+    hold_req[r] = 1'b1;
+    `uvm_info(get_type_name(), $sformatf(
+              "m_axi%0d: Axi4PC held until the port's next reset (the test gave up on it)", r),
+              UVM_LOW)
+  endfunction
+
   task run_phase(uvm_phase phase);
     if (vif == null) return;
     aou_axi4pc_intent::stop_waiter = 1'b1;
@@ -86,7 +102,9 @@ class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
     forever begin
       @(vif.cb);
       vif.cb.off_set <= pending;
+      vif.cb.m_hold <= hold_req;
       pending = 1'b0;
+      hold_req = '0;
       for (int unsigned r = 0; r < 8; r++) begin
         track("s_axi", r, vif.cb.s_off[r] === 1'b1, off_s[r], since_s[r]);
         track("m_axi", r, vif.cb.m_off[r] === 1'b1, off_m[r], since_m[r]);

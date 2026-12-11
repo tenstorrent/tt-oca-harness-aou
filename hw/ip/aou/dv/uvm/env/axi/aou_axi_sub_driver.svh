@@ -24,6 +24,11 @@ class aou_axi_sub_driver extends uvm_component;
   int unsigned orphan_hold = 1000;
   int unsigned n_orphan_taken;
   int unsigned n_orphan_withdrawn;
+  // Holds back every response that has not started; an R burst already under
+  // way finishes, or with R interleaving on (cfg.r_interleave_en) stops at the
+  // next beat boundary. Orphans still go. Keeps requests outstanding on the
+  // port while an orphan is injected. A reset clears it.
+  bit hold_rsp = 1'b0;
 
   protected aou_axi_vif_t vif;
   protected longint unsigned cyc;
@@ -83,6 +88,22 @@ class aou_axi_sub_driver extends uvm_component;
     return orph_id[rd].size();
   endfunction
 
+  // Bursts waiting for their response on one channel (rd: R, else B).
+  function int unsigned rsp_waiting(bit rd);
+    return rd ? r_q.size() : b_q.size();
+  endfunction
+
+  // A request with this ID is outstanding on the channel (rd: AR, else AW).
+  function bit id_busy(bit rd, bit [9:0] id);
+    if (rd) begin
+      foreach (r_q[k]) if (r_q[k].id == id) return 1'b1;
+    end else begin
+      foreach (aw_q[k]) if (aw_q[k].id == id) return 1'b1;
+      foreach (b_q[k]) if (b_q[k].id == id) return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
   task run_phase(uvm_phase phase);
     drive_idle();
     forever begin
@@ -120,6 +141,7 @@ class aou_axi_sub_driver extends uvm_component;
     r_q.delete();
     r_due.delete();
     r_sent.delete();
+    hold_rsp = 1'b0;
     b_busy  = 1'b0;
     r_busy  = 1'b0;
     r_burst = -1;
@@ -310,7 +332,7 @@ class aou_axi_sub_driver extends uvm_component;
 
     drive_orphan(0);
     if (!b_busy && !orph_busy[0]) begin
-      k = pick(b_q, b_due);
+      k = hold_rsp ? -1 : pick(b_q, b_due);
       if (k >= 0) begin
         b_busy = 1'b1;
         b_idx  = k;
@@ -323,7 +345,7 @@ class aou_axi_sub_driver extends uvm_component;
 
     if (!r_busy && r_burst < 0) drive_orphan(1);
     if (!r_busy && !orph_busy[1] && cyc >= r_next) begin
-      k = (r_burst >= 0) ? r_burst : pick(r_q, r_due);
+      k = (r_burst >= 0) ? r_burst : hold_rsp ? -1 : pick(r_q, r_due);
       if (k >= 0) begin
         t      = r_q[k];
         beat   = r_sent[k];

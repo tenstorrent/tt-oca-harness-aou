@@ -17,8 +17,9 @@
 //
 // lp_linkerror (FDI-M07): a LinkError the protocol layer raises itself
 // (O_AOU_REQ_LINKRESET or I_SW_LINKERROR_INJECT) must reach the Adapter on
-// lp_linkerror (r1.1 Table 8-2), which moves to LinkError and stays there while
-// it is 1; it is "the quickest path for error containment", so it must rise within ref_slack of LINKERROR entry and hold
+// lp_linkerror (UCIe r3.0 Table 10-3), which moves to LinkError and stays there while
+// it is 1; it is "the quickest path for error containment", so it must be 1
+// from the first clock in LINKERROR (unless ref_slack is raised) and hold
 // until the Adapter reports LinkError (or the FSM leaves LINKERROR). After
 // that either value is accepted, and outside LINKERROR it must be low.
 //
@@ -42,18 +43,42 @@
 //    remote die's, and the FSM leaves Reset as after a cold reset, on
 //    pl_inband_pres and then an activation request or pl_clk_req.
 //
-// Any other output that differs from the prediction for more than ref_slack
-// cycles is an error (FDI-M01..M07). Where the guide is silent the interim
-// expectations are listed in BUGS/011.
+// Output timing (guide §6.6.3): the FSM moves on the first clock edge at
+// which its trigger is present and drives the new state's outputs from that
+// edge, so each output follows the input that caused it by one clock, with no
+// further delay. The prediction, made from the state the previous clock's
+// samples led to, already includes that clock. The status pins
+// O_FDI_FSM_STATE and O_FDI_LINK_UP are not named there; the guide (§3.16)
+// says they show the current FDI state and are asserted in the ACTIVE state.
+// The model reads that strictly: they follow the FSM's state with no delay of
+// their own, so they change on the same edge as the new state's other outputs
+// (the RTL decodes both from the state register).
+//
+// One transition is an exception: leaving LINKERROR for RESET needs both the
+// Adapter's Reset and AOU_SW_RESET, in either order (guide §6.6.3 transition
+// table), and the guide does not say which of the two inputs its one-clock
+// output timing counts from. Until it does, the bench's interim expectation
+// is taken from the RTL, which first records the software reset and leaves
+// LINKERROR on the next clock, from the recorded flag. So when AOU_SW_RESET
+// comes last (or in the same clock as Reset), the outputs change two clocks
+// after it; when Reset comes last, one clock after Reset, as usual.
+//
+// Apart from the exceptions above, an output that differs from the
+// prediction for more than ref_slack cycles (0 by default) is an error
+// (FDI-M01..M07).
 class aou_bringup_model extends uvm_object;
   `uvm_object_utils(aou_bringup_model)
 
   ucie_lsm_cfg     cfg;
   aou_lsm_cov     cov;
-  // Cycles a DUT output may lag the prediction before it is a mismatch. The
-  // bench's own tolerance for this DUT, apart from the UCIe model's liveness
-  // bounds (ucie_lsm_cfg).
-  int unsigned    ref_slack = 3;
+  // Cycles a DUT output may lag the prediction before it is a mismatch: none,
+  // since the guide allows no delay beyond the clock the prediction already
+  // includes (§6.6.3 for the FDI outputs, §3.16 read strictly for the status
+  // pins). The one longer delay, leaving LINKERROR two clocks after an
+  // AOU_SW_RESET that arrives last, is in the prediction itself (the interim
+  // expectation described in the header), not in this slack. This is the DUT's output
+  // timing only; the UCIe model's liveness bounds are separate (ucie_lsm_cfg).
+  int unsigned    ref_slack = 0;
   aou_brg_state_e st = BRG_RESET;
   int unsigned    n_mismatch;
 
@@ -188,8 +213,9 @@ class aou_bringup_model extends uvm_object;
     // lp_rx_active_sts rises on pl_rx_active_req outside Reset/LinkError and,
     // once high, falls only after the request has (UCIe r1.1 8.2.7), whatever
     // the state. A drop while the request is still high is wrong in the cycle
-    // it happens: no ref_slack allowance, since a one-cycle glitch would hide
-    // under it, and FDI-R28 in the monitor only catches late drops.
+    // it happens, even if ref_slack is raised, since a one-cycle glitch would
+    // hide under any allowance; it gets its own message, and FDI-R28 in the
+    // monitor only catches late drops.
     rx_sts_exp = prev_rx_req && (prev_rx_sts || !(st inside {BRG_RESET, BRG_LINKERROR}));
     if (prev_rx_sts && prev_rx_req && !o.rx_active_sts) begin
       if (cfg.checks_en) n_cmp[3]++;
@@ -208,16 +234,17 @@ class aou_bringup_model extends uvm_object;
     if (st != BRG_LINKERROR) begin
       if (cmp(6, !o.linkerror)) mismatch(6, "lp_linkerror", $sformatf("DUT %0b", o.linkerror));
     end else if (le_by_req && !le_seen) begin
-      // Rises within ref_slack of LINKERROR entry; once high it holds until
-      // the Adapter reports LinkError (the Adapter LSM follows RDI there).
+      // High from the first clock in LINKERROR (unless ref_slack is raised);
+      // once high it holds until the Adapter reports LinkError (the Adapter
+      // LSM follows RDI there).
       if (!le_raised) begin
         if (cmp(6, o.linkerror))
-          mismatch(6, "lp_linkerror", {"DUT 0, not raised within ref_slack of this ",
-                                       "protocol-layer LinkError (UCIe r1.1 Table 8-2)"});
+          mismatch(6, "lp_linkerror", {"DUT 0, not raised on entry to LINKERROR for ",
+                                       "this protocol-layer LinkError (UCIe r3.0 Table 10-3)"});
       end else if (!o.linkerror && !le_fell) begin
         if (cfg.checks_en) n_cmp[6]++;
         mismatch(6, "lp_linkerror",
-                 "DUT 0, fell before the Adapter reported LinkError (UCIe r1.1 Table 8-2)");
+                 "DUT 0, fell before the Adapter reported LinkError (UCIe r3.0 Table 10-3)");
         le_fell = 1'b1;
       end
     end else begin
@@ -227,8 +254,11 @@ class aou_bringup_model extends uvm_object;
 
     nxt = next_state(o, b);
     if (nxt != BRG_LINKERROR || o.sts == LSM_LINKERROR) check_linkerror_raised();
-    // The DUT registers the software reset it sees in LINKERROR and leaves on
-    // the registered flag, so the reset counts from the next clock.
+    // Interim expectation, taken from the RTL until the guide says which input
+    // the LINKERROR exit timing counts from (see the header): the software
+    // reset seen in LINKERROR is recorded and the exit follows from the
+    // recorded flag, so the reset counts from the next clock and, when it
+    // comes last, the outputs change two clocks after it.
     if (st == BRG_LINKERROR && b.sw_reset) le_sw_reset = 1'b1;
     if (nxt == BRG_LINKERROR && st != BRG_LINKERROR) begin
       le_by_req = o.sts != LSM_LINKERROR;

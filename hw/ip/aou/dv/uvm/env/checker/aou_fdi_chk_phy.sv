@@ -19,6 +19,7 @@ module aou_fdi_chk_phy #(
     input  logic          lp_irdy,
     input  logic [WD-1:0] lp_data,
     input  logic          pl_trdy,
+    input  logic          pl_active,   // pl_state_sts is Active or Active.PMNAK
     input  logic          pl_valid,
     input  logic [WD-1:0] pl_data,
     input  logic          pl_flit_cancel,
@@ -47,6 +48,7 @@ module aou_fdi_chk_phy #(
       .I_LP_IRDY              (lp_irdy),
       .I_LP_DATA              (lp_data),
       .I_PL_TRDY              (pl_trdy),
+      .I_PL_STATE_ACTIVE      (pl_active),
       .I_PL_VALID             (pl_valid),
       .I_PL_DATA              (pl_data),
       .I_PL_FLIT_CANCEL       (pl_flit_cancel),

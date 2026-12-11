@@ -580,9 +580,9 @@ within `req_timeout`, R33, R41, R48).
 | FDI-R25, R29 | model: `pl_rx_active_req` rises only with `lp_rx_active_sts` low in Reset, Retrain or Active; both rx_active signals low before leaving Active for anything but LinkError | `ucie_lsm_monitor` | §10.2.7 rules 1 and 5 | unchanged (no mainband) | unchanged (no mainband) |
 | FDI-R26, R28 | design: `lp_rx_active_sts` answers `pl_rx_active_req`, and falls after it, within `hs_fall_timeout` | `ucie_lsm_monitor`, `ucie_lsm_driver` | §10.2.7 rules 2 and 4 | unchanged (no mainband) | unchanged (no mainband) |
 | FDI-R33 | design: the Protocol Layer asks to leave Reset (NOP for at least a clock in Reset, then Active) within `req_timeout` cycles of `pl_inband_pres`, and with `restart_on` PL gives the NOP->Active that restarts the training within `req_timeout` cycles of a link-down (liveness bounds). An Active held into Reset, or reached from another request, is no request; the driver does not take it and nothing reports it (`cg_reset_req` covers it) | `ucie_lsm_driver` | §10.3.3.1 rule 1, Table 10-4, §10.3.3.8 | unchanged (no mainband) | unchanged (no mainband) |
-| FDI-R35 | model: flits to the Protocol Layer only while its Receiver is Active: `pl_rx_active_req` and `lp_rx_active_sts` both 1 with `pl_state_sts` Reset, Retrain or Active | `ucie_fdi_monitor` | §10.2.7 rules 3 and 6 | unchanged | unchanged; NOP lanes count as flits on the wire |
+| FDI-R35 | model: flits to the Protocol Layer only while its Receiver is Active: `pl_rx_active_req` and `lp_rx_active_sts` both 1 with `pl_state_sts` Reset, Retrain, Active or Active.PMNAK (every Active rule applies to it, §10.3) | `ucie_fdi_monitor` | §10.2.7 rules 3 and 6, §10.3 | unchanged | unchanged; NOP lanes count as flits on the wire |
 | FDI-R41 | design: Active requested after a PM exit, within `req_timeout` (a liveness bound) | `ucie_lsm_driver` | §10.2.9, §10.3.3.4 rule 1 | unchanged (no mainband) | unchanged (no mainband) |
-| FDI-R43 | model: `pl_trdy` high only in Active, or in LinkError while `pl_stallreq` or `lp_stallack` is high (the Adapter drains the Protocol Layer under a stall handshake, which lasts until `lp_stallack` falls, rule 9), so no TX transfer (`lp_valid`, `lp_irdy`, `pl_trdy`) outside them either. Presenting a flit and waiting outside Active is legal, and `lp_valid` without `lp_irdy` transfers nothing | `ucie_fdi_monitor` | Table 10-3 `pl_trdy`, §10.2.4, §10.3.2 rules 6 and 9, §10.3.3.7 | unchanged | unchanged |
+| FDI-R43 | model: `pl_trdy` high only in Active or Active.PMNAK (§10.3), or in LinkError while `pl_stallreq` or `lp_stallack` is high (the Adapter drains the Protocol Layer under a stall handshake, which lasts until `lp_stallack` falls, rule 9), so no TX transfer (`lp_valid`, `lp_irdy`, `pl_trdy`) outside them either. Presenting a flit and waiting outside Active is legal, and `lp_valid` without `lp_irdy` transfers nothing | `ucie_fdi_monitor` | Table 10-3 `pl_trdy`, §10.2.4, §10.3.2 rules 6 and 9, §10.3.3.7 | unchanged | unchanged |
 | FDI-R44 | design: `lp_irdy` low in Reset, but for `irdy_reset_grace` cycles after LinkError -> Reset | `ucie_fdi_monitor` | Table 10-3 `lp_irdy` | unchanged | unchanged |
 | FDI-R45 | design: in every TX flit the Flit Header bits but the Protocol ID, and the CRC bytes, are zero (Byte 1 [7:6], the Flit Type, is 00b for a protocol flit), and on a Streaming stream the Protocol ID is not 00b (a NOP, which a Streaming Protocol Layer never sends); on a CXL.cachemem stream 00b is a NOP flit and passes | `ucie_fdi_monitor` | §3.3.4, Table 3-5, Figures 3-24, 3-25 | unchanged: the same bytes, collected from one beat | checked in every lane: the Protocol Layer sends valid data on the full width (§10.3.1), so on a Streaming stream an empty lane (Protocol ID 00b) fails; on CXL.cachemem it is a NOP flit |
 | FDI-R46 | design: no reserved `lp_state_req` value | `ucie_lsm_monitor` | Table 10-3 `lp_state_req` | unchanged (no mainband) | unchanged (no mainband) |
@@ -862,8 +862,13 @@ config's `source_lists`), and its regressions run on it unchanged. It adds
   pins, status outputs, internal triggers).
 - `aou_fdi_layer`: one component and a `ucie_lsm_observer`. It drives those pins (idle on
   reset, `pulse_sw()`) and samples them in the same `observe()`, steps the reference model
-  of the DUT's bringup controller (`aou_bringup_model`, with its own comparison slack
-  `ref_slack`, apart from the model's liveness bounds) every clock, checks that the DUT
+  of the DUT's bringup controller (`aou_bringup_model`, which by default allows no output
+  to lag its prediction, one clock after its trigger as integration guide 6.6.3
+  (Supported State Transitions) sets it, or two clocks when the software reset is
+  the last trigger out of LINKERROR or comes in the same clock as Reset, an interim
+  expectation taken from the RTL because the guide doesn't define when that reset is
+  applied: `ref_slack`, the cycles of lag tolerated, is 0, and is separate
+  from the model's liveness bounds) every clock, checks that the DUT
   never requests L2, and holds the coverage collectors. Its env configs draw
   `sw_restart_delay` in [50:1500] per run, so a DUT that asks anything of the link
   meanwhile is caught at many delays; `+ucie_sw_restart_delay=N` fixes it. The bench's

@@ -43,6 +43,13 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   int unsigned n_wr;
   int unsigned n_rd;
   int unsigned n_aborted;
+  // Set by a test that has given up on this plane's traffic after a deliberate
+  // error on its DUT RP (its transactions aborted with abort_traffic()): until
+  // the next reset, a response that matches nothing is dropped, logged and counted
+  // instead of reported (T1-RM01, T1-RM02). Responses to the aborted
+  // transactions are dropped as owed either way.
+  bit          drop_unmatched;
+  int unsigned n_dropped;
 
   protected aou_axi_txn  wr_q[bit [9:0]][$];
   protected aou_axi_txn  rd_q[bit [9:0]][$];
@@ -263,6 +270,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
           drop_stale(1'b0, b.id);
           return;
         end
+        if (drop_unmatched) begin
+          drop_one(m);
+          return;
+        end
         `uvm_error(get_type_name(), $sformatf("T1-RM01: WriteResp with no write outstanding: %s",
                                               m.convert2string()))
         return;
@@ -284,6 +295,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
       if (!rd_q.exists(d.id) || rd_q[d.id].size() == 0) begin
         if (owes(1'b1, d.id)) begin
           if (d.last) drop_stale(1'b1, d.id);
+          return;
+        end
+        if (drop_unmatched) begin
+          drop_one(m);
           return;
         end
         `uvm_error(get_type_name(), $sformatf("T1-RM02: ReadData with no read outstanding: %s",
@@ -319,6 +334,21 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
   endfunction
 
+  // A response that answers no request while the test has given up on this
+  // plane (drop_unmatched): logged and counted, not reported.
+  protected function void drop_one(aou_msg m);
+    n_dropped++;
+    `uvm_info(get_type_name(), {"dropped (plane given up on until the reset): a response that ",
+                                "answers no request: ", m.convert2string()}, UVM_LOW)
+  endfunction
+
+  function void report_phase(uvm_phase phase);
+    if (n_dropped != 0)
+      `uvm_info(get_type_name(), $sformatf(
+                "%0d responses that answered no request were dropped on given-up planes",
+                n_dropped), UVM_LOW)
+  endfunction
+
   // Reset contract: in-flight transactions end with aborted = 1 (returned to
   // their sequences and appended to `aborted` for the scoreboard); responses
   // the DUT still sends for them are dropped.
@@ -327,6 +357,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   // until it has. A reset takes the link down, and nothing is owed after it.
   function void reset_flush(ref aou_axi_txn aborted[$], input bit bus_reset = 1'b1);
     n_owed = bus_reset ? 0 : n_owed + n_wr_os + n_rd_os;
+    if (bus_reset) drop_unmatched = 1'b0;
     foreach (wr_q[id]) begin
       foreach (wr_q[id][k]) begin
         stale_b[id] = stale_b.exists(id) ? stale_b[id] + 1 : 1;
