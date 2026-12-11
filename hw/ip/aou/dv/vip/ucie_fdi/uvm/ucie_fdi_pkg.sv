@@ -28,6 +28,13 @@ package ucie_fdi_pkg;
   localparam logic [3:0] FDI_STS_RESET     = 4'h0;
   localparam logic [3:0] FDI_STS_LINKERROR = 4'hA;
   localparam logic [3:0] FDI_STS_RETRAIN   = 4'hB;
+  localparam logic [3:0] FDI_STS_PMNAK     = 4'h3;   // Active.PMNAK
+
+  // Active or Active.PMNAK: every rule for Active also applies to its
+  // sub-state Active.PMNAK (UCIe r3.0 10.3).
+  function automatic bit fdi_sts_active(logic [3:0] sts);
+    return sts inside {FDI_STS_ACTIVE, FDI_STS_PMNAK};
+  endfunction
 
   // What the Adapter reports as negotiated (UCIe r3.0 Table 10-3).
   // pl_protocol: bit 3 is "with Management Transport" (1001b is
