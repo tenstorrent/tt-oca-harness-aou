@@ -2956,6 +2956,14 @@ undefined until the reset. After the detection checks the held responses go
 to the DUT, unjudged. +blk_hold cycles later the scenario ends with
 AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
 not taken the orphan, with I_RESETN and I_PRESETN.
+With +rready_low=1 (+side=sub with +inflight=1) the local manager on RP r keeps
+RREADY low from before each stray ReadData for the usual detection window, so
+the stray reaches the head of the RP's read path while the manager stalls it, a
+case random ready timing reaches only rarely. Nothing is judged while RREADY is
+low: the DUT may report the mismatch then or at the RVALID/RREADY handshake.
+The manager then lets RREADY go, and after the same window the mismatch must be
+reported (status, captured ID, interrupt): a stray stalled behind a low RREADY
+is not lost. What becomes of the stray itself is not checked.
 Four DUT behaviours are seen in the M-port window: after the held responses
 are released the DUT reports a second ID mismatch on the RP (the interrupt
 rises again, although every released response answers a real request);
@@ -2974,7 +2982,8 @@ a time. The test stops at once with a fatal error if +inflight=1 is
 given with +side=all, with +mask=1, with +slv_en=0, with +detect_only=1 or
 with an +inflight_txns below 2: none of these is supported.
 Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
-and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
+and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
+and +rready_low=0|1.
 
 *Rules named.* `T1-E20`
 
@@ -3003,6 +3012,7 @@ and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
 | `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128` | `+side=mgr +kind=r +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.10,15.15
 | `aou_id_mismatch_test.side-sub.kind-b.inflight-1` | `+side=sub +kind=b +inflight=1` | 1-2 |  | 9.11
 | `aou_id_mismatch_test.side-sub.kind-r.inflight-1` | `+side=sub +kind=r +inflight=1` | 1-2 |  | 9.12
+| `aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1` | `+side=sub +kind=r +inflight=1 +rready_low=1` | 1-2 |  | 9.12
 |===
 
 [[aou-proc-aou_int_test]]

@@ -45,6 +45,10 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   // issuing, MAS software-operation 7.3.5). A write whose AW or W has started
   // still finishes, and responses are still taken.
   bit                    hold_new = 1'b0;
+  // 1: RREADY stays low whatever the timing says, until a test clears it (a
+  // directed hold; AXI4 A3.2.1 lets a receiver keep READY low while VALID is
+  // high). The R response hold below is frozen meanwhile.
+  bit                    hold_rready = 1'b0;
   // Response hold (timing.b_fill_hold, r_fill_hold), per channel: 0 B, 1 R.
   protected bit          fh_on[2];
   protected int unsigned fh_cyc[2];
@@ -467,7 +471,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     bit rdy;
     int unsigned cnt = 0;
     forever begin
-      rdy = (cnt == 0) && !fill_hold(1'b1);
+      rdy = (cnt == 0) && !hold_rready && !fill_hold(1'b1);
       vif.mgr_cb.rready <= rdy;
       @(vif.mgr_cb);
       if (rdy && vif.mgr_cb.rvalid === 1'b1) begin

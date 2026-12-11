@@ -362,7 +362,7 @@
 | `aou_slv_id_mismatch_test.4x512-sp64` | `aou_slv_id_mismatch_test` |  | 1-2 | `4x512-sp64` | 9.11,9.12 | 
 | `aou_slv_id_mismatch_test.1x512-sp64` | `aou_slv_id_mismatch_test` |  | 1 | `1x512-sp64` | 9.11,9.12 | 
 |===
-===== `testlists/err_int.toml` (54 scenarios)
+===== `testlists/err_int.toml` (55 scenarios)
 [cols="3,2,2,1,1,2,2",options="header"]
 |===
 | Scenario | Test class | Arguments | Seeds | Target | Plan items | Expected failure
@@ -406,6 +406,7 @@
 | `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128` | `aou_id_mismatch_test` | `+side=mgr +kind=r +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.10,15.15 | 
 | `aou_id_mismatch_test.side-sub.kind-b.inflight-1` | `aou_id_mismatch_test` | `+side=sub +kind=b +inflight=1` | 1-2 |  | 9.11 | 
 | `aou_id_mismatch_test.side-sub.kind-r.inflight-1` | `aou_id_mismatch_test` | `+side=sub +kind=r +inflight=1` | 1-2 |  | 9.12 | 
+| `aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1` | `aou_id_mismatch_test` | `+side=sub +kind=r +inflight=1 +rready_low=1` | 1-2 |  | 9.12 | 
 | `aou_int_test.mode-w1c` | `aou_int_test` | `+mode=w1c` | 1-2 |  | 19.1,19.2,19.11 | 
 | `aou_int_test.mode-early` | `aou_int_test` | `+mode=early` | 1-2 |  | 19.5,19.11 | 
 | `aou_int_test.mode-early.4x512-sp64` | `aou_int_test` | `+mode=early` | 1 | `4x512-sp64` | 19.5,19.11 | 

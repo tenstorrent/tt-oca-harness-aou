@@ -334,6 +334,7 @@ plan_ids:
   aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128: '9.10,15.15'
   aou_id_mismatch_test.side-sub.kind-b.inflight-1: '9.11'
   aou_id_mismatch_test.side-sub.kind-r.inflight-1: '9.12'
+  aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1: '9.12'
   aou_int_test.mode-w1c: '19.1,19.2,19.11'
   aou_int_test.mode-early: '19.5,19.11'
   aou_int_test.mode-early.4x512-sp64: '19.5,19.11'

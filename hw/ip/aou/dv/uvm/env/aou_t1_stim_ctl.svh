@@ -283,7 +283,7 @@ class aou_t1_stim_ctl extends uvm_object;
 
   // cg_stray_rsp: a stray response the test injected (sub: towards an S port;
   // rd: R/ReadData; ctx: 0 port idle, 1 requests outstanding, 2 outstanding
-  // requests split on the M port).
+  // requests split on the M port, 3 requests outstanding and RREADY held low).
   function void sample_stray_rsp(bit sub, bit rd, int ctx);
     sv = '{int'(sub), int'(rd), ctx};
     cg_stray_rsp.sample();

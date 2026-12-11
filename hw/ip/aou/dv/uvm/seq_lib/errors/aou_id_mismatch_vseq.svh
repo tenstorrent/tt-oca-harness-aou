@@ -85,6 +85,14 @@
 // to the DUT, unjudged. +blk_hold cycles later the scenario ends with
 // AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
 // not taken the orphan, with I_RESETN and I_PRESETN.
+// With +rready_low=1 (+side=sub with +inflight=1) the local manager on RP r keeps
+// RREADY low from before each stray ReadData for the usual detection window, so
+// the stray reaches the head of the RP's read path while the manager stalls it, a
+// case random ready timing reaches only rarely. Nothing is judged while RREADY is
+// low: the DUT may report the mismatch then or at the RVALID/RREADY handshake.
+// The manager then lets RREADY go, and after the same window the mismatch must be
+// reported (status, captured ID, interrupt): a stray stalled behind a low RREADY
+// is not lost. What becomes of the stray itself is not checked.
 // Four DUT behaviours are seen in the M-port window: after the held responses
 // are released the DUT reports a second ID mismatch on the RP (the interrupt
 // rises again, although every released response answers a real request);
@@ -103,7 +111,8 @@
 // given with +side=all, with +mask=1, with +slv_en=0, with +detect_only=1 or
 // with an +inflight_txns below 2: none of these is supported.
 // Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
-// and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
+// and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
+// and +rready_low=0|1.
 class aou_id_mismatch_vseq extends aou_err_base_vseq;
   `uvm_object_utils(aou_id_mismatch_vseq)
 
@@ -111,6 +120,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   bit slv_en;
   bit detect_only;
   bit inflight;
+  bit rready_low;
   string side;
   int unsigned accept_wait = 500;
   // Traffic left waiting on the M-port mismatch block before its clear.
@@ -137,9 +147,12 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     slv_en = arg_int("slv_en", 1) != 0;
     detect_only = arg_int("detect_only", 0) != 0;
     inflight = arg_int("inflight", 0) != 0;
+    rready_low = arg_int("rready_low", 0) != 0;
     if (inflight && (side == "all" || masked || detect_only || !slv_en))
       `uvm_fatal(get_type_name(), {"+inflight=1 is supported only with +side=mgr or sub, ",
                                    "+mask=0, +slv_en=1 and +detect_only=0"})
+    if (rready_low && !(inflight && side == "sub"))
+      `uvm_fatal(get_type_name(), "+rready_low=1 is supported only with +side=sub +inflight=1")
     if (inflight) begin
       inflight_txns = arg_int("inflight_txns", 16);
       if (inflight_txns < 2)
@@ -517,6 +530,12 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     give_up_s(rp);
     what = $sformatf("RP%0d remote %s with ID %0h%s", rp, is_rd ? "ReadData" : "WriteResp", id,
                      inflight ? ", traffic in flight" : "");
+    // +rready_low: nothing else comes on this read path now (the remote die
+    // holds its responses), so the stray meets the stalled RREADY.
+    if (is_rd && rready_low) begin
+      `uvm_info(get_type_name(), $sformatf("RP%0d: local manager holds RREADY low", rp), UVM_LOW)
+      env.s_mgr[rp].drv.hold_rready = 1'b1;
+    end
     `uvm_info(get_type_name(), {"unrequested ", what}, UVM_LOW)
     if (is_rd) begin
       aou_msg_rdata m = aou_msg_rdata::type_id::create("bogus_r");
@@ -532,9 +551,18 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       send_rsp_to_port(m, rp);
     end
     env.l3.model.kick();
-    env.stim.sample_stray_rsp(1'b1, is_rd, int'(inflight));
+    env.stim.sample_stray_rsp(1'b1, is_rd, !inflight ? 0 : is_rd && rready_low ? 3 : 1);
     wait_wresps_sent();
     wait_cycles(300);
+    // +rready_low: the report may wait for the RVALID/RREADY handshake, so
+    // nothing is judged while RREADY is low; release it and give the DUT the
+    // same window again before the detection checks below.
+    if (is_rd && rready_low) begin
+      `uvm_info(get_type_name(), $sformatf("RP%0d: local manager releases RREADY", rp), UVM_LOW)
+      env.s_mgr[rp].drv.hold_rready = 1'b0;
+      wait_cycles(300);
+      what = {what, ", RREADY held low, then released"};
+    end
     // Detection only: no write-1 clear before the reset (header).
     check_detected(what, err, other,
         rpf("axi_slv_id_mismatch_err", rp,

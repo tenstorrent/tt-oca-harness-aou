@@ -457,6 +457,17 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=sub", "+kind=r", "+inflight=1"]
 
+# The same with the local manager holding RREADY low while each stray ReadData
+# arrives; the mismatch must be reported once RREADY is released.
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=r", "+inflight=1", "+rready_low=1"]
+
 [[tests]]
 name = "aou_int_test.mode-w1c"
 module = { uvm = "aou_int_test" }
@@ -598,7 +609,7 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 54
+expected_count = 55
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
@@ -640,6 +651,7 @@ tests = [
   "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128",
   "aou_id_mismatch_test.side-sub.kind-b.inflight-1",
   "aou_id_mismatch_test.side-sub.kind-r.inflight-1",
+  "aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1",
   "aou_int_test.mode-w1c",
   "aou_int_test.mode-early",
   "aou_int_test.mode-early.4x512-sp64",
