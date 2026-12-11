@@ -7,48 +7,62 @@
 // The stimulus is illegal on purpose: AXI4 forbids a response with nothing
 // outstanding, and the AoU spec defines no reaction to one from the remote
 // die. Only what MAS 7.2.2 defines is checked: detection and reporting
-// (status, captured ID, interrupt, mask, write-1 clear). How the DUT handles
-// the stray response itself (taking or holding it, counting it) is undefined
-// and not checked; a scenario it leaves unrecoverable ends with a hard reset.
+// (status, captured ID, interrupt, mask) and, on the manager side, the
+// write-1 clear and the TX hold. Everything else on the affected port is
+// undefined until its reset, so each injection gives up on that
+// RP's port (aou_t1_env::give_up(): every check that watches the port only
+// logs until the next core reset) and ends with that reset, after which new
+// traffic on every RP must complete correctly with no mismatch reported.
+// Every other path stays judged throughout.
 // mgr: with nothing outstanding, the local subordinate on RP r's M port
 // returns a B, then a one-beat R, whose ID matches no request. The DUT must
 // set ERROR_INFO_RPr SPLIT_BID/RID_MISMATCH_ERR with the ID in the INFO field
 // and raise INT_MI0_ID_MISMATCH. While the error is set the DUT blocks TX
-// credited traffic (owners' containment, 937a8a8/#26); software clears it with
-// write 1, which releases the block. The orphan stays on the M port until
-// taken (AXI4 forbids withdrawing it): when the DUT takes it, the error is
-// cleared and traffic goes on; when it doesn't, the error would re-set after
-// every clear, so the status is checked without the clear and the scenario
-// ends with I_RESETN/I_PRESETN, the only legal way to end it.
+// credited traffic (MAS 7.2.2); software clears it with write 1, which releases
+// the block. The orphan stays on the M port until taken (AXI4 forbids
+// withdrawing it); MAS 7.2.2 says the DUT never takes it, so the error is set
+// again after every clear, and the recovery it names is a reset of the
+// subordinate and AOU_CORE: the scenario checks the status, clears it once,
+// checks that it is set again, and ends with I_RESETN/I_PRESETN. A DUT that
+// takes the orphan anyway (within 500 cycles) has the clear checked to clear
+// the status, and the scenario ends with AOU_SW_RESET and the local agents'
+// reset instead.
 // sub: the remote die sends a WriteResp, then a ReadData, for no request of
 // RP r. AXI_SLV_ID_MISMATCH_EN is set while the activation FSM is still
-// DISABLED (MAS 7.2.2). With the checker enabled the DUT keeps the stray
-// response off the S port, sets AXI_SLV_BID/RID_MISMATCH_ERR with the ID and
-// raises INT_SI0_ID_MISMATCH. With the checker disabled nothing is detected:
-// the stray response goes out on the S port, where the bench's manager
-// rejects it as a response with nothing outstanding, and SLV_TR_COMPLETE
-// stays low afterwards. The owners have not defined that handling, so there
-// is no +slv_en=0 scenario in the lists.
+// DISABLED (MAS 7.2.2). The DUT must set AXI_SLV_BID/RID_MISMATCH_ERR with the
+// ID and raise INT_SI0_ID_MISMATCH. Software does not clear it before the
+// reset here; the interrupt test judges the write-1 clear (aou_int_vseq,
+// modes multi and all). What
+// becomes of the stray response itself (presented on the S port or dropped,
+// counted against SLV_TR_COMPLETE or not) is undefined until the reset: the
+// scenario ends with AOU_SW_RESET with the local agents' reset, after which
+// the status must read clear. MAS 7.2.2 names no recovery for this case.
+// MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way I_RESETN does,
+// including every configuration register and the AXI port logic of every RP;
+// the bench takes that to include the subordinate-side ID checker, its status
+// and captured ID. With the checker disabled the error bits stay 0 and the RP
+// raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks; what the
+// DUT does with the stray response itself is not defined, and no list runs
+// the test with +slv_en=0.
 // With +mask=1 the interrupt mask is set first: the status bit is still set
 // but the interrupt stays low until the mask is cleared (interrupt = status &
-// ~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). Write 1
-// clears the error, its INFO and the interrupt.
+// ~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). On the M
+// port, if the DUT takes the orphan, write 1 then clears the error, its INFO
+// and the interrupt; if it never takes it, the scenario checks only that the
+// error is set again after the write 1.
 // Before each M-port orphan software reads the RP's ERROR_INFO, which must
-// show no mismatch yet. When the DUT does not take the orphan, software still
-// clears the error with write 1 before the hard reset: the response stays
-// presented and is never accepted, so the bit is set again after the clear
-// (MAS software-operation, AXI ID Mismatch Error: "the error bit is set again
-// after every W1C").
+// show no mismatch yet.
 // With +detect_only=1 (M port only), after the orphan it checks the status,
-// INFO, interrupt and mask, then always ends the scenario with a hard reset instead
-// of the write-1 clear and more traffic.
+// INFO, interrupt and mask, then ends the scenario with a hard reset without
+// the write-1 clear.
 // Before the write-1 clear (or the reset) that ends an M-port mismatch, traffic
 // is started and left +blk_hold cycles (default 1000) with the error still set,
 // so aou_t1_crd_block_chk (T1-E20) sees credited messages waiting on the block;
 // they complete after the clear, or end with the reset. Before a clear the
-// orphan has been taken and traffic runs both ways; before a reset the orphan
-// may still be presented, so only the local managers issue. +blk_txns (default 8 per RP and direction,
-// 0: none) sets the amount.
+// orphan has been taken and traffic runs both ways, except from the remote
+// die's plane that reaches the given-up port; before a hard reset the orphan
+// may still be presented, so only the local managers issue. +blk_txns (default
+// 8 per RP and direction, 0: none) sets the amount.
 // With +inflight=1, each stray response arrives while real traffic is outstanding
 // on the same port, so detection must come from comparing IDs, not from an idle
 // port. Before activation every RP's MAX_AWBURSTLEN and MAX_ARBURSTLEN are set
@@ -60,52 +74,34 @@
 // (the limit counts M-port beats, so a long request from a wider remote die can
 // still be split). Each in-flight batch opens with one write and then one read,
 // so both directions are always in flight; the rest of its requests draw their
-// direction at random. mgr: the remote die issues
-// writes and reads to RP r's M port, whose subordinate holds back its responses
-// until at least one write and one read wait for theirs; the orphan's ID is one the
-// in-flight traffic never uses (stray_id()). A stray response means the subordinate
-// no longer tracks its transactions. MAS 7.2.2 defines detection, the captured ID,
-// the interrupt and the TX hold; it does not say what becomes of the RP's
-// outstanding transactions, and the recovery it names (for a stray with nothing
-// outstanding) is a reset of the subordinate and AOU_CORE. So from the stray to
-// that reset the bench does not judge RP r's in-flight traffic: just before the
-// orphan it stops that traffic and ends it as aborted (stop_traffic(); it is the
-// only traffic running then) and gives up on the RP until the reset
-// (aou_t1_env::give_up_m_port(): a response for RP r that answers no request is
-// dropped and logged, the M port's Axi4PC is held, the remote die's ReadData
-// size rule skips the RP's ReadData, the manager-side completion-status rules
-// stand down). Every per-RP check stays on for the other
-// RPs; the completion-status rules judge one bit (MST_TR_COMPLETE) for all M
-// ports, so they stand down for every RP until the reset. Once the orphan is
-// taken, the status, INFO and interrupt are checked; traffic on every other path
-// (local managers on every RP, the remote die to the other RPs' M ports) is left
-// waiting on the TX block and must complete with correct data after the write-1
-// clear, which must clear the status. Then the held responses go to the DUT,
-// unjudged, and +blk_hold cycles later recovery follows: AOU_SW_RESET, which
-// resets the local AXI agents with the DUT's AXI ports (the subordinate
-// included), then re-activation, and new traffic on every RP must complete
-// correctly with no mismatch reported.
-// Three DUT behaviours are seen in that unjudged window: after the held
-// responses are released the DUT reports a second ID mismatch on the RP (the
-// interrupt rises again, although every released response answers a real
-// request); after a ReadData stray it usually sends the remote die one ReadData
-// that answers no request (the remote die's manager drops and logs it); and on
-// some seeds a ReadData's size fits a different read on its ID than the oldest
-// one outstanding. All fall under the policy above: what the DUT does after this
-// error is not specified,
-// and the recovery is the software reset. The second interrupt also keeps the
-// TX-hold window open, which pauses the progress check until the reset; with the
-// interrupt masked nothing tells the bench of that hold, so +mask=1 is not
-// supported with +inflight=1.
-// sub: the local manager on RP r issues writes and reads to the remote die, which
-// holds back its responses until at least one of each waits; then the stray
-// response arrives, and after its checks and clear the held responses go and the
-// traffic must complete with no further mismatch. +inflight_txns (default 16,
-// at least 2 for the guaranteed write and read) sets the requests per RP. The
-// in-flight scenarios run one side at a time: +inflight=1 is not supported
-// with +side=all, nor with +mask=1, +slv_en=0, +detect_only=1 or
-// an +inflight_txns below 2, and the test stops at once with a fatal error
-// if given one.
+// direction at random. mgr: the remote die issues writes and reads to RP r's M
+// port, whose subordinate holds back its responses until at least one write and
+// one read wait for theirs; the orphan's ID is one the in-flight traffic never
+// uses (stray_id()). sub: the local manager on RP r issues writes and reads to
+// the remote die, which holds back its responses until at least one of each
+// waits. Just before the stray the bench ends that traffic as aborted
+// (stop_traffic(); it is the only traffic running then): what becomes of it is
+// undefined until the reset. After the detection checks the held responses go
+// to the DUT, unjudged. +blk_hold cycles later the scenario ends with
+// AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
+// not taken the orphan, with I_RESETN and I_PRESETN.
+// Four DUT behaviours are seen in the M-port window: after the held responses
+// are released the DUT reports a second ID mismatch on the RP (the interrupt
+// rises again, although every released response answers a real request);
+// after a ReadData stray it usually sends the remote die one ReadData that
+// answers no request; on some seeds a ReadData's size fits a different read on
+// its ID than the oldest one outstanding; and on rare seeds after a B stray the
+// M port sends a write burst with one W beat more than its AWLEN gives, after
+// which its later bursts carry other bursts' data. None is judged: what the DUT
+// does there after this error is not specified, and the recovery is the reset.
+// The second interrupt also keeps the TX-hold window open, which pauses the
+// progress check until the reset; with the interrupt masked nothing tells the
+// bench of that hold, so +mask=1 is not supported with +inflight=1. The
+// number of requests per RP is set by +inflight_txns (default 16, at least 2
+// for the guaranteed write and read). The in-flight scenarios run one side at
+// a time. The test stops at once with a fatal error if +inflight=1 is
+// given with +side=all, with +mask=1, with +slv_en=0, with +detect_only=1 or
+// with an +inflight_txns below 2: none of these is supported.
 // Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 // and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
 class aou_id_mismatch_vseq extends aou_err_base_vseq;
@@ -116,15 +112,14 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   bit detect_only;
   bit inflight;
   string side;
-  bit ok_last;      // the last check_and_clear() saw what it expected
   int unsigned accept_wait = 500;
   // Traffic left waiting on the M-port mismatch block before its clear.
   protected bit load_before_clear;
   // Responses the bench holds back to keep traffic in flight (+inflight).
   protected aou_axi_sub_driver held_drv;
   protected bit held_remote;
-  // +inflight M port: the traffic left on the block avoids the remote plane
-  // given up on (-1: none).
+  // M port: the traffic left on the block avoids the remote plane given up on
+  // with the port (-1: none).
   protected int skip_plane = -1;
   // +split, or this seed's draw (+inflight).
   protected int split_len;
@@ -157,12 +152,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     end
     // This test checks and clears the status itself.
     env.sw_isr.service_id_mismatch = 1'b0;
-    if (side inside {"all", "mgr"}) begin
-      expect_event("INT_MI0_ID_MISMATCH", 1, 0);
-      // Only once the DUT takes the orphan.
-      expect_event("AXI-R07", 0, cfg.n_rp);
-      expect_event("AXI-R08", 0, cfg.n_rp);
-    end
+    if (side inside {"all", "mgr"}) expect_event("INT_MI0_ID_MISMATCH", 1, 0);
     if (side inside {"all", "sub"} && slv_en) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
     link_up();
     // MAS 7.2.2: program the checker while DISABLED, before any AXI traffic.
@@ -176,10 +166,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
         bit rd = k[0];
         if (kind != "all" && kind != (rd ? "r" : "b")) continue;
         if (side inside {"all", "mgr"}) mgr_one(r, rd);
-        if (side inside {"all", "sub"}) begin
-          sub_one(r, rd);
-          if (!ok_last) contain(side);
-        end
+        if (side inside {"all", "sub"}) sub_one(r, rd);
       end
       check_traffic(num_txns);
     end
@@ -244,7 +231,8 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     end
   endtask
 
-  // Ends a scenario the DUT did not handle with a core and APB reset, then
+  // Ends the M-port scenario with I_RESETN and I_PRESETN, the reset of the
+  // subordinate and AOU_CORE that MAS 7.2.2 names as the recovery, then
   // brings the link back. The checker enable is written while DISABLED,
   // before activation (MAS 7.2.2).
   // With +inflight the burst limits go back too (the reset restores the RDL's).
@@ -258,24 +246,25 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     setup_regs(which);
   endtask
 
-  // Status, INFO and interrupt after one mismatch, then the mask (if set) and
-  // the write-1 clear.
-  task check_and_clear(string what, uvm_reg_field err, uvm_reg_field other, uvm_reg_field info,
-                       uvm_reg_field mask, string irq, bit [9:0] id, bit expect_set);
-    uvm_reg_data_t v;
-    rd(err, v);
-    ok_last = v == uvm_reg_data_t'(expect_set);
+  // Status, INFO and interrupt after one mismatch, then the mask (if set).
+  task check_detected(string what, uvm_reg_field err, uvm_reg_field other, uvm_reg_field info,
+                      uvm_reg_field mask, string irq, bit [9:0] id, bit expect_set);
     check_field(err, uvm_reg_data_t'(expect_set), "T1-E04", what);
     check_field(other, 0, "T1-E04", {what, ": only one kind provoked"});
     check_field(info, expect_set ? uvm_reg_data_t'(id) : 0, "T1-E04", {what, ": captured ID"});
     check_pin(irq, expect_set && !masked, "T1-E06", what);
-    if (!expect_set) return;
-    if (masked) begin
-      wr(mask, 0);
-      check_pin(irq, 1'b1, "T1-E07", {what, ": mask cleared with the error pending"});
-      wr(mask, 1);
-      check_pin(irq, 1'b0, "T1-E06", {what, ": masked again"});
-    end
+    if (!expect_set || !masked) return;
+    wr(mask, 0);
+    check_pin(irq, 1'b1, "T1-E07", {what, ": mask cleared with the error pending"});
+    wr(mask, 1);
+    check_pin(irq, 1'b0, "T1-E06", {what, ": masked again"});
+  endtask
+
+  // check_detected(), then the write-1 clear (M port, orphan taken): the
+  // error, its INFO and the interrupt must clear.
+  task check_and_clear(string what, uvm_reg_field err, uvm_reg_field other, uvm_reg_field info,
+                       uvm_reg_field mask, string irq, bit [9:0] id);
+    check_detected(what, err, other, info, mask, irq, id, 1'b1);
     if (load_before_clear) load_blocked(AOU_T1_BOTH_DIRS);
     wr(err, 1);
     if (load_before_clear) wait_traffic();
@@ -289,7 +278,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   // orphan may still be on an M port only the local managers issue, so no M
   // port has a real response in flight if the DUT takes the orphan late.
   // With skip_plane set, the remote die's traffic leaves out that plane, whose
-  // M port has been given up on (+inflight).
+  // M port has been given up on.
   task load_blocked(aou_t1_dir_e dir);
     int unsigned n = arg_int("blk_txns", 8);
     aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named("short");
@@ -310,7 +299,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     bit [9:0] id = 10'($urandom_range(10'h3FF));
     int unsigned taken = drv.n_orphan_taken;
     int unsigned n = 0;
-    string what = $sformatf("RP%0d M-port %s with ID %0h", rp, rd ? "R" : "B", id);
+    string what = $sformatf("RP%0d M-port %s", rp, rd ? "R" : "B");
     drain();
     check_field(rpf("error_info", rp, rd ? "split_rid_mismatch_err" : "split_bid_mismatch_err"),
                 0, "T1-E04", {what, ": no mismatch before the orphan"});
@@ -318,10 +307,11 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       bit ok;
       mgr_inflight(rp, rd, id, ok);
       if (!ok) return;
-      what = $sformatf("RP%0d M-port %s with ID %0h, traffic in flight", rp, rd ? "R" : "B",
-                       id);
     end
-    if (inflight) give_up(rp);
+    // The ID is final only now: the in-flight setup picks one its traffic
+    // never uses.
+    what = $sformatf("%s with ID %0h%s", what, id, inflight ? ", traffic in flight" : "");
+    give_up(rp);
     `uvm_info(get_type_name(), {"orphan ", what}, UVM_LOW)
     drv.orphan_hold = 32'hFFFF_FFFF;
     drv.inject_orphan(rd, id, AOU_AXI_OKAY);
@@ -335,14 +325,13 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       return;
     end
     while (drv.n_orphan_taken == taken && n++ < accept_wait) wait_cycles(1);
-    // Taking the orphan is not required (undefined handling of an illegal
-    // response); without it the status re-sets after every clear.
+    // MAS 7.2.2: the DUT never takes it, so the status re-sets after every
+    // clear. Taking it anyway is not judged either way.
     if (drv.n_orphan_taken == taken) begin
       `uvm_info(get_type_name(), $sformatf(
                 "%s still presented after %0d cycles; checking detection only", what,
                 accept_wait), UVM_LOW)
       skip_plane = -1;
-      release_holds();
       detect_then_reset(what, rp, rd, id);
       return;
     end
@@ -353,41 +342,71 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
                     rpf("error_info", rp,
                         rd ? "split_rid_mismatch_info" : "split_bid_mismatch_info"),
                     p_sequencer.regs.aou_interrupt_mask.int_mi0_id_mismatch_mask,
-                    "INT_MI0_ID_MISMATCH", id, 1'b1);
+                    "INT_MI0_ID_MISMATCH", id);
     load_before_clear = 1'b0;
-    if (inflight) recover(rp, what);
+    recover(rp, what, 1'b0);
   endtask
 
-  // +inflight M port: the bench gives up on RP rp's in-flight traffic before
-  // the stray (header). Only that traffic runs now (drain() before it), so
-  // stop_traffic() ends nothing else.
+  // The bench gives up on RP rp's M port until the reset that ends the scenario
+  // (header): with +inflight it first ends that RP's traffic (the only traffic
+  // running then, drain() before it, so stop_traffic() ends nothing else). The
+  // remote die's plane that reaches the port is left out of the traffic that
+  // waits on the block (skip_plane).
   task give_up(int unsigned rp);
-    int unsigned x = src_rp(rp);
-    stop_traffic();
-    wait_traffic();
-    env.give_up_m_port(rp, x);
-    skip_plane = int'(x);
+    if (inflight) begin
+      stop_traffic();
+      wait_traffic();
+    end
+    env.give_up(AOU_UJ_M, rp);
+    skip_plane = reached(rp) ? int'(src_rp(rp)) : -1;
   endtask
 
-  // +inflight M port, after the write-1 clear: the held responses go to the
-  // DUT (unjudged), +blk_hold cycles pass (the DUT may flag a second mismatch
-  // there, header), then AOU_SW_RESET with the local agents' reset, software
-  // reprograms and activates, and new traffic on every RP must complete
-  // correctly with no mismatch reported on RP rp.
-  task recover(int unsigned rp, string what);
+  // The bench gives up on RP rp's S port until the reset that ends the scenario
+  // (header); with +inflight it first ends that RP's traffic, whose responses
+  // the remote die holds.
+  task give_up_s(int unsigned rp);
+    if (inflight) begin
+      stop_traffic();
+      wait_traffic();
+    end
+    env.give_up(AOU_UJ_S, rp);
+  endtask
+
+  // Ends an M-port (s_side = 0) or S-port mismatch scenario with the reset that
+  // ends the window: the held responses go to the DUT (unjudged), +blk_hold cycles
+  // pass (the DUT may flag a second mismatch there, header), then AOU_SW_RESET
+  // with the local agents' reset, software reprograms and activates, and new
+  // traffic on every RP must complete correctly with no mismatch reported on
+  // RP rp.
+  task recover(int unsigned rp, string what, bit s_side);
     skip_plane = -1;
     release_holds();
     wait_cycles(arg_int("blk_hold", 1000));
-    `uvm_info(get_type_name(), {"recovering: AOU_SW_RESET with the subordinate, after ", what},
-              UVM_LOW)
+    `uvm_info(get_type_name(), {"recovering: AOU_SW_RESET with the local AXI agents, after ",
+              what}, UVM_LOW)
     sw_reset(last_prog, 1'b0);
+    if (side inside {"all", "sub"} && slv_en) enable_slv_id_check();
     activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
     setup_regs(side);
+    check_recovered(rp, what, s_side);
+  endtask
+
+  // After either recovery (AOU_SW_RESET or the hard reset): new traffic on
+  // every RP must complete correctly and RP rp's mismatch bits on that side
+  // (s_side 1: the S port's, 0: the M port's) must read clear.
+  task check_recovered(int unsigned rp, string what, bit s_side);
     check_traffic(num_txns);
-    check_field(rpf("error_info", rp, "split_bid_mismatch_err"), 0, "T1-E04",
-                {what, ": no mismatch after the recovery"});
-    check_field(rpf("error_info", rp, "split_rid_mismatch_err"), 0, "T1-E04",
-                {what, ": no mismatch after the recovery"});
+    if (s_side) begin
+      check_field(rpf("axi_slv_id_mismatch_err", rp, "axi_slv_bid_mismatch_err"), 0, "T1-E04",
+                  {what, ": no mismatch after the recovery"});
+      check_field(rpf("axi_slv_id_mismatch_err", rp, "axi_slv_rid_mismatch_err"), 0, "T1-E04",
+                  {what, ": no mismatch after the recovery"});
+    end else begin
+      check_field(rpf("error_info", rp, "split_bid_mismatch_err"), 0, "T1-E04",
+                  {what, ": no mismatch after the recovery"});
+      check_field(rpf("error_info", rp, "split_rid_mismatch_err"), 0, "T1-E04",
+                  {what, ": no mismatch after the recovery"});
+    end
   endtask
 
   // +inflight: remote writes and reads on RP rp's M port, their responses held
@@ -421,8 +440,12 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     ok = 1'b1;
   endtask
 
-  // Status, INFO, interrupt and mask after the orphan, no write-1 clear, then
-  // a hard reset (+detect_only, or an orphan the DUT did not take).
+  // Status, INFO, interrupt and mask after the orphan, then (without
+  // +detect_only) a write-1 clear the presented orphan sets again; only then
+  // do any held responses go to the DUT, unjudged, so a mismatch they might
+  // cause cannot fail the checks. Then a hard reset: the subordinate and
+  // AOU_CORE reset MAS 7.2.2 names, after which new traffic must complete and
+  // the RP's mismatch bits must read clear.
   task detect_then_reset(string what, int unsigned rp, bit rd, bit [9:0] id);
     uvm_reg_field err = rpf("error_info", rp,
                             rd ? "split_rid_mismatch_err" : "split_bid_mismatch_err");
@@ -446,9 +469,11 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       check_field(err, 1, "T1-E04",
                   {what, ": set again after write 1 (the response is still presented)"});
     end
+    release_holds();
     load_blocked(AOU_T1_L2R);
     contain(side);
     wait_traffic();
+    check_recovered(rp, what, 1'b0);
   endtask
 
   // +inflight: the local manager on RP rp issues writes and reads to the
@@ -489,6 +514,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       if (!ok) return;
       id = stray_id(cfg.s_mgr_cfg[rp]);
     end
+    give_up_s(rp);
     what = $sformatf("RP%0d remote %s with ID %0h%s", rp, is_rd ? "ReadData" : "WriteResp", id,
                      inflight ? ", traffic in flight" : "");
     `uvm_info(get_type_name(), {"unrequested ", what}, UVM_LOW)
@@ -509,33 +535,12 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     env.stim.sample_stray_rsp(1'b1, is_rd, int'(inflight));
     wait_wresps_sent();
     wait_cycles(300);
-    check_and_clear(what, err, other,
+    // Detection only: no write-1 clear before the reset (header).
+    check_detected(what, err, other,
         rpf("axi_slv_id_mismatch_err", rp,
             is_rd ? "axi_slv_rid_mismatch_info" : "axi_slv_bid_mismatch_info"),
         p_sequencer.regs.aou_interrupt_mask.int_si0_id_mismatch_mask,
         "INT_SI0_ID_MISMATCH", id, slv_en);
-    // The held responses answer real requests: they go only now, after the
-    // write-1 clear, so a mismatch the DUT wrongly flags on one of them is still
-    // set when read below. They complete with correct data (scoreboard).
-    if (inflight) begin
-      release_holds();
-      wait_traffic();
-      check_field(err, 0, "T1-E04", {what, ": no mismatch from the in-flight traffic"});
-      check_field(other, 0, "T1-E04", {what, ": no mismatch from the in-flight traffic"});
-    end
-    // Whether the DUT counts the unrequested response is undefined; if
-    // SLV_TR_COMPLETE no longer reads 1 it could not deactivate, so the
-    // scenario ends with a hard reset instead (not checked).
-    drain();
-    begin
-      uvm_reg_data_t v;
-      this.rd(p_sequencer.regs.aou_init.slv_tr_complete, v);
-      if (v != 1) begin
-        ok_last = 1'b0;
-        `uvm_info(get_type_name(), $sformatf(
-            "SLV_TR_COMPLETE is 0 after the %s; ending the scenario with a reset", what),
-            UVM_LOW)
-      end
-    end
+    recover(rp, what, 1'b1);
   endtask
 endclass

@@ -37,7 +37,8 @@ tests = [
 # a 128 B FDI, two RPs on a two-PHY 32/64 B FDI): no bug the regressions have found
 # so far showed on the default build. Scenarios pinned to a build run only there.
 # The group must pass: a scenario that fails on a known DUT bug stays out of it until
-# the fix merges, and its testlist entry cites the issue.
+# the fix merges, and its testlist entry cites the issue, or the staged draft
+# (BUGS/NNN) until the issue is filed.
 [[groups]]
 name = "ci"
 expected_count = 90
@@ -111,7 +112,7 @@ tests = [
   "aou_pack_test.pk-crossflit.remote_bytes-128",
   "aou_stress_test.st_bp-all",
   "aou_stress_test.st_pol-sparse.wdata_first_pct-100",
-  "aou_invalid_actmsg_test.state-activate",
+  "aou_invalid_actmsg_test.state-activate.op-deact_ack",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-enabled",
   "aou_slv_id_mismatch_test.1x512-sp64",
@@ -329,13 +330,13 @@ tests = [
   "aou_invalid_actmsg_test.state-all.op-all",
   "aou_invalid_actmsg_test.state-enabled",
   "aou_invalid_actmsg_test.state-activate",
+  "aou_invalid_actmsg_test.state-activate.op-deact_ack",
   "aou_invalid_actmsg_test.state-deactivate",
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
   "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",
-  "aou_invalid_actmsg_test.state-enabled.op-deact_ack.followup-remote",
   "aou_linkreset_timeout_test.src-act_ack",
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
@@ -737,13 +738,13 @@ tests = [
   "aou_invalid_actmsg_test.state-all.op-all",
   "aou_invalid_actmsg_test.state-enabled",
   "aou_invalid_actmsg_test.state-activate",
+  "aou_invalid_actmsg_test.state-activate.op-deact_ack",
   "aou_invalid_actmsg_test.state-deactivate",
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
   "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",
-  "aou_invalid_actmsg_test.state-enabled.op-deact_ack.followup-remote",
   "aou_linkreset_timeout_test.src-act_ack",
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",

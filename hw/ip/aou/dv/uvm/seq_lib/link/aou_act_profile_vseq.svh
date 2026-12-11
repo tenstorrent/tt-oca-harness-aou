@@ -176,14 +176,19 @@ class aou_act_profile_vseq extends aou_link_base_vseq;
       rmt_opt[r] = ~rmt_opt[r];
       remote_profile(r, rmt_id[r], rmt_rev[r], rmt_opt[r]);
     end
-    // The injected ActivateReq is out of sequence by the spec: AOU_FDI_CHECKER
-    // reports it, as does the model should the DUT answer it (T1-L15 below).
-    expect_event("AOU-R40", 0, 0);
+    // The injected ActivateReq is out of sequence by the spec: giving the
+    // activation handshake up (env.give_up()) expects AOU-R40 until the
+    // recovery's reset, since AOU_FDI_CHECKER reports it, as does the model
+    // should the DUT answer it (T1-L15 below).
     expect_event("INT_REQ_LINKRESET", 1, 1);
     // Software services the LinkReset, not activation interrupts, until the
     // recovery (recover() turns the ISR back on).
     env.sw_isr.wait_idle();
     env.sw_isr.enable = 1'b0;
+    // Out-of-protocol input: the activation rules the record covers are not
+    // judged until the recovery's core reset, beyond the detection checked
+    // here.
+    env.give_up(AOU_UJ_LINK);
     s.op = AOU_ACT_REQ;
     s.start(p_sequencer.l3_sqr);
     wait_cycles(1000);

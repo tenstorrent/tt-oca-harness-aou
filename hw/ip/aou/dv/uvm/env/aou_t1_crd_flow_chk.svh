@@ -731,9 +731,10 @@ class aou_t1_crd_flow_chk extends uvm_component;
       el[c] = -1;
       // Write classes count only for an RP next in write order (as T1-C43): a
       // WriteReq or WriteData waiting for an earlier write's data is the
-      // documented order (MAS 3.2.1), not a lack of independence.
+      // documented order (MAS 3.2.1), not a lack of independence. An RP whose
+      // path for the class a test has given up on doesn't count either.
       for (int unsigned x = 0; x < cfg.n_rp && el[c] < 0; x++)
-        if (eligible(x, aou_cred_class_e'(c)) &&
+        if (eligible(x, aou_cred_class_e'(c)) && !aou_unjudged::off(uj_path(c), x) &&
             (!(c inside {AOU_CC_WREQ, AOU_CC_WDATA}) || at_head(x, aou_cred_class_e'(c))))
           el[c] = int'(x);
       if (sent[c] || el[c] < 0) begin
@@ -775,12 +776,17 @@ class aou_t1_crd_flow_chk extends uvm_component;
     if (rp_rep[x][c] || rp_wait[x][c] < starve_cycles) return;
     cn = aou_cc_name(aou_cred_class_e'(c));
     rp_rep[x][c] = 1'b1;
-    n_c43++;
-    aou_rule_log::fire("T1-C43", get_type_name());
-    `uvm_error(get_type_name(), $sformatf(
+    if (!aou_unjudged::off(uj_path(c), x)) n_c43++;
+    `AOU_UJ_RULE_ERROR("T1-C43", uj_path(c), x, $sformatf(
         {"T1-C43: RP%0d has credit (%0d granules) and a queued %s%s, but the DUT sent no %s ",
          "on it for %0d such cycles"}, x, cred_held(x, c), cn,
         c == AOU_CC_WDATA ? " and is next in write order" : "", cn, rp_wait[x][c]))
+  endfunction
+
+  // The path of RP x's messages of class c for aou_unjudged: requests and
+  // WriteData come from its S port, responses from its M port.
+  protected static function aou_uj_path_e uj_path(int c);
+    return c inside {AOU_CC_RDATA, AOU_CC_WRESP} ? AOU_UJ_M : AOU_UJ_S;
   endfunction
 
   // The DUT sent a message of another class within the last busy_cycles:
@@ -798,6 +804,9 @@ class aou_t1_crd_flow_chk extends uvm_component;
     return rp_map != null && rp_map.lane(x) == rp_map.lane(y);
   endfunction
 
+  // report_c01 and report_c02 are called only for an RP that judge() picked
+  // among the paths still judged, so the stand-down macro below always
+  // reports an error here; it is used for uniformity with the other rules.
   protected function void report_c01(int c, int x, bit st[AOU_RP_MAX], string why[AOU_RP_MAX]);
     string cn = aou_cc_name(aou_cred_class_e'(c));
     // x may be waiting behind a lane-mate without credit.
@@ -806,8 +815,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
       if (y == x || !st[y] || same_lane(x, y)) continue;
       rep[c] = 1'b1;
       n_c01++;
-      aou_rule_log::fire("T1-C01", get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_RULE_ERROR("T1-C01", uj_path(c), x, $sformatf(
           {"T1-C01: RP%0d %s blocked %0d cycles: credit (%0d granules) and a queued %s, ",
            "no %s sent on any RP, while %s"},
           x, cn, stall[c], cred_held(x, c), cn, cn, why[y]))
@@ -819,8 +827,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
     string cn = aou_cc_name(aou_cred_class_e'(c));
     rep[c] = 1'b1;
     n_c02++;
-    aou_rule_log::fire("T1-C02", get_type_name());
-    `uvm_error(get_type_name(), $sformatf(
+    `AOU_UJ_RULE_ERROR("T1-C02", uj_path(c), x, $sformatf(
         {"T1-C02: RP%0d has credit (%0d granules) and a queued %s, but no %s was sent on any ",
          "RP for %0d cycles"}, x, cred_held(x, c), cn, cn, stall[c]))
   endfunction

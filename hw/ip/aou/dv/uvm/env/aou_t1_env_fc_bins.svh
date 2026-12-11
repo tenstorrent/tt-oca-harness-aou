@@ -30,12 +30,12 @@
   `B``_BIN(w1c_while_hung, 8, 8) `B``_BIN(unmask_while_set, 9, 9) \
   `B``_BIN(multi_rp_set, 10, 10) `B``_BIN(re_expiry_after_sw, 11, 11) \
   `B``_BIN(re_expiry_after_hard, 12, 12) `B``_VALS(expiry_rp, 13, 16)
-// aou_t1_status: an injected DeactivateAck in ENABLED, which no compliant peer
-// sends, reached one of the accepted endings: ignored (0), flagged as an error
-// on arrival while still ENABLED (1), or an error at the next deactivation (2).
-// The endings are alternatives and one DUT shows one or two of them, so the
-// target is that one was reached; the log names which.
-`define AOU_T1_STRAY_FC_OUTCOME(B) `B``_BIN(accepted_ending, 0, 2)
+// aou_t1_status: what the DUT did with an injected DeactivateAck in ENABLED,
+// which no compliant peer sends, before the test's recovery: not flagged (0)
+// or flagged as an error (1). Nothing is judged from it (the DUT owes only the
+// documented recovery); one DUT shows one outcome, so the target is that the
+// case was observed; the log names which.
+`define AOU_T1_STRAY_FC_OUTCOME(B) `B``_BIN(observed, 0, 1)
 // aou_t1_force_deact_chk: each DEACTIVATE_FORCE write that owes a DeactivateReq,
 // by the DUT's activation state at the write (ENABLED, or DEACTIVATE after the
 // remote die's DeactivateReq) and whether a request a local manager handed to

@@ -350,12 +350,16 @@ include::gen/vplan_matrix.adoc[tag=fdi]
 
 AoU v0.8 chapter 8 and MAS 7.1 and 7.3: activation from either side or both,
 deactivation, the time-outs, invalid Activation messages and out-of-protocol
-peer messages (absorbed, or a reported error followed by the documented
-recovery). The L3 model plays the remote side and its link controller judges
-the DUT's; the T1 checkers judge the status and interrupts. Evidence for the
-shapes: `cg_act_fsm`, `cg_act_op`, `cg_act_flit`. Known failure: #127, under
-the v0.9 draft flit rules only. Lists: `g1a`, `g1b`, `link`, `t1_api`,
-`lifecycle`, `errors`.
+peer messages (the detection MAS 7.2.3 defines, then the documented recovery;
+between the message and that reset the activation handshake is judged only for
+that detection and for the absence of any Ack, DECISIONS.md D22). The L3 model
+plays the remote side and its link controller judges the DUT's; the T1 checkers
+judge the status and interrupts. Evidence for the shapes: `cg_act_fsm`,
+`cg_act_op`, `cg_act_flit`. Known failures: #127, under the v0.9 draft flit
+rules only; and the DUT answering a DeactivateReq received in DISABLED or
+ACTIVATE with a DeactivateAck, which fails the invalid-activation scenarios that
+send one (`tenstorrent/tt-oca-harness-aou#204`). Lists: `g1a`, `g1b`, `link`,
+`t1_api`, `lifecycle`, `errors`.
 
 include::gen/vplan_matrix.adoc[tag=activation]
 

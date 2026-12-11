@@ -16,6 +16,10 @@ class aou_axi_cfg extends uvm_object;
   int unsigned data_bytes = 64;
   // Copied into every published transaction.
   int unsigned rp;
+  // The path this port belongs to for aou_unjudged (with rp as its index): a
+  // DUT M or S port, the remote die's manager plane whose requests land on a
+  // DUT M port (AOU_UJ_M_PEER, with rp the plane), or none (always judged).
+  aou_uj_path_e uj_path = AOU_UJ_NONE;
   bit          local_side = 1'b1;
   // The bus carries INCR bursts only (an AoU S port): sequences generate no
   // other burst type and the monitor flags one (AXI-R19).

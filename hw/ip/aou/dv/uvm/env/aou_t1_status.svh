@@ -23,26 +23,21 @@
 // after a link loss, T1-L48), the DUT went DISABLED early. An error abort
 // needs no handshake and is invisible with a LinkReset cause masked
 // (AOU_INTERRUPT_MASK, from the register mirror), so the check is off while
-// any is. It judges legal traffic only: after the remote die sent an injected
-// DeactivateAck in ENABLED, which no compliant peer sends and the spec does
-// not define, the DUT may legitimately take that Ack as the remote die's, so
-// the check stands down for the next deactivation (until the remote die
-// reaches DISABLED, or a reset).
+// any is. It judges legal traffic only: while a test has given up on the
+// activation handshake until the next core reset (aou_unjudged, after an
+// out-of-protocol activation message it injected), the check stands down.
 // Cost: one comparison per DISABLED entry, and one counter increment per cycle.
-// Coverage (cg_stray_dack) records how the DUT handled such a stray
-// DeactivateAck. Acceptable is either that the stray is absorbed and the link
-// keeps working, or that it ends in a reported error (LinkReset or interrupt)
-// followed by the documented recovery; no hang, no silent corruption or
-// misdelivery, no unreported divergence from the peer (the scoreboard and the
-// remote die's own checks still judge that). The endings it tells apart, which
-// the log names and the one bin counts together:
-// flagged on arrival (INT_REQ_LINKRESET or INT_FDI_LINK_DOWN rises while the
-// remote die is still ENABLED, the detect option of AoU v0.8 8.3.3),
-// error at the next deactivation (it rises during the next deactivation, or
-// within REACT_CYCLES of its end: the remote die DISABLED with nothing left to
-// send), ignored (neither). The window closes there, so a later error the test
-// provokes is not counted; a reset before then, or a LinkReset cause masked,
-// records nothing. Cost: a few comparisons per cycle while a window is open.
+// Coverage (cg_stray_dack) records what the DUT did with an injected
+// DeactivateAck in ENABLED, which no compliant peer sends and the spec does not
+// define. Nothing is judged from it: the DUT owes only the documented
+// recovery. The outcomes it tells apart, which the log names and the one bin
+// counts together: flagged (INT_REQ_LINKRESET or INT_FDI_LINK_DOWN rises while
+// the window is open, the detect option of AoU v0.8 8.3.3) or not flagged. The
+// test closes the window (close_stray()) once the DUT has had time to react and
+// before its own recovery takes the link down, so the recovery's link loss is
+// not counted; a core reset closes a window still open. With a LinkReset cause
+// masked it records nothing.
+// Cost: a few comparisons per cycle while a window is open.
 typedef class aou_t1_l1_pump_seq;
 typedef class aou_early_bresp_chk;
 
@@ -57,8 +52,9 @@ class aou_t1_status extends uvm_component;
   // return the activation FSM to DISABLED in the same cycle as the interrupt.
   localparam int unsigned LINK_DOWN_DISABLE_CYCLES = 8;
   localparam int unsigned ABORT_CYCLES = 4;
-  // Cycles after the remote die's TX toward the DUT empties within which the
-  // DUT must have reacted to the last activation message it received.
+  // Cycles after the remote die's TX toward the DUT empties that
+  // aou_invalid_actmsg_vseq::settle() waits for the DUT's reaction before it
+  // logs what the DUT did; nothing is judged on it.
   localparam int unsigned REACT_CYCLES = 64;
 
   virtual aou_irq_if vif;
@@ -81,7 +77,7 @@ class aou_t1_status extends uvm_component;
 
   protected bit          stray_open;      // a stray DeactivateAck awaits its outcome
   protected bit          stray_prev;      // model.lnk.stray_dack_enabled last cycle
-  protected int unsigned stray_lr0, stray_ld0, stray_idle;
+  protected int unsigned stray_lr0, stray_ld0;
   // Samples since INT_FDI_LINK_DOWN last rose (saturating; a reset sets it to
   // the maximum, as if none had).
   protected int unsigned since_ld = '1;
@@ -171,7 +167,7 @@ class aou_t1_status extends uvm_component;
     aou_link_ctrl l;
     if (model == null || model.lnk == null) return;
     l = model.lnk;
-    if (l.stray_dack_enabled || linkreset_masked()) return;
+    if (aou_unjudged::off(AOU_UJ_LINK) || linkreset_masked()) return;
     aou_rule_log::check("AOU-R37", get_type_name());
     if (!(l.state == AOU_LS_DEACTIVATE && l.dreq_sent && l.dack_rcvd && !l.dack_sent)) return;
     repeat (ABORT_CYCLES) begin
@@ -206,10 +202,10 @@ class aou_t1_status extends uvm_component;
            (pump == null || !pump.busy);
   endfunction
 
-  // outcome: 0 ignored, 1 flagged on arrival, 2 error at the next deactivation;
-  // cg_stray_dack counts any of them (AOU_T1_STRAY_FC_OUTCOME).
-  protected function void judge_stray(int unsigned outcome);
-    string nm[3] = '{"ignored", "flagged on arrival", "error at the next deactivation"};
+  // outcome: 0 not flagged, 1 flagged; cg_stray_dack counts either
+  // (AOU_T1_STRAY_FC_OUTCOME).
+  protected function void record_stray(int unsigned outcome);
+    string nm[2] = '{"not flagged", "flagged"};
     stray_open = 1'b0;
     if (linkreset_masked()) return;
     s_outcome = outcome;
@@ -226,16 +222,17 @@ class aou_t1_status extends uvm_component;
       stray_open = 1'b1;
       stray_lr0 = rises["INT_REQ_LINKRESET"];
       stray_ld0 = rises["INT_FDI_LINK_DOWN"];
-      stray_idle = 0;
     end
     stray_prev = now;
-    if (!stray_open) return;
-    if (rises["INT_REQ_LINKRESET"] != stray_lr0 || rises["INT_FDI_LINK_DOWN"] != stray_ld0)
-      judge_stray(model.lnk.state == AOU_LS_ENABLED ? 1 : 2);
-    else if (model.lnk.state == AOU_LS_DISABLED && remote_tx_idle()) begin
-      if (++stray_idle >= REACT_CYCLES) judge_stray(0);
-    end else
-      stray_idle = 0;
+    if (stray_open &&
+        (rises["INT_REQ_LINKRESET"] != stray_lr0 || rises["INT_FDI_LINK_DOWN"] != stray_ld0))
+      record_stray(1);
+  endfunction
+
+  // The test ends the window of an injected DeactivateAck in ENABLED before its
+  // own recovery: not flagged if no error interrupt rose by then.
+  function void close_stray();
+    if (stray_open) record_stray(0);
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -312,7 +309,7 @@ class aou_t1_status extends uvm_component;
   function void reset_flush();
     enabled = 1'b0;
     disabled = 1'b0;
-    stray_open = 1'b0;
+    if (stray_open) record_stray(0);
   endfunction
 
   function void report_phase(uvm_phase phase);

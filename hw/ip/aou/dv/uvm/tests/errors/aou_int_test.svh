@@ -13,14 +13,14 @@ class aou_int_test extends aou_base_test;
 
   // An unsolicited remote response on a lane the asymmetric RP mapping merges
   // reaches the port its ID's low bits name, through a remap table with no
-  // entry for it; MAS 3.10.5 does not define the outcome, so these
-  // injections keep the mapping off merged routes. Every mode but w1c
-  // drives each DUT RP, so the remote die must have them all: it gives no
-  // credit on an RP it lacks (MAS 3.10.1). The modes with early-response
-  // errors program EARLY_BRESP_EN themselves around those parts: the feature
-  // is pinned off for the rest of the test, which also has the env build the
-  // early response checker that predicts the errors (MAS 3.7.3). The modes
-  // that inject unrequested responses need the subordinate response-ID check
+  // entry for it; MAS 3.10.5 does not define the outcome, so these injections
+  // keep the mapping off merged routes. Every mode but w1c drives each DUT
+  // RP, so the remote die must have them all: it gives no credit on an RP it
+  // lacks (MAS 3.10.1). The modes with early-response errors program
+  // EARLY_BRESP_EN themselves around those parts: the feature is pinned off
+  // for the rest of the test, which also has the env build the early response
+  // checker that predicts the errors (MAS 3.7.3). The modes that inject
+  // unrequested responses (all, multi) need the subordinate response-ID check
   // on (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2) for every injection, including
   // those after the link recoveries' core resets, which clear it: the
   // sequence writes it itself and again after each such reset, so it is
@@ -34,7 +34,8 @@ class aou_int_test extends aou_base_test;
     if (mode inside {"all", "early", "multi", "race"}) begin
       aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("f");
       foreach (f.early_resp[r]) f.early_resp[r] = 0;
-      if (mode != "early") for (int unsigned r = 0; r < cfg.n_rp; r++) f.slv_id_chk[r] = 1;
+      if (mode inside {"all", "multi"})
+        for (int unsigned r = 0; r < cfg.n_rp; r++) f.slv_id_chk[r] = 1;
       cfg.pin(f);
     end
   endfunction

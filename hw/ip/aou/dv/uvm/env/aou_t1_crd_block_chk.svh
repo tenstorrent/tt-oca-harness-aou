@@ -4,9 +4,10 @@
 // T1-E20: while an M-port ID mismatch is reported and not yet cleared, the DUT
 // sends no credited message (WriteReq, WriteData, ReadReq, ReadData,
 // WriteResp). MAS software-operation 7.2.2 describes the detection (ERROR_INFO_RPn
-// SPLIT_BID/RID_MISMATCH_ERR, INT_MI0_ID_MISMATCH, write-1 clear) but not this
-// containment; the expectation is taken from the RTL, where the owners block
-// credited TX traffic until software clears the error (PR #26).
+// SPLIT_BID/RID_MISMATCH_ERR, INT_MI0_ID_MISMATCH, write-1 clear) and, under
+// "Containment and recovery on the manager side", this containment: the global
+// TX credit block, which admits no new credited message into the TX pipeline
+// while any such error is set and which the interrupt mask does not release.
 //
 // The checker knows the error is set from what software can see: the
 // INT_MI0_ID_MISMATCH pin rising, or an APB read of ERROR_INFO_RPn returning a

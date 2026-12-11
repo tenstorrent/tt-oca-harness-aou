@@ -148,13 +148,23 @@ class aou_t1_irq_chk extends uvm_component;
       p = fc_w1c.cp("cp_w1c"); `AOU_T1_IRQ_FC_W1C(AOU_FC_REG)
       p = fc_w1c.add_cross("x_w1c", "cp_src cp_w1c");
       // A race needs a new error on demand in the cycle of the clear, which the
-      // bench provokes for the early-response and subordinate ID-mismatch
-      // errors (aou_int_vseq race mode). The others are no target: an M-port
-      // ID mismatch needs illegal AXI, the watchdog expires once per reset, the
-      // LinkReset causes and the activation interrupts need a time-out or a
-      // link recovery per trial.
-      `AOU_FC_REG_XIGN("linkreset|mi0_id|act_start|deact_start|link_down|early_wdt,clear_race")
+      // bench provokes for the early-response error (aou_int_vseq race mode).
+      // The others are no target: an ID mismatch needs a response nobody asked
+      // for, after which the port is undefined until a reset, so a race needs
+      // one reset per trial (in a sweep every later trial would be judged
+      // inside that window), and which of a same-cycle set and clear wins is
+      // in no document; the watchdog expires
+      // once per reset, the LinkReset causes and the activation interrupts
+      // need a time-out or a link recovery per trial.
+      // A write of 1 to a set subordinate-side ID-mismatch bit is a target
+      // although the S port is given up after the stray that sets it
+      // (DECISIONS.md D22): the clear is part of the documented report (MAS
+      // 7.2.2), and the interrupt test judges it (modes multi and all) while
+      // that S port presents no response that could set the bit again.
+      `AOU_FC_REG_XIGN({"linkreset|si0_id|mi0_id|act_start|deact_start|link_down|early_wdt,",
+                        "clear_race"})
       fc_w1c.plan("19.11");
+      fc_w1c.plan("20.13", "x_w1c", "si0_id,clear_set");
       fc_w1c.plan("9.9 19.4", "x_w1c", "mi0_id,clear_none|clear_set");
     end
   endfunction

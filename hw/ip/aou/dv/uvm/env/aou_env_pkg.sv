@@ -4,7 +4,9 @@
 package aou_env_pkg;
   import uvm_pkg::*;
   `include "uvm_macros.svh"
+  `include "aou_macros.svh"
   import aou_axi_pkg::*;
+  import aou_rule_pkg::*;
 
   `uvm_analysis_imp_decl(_local_mgr)
   `uvm_analysis_imp_decl(_local_sub)

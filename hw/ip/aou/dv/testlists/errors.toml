@@ -11,6 +11,14 @@ schema_version = 1
 # every list all.toml includes; a name carries the plusargs, target or area only
 # where the test alone would repeat.
 
+# Known DUT bug (tenstorrent/tt-oca-harness-aou#204): the DUT answers a
+# DeactivateReq received in DISABLED or ACTIVATE with a DeactivateAck, which the
+# MAS forbids after an invalid activation message (T1-L15). The scenarios that
+# send one (state-all, state-activate, state-disabled, mask-1) fail on it until
+# the RTL fix lands: on nearly every seed in DISABLED, on about half in ACTIVATE
+# (where the LinkError often cuts the Ack's flit off), and on every seed with
+# the LinkReset source masked. They stay out of the ci group until then; when
+# the fix merges, state-activate goes back into ci.
 [[tests]]
 name = "aou_invalid_actmsg_test.state-all.op-all"
 module = { uvm = "aou_invalid_actmsg_test" }
@@ -36,6 +44,16 @@ seed = 1
 tags = ["errors"]
 run_modes = ["errors"]
 args = ["+state=activate"]
+
+# An invalid DeactivateAck in ACTIVATE: the ci group's invalid-message case in
+# ACTIVATE while state-activate is out of it.
+[[tests]]
+name = "aou_invalid_actmsg_test.state-activate.op-deact_ack"
+module = { uvm = "aou_invalid_actmsg_test" }
+seed = 1
+tags = ["errors"]
+run_modes = ["errors"]
+args = ["+state=activate", "+op=deact_ack"]
 
 [[tests]]
 name = "aou_invalid_actmsg_test.state-deactivate"
@@ -92,20 +110,6 @@ reseed = 4
 tags = ["errors"]
 run_modes = ["errors"]
 args = ["+state=enabled", "+op=act_req", "+trdy=random", "+trdy_pct=40", "+reps=8"]
-
-# A DeactivateAck in ENABLED, which no compliant peer sends and the spec does
-# not define, then a deactivation the remote die starts (its DeactivateReq
-# before its DeactivateAck). Either the stray is absorbed and the link keeps
-# working, or it ends in a reported error and software's recovery, after which
-# traffic must complete (T1-L16); a hang fails. env.status records which.
-[[tests]]
-name = "aou_invalid_actmsg_test.state-enabled.op-deact_ack.followup-remote"
-module = { uvm = "aou_invalid_actmsg_test" }
-seed = 1
-reseed = 2
-tags = ["errors"]
-run_modes = ["errors"]
-args = ["+state=enabled", "+op=deact_ack", "+followup=remote"]
 
 [[tests]]
 name = "aou_linkreset_timeout_test.src-act_ack"
@@ -192,13 +196,13 @@ tests = [
   "aou_invalid_actmsg_test.state-all.op-all",
   "aou_invalid_actmsg_test.state-enabled",
   "aou_invalid_actmsg_test.state-activate",
+  "aou_invalid_actmsg_test.state-activate.op-deact_ack",
   "aou_invalid_actmsg_test.state-deactivate",
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
   "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",
-  "aou_invalid_actmsg_test.state-enabled.op-deact_ack.followup-remote",
   "aou_linkreset_timeout_test.src-act_ack",
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",

@@ -210,8 +210,7 @@ class aou_t1_wprog_chk extends uvm_component;
       idle[r]++;
       if (idle[r] > longest) longest = idle[r];
       if (idle[r] == bound) begin
-        aou_rule_log::fire("T1-C46", get_type_name());
-        `uvm_error(get_type_name(), $sformatf(
+        `AOU_UJ_RULE_ERROR("T1-C46", AOU_UJ_M, r, $sformatf(
             {"T1-C46: M port %0d has had an AW accepted with its W burst unfinished for %0d ",
              "cycles without presenting a W beat, with the remote die's data for it sent"},
             r, bound))

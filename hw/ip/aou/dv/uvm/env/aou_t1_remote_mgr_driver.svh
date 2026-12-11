@@ -15,6 +15,11 @@
 // (AOU_RWREQ_UPSIZE) carries the first one's WUSER, and the transaction keeps
 // that link view in link_size/link_len/link_wuser for aou_t1_attr_chk, which
 // checks the DUT's M port presents them.
+// While a test has given up on this plane until the next core reset
+// (aou_unjudged, path cfg.uj_path; its transactions aborted with
+// abort_traffic() first), the response rules (T1-RM01 to T1-RM04) are only
+// logged. Responses to the aborted transactions are dropped as owed either
+// way.
 class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   `uvm_component_utils(aou_t1_remote_mgr_driver)
 
@@ -43,20 +48,14 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   int unsigned n_wr;
   int unsigned n_rd;
   int unsigned n_aborted;
-  // Set by a test that has given up on this plane's traffic after a deliberate
-  // error on its DUT RP (its transactions aborted with abort_traffic()): until
-  // the next reset, a response that matches nothing is dropped, logged and counted
-  // instead of reported (T1-RM01, T1-RM02). Responses to the aborted
-  // transactions are dropped as owed either way.
-  bit          drop_unmatched;
-  int unsigned n_dropped;
 
   protected aou_axi_txn  wr_q[bit [9:0]][$];
   protected aou_axi_txn  rd_q[bit [9:0]][$];
   protected int unsigned rd_beat[bit [9:0]][$];
-  // Responses still owed for transactions a reset aborted (see
-  // aou_axi_mgr_driver: within stale_window the next response on such an ID
-  // is the stale one, and new requests on that ID wait for it).
+  // Responses still owed for transactions abort_traffic() aborted (a reset
+  // clears them; see aou_axi_mgr_driver: within stale_window the next
+  // response on such an ID is the stale one, and new requests on that ID wait
+  // for it).
   time                   stale_window = 10us;
   aou_axi_vif_t          clk_vif;   // any interface on the core clock, for waiting
   protected int unsigned stale_b[bit [9:0]];
@@ -270,12 +269,8 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
           drop_stale(1'b0, b.id);
           return;
         end
-        if (drop_unmatched) begin
-          drop_one(m);
-          return;
-        end
-        `uvm_error(get_type_name(), $sformatf("T1-RM01: WriteResp with no write outstanding: %s",
-                                              m.convert2string()))
+        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+            "T1-RM01: WriteResp with no write outstanding: %s", m.convert2string()))
         return;
       end
       t = wr_q[b.id].pop_front();
@@ -297,19 +292,16 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
           if (d.last) drop_stale(1'b1, d.id);
           return;
         end
-        if (drop_unmatched) begin
-          drop_one(m);
-          return;
-        end
-        `uvm_error(get_type_name(), $sformatf("T1-RM02: ReadData with no read outstanding: %s",
-                                              m.convert2string()))
+        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+            "T1-RM02: ReadData with no read outstanding: %s", m.convert2string()))
         return;
       end
       t = rd_q[d.id][0];
       i = rd_beat[d.id][0];
       if (i >= t.beats()) begin
-        `uvm_error(get_type_name(), $sformatf("T1-RM03: ReadData beat %0d of a %0d-beat read: %s",
-                                              i, t.beats(), t.convert2string()))
+        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+            "T1-RM03: ReadData beat %0d of a %0d-beat read: %s", i, t.beats(),
+            t.convert2string()))
         return;
       end
       // Move each active lane from the DLENGTH-wide message to our bus lanes.
@@ -322,8 +314,9 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
       t.ruser[i] = d.flex;  // FLEX = RUSER[15:0] (AoU v0.8 Basic Profile)
       rd_beat[d.id][0] = i + 1;
       if (d.last != (i + 1 == t.beats()))
-        `uvm_error(get_type_name(), $sformatf("T1-RM04: RLAST=%0d on beat %0d of %0d: %s", d.last,
-                                              i, t.beats(), t.convert2string()))
+        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+            "T1-RM04: RLAST=%0d on beat %0d of %0d: %s", d.last, i, t.beats(),
+            t.convert2string()))
       if (d.last || i + 1 == t.beats()) begin
         void'(rd_q[d.id].pop_front());
         void'(rd_beat[d.id].pop_front());
@@ -334,30 +327,16 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
   endfunction
 
-  // A response that answers no request while the test has given up on this
-  // plane (drop_unmatched): logged and counted, not reported.
-  protected function void drop_one(aou_msg m);
-    n_dropped++;
-    `uvm_info(get_type_name(), {"dropped (plane given up on until the reset): a response that ",
-                                "answers no request: ", m.convert2string()}, UVM_LOW)
-  endfunction
-
-  function void report_phase(uvm_phase phase);
-    if (n_dropped != 0)
-      `uvm_info(get_type_name(), $sformatf(
-                "%0d responses that answered no request were dropped on given-up planes",
-                n_dropped), UVM_LOW)
-  endfunction
-
   // Reset contract: in-flight transactions end with aborted = 1 (returned to
-  // their sequences and appended to `aborted` for the scoreboard); responses
-  // the DUT still sends for them are dropped.
+  // their sequences and appended to `aborted` for the scoreboard); without a
+  // reset, responses the DUT still sends for them are dropped.
   // bus_reset = 0 (abort_traffic(): no reset, the link stays up): the DUT
   // still answers the aborted transactions, so outstanding() counts them
-  // until it has. A reset takes the link down, and nothing is owed after it.
+  // until it has. A reset takes the link down, and nothing is owed after it:
+  // it also clears the responses owed to transactions aborted earlier without
+  // a reset, so traffic after it is judged in full.
   function void reset_flush(ref aou_axi_txn aborted[$], input bit bus_reset = 1'b1);
     n_owed = bus_reset ? 0 : n_owed + n_wr_os + n_rd_os;
-    if (bus_reset) drop_unmatched = 1'b0;
     foreach (wr_q[id]) begin
       foreach (wr_q[id][k]) begin
         stale_b[id] = stale_b.exists(id) ? stale_b[id] + 1 : 1;
@@ -369,6 +348,10 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
         stale_r[id] = stale_r.exists(id) ? stale_r[id] + 1 : 1;
         abort(rd_q[id][k], aborted);
       end
+    end
+    if (bus_reset) begin
+      stale_b.delete();
+      stale_r.delete();
     end
     wr_q.delete();
     rd_q.delete();

@@ -9,11 +9,13 @@
 // local RP x carries DEST_RP[x] (paired by ID with the oldest such request).
 // FEAT-R10: a CrdtGrant carries credits only in the slots of local RPs (the
 // source RP, not DEST_RP).
-// A test that has given up on a local RP's traffic after a deliberate error
-// (drop_unmatched[x], set with the remote die's aou_t1_remote_mgr_driver::
-// drop_unmatched) has responses on DEST_RP[x] that answer no request dropped,
-// logged and counted until the next reset; one that answers a request of
-// another local RP is still reported.
+// While a test has given up on local RP x's M port until the next core reset
+// (aou_unjudged), the response rule is only logged for responses on
+// DEST_RP[x]: what the DUT sends there is undefined until then. That includes
+// a response there whose ID pairs only with a request on another local RP: an
+// orphan response's arbitrary ID can match another RP's request. That request
+// stays outstanding for its own response; one the DUT really loses still shows
+// as unanswered (its manager's and the scoreboard's checks).
 class aou_dest_rp_chk extends uvm_component;
   `uvm_component_utils(aou_dest_rp_chk)
 
@@ -26,8 +28,6 @@ class aou_dest_rp_chk extends uvm_component;
   int unsigned n_axi[4];   // AXI messages per wire RP
   int unsigned n_rsp_ok;
   int unsigned n_grant;
-  bit [3:0]    drop_unmatched;
-  int unsigned n_dropped;
 
   // Remote requests outstanding at the DUT, per kind (0 write, 1 read), local
   // RP and ID, in order.
@@ -72,22 +72,24 @@ class aou_dest_rp_chk extends uvm_component;
       pend[k][x][id]--;
       n_rsp_ok++;
     end else if (other >= 0) begin
-      pend[k][other][id]--;
-      `uvm_error(get_type_name(), $sformatf(
+      // A response on a given-up RP's wire (an orphan's arbitrary ID) does not
+      // take another RP's request, whose own response is still to come.
+      if (given_up_on(y) == 8) pend[k][other][id]--;
+      `AOU_UJ_ERROR(AOU_UJ_M, given_up_on(y), $sformatf(
           "FEAT-R09: %s ID %0h on RP %0d answers a request on local RP %0d, DEST_RP=%0d", what,
           id, y, other, dest_rp(other)))
     end else begin
-      for (int r = 0; r < int'(local_rp_count); r++)
-        if (drop_unmatched[r] && dest_rp(r) == y) begin
-          n_dropped++;
-          `uvm_info(get_type_name(), $sformatf({"dropped (local RP %0d given up on until the ",
-                    "reset): %s ID %0h on RP %0d answers no outstanding remote request"}, r,
-                    what, id, y), UVM_LOW)
-          return;
-        end
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(AOU_UJ_M, given_up_on(y), $sformatf(
           "FEAT-R09: %s ID %0h on RP %0d answers no outstanding remote request", what, id, y))
     end
+  endfunction
+
+  // The local RP whose M port a test has given up on and whose responses go out
+  // on wire RP y, or 8 (none; aou_unjudged then judges).
+  protected function int unsigned given_up_on(bit [1:0] y);
+    for (int unsigned r = 0; r < local_rp_count; r++)
+      if (aou_unjudged::off(AOU_UJ_M, r) && dest_rp(r) == y) return r;
+    return 8;
   endfunction
 
   function void take_dut(aou_msg t);
@@ -142,13 +144,11 @@ class aou_dest_rp_chk extends uvm_component;
     tb_fifo.flush();
     dut_fifo.flush();
     foreach (pend[k, r]) pend[k][r].delete();
-    drop_unmatched = '0;
   endfunction
 
   function void report_phase(uvm_phase phase);
     `uvm_info(get_type_name(), $sformatf(
-        "AXI messages per wire RP %p, %0d responses on the right RP, %0d CrdtGrants, %0d %s",
-        n_axi, n_rsp_ok, n_grant, n_dropped,
-        "responses that answered no request dropped on given-up RPs"), UVM_LOW)
+        "AXI messages per wire RP %p, %0d responses on the right RP, %0d CrdtGrants", n_axi,
+        n_rsp_ok, n_grant), UVM_LOW)
   endfunction
 endclass

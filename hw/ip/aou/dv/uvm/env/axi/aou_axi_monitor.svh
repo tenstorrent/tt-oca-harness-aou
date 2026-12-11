@@ -172,8 +172,9 @@ class aou_axi_monitor extends uvm_monitor;
 
   function void check_phase(uvm_phase phase);
     if (cfg.checks_en && live_outstanding() > 0)
-      `uvm_error(get_type_name(), $sformatf({"AXI-R17: at end of test %0d AW without W, ",
-          "%0d W without AW, %0d W beats, %0d writes without B, %0d reads without RLAST"},
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          {"AXI-R17: at end of test %0d AW without W, ",
+           "%0d W without AW, %0d W beats, %0d writes without B, %0d reads without RLAST"},
           aw_q.size(), wb_q.size(), wd_q.size(), b_q.size(), r_q.size()))
   endfunction
 
@@ -308,22 +309,27 @@ class aou_axi_monitor extends uvm_monitor;
   protected function void check_stable();
     if ($isunknown({vif.mon_cb.awvalid, vif.mon_cb.wvalid, vif.mon_cb.bvalid,
                     vif.mon_cb.arvalid, vif.mon_cb.rvalid}))
-      `uvm_error(get_type_name(), "AXI-R18: a VALID signal is X or Z out of reset")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, "AXI-R18: a VALID signal is X or Z out of reset")
     if (p_awvalid === 1'b1 && p_awready !== 1'b1 &&
         (vif.mon_cb.awvalid !== 1'b1 || aw_payload() !== p_aw))
-      `uvm_error(get_type_name(), "AXI-R01: AWVALID dropped or AW payload changed before AWREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R01: AWVALID dropped or AW payload changed before AWREADY")
     if (p_wvalid === 1'b1 && p_wready !== 1'b1 &&
         (vif.mon_cb.wvalid !== 1'b1 || w_payload() !== p_w))
-      `uvm_error(get_type_name(), "AXI-R02: WVALID dropped or W payload changed before WREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R02: WVALID dropped or W payload changed before WREADY")
     if (p_bvalid === 1'b1 && p_bready !== 1'b1 &&
         (vif.mon_cb.bvalid !== 1'b1 || b_payload() !== p_b))
-      `uvm_error(get_type_name(), "AXI-R03: BVALID dropped or B payload changed before BREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R03: BVALID dropped or B payload changed before BREADY")
     if (p_arvalid === 1'b1 && p_arready !== 1'b1 &&
         (vif.mon_cb.arvalid !== 1'b1 || ar_payload() !== p_ar))
-      `uvm_error(get_type_name(), "AXI-R04: ARVALID dropped or AR payload changed before ARREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R04: ARVALID dropped or AR payload changed before ARREADY")
     if (p_rvalid === 1'b1 && p_rready !== 1'b1 &&
         (vif.mon_cb.rvalid !== 1'b1 || r_payload() !== p_r))
-      `uvm_error(get_type_name(), "AXI-R05: RVALID dropped or R payload changed before RREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R05: RVALID dropped or R payload changed before RREADY")
   endfunction
 
   protected function void sample_cycle();
@@ -395,30 +401,30 @@ class aou_axi_monitor extends uvm_monitor;
     int unsigned total;
     if (!cfg.checks_en) return;
     if (t.burst == 2'b11)
-      `uvm_error(get_type_name(), $sformatf("AXI-R12: %s burst type is reserved: %s", ch,
-                                            t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R12: %s burst type is reserved: %s", ch, t.convert2string()))
     else if (cfg.incr_only && t.burst != AOU_AXI_INCR)
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R19: %s burst type %0d on an INCR-only port (test stimulus error): %s", ch,
           t.burst, t.convert2string()))
     if ((32'd1 << t.size) > cfg.data_bytes)
-      `uvm_error(get_type_name(), $sformatf("AXI-R13: %s size %0d is wider than the %0d-byte bus",
-                                            ch, t.size, cfg.data_bytes))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R13: %s size %0d is wider than the %0d-byte bus", ch, t.size, cfg.data_bytes))
     if (t.crosses_4k())
-      `uvm_error(get_type_name(), $sformatf("AXI-R10: %s INCR burst crosses 4KB: %s", ch,
-                                            t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R10: %s INCR burst crosses 4KB: %s", ch, t.convert2string()))
     if (t.burst == AOU_AXI_WRAP &&
         (!(t.len inside {8'd1, 8'd3, 8'd7, 8'd15}) || (t.addr & (64'(t.beat_bytes()) - 1)) != 0))
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R11: %s WRAP needs len 2/4/8/16 and an aligned start: %s", ch, t.convert2string()))
     if (t.burst == AOU_AXI_FIXED && t.len > 15)
-      `uvm_error(get_type_name(), $sformatf("AXI-R14: %s FIXED burst longer than 16 beats: %s", ch,
-                                            t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R14: %s FIXED burst longer than 16 beats: %s", ch, t.convert2string()))
     if (t.lock) begin
       total = t.beats() * t.beat_bytes();
       if (total > 128 || (total & (total - 1)) != 0 || t.len > 15 ||
           (t.addr & (64'(total) - 1)) != 0)
-        `uvm_error(get_type_name(), $sformatf(
+        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
             "AXI-R15: %s exclusive access must be 2^n bytes up to 128, aligned, 16 beats max: %s",
             ch, t.convert2string()))
     end
@@ -434,8 +440,8 @@ class aou_axi_monitor extends uvm_monitor;
     // The burst in progress belongs to the first AW still without W data.
     if (cfg.checks_en && aw_q.size() > wb_q.size() && wb_q.size() == 0 &&
         wd_q.size() == aw_q[0].txn.beats() + 1)
-      `uvm_error(get_type_name(), $sformatf("AXI-R06: W burst runs past AWLEN without WLAST: %s",
-                                            aw_q[0].txn.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R06: W burst runs past AWLEN without WLAST: %s", aw_q[0].txn.convert2string()))
     if (vif.mon_cb.wlast === 1'b1) begin
       it = aou_axi_mon_item::type_id::create("it");
       it.txn = aou_axi_txn::type_id::create("txn");
@@ -471,12 +477,12 @@ class aou_axi_monitor extends uvm_monitor;
       it.w_cyc     = w.w_cyc;
       if (cfg.checks_en) begin
         if (it.txn.data.size() != it.txn.beats())
-          `uvm_error(get_type_name(), $sformatf(
+          `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
               "AXI-R06: WLAST after %0d beats, AWLEN says %0d: %s", it.txn.data.size(),
               it.txn.beats(), it.txn.convert2string()))
         foreach (it.txn.strb[i]) begin
           if ((it.txn.strb[i] & ~(it.txn.lane_mask(i) & strb_mask)) != '0)
-            `uvm_error(get_type_name(), $sformatf(
+            `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
                 "AXI-R16: WSTRB %0h on inactive lanes in beat %0d (active %0d..%0d): %s",
                 it.txn.strb[i], i, it.txn.lane_lo(i), it.txn.lane_hi(i), it.txn.convert2string()))
         end
@@ -513,7 +519,7 @@ class aou_axi_monitor extends uvm_monitor;
       return;
     end
     if (cfg.checks_en)
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R07: B ID %0h matches no write whose AW and last W handshakes are done", id))
   endfunction
 
@@ -538,9 +544,9 @@ class aou_axi_monitor extends uvm_monitor;
         it.beats++;
         last = (it.beats >= it.txn.beats());
         if (cfg.checks_en && (vif.mon_cb.rlast === 1'b1) != last)
-          `uvm_error(get_type_name(), $sformatf("AXI-R09: RLAST=%0b on beat %0d of %0d: %s",
-                                                vif.mon_cb.rlast, it.beats, it.txn.beats(),
-                                                it.txn.convert2string()))
+          `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+              "AXI-R09: RLAST=%0b on beat %0d of %0d: %s", vif.mon_cb.rlast, it.beats,
+              it.txn.beats(), it.txn.convert2string()))
         if (last || vif.mon_cb.rlast === 1'b1) begin
           r_q.delete(k);
           it.txn.t_done = $time;
@@ -557,7 +563,8 @@ class aou_axi_monitor extends uvm_monitor;
       return;
     end
     if (cfg.checks_en)
-      `uvm_error(get_type_name(), $sformatf("AXI-R08: R ID %0h matches no outstanding read", id))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R08: R ID %0h matches no outstanding read", id))
   endfunction
 
   protected function void sample_zero(bit is_rd, bit zero);

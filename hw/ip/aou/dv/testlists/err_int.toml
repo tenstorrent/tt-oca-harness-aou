@@ -307,8 +307,9 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=mgr", "+kind=b", "+mask=1"]
 
-# Detection only (decision D8): status, INFO, interrupt and mask are checked,
-# then a hard reset ends the scenario without the write-1 clear.
+# Detection only (decision D22): status, INFO, interrupt and mask are checked,
+# then a hard reset ends the scenario without the write-1 clear, after which the
+# RP's mismatch bits must read clear.
 [[tests]]
 name = "aou_id_mismatch_test.side-mgr.kind-b.detect_only-1"
 module = { uvm = "aou_id_mismatch_test" }
@@ -375,8 +376,10 @@ args = ["+side=sub", "+kind=b", "+mask=1"]
 # IDs (plan 9.9-9.12). On the M port, +split=1 has the DUT split every in-flight
 # burst into two-beat sub-bursts and +split=31 sets the 32-beat limit, which
 # leaves them whole unless the remote die is wider than the RP; on the S port
-# each seed draws the limit. On the M port the RP's in-flight traffic is not
-# judged after the stray; the RP recovers with AOU_SW_RESET (aou_id_mismatch_vseq).
+# each seed draws the limit. The RP's port and its in-flight traffic are not
+# judged from the stray to the reset that ends the scenario: I_RESETN and I_PRESETN
+# when the DUT has not taken the stray (MAS 7.2.2), or AOU_SW_RESET with the local
+# agents' reset when it has (decision D22, aou_id_mismatch_vseq).
 [[tests]]
 name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1"
 module = { uvm = "aou_id_mismatch_test" }
@@ -433,8 +436,9 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=1"]
 
-# The two S-port scenarios can fail on a known DUT issue: a stray ReadData reaches
-# the S port while RREADY is low (tenstorrent/tt-oca-harness-aou#208).
+# On the S port only the detection of the stray is judged before the reset: what
+# the DUT presents there in that window (tenstorrent/tt-oca-harness-aou#208) is
+# logged, not reported.
 [[tests]]
 name = "aou_id_mismatch_test.side-sub.kind-b.inflight-1"
 module = { uvm = "aou_id_mismatch_test" }
@@ -516,8 +520,7 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+mode=race"]
 
-# Every mode in one run: the race follows the multi part's link recovery, whose core
-# reset the subordinate ID check must survive.
+# Every mode in one run: the race follows the multi part's link recovery.
 [[tests]]
 name = "aou_int_test.mode-all"
 module = { uvm = "aou_int_test" }

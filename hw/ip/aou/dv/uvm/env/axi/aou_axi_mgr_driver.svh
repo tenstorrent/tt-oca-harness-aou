@@ -539,7 +539,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       drop_stale(1'b0, id);
       return;
     end
-    `uvm_error(get_type_name(), $sformatf("B ID %0h matches no outstanding write", id))
+    `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf("B ID %0h matches no outstanding write", id))
   endfunction
 
   protected function void complete_r(bit [9:0] id, bit [1023:0] d, bit [1:0] resp, bit last,
@@ -571,6 +571,6 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       if (last) drop_stale(1'b1, id);
       return;
     end
-    `uvm_error(get_type_name(), $sformatf("R ID %0h matches no outstanding read", id))
+    `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf("R ID %0h matches no outstanding read", id))
   endfunction
 endclass

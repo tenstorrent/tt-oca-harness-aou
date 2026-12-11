@@ -143,6 +143,13 @@ class aou_t1_attr_chk extends uvm_component;
     return (p == 0) ? "local->remote" : "remote->local";
   endfunction
 
+  // The given-up path (aou_unjudged) of requester path p: a local S-port
+  // request (p == 0), or a remote request on its plane (p == 1), whose M port a
+  // test may have given up on until its reset.
+  static function aou_uj_path_e uj_path(int p);
+    return p == 0 ? AOU_UJ_S : AOU_UJ_M_PEER;
+  endfunction
+
   // With wide set, the window starts at n's 128-byte container: a remote die
   // may send a narrow write as a WriteReq of its bus size (up to 128 bytes),
   // which starts there, and the M-port bursts the DUT makes of it may too.
@@ -171,10 +178,10 @@ class aou_t1_attr_chk extends uvm_component;
     n_wsize_chk++;
     aou_rule_log::check("DP-R09", get_type_name());
     if (w.size < n.size) begin
-      aou_rule_log::fire("DP-R09", get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
-                 "DP-R09: DUT WriteReq of size %0d for an S-port write of AWSIZE %0d: %s", w.size,
-                 n.size, n.convert2string()))
+      aou_unjudged::fire("DP-R09", get_type_name(), uj_path(0), n.rp);
+      `AOU_UJ_ERROR(uj_path(0), n.rp, $sformatf(
+          "DP-R09: DUT WriteReq of size %0d for an S-port write of AWSIZE %0d: %s", w.size,
+          n.size, n.convert2string()))
     end
   endfunction
 
@@ -353,11 +360,11 @@ class aou_t1_attr_chk extends uvm_component;
   // Reports one DP-R08 mismatch.
   protected function void flex_err(int p, aou_axi_txn n, string msg, string beat, bit [15:0] got,
                                    string sig, bit [15:0] exp);
-    aou_rule_log::fire("DP-R08", get_type_name());
-    `uvm_error(get_type_name(), $sformatf(
-               "DP-R08: %s: DUT %s%s on RP%0d carries FLEX %04h, the %s port got %s %04h: %s",
-               path_name(p), msg, beat, n.rp, got, (p == 0) ? "S" : "M", sig, exp,
-               n.convert2string()))
+    aou_unjudged::fire("DP-R08", get_type_name(), uj_path(p), n.rp);
+    `AOU_UJ_ERROR(uj_path(p), n.rp, $sformatf(
+        "DP-R08: %s: DUT %s%s on RP%0d carries FLEX %04h, the %s port got %s %04h: %s",
+        path_name(p), msg, beat, n.rp, got, (p == 0) ? "S" : "M", sig, exp,
+        n.convert2string()))
   endfunction
 
   // FLEX of the DUT's messages for n against the USER its AXI port got (the
@@ -461,12 +468,12 @@ class aou_t1_attr_chk extends uvm_component;
   // die's message msg, whose FLEX is exp.
   protected function void rx_flex_err(int p, aou_axi_txn n, string msg, string sig,
                                       bit [15:0] got, bit [15:0] exp);
-    aou_rule_log::fire("DP-R12", get_type_name());
-    `uvm_error(get_type_name(), $sformatf(
-               {"DP-R12: %s: the remote die's %s on RP%0d carries FLEX %04h, ",
-                "the DUT's %s port presents %s %04h: %s"},
-               path_name(p), msg, n.rp, exp, (p == 0) ? "S" : "M", sig, got,
-               n.convert2string()))
+    aou_unjudged::fire("DP-R12", get_type_name(), uj_path(p), n.rp);
+    `AOU_UJ_ERROR(uj_path(p), n.rp, $sformatf(
+        {"DP-R12: %s: the remote die's %s on RP%0d carries FLEX %04h, ",
+         "the DUT's %s port presents %s %04h: %s"},
+        path_name(p), msg, n.rp, exp, (p == 0) ? "S" : "M", sig, got,
+        n.convert2string()))
   endfunction
 
   // Last byte of the AxSIZE container of beat i of t.
@@ -588,37 +595,37 @@ class aou_t1_attr_chk extends uvm_component;
     n_match[p]++;
     aou_rule_log::check(rule, get_type_name());
     if (f.lock != n.lock || f.cache != n.cache || f.prot != n.prot || f.qos != n.qos) begin
-      aou_rule_log::fire(rule, get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
-                 {"%s: %s: far side got lock=%0b cache=%0h prot=%0h qos=%0h, the requester ",
-                  "sent lock=%0b cache=%0h prot=%0h qos=%0h: %s"}, rule, path_name(p), f.lock,
-                 f.cache, f.prot, f.qos, n.lock, n.cache, n.prot, n.qos, n.convert2string()))
+      aou_unjudged::fire(rule, get_type_name(), uj_path(p), n.rp);
+      `AOU_UJ_ERROR(uj_path(p), n.rp, $sformatf(
+          {"%s: %s: far side got lock=%0b cache=%0h prot=%0h qos=%0h, the requester ",
+           "sent lock=%0b cache=%0h prot=%0h qos=%0h: %s"}, rule, path_name(p), f.lock,
+          f.cache, f.prot, f.qos, n.lock, n.cache, n.prot, n.qos, n.convert2string()))
     end
     if (cov != null) cov.sample_attr(p, f);
     if (one && n.lock) check_excl(p, n, f);
   endfunction
 
   function void check_excl(int p, aou_axi_txn n, aou_axi_txn f);
-    bit bad = 1'b0;
+    bit wrong = 1'b0;
     string what;
     n_excl_cmp[p]++;
     aou_rule_log::check("DP-R07", get_type_name());
     if (n.dir == AOU_AXI_WR) begin
-      bad = (n.bresp != f.bresp);
+      wrong = (n.bresp != f.bresp);
       what = $sformatf("BRESP %0d", n.bresp);
       if (cov != null) cov.sample_excl(p, 0, f.bresp);
     end else begin
       if (n.rresp.size() != f.rresp.size()) return;
-      foreach (n.rresp[i]) if (n.rresp[i] != f.rresp[i]) bad = 1'b1;
+      foreach (n.rresp[i]) if (n.rresp[i] != f.rresp[i]) wrong = 1'b1;
       what = $sformatf("RRESP %p", n.rresp);
       if (cov != null && f.rresp.size() > 0) cov.sample_excl(p, 1, f.rresp[0]);
     end
-    if (bad) begin
-      aou_rule_log::fire("DP-R07", get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
-                 "DP-R07: %s: exclusive %s at the requester, the subordinate answered %s: %s",
-                 path_name(p), what, (n.dir == AOU_AXI_WR) ? $sformatf("BRESP %0d", f.bresp) :
-                 $sformatf("RRESP %p", f.rresp), n.convert2string()))
+    if (wrong) begin
+      aou_unjudged::fire("DP-R07", get_type_name(), uj_path(p), n.rp);
+      `AOU_UJ_ERROR(uj_path(p), n.rp, $sformatf(
+          "DP-R07: %s: exclusive %s at the requester, the subordinate answered %s: %s",
+          path_name(p), what, (n.dir == AOU_AXI_WR) ? $sformatf("BRESP %0d", f.bresp) :
+          $sformatf("RRESP %p", f.rresp), n.convert2string()))
     end
   endfunction
 

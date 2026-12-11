@@ -224,9 +224,10 @@ class aou_t1_mo_chk extends uvm_component;
     cg_mo.sample();
     fc_mo.sample(d, int'(insvc[r][d]));
     aou_rule_pkg::aou_rule_log::check("FEAT-R22", get_type_name());
-    if (insvc[r][d] > limit(d) && n_over[r][d]++ == 0) begin
-      aou_rule_pkg::aou_rule_log::fire("FEAT-R22", get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
+    // Reported once per test, RP and direction; an excess on a given-up port is
+    // only logged and does not use up that report.
+    if (insvc[r][d] > limit(d) && (aou_unjudged::off(AOU_UJ_M, r) || n_over[r][d]++ == 0)) begin
+      `AOU_UJ_RULE_ERROR("FEAT-R22", AOU_UJ_M, r, $sformatf(
           "FEAT-R22: RP%0d M port has %0d %s in service, limit %0d", r, insvc[r][d],
           kind(d), limit(d)))
     end

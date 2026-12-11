@@ -46,11 +46,12 @@
 // sends with no request of the DUT's left to answer (an injected ID mismatch,
 // MAS 7.2.2) is stimulus outside the protocol: the documents define only its
 // error report, not the counts behind SLV_TR_COMPLETE afterwards, so R17
-// stands down until the next core reset. The same holds on the manager side
-// for a response the local subordinate presents on purpose while bursts are
-// outstanding on its port (stray_on_m_port(), test intent): its ID matches
-// none of them, but the DUT may take it in place of one, so R18, R19 and R20
-// stand down until the next core reset.
+// stands down until the next core reset. The same holds while a test has given
+// up on any RP's S port (aou_unjudged; both bits are one for all RPs): R16 and
+// R17 stand down. While a test has given up on any RP's M port (aou_unjudged,
+// after a response the local subordinate presents on purpose), R18, R19 and R20
+// stand down for every RP, since MST_TR_COMPLETE is one bit for all M ports.
+// Both last until the next core reset.
 // Cost: per cycle a few comparisons; queues bounded by the requests in flight.
 class aou_t1_tr_done_chk extends uvm_component;
   `uvm_component_utils(aou_t1_tr_done_chk)
@@ -87,7 +88,7 @@ class aou_t1_tr_done_chk extends uvm_component;
   protected longint unsigned mst_popped;
   protected bit              mst_off;          // R19/R20 stand down until a core reset
   protected bit              slv_off;          // R17 stands down until a core reset
-  protected bit              m_stray;          // R18-R20 stand down until a core reset
+  protected bit              m_stray;          // an M port given up on (aou_unjudged)
   protected int unsigned     epoch;
   // R19 reads awaiting their deadline: need = responses that must have come.
   protected longint unsigned jd_need[$];
@@ -189,13 +190,6 @@ class aou_t1_tr_done_chk extends uvm_component;
     end
   endfunction
 
-  // Test intent (header): a stray response is about to be presented on an M
-  // port with bursts outstanding.
-  function void stray_on_m_port();
-    m_stray = 1'b1;
-    forget_mst();
-  endfunction
-
   protected function void forget_mst();
     mst_k.delete();
     mst_t.delete();
@@ -243,7 +237,7 @@ class aou_t1_tr_done_chk extends uvm_component;
   endfunction
 
   protected function bit s_idle_now();
-    if (slv_off) return 1'b0;
+    if (slv_off || aou_unjudged::any(AOU_UJ_S)) return 1'b0;
     foreach (s_out[r]) if (s_out[r] != 0) return 1'b0;
     for (int unsigned r = 0; r < n_rp && r < 4; r++) if (wdt.outstanding(r) != 0) return 1'b0;
     return slv_q.size() == 0;
@@ -264,6 +258,10 @@ class aou_t1_tr_done_chk extends uvm_component;
 
   protected function void step();
     bit rr;
+    if (!m_stray && aou_unjudged::any(AOU_UJ_M)) begin
+      m_stray = 1'b1;
+      forget_mst();
+    end
     // The remote die back in DISABLED with requests unanswered.
     if (model.lnk.epoch != epoch) begin
       epoch = model.lnk.epoch;
@@ -306,8 +304,8 @@ class aou_t1_tr_done_chk extends uvm_component;
   endfunction
 
   protected function void judge(bit [31:0] d);
-    aou_rule_log::check("REG-R16", get_type_name());
-    if (d[9] && rd_slv_bad) begin
+    if (!aou_unjudged::any(AOU_UJ_S)) aou_rule_log::check("REG-R16", get_type_name());
+    if (d[9] && rd_slv_bad && !aou_unjudged::any(AOU_UJ_S)) begin
       aou_rule_log::fire("REG-R16", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
           {"REG-R16: SLV_TR_COMPLETE read 1 (AOU_INIT 0x%08h) with %0d request(s) the DUT sent ",

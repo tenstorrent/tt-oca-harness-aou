@@ -386,7 +386,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endfunction
 
   protected function void missed(int unsigned r, err_t e, string when);
-    `uvm_error(get_type_name(), $sformatf({"FEAT-R07: RP%0d remote error of a write answered ",
+    `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+        {"FEAT-R07: RP%0d remote error of a write answered ",
         "early (%s) was never reported (INT_EARLY_RESP_ERR low, WRITE_RESP_ERR not read set) ",
         "%s"}, r, err_str(e), when))
   endfunction
@@ -410,21 +411,25 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
         all = {all, " ", err_str(errs[r][i])};
       end
       if (!any)
-        `uvm_error(get_type_name(), $sformatf({"FEAT-R07: RP%0d WRITE_RESP_ERR reads 1 (ID %0h ",
+        `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+            {"FEAT-R07: RP%0d WRITE_RESP_ERR reads 1 (ID %0h ",
             "type %0d) with no remote error of a write answered early since the last clear"},
             r, id, ty))
       else if (!match)
-        `uvm_error(get_type_name(), $sformatf({"FEAT-R07: RP%0d captures ID %0h type %0d, which ",
+        `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+            {"FEAT-R07: RP%0d captures ID %0h type %0d, which ",
             "no remote error of a write answered early since the last clear had:%s"},
             r, id, ty, all))
       return;
     end
     if (id != 0 || ty != 0)
-      `uvm_error(get_type_name(), $sformatf({"FEAT-R07: RP%0d WRITE_RESP_ERR reads 0 with ID %0h ",
+      `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+          {"FEAT-R07: RP%0d WRITE_RESP_ERR reads 0 with ID %0h ",
           "type %0d captured (they clear with the error)"}, r, id, ty))
     foreach (errs[r][i]) begin
       if (errs[r][i].cleared || errs[r][i].free || errs[r][i].act + err_slack > rd_act) continue;
-      `uvm_error(get_type_name(), $sformatf({"FEAT-R07: RP%0d WRITE_RESP_ERR reads 0 %0d core ",
+      `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+          {"FEAT-R07: RP%0d WRITE_RESP_ERR reads 0 %0d core ",
           "cycles (counted: no B refused, FDI Active) after the remote error of a write ",
           "answered early (%s), with no clear since"}, r, rd_act - errs[r][i].act,
           err_str(errs[r][i])))
@@ -660,23 +665,23 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     if (expect_early(s) && (w.held || (w.timed && w.queued))) begin
       n_early_held++;
       if (s.bresp != AOU_AXI_OKAY)
-        `uvm_error(get_type_name(), $sformatf("FEAT-R05: early B is %0d, not OKAY: %s", s.bresp,
-                                              s.convert2string()))
+        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
+            "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()));
     end else if (expect_early(s)) begin
       n_early++;
       if (!(bt < r.t_done))
-        `uvm_error(get_type_name(), $sformatf(
+        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R05: bufferable write's B at %0t is not before the remote completion at %0t: %s",
-            bt, r.t_done, s.convert2string()))
+            bt, r.t_done, s.convert2string()));
       if (s.bresp != AOU_AXI_OKAY)
-        `uvm_error(get_type_name(), $sformatf("FEAT-R05: early B is %0d, not OKAY: %s", s.bresp,
-                                              s.convert2string()))
+        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
+            "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()));
     end else begin
       n_normal++;
       if (!(bt > r.t_done))
-        `uvm_error(get_type_name(), $sformatf(
+        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R06: write's B at %0t is not after the remote completion at %0t: %s",
-            bt, r.t_done, s.convert2string()))
+            bt, r.t_done, s.convert2string()));
     end
   endfunction
 

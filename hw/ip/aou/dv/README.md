@@ -808,8 +808,11 @@ from the local subordinate trips (`inject_orphan`, the ID-mismatch tests) on tha
 port while it is presented (`uvm/env/axi4pc/aou_axi4pc_pkg.sv`). Once the DUT takes
 such an orphan, Axi4PC's own transaction tracking is wrong (an unmatched B or RLAST
 corrupts its CAMs until reset), so that checker is reset once, in the port's next quiet
-cycle and only for that cycle; it is never held while the port is active, and a reset still
-waiting at the end of the test is an error.
+cycle and only for that cycle, and a reset still waiting at the end of the test is an
+error. A port a test has given up on until its reset (illegal input such as an orphan:
+the ID-mismatch tests give the port up before they inject) has its checker held as after
+a link loss, from the give-up to the port's next reset, so in those tests the hold, not
+the one-cycle reset, covers the orphan.
 
 ## Coverage
 

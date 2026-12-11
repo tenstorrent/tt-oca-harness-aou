@@ -2385,42 +2385,41 @@ Activation messages in the wrong state (ports of
 ucie_axi_fdi_invalid_msgs_test and _en2dis_test, extended to every state
 and opcode). The DUT is held in DISABLED, ACTIVATE (its ActivateReq not
 answered), ENABLED or DEACTIVATE (its DeactivateReq not answered), and the
-remote die sends one opcode regardless of state. MAS §7.2.3 says which
-opcodes are invalid in each state; for those the DUT sets
-INVALID_ACTMSG_ERR, captures the opcode in INVALID_ACTMSG_INFO, raises
-INT_REQ_LINKRESET (unless masked, BUGS/014) and answers neither an
-invalid ActivateReq nor an invalid ActivateAck: AoU v0.8 8.3.3 makes the
-out-of-step Req/Ack an error and 8.4 transmits nothing in that state
-Software then recovers (LinkReset, AOU_SW_RESET,
-re-activation) and traffic must work.
+remote die sends one opcode regardless of state. The message is outside the
+protocol, so the bench gives up on the activation handshake from the
+injection until the recovery's core reset (aou_t1_env::give_up()) and judges
+only the detection the MAS documents. MAS §7.2.3 says which opcodes are
+invalid in each state; for those the DUT sets INVALID_ACTMSG_ERR, captures
+the opcode in INVALID_ACTMSG_INFO, raises INT_REQ_LINKRESET (unless masked;
+MAS 7.2.3: masking also withholds the FDI LinkReset request) and answers
+none of them: the MAS's activation flow sends no ActivateAck or
+DeactivateAck after an invalid activation message, and AoU v0.8 8.3.3
+makes the out-of-step Req/Ack an error and 8.4 transmits nothing in that
+state. An invalid ActivateReq raises no
+INT_ACTIVATE_START (MAS 7.2.3/7.3.5).
 The remaining opcodes (an ActivateAck in DISABLED, a DeactivateAck in
 ENABLED) are ones MAS §7.2.3 does not list as invalid but AoU v0.8 8.3.3
-calls out of step: no compliant peer sends them, and what the DUT does
-with one is not defined. Either ending is accepted and neither is
-expected: the stray is absorbed and the link keeps working, or it ends in a
-reported error (LinkReset or interrupt) followed by the documented recovery
-(AOU_SW_RESET, re-activation), after which traffic must complete. What
-still fails (T1-L16) is a hang, silent corruption or misdelivery (the
-scoreboard), an unreported divergence from the peer, or the DUT answering
-the stray. For a DeactivateAck in ENABLED env.status records which ending
-happened (cg_stray_dack).
+calls out of step: no compliant peer sends them, and no detection is
+documented, so nothing is judged before the recovery, whose first step,
+the write-1 clear of the LinkReset cause, is checked. The log records
+whether the DUT requested LinkReset, and env.status records what it did
+with a DeactivateAck in ENABLED (cg_stray_dack) up to the recovery.
+Every case then ends with the documented recovery (the LinkReset sequence:
+the cause cleared, the link down, AOU_SW_RESET, re-activation), after which
+the link must be ENABLED on both sides (T1-L16), carry traffic and
+deactivate.
 
 ----
 +reps and the pl_trdy knobs keep the DUT's TX stage busy when the invalid
 ----
 
 ActivateReq arrives, where an Ack queued by mistake would still go out.
-After a permitted opcode the follow-up deactivation is started by the DUT
-(+followup=dut, the default) or by the remote die (+followup=remote). The
-remote die then sends its DeactivateReq before its DeactivateAck, so a DUT
-that kept a stray DeactivateAck from ENABLED reaches DISABLED before the
-real Ack, which then arrives as an invalid message and requests LinkReset:
-one of the accepted endings.
-Knobs: +state=disabled|activate|enabled|deactivate|all +op=act_req|act_ack|
-deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
+Knobs:
 
 ----
-+followup=dut|remote +T1_TXN.
++state=disabled|activate|enabled|deactivate|all
++op=act_req|act_ack|deact_req|deact_ack|all
++mask=0|1 +reps=N (each case N times, default 1) +T1_TXN.
 ----
 
 *Rules named.* `T1-L16`
@@ -2435,13 +2434,13 @@ deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
 | `aou_invalid_actmsg_test.state-all.op-all` | `+state=all +op=all` | 1-2 |  | 1.5,1.8,1.9,19.6,11.15
 | `aou_invalid_actmsg_test.state-enabled` | `+state=enabled` | 1-2 |  | 1.9,19.6,18.14
 | `aou_invalid_actmsg_test.state-activate` | `+state=activate` | 1 |  | 1.8,19.6
+| `aou_invalid_actmsg_test.state-activate.op-deact_ack` | `+state=activate +op=deact_ack` | 1 |  | 1.8,19.6
 | `aou_invalid_actmsg_test.state-deactivate` | `+state=deactivate` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-disabled` | `+state=disabled` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.mask-1` | `+mask=1` | 1 |  | 19.10
 | `aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0` | `+state=deactivate +op=act_req +react_linkerror=0` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8` | `+state=deactivate +op=act_req +trdy=bursty +burst_max=8 +reps=8` | 1-4 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8` | `+state=enabled +op=act_req +trdy=random +trdy_pct=40 +reps=8` | 1-4 |  | 1.9,19.6
-| `aou_invalid_actmsg_test.state-enabled.op-deact_ack.followup-remote` | `+state=enabled +op=deact_ack +followup=remote` | 1-2 |  | 2.1,19.6
 |===
 
 [[aou-proc-aou_linkreset_timeout_test]]
@@ -2579,7 +2578,7 @@ The remote die answers a request the DUT never sent: a WriteResp (BID) or
 a ReadData (RID) whose ID has nothing pending on that RP. Per RP and kind:
 T1-E16  AXI_SLV_ID_MISMATCH_ERR_RPn sets the error bit of that kind with
 the ID in its INFO field; no other RP or kind is set;
-T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2) and falls after the W1C;
+T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2);
 T1-E18  white-box: of AOU_CORE's two aggregates that AOU_CORE_TOP ORs
 into INT_SI0_ID_MISMATCH, only the one of that kind is set. At
 the DUT's ports the two are indistinguishable, so this is the
@@ -2587,6 +2586,18 @@ only place #76 (RP1-RP3 crossed) shows.
 The checker is enabled by AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN
 while the activation FSM is still DISABLED, before any AXI traffic
 (MAS 7.2.2).
+Each stray is outside the protocol, so the bench gives up on that RP's S port
+before sending it (aou_t1_env::give_up(), docs/DECISIONS.md D22): only the
+detection above is judged there. This test does not clear the error; the
+interrupt test judges the write-1 clear (aou_int_vseq, modes multi and
+all). Each stray's window ends
+with AOU_SW_RESET with the local agents' reset, after which no RP may show a
+mismatch or a captured ID and the interrupt must be low; software then
+enables the checker again while DISABLED and activates. MAS 7.2.2 names no
+recovery for this case. MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way
+I_RESETN does, including every configuration register and the AXI port
+logic of every RP; the bench takes that to include the subordinate-side ID
+checker, its status and captured ID.
 Knobs: +kind=b|r|both (default both) +id=<hex>.
 
 *Rules named.* `T1-E16`, `T1-E17`, `T1-E18`
@@ -2867,48 +2878,62 @@ MAS software-operation 7.2.2, interrupts-errors 4).
 The stimulus is illegal on purpose: AXI4 forbids a response with nothing
 outstanding, and the AoU spec defines no reaction to one from the remote
 die. Only what MAS 7.2.2 defines is checked: detection and reporting
-(status, captured ID, interrupt, mask, write-1 clear). How the DUT handles
-the stray response itself (taking or holding it, counting it) is undefined
-and not checked; a scenario it leaves unrecoverable ends with a hard reset.
+(status, captured ID, interrupt, mask) and, on the manager side, the
+write-1 clear and the TX hold. Everything else on the affected port is
+undefined until its reset, so each injection gives up on that
+RP's port (aou_t1_env::give_up(): every check that watches the port only
+logs until the next core reset) and ends with that reset, after which new
+traffic on every RP must complete correctly with no mismatch reported.
+Every other path stays judged throughout.
 mgr: with nothing outstanding, the local subordinate on RP r's M port
 returns a B, then a one-beat R, whose ID matches no request. The DUT must
 set ERROR_INFO_RPr SPLIT_BID/RID_MISMATCH_ERR with the ID in the INFO field
 and raise INT_MI0_ID_MISMATCH. While the error is set the DUT blocks TX
-credited traffic (owners' containment, 937a8a8/#26); software clears it with
-write 1, which releases the block. The orphan stays on the M port until
-taken (AXI4 forbids withdrawing it): when the DUT takes it, the error is
-cleared and traffic goes on; when it doesn't, the error would re-set after
-every clear, so the status is checked without the clear and the scenario
-ends with I_RESETN/I_PRESETN, the only legal way to end it.
+credited traffic (MAS 7.2.2); software clears it with write 1, which releases
+the block. The orphan stays on the M port until taken (AXI4 forbids
+withdrawing it); MAS 7.2.2 says the DUT never takes it, so the error is set
+again after every clear, and the recovery it names is a reset of the
+subordinate and AOU_CORE: the scenario checks the status, clears it once,
+checks that it is set again, and ends with I_RESETN/I_PRESETN. A DUT that
+takes the orphan anyway (within 500 cycles) has the clear checked to clear
+the status, and the scenario ends with AOU_SW_RESET and the local agents'
+reset instead.
 sub: the remote die sends a WriteResp, then a ReadData, for no request of
 RP r. AXI_SLV_ID_MISMATCH_EN is set while the activation FSM is still
-DISABLED (MAS 7.2.2). With the checker enabled the DUT keeps the stray
-response off the S port, sets AXI_SLV_BID/RID_MISMATCH_ERR with the ID and
-raises INT_SI0_ID_MISMATCH. With the checker disabled nothing is detected:
-the stray response goes out on the S port, where the bench's manager
-rejects it as a response with nothing outstanding, and SLV_TR_COMPLETE
-stays low afterwards. The owners have not defined that handling, so there
-is no +slv_en=0 scenario in the lists.
+DISABLED (MAS 7.2.2). The DUT must set AXI_SLV_BID/RID_MISMATCH_ERR with the
+ID and raise INT_SI0_ID_MISMATCH. Software does not clear it before the
+reset here; the interrupt test judges the write-1 clear (aou_int_vseq,
+modes multi and all). What
+becomes of the stray response itself (presented on the S port or dropped,
+counted against SLV_TR_COMPLETE or not) is undefined until the reset: the
+scenario ends with AOU_SW_RESET with the local agents' reset, after which
+the status must read clear. MAS 7.2.2 names no recovery for this case.
+MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way I_RESETN does,
+including every configuration register and the AXI port logic of every RP;
+the bench takes that to include the subordinate-side ID checker, its status
+and captured ID. With the checker disabled the error bits stay 0 and the RP
+raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks; what the
+DUT does with the stray response itself is not defined, and no list runs
+the test with +slv_en=0.
 With +mask=1 the interrupt mask is set first: the status bit is still set
 but the interrupt stays low until the mask is cleared (interrupt = status &
-~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). Write 1
-clears the error, its INFO and the interrupt.
+~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). On the M
+port, if the DUT takes the orphan, write 1 then clears the error, its INFO
+and the interrupt; if it never takes it, the scenario checks only that the
+error is set again after the write 1.
 Before each M-port orphan software reads the RP's ERROR_INFO, which must
-show no mismatch yet. When the DUT does not take the orphan, software still
-clears the error with write 1 before the hard reset: the response stays
-presented and is never accepted, so the bit is set again after the clear
-(MAS software-operation, AXI ID Mismatch Error: "the error bit is set again
-after every W1C").
+show no mismatch yet.
 With +detect_only=1 (M port only), after the orphan it checks the status,
-INFO, interrupt and mask, then always ends the scenario with a hard reset instead
-of the write-1 clear and more traffic.
+INFO, interrupt and mask, then ends the scenario with a hard reset without
+the write-1 clear.
 Before the write-1 clear (or the reset) that ends an M-port mismatch, traffic
 is started and left +blk_hold cycles (default 1000) with the error still set,
 so aou_t1_crd_block_chk (T1-E20) sees credited messages waiting on the block;
 they complete after the clear, or end with the reset. Before a clear the
-orphan has been taken and traffic runs both ways; before a reset the orphan
-may still be presented, so only the local managers issue. +blk_txns (default 8 per RP and direction,
-0: none) sets the amount.
+orphan has been taken and traffic runs both ways, except from the remote
+die's plane that reaches the given-up port; before a hard reset the orphan
+may still be presented, so only the local managers issue. +blk_txns (default
+8 per RP and direction, 0: none) sets the amount.
 With +inflight=1, each stray response arrives while real traffic is outstanding
 on the same port, so detection must come from comparing IDs, not from an idle
 port. Before activation every RP's MAX_AWBURSTLEN and MAX_ARBURSTLEN are set
@@ -2920,52 +2945,34 @@ the 32-beat limit it splits none while the remote die is no wider than the RP
 (the limit counts M-port beats, so a long request from a wider remote die can
 still be split). Each in-flight batch opens with one write and then one read,
 so both directions are always in flight; the rest of its requests draw their
-direction at random. mgr: the remote die issues
-writes and reads to RP r's M port, whose subordinate holds back its responses
-until at least one write and one read wait for theirs; the orphan's ID is one the
-in-flight traffic never uses (stray_id()). A stray response means the subordinate
-no longer tracks its transactions. MAS 7.2.2 defines detection, the captured ID,
-the interrupt and the TX hold; it does not say what becomes of the RP's
-outstanding transactions, and the recovery it names (for a stray with nothing
-outstanding) is a reset of the subordinate and AOU_CORE. So from the stray to
-that reset the bench does not judge RP r's in-flight traffic: just before the
-orphan it stops that traffic and ends it as aborted (stop_traffic(); it is the
-only traffic running then) and gives up on the RP until the reset
-(aou_t1_env::give_up_m_port(): a response for RP r that answers no request is
-dropped and logged, the M port's Axi4PC is held, the remote die's ReadData
-size rule skips the RP's ReadData, the manager-side completion-status rules
-stand down). Every per-RP check stays on for the other
-RPs; the completion-status rules judge one bit (MST_TR_COMPLETE) for all M
-ports, so they stand down for every RP until the reset. Once the orphan is
-taken, the status, INFO and interrupt are checked; traffic on every other path
-(local managers on every RP, the remote die to the other RPs' M ports) is left
-waiting on the TX block and must complete with correct data after the write-1
-clear, which must clear the status. Then the held responses go to the DUT,
-unjudged, and +blk_hold cycles later recovery follows: AOU_SW_RESET, which
-resets the local AXI agents with the DUT's AXI ports (the subordinate
-included), then re-activation, and new traffic on every RP must complete
-correctly with no mismatch reported.
-Three DUT behaviours are seen in that unjudged window: after the held
-responses are released the DUT reports a second ID mismatch on the RP (the
-interrupt rises again, although every released response answers a real
-request); after a ReadData stray it usually sends the remote die one ReadData
-that answers no request (the remote die's manager drops and logs it); and on
-some seeds a ReadData's size fits a different read on its ID than the oldest
-one outstanding. All fall under the policy above: what the DUT does after this
-error is not specified,
-and the recovery is the software reset. The second interrupt also keeps the
-TX-hold window open, which pauses the progress check until the reset; with the
-interrupt masked nothing tells the bench of that hold, so +mask=1 is not
-supported with +inflight=1.
-sub: the local manager on RP r issues writes and reads to the remote die, which
-holds back its responses until at least one of each waits; then the stray
-response arrives, and after its checks and clear the held responses go and the
-traffic must complete with no further mismatch. +inflight_txns (default 16,
-at least 2 for the guaranteed write and read) sets the requests per RP. The
-in-flight scenarios run one side at a time: +inflight=1 is not supported
-with +side=all, nor with +mask=1, +slv_en=0, +detect_only=1 or
-an +inflight_txns below 2, and the test stops at once with a fatal error
-if given one.
+direction at random. mgr: the remote die issues writes and reads to RP r's M
+port, whose subordinate holds back its responses until at least one write and
+one read wait for theirs; the orphan's ID is one the in-flight traffic never
+uses (stray_id()). sub: the local manager on RP r issues writes and reads to
+the remote die, which holds back its responses until at least one of each
+waits. Just before the stray the bench ends that traffic as aborted
+(stop_traffic(); it is the only traffic running then): what becomes of it is
+undefined until the reset. After the detection checks the held responses go
+to the DUT, unjudged. +blk_hold cycles later the scenario ends with
+AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
+not taken the orphan, with I_RESETN and I_PRESETN.
+Four DUT behaviours are seen in the M-port window: after the held responses
+are released the DUT reports a second ID mismatch on the RP (the interrupt
+rises again, although every released response answers a real request);
+after a ReadData stray it usually sends the remote die one ReadData that
+answers no request; on some seeds a ReadData's size fits a different read on
+its ID than the oldest one outstanding; and on rare seeds after a B stray the
+M port sends a write burst with one W beat more than its AWLEN gives, after
+which its later bursts carry other bursts' data. None is judged: what the DUT
+does there after this error is not specified, and the recovery is the reset.
+The second interrupt also keeps the TX-hold window open, which pauses the
+progress check until the reset; with the interrupt masked nothing tells the
+bench of that hold, so +mask=1 is not supported with +inflight=1. The
+number of requests per RP is set by +inflight_txns (default 16, at least 2
+for the guaranteed write and read). The in-flight scenarios run one side at
+a time. The test stops at once with a fatal error if +inflight=1 is
+given with +side=all, with +mask=1, with +slv_en=0, with +detect_only=1 or
+with an +inflight_txns below 2: none of these is supported.
 Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
 
@@ -2984,7 +2991,7 @@ and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
 | `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,19.4
 | `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,19.4
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8
-| `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13
+| `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3
 | `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3
 | `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7
@@ -3020,27 +3027,46 @@ type, and INT_EARLY_RESP_ERR until the last RP is cleared. +mask=1
 sets INT_EARLY_RESP_MASK: status still set, interrupt low until the
 mask is cleared (the mask gates the pin, not the status: MAS 7.2.2
 and interrupts-errors 4).
-multi on every RP at once an early-response error and a WriteResp
-nobody asked for (AXI_SLV_ID_MISMATCH_EN programmed while the
-activation FSM is DISABLED, MAS 7.2.2), then an
-ActivateAck in ENABLED (LinkReset). All three interrupts and every
-status bit are set; clearing one source leaves the others; the link
-is recovered. (An M-port ID mismatch cannot join: the unrequested
-response it needs is illegal AXI, and a DUT that never takes it ends
-the scenario with a hard reset; aou_id_mismatch_vseq covers it.)
-race  on every RP, a write-1-to-clear swept across the cycle a new error
-sets the bit, for the early-response error and the subordinate BID
-and RID mismatches: the new error must never be lost (interim
-expectation: no document says whether a set or a clear in the same
-cycle wins; the bench requires the set to win). Each trial measures
-where the clear and the set landed, and each sweep reports how many
-trials landed at each clear-minus-set offset.
+multi on every RP an early-response error, checked (status, ID,
+interrupt), then on every RP a WriteResp nobody asked for
+(AXI_SLV_ID_MISMATCH_EN programmed while the activation FSM is
+DISABLED, MAS 7.2.2), then an ActivateAck in ENABLED (LinkReset).
+All three sources are pending at once; the ID mismatch and the
+LinkReset cause are judged set, and clearing any source leaves
+those not yet cleared set; the link is recovered. After the strays the
+early-response status is not judged (that RP's S port is given up
+until the reset). The mismatch's write-1 clear is judged, since it
+is part of the documented report (MAS 7.2.2, RDL): the bit and its
+captured ID clear, the RID bit stays clear, the enable stays set
+and the interrupt falls once every RP is cleared. On an RP it is
+judged only while its S port shows no BVALID or RVALID from the
+write to the last check and no core reset comes between: a response
+still presented there may be taken as a new stray and set the bit
+again. Otherwise the run logs "not judged" with the reason.
+(An M-port ID mismatch cannot join: the unrequested response it
+needs is illegal AXI, and a DUT that never takes it ends the
+scenario with a hard reset; aou_id_mismatch_vseq covers it.)
+race  on every RP, a write-1-to-clear swept across the cycle a new
+early-response error sets the bit: the new error must never be lost
+(interim expectation: no document says whether a set or a clear in
+the same cycle wins; the bench requires the set to win). Each trial
+measures where the clear and the set landed, and each sweep reports
+how many trials landed at each clear-minus-set offset.
 idle  with nothing pending, while ENABLED: every interrupt status
 register read with the masks all clear and again all set (status
 clear, every pin low), and a write of 1 to each clear W1C status
 bit, which leaves it clear and raises nothing (RDL W1C fields and
 AOU_INTERRUPT_MASK; MAS interrupts-errors 4: the mask gates the pin,
-not the status).
+not the status). The subordinate ID-mismatch bits get that write
+in all and multi instead, right after their enable is programmed
+while the activation FSM is DISABLED (slv_idle_w1c()).
+Each WriteResp nobody asked for and each ActivateAck in ENABLED is outside
+the protocol: before sending it the bench gives up on that RP's S port, or
+on the activation handshake (aou_t1_env::give_up(), docs/DECISIONS.md
+D22), so only the documented detection is judged there until the core
+reset of the recovery that ends the part (multi, w1c).
+In multi the early-response errors are raised and checked before the
+strays.
 Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 
 ----

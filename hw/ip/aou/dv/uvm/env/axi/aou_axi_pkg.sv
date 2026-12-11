@@ -6,6 +6,7 @@
 package aou_axi_pkg;
   import uvm_pkg::*;
   import aou_fc_pkg::*;
+  import aou_rule_pkg::*;
   `include "uvm_macros.svh"
   `include "aou_macros.svh"
   `include "aou_fc_macros.svh"

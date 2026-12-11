@@ -40,9 +40,9 @@ class aou_t1_env_cfg extends uvm_object;
   // unchanged but for PropertyReq, which v0.8 reserves.
   aou_spec_rev_e spec_rev = AOU_SPEC_V08;
   // v0.8 8.3.3 ERROR state in the remote model on an out-of-sequence Req/Ack.
-  // Off: the DUT does not implement ERROR (it answers a late ActivateReq, MAS
-  // 7.2.3), so the model keeps the v0.7 reaction and the tests their
-  // expectations.
+  // Off: the model keeps the v0.7 reaction (it still answers a late
+  // ActivateReq) and the tests their expectations. The DUT answers neither a
+  // late ActivateReq nor a late ActivateAck and requests LinkReset (MAS 7.2.3).
   bit            error_state_en = 1'b0;
   // Asymmetric RP mapping (ASYMMETRIC_RP_PROC_CON, MAS 3.10.4): the register
   // value the base sequence programs while the DUT is DISABLED, before the
@@ -444,14 +444,17 @@ class aou_t1_env_cfg extends uvm_object;
       s_mgr_cfg[r] = aou_axi_cfg::type_id::create($sformatf("s_mgr_cfg%0d", r));
       s_mgr_cfg[r].vif_key = $sformatf("s_axi%0d", r);
       s_mgr_cfg[r].rp = r;
+      s_mgr_cfg[r].uj_path = AOU_UJ_S;
       s_mgr_cfg[r].incr_only = 1'b1;
       m_sub_cfg[r] = aou_axi_cfg::type_id::create($sformatf("m_sub_cfg%0d", r));
       m_sub_cfg[r].vif_key = $sformatf("m_axi%0d", r);
       m_sub_cfg[r].rp = r;
+      m_sub_cfg[r].uj_path = AOU_UJ_M;
       m_sub_cfg[r].mem = local_mem;
       r_mgr_cfg[r] = aou_axi_cfg::type_id::create($sformatf("r_mgr_cfg%0d", r));
       r_mgr_cfg[r].vif_key = "";
       r_mgr_cfg[r].rp = r;
+      r_mgr_cfg[r].uj_path = AOU_UJ_M_PEER;
       r_mgr_cfg[r].local_side = 1'b0;
     end
   endfunction

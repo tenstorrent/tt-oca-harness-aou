@@ -270,7 +270,9 @@ the remote AXI side). Messages start with the ID (`AOU-R16: ...`).
 
 Scope says whom a rule binds: **DUT** (checked on the DUT's outputs), **MODEL**
 (binds the partner our models play; self-checked or held by construction) or
-**N/A** (this DUT's interface can't exercise it). Each checker counts its
+**N/A** (this DUT's interface can't exercise it). A rule on a path a test has given
+up on until its reset is logged, not reported (D22); its row doesn't repeat that.
+Each checker counts its
 evaluations and violations in a rule ledger printed at the end of every run,
 and `make rule_inventory` turns the ledgers into
 [checker_inventory.md](checker_inventory.md).
@@ -768,10 +770,13 @@ twice.
   * Closure is measured on the all-configurations union.
   * UCIe r2.0 FDI changes are deferred to the RTL and architecture review.
   * The ID-mismatch "detect, then hard reset" variant is a test option
-    (`+detect_only=1`) that drops the check that the DUT takes the stray
-    response within 500 cycles; the default runs keep it. A response that
-    answers no request is illegal AXI (AXI4 A5), and MAS 7.2.2 defines only
-    its detection.
+    (`+detect_only=1`) that skips the write-1 clear. Every M-port ID-mismatch
+    scenario ends with a reset (D22); the default runs wait up to 500 cycles for
+    the DUT to take the stray response (MAS 7.2.2 says it never does), check its
+    detection and the clear, and do not judge whether it took it. A response that
+    answers no request is illegal AXI (AXI4 A5); MAS 7.2.2 defines its
+    detection, the TX credit block that contains it, and the recovery by I_RESETN
+    and I_PRESETN.
   * Plan changes: 9.8, 22.5, 1.4 and 12.13 dropped; the features that had no
     plan item added; 9.5 retitled (and later dropped, as AoU v0.8 6.1 defines
     no reaction to a credit overrun).
@@ -1356,63 +1361,148 @@ watchdog and burst splitting), `uvm/seq_lib/lifecycle/aou_link_event_vseq.svh`
 **Consequences.** When a document defines one of these behaviours, the
 expectation changes to match it and cites the source.
 
-## D22. After an error with an undefined outcome, one RP is not judged until the reset
+## D22. After illegal input, the affected path is not judged until its reset
 
 **Decision.**
 
-- When a test injects an error whose effect on the traffic in flight no document
-  defines, and whose recovery the documents name as a reset, the bench stops judging
-  that RP's traffic from the error to the reset. The ID-mismatch test's stray
-  response on an M port with traffic in flight is the case today
-  (`aou_t1_env::give_up_m_port()`).
-- In that window the RP's in-flight transactions end as aborted, a response for the
-  RP that answers no request is dropped and logged (not reported), the M port's
-  Axi4PC is held, the remote die's ReadData size rule skips the RP's ReadData, and
-  the manager-side completion-status rules stand down for every RP. Every other check stays on, and traffic on every other path must still
-  complete correctly.
-- The reset ends the window. After it, new traffic on every RP is judged in full,
-  and the RP must report no mismatch.
+- When a test injects illegal input on purpose, the DUT owes only the detection and
+  report the documents define, and recovery on the reset that ends the window: the one
+  the MAS names where it names one. From the input to that reset the bench stands
+  down the checks of the affected path; every other path, and the shared FDI link's
+  flit, framing and credit rules, stay exact. The test ends every such window with
+  that reset.
+  Today's cases:
+  - a stray response from the local subordinate on an M port (the ID-mismatch test,
+    with or without traffic in flight): the affected path is that RP's M port and the
+    remote plane whose requests land there; the reset is that of the subordinate and
+    AOU_CORE, which MAS 7.2.2 names as I_RESETN / I_PRESETN; AOU_SW_RESET with the local
+    agents' reset serves too, since it resets AOU_CORE's AXI port logic (MAS 7.3.6);
+  - a stray response from the remote die towards an S port (the same test's
+    subordinate side, the subordinate-side ID-mismatch test, and the interrupt test's
+    all-sources part): the affected path is that RP's S port. MAS 7.2.2 names the
+    detection and the write-1 clear for this case, but no containment or recovery. The
+    bench ends the window with AOU_SW_RESET and the local agents' reset. MAS 7.3.6 says
+    AOU_SW_RESET resets AOU_CORE the way I_RESETN does, including every configuration
+    register and the AXI port logic of every RP; the bench takes that to include the
+    subordinate-side ID checker, its status, captured ID and outstanding counts.
+    The owners have not yet confirmed this recovery. These tests check the mismatch
+    status, captured ID and interrupt after the stray. The write-1 clear of
+    AXI_SLV_BID/RID_MISMATCH_ERR that MAS 7.2.2 defines is part of that documented
+    report, so it is still judged inside the window, in the interrupt test: the bit
+    and its captured ID must clear. Only a response still presented on that S port, or
+    a new stray, can set the bit again, so the clear is judged only while that S port
+    shows no BVALID or RVALID and no core reset comes between, and is otherwise logged
+    as not judged. The set-versus-clear race in the interrupt test races only the
+    early-response error: each trial on an ID mismatch would need a new stray and a
+    reset;
+  - an out-of-protocol activation message (the invalid-activation test, the
+    ActivateAck in ENABLED of the interrupt test's write-1-to-clear and all-sources
+    parts, and the ActivateReq in ENABLED of the activation-profile test): the affected
+    path is the activation handshake; the reset is the LinkReset sequence's AOU_SW_RESET
+    (MAS 7.2.3).
+- Every test that injects such input gives the path up through one call:
+  `aou_t1_env::give_up()` records it in `aou_unjudged`. The checkers and agents that
+  watch that path ask `aou_unjudged` before they judge, and report a broken rule through
+  `aou_unjudged::report()`, which logs it as "not judged" instead of failing while the
+  path is given up. The next core reset (`aou_t1_env::reset_flush()`) clears every path.
+  A once-per-test report or an end-of-test count leaves out events on a path that is off
+  (the M-port outstanding limit and the unpredicted-burst count), so a window does not
+  hide a later failure or fail the test at its end, and the rule ledger does not count
+  them as fires (`aou_unjudged::fire()`).
+- Two checkers keep a small stand-down of their own, where it is simpler and stays
+  inside the checker; each lasts until the next core reset. The completion-status
+  checker stops judging SLV_TR_COMPLETE reading 1 when idle once the remote die sends a
+  response with no request of the DUT's left to answer, and drops its count of remote
+  requests when the remote die corrupts a request on purpose (a malformed message, whose
+  receiver reaction the spec leaves implementation-defined, AoU v0.8 8.3.3) or a link
+  loss leaves requests unanswered. The write-watchdog checker stops checking
+  WRITE_RESP_DONE on an RP after a WriteResp with no write outstanding. Both are cases
+  where the checker's own count can no longer be kept; neither judges anything the
+  record gives up.
+- On a given-up M port that includes the port's AXI monitor and subordinate (W beats
+  against AWLEN among their rules; the subordinate still pairs, executes and answers
+  what it receives), its Axi4PC (held until the port's reset), the scoreboard (each
+  byte the subordinate writes there may hold any value until a checked write defines
+  it again, and the remote manager's transactions to that plane are only logged), the
+  remote manager's response rules and the remote die's ReadData size rule for that plane, the RP-routing rule for responses on that RP, the M-port
+  burst-shape, outstanding-count, W-progress, debug-FIFO and attribute rules, the
+  credit-progress rules for that RP's responses, and the manager-side
+  completion-status rules (for every RP: MST_TR_COMPLETE is one bit). On a given-up S
+  port it includes the port's AXI monitor, manager and Axi4PC, the scoreboard (its
+  transactions are only logged, and each byte a write through it addresses may hold any
+  value until a checked write defines it again), the early-response rules for that RP
+  (when a B may come relative to the remote completion, the early table's limits and
+  the capture of a remote error), the narrow-ReadData
+  and attribute rules for that RP's requests, the credit-progress rules for its
+  requests and WriteData, and the subordinate-side completion-status rules (for every RP:
+  SLV_TR_COMPLETE is one bit). Left on for a given-up S port, among others: the checks
+  of the RP's requests on their way out (such as WriteData order on the DUT's TX,
+  the RP routing and wire IDs of requests, the WriteData width the remote die receives,
+  the per-RP request count) and the write watchdog. The
+  illegal input is a response and no test issues a request on that port in its
+  window, so they see only requests the DUT accepted before it. That the watchdog's
+  handshake never sees a stray B while the subordinate-side ID check is on is taken
+  from the RTL (it takes the stray B and drops it, masking its BVALID on the way to
+  the watchdog), not from the spec or MAS. For the
+  activation handshake it is the rule that the DUT waits for the remote die's
+  DeactivateAck, and the out-of-sequence rule (AOU-R40), expected from the give-up to
+  the reset. A test that gives up on a port with traffic of its own in flight ends
+  that traffic as aborted first.
+- The reset ends the window. After it, new traffic on every RP is judged in full (a
+  local manager still takes one late response on the ID of a request aborted before
+  the reset as the stale one), and the RP must report no mismatch (checked where the
+  ID-mismatch tests read its status after the reset); after an
+  activation message the link must come back ENABLED, carry traffic and deactivate.
 - What the DUT does in the window is recorded in the test's header and
-  [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc), not checked: after the held responses are
-  released it reports a second ID mismatch, after a ReadData stray it usually
-  sends the remote die one ReadData that answers no request, and on some seeds a
-  ReadData's size fits a different read on its ID than the oldest one outstanding.
+  [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc), not checked. On an M port with traffic in
+  flight: after the held responses are released it reports a second ID mismatch,
+  after a ReadData stray it usually sends the remote die one ReadData that answers no
+  request, on some seeds a ReadData's size fits a different read on its ID than the
+  oldest one outstanding, and on rare seeds after a B stray the M port sends a write
+  burst with one W beat more than its AWLEN gives, after which its later bursts carry
+  other bursts' data.
 
-**Why.** MAS 7.2.2 defines how the DUT detects and reports the stray response and
-that it holds credited TX traffic until the clear. It does not say what becomes of
-the RP's outstanding transactions, and the recovery it names is a reset of the
-subordinate and AOU_CORE. Any expectation for that traffic would be the bench's own
-invention, and a failure on it would not be a DUT bug. Judging the rest of the DUT
-through the error, and the RP again after the reset, keeps every check the
-documents support.
+**Why.** The documents define how the DUT detects and reports each of these inputs (MAS
+7.2.2: status, captured ID, interrupt and, on the manager side, the TX hold; MAS 7.2.3:
+INVALID_ACTMSG and the LinkReset request) and, for the manager side and activation
+messages, name a reset as the recovery (MAS 7.2.2: I_RESETN and I_PRESETN; MAS 7.2.3:
+the LinkReset sequence's AOU_SW_RESET). For a stray response towards an S port they name
+none, and the bench uses AOU_SW_RESET (MAS 7.3.6). They do not say what becomes of the
+affected path's transactions or state in between. Any expectation there would be the
+bench's own invention, and a failure on it would not be a DUT bug. Judging the rest of
+the DUT through the error, and the path again after the reset, keeps every check the
+documents support. One mechanism keeps the window the same for every checker that
+stands down and every test: a checker added later honours it by reporting through
+`aou_unjudged::report()`.
 
 **Rejected.**
 
-- *Judging the RP's held responses and in-flight traffic.* The outcome is not
-  specified; the check would encode a guess.
-- *Reporting the second mismatch, the unmatched ReadData or a ReadData size that
-  fits another read as failures.* All come after the error, before the reset, where
-  no behaviour is specified.
-- *Keeping the completion-status rules on for the other RPs.* They judge one bit
-  (MST_TR_COMPLETE) for all M ports, so the other RPs cannot be told apart.
-- *Ending the scenario with a hard reset at the stray.* It would drop the checks
-  that traffic on the other paths completes after the clear and that the RP
-  recovers through the software reset.
+- *Judging the affected path's held responses, in-flight traffic, port protocol or
+  handshake before the reset.* The outcome is not specified; the check would encode a
+  guess.
+- *Reporting the second mismatch, the unmatched ReadData, a ReadData size that fits
+  another read, a W burst that doesn't match its AWLEN or the wrong data it leaves in
+  memory as failures.* All come after the error, before the reset, where no behaviour
+  is specified.
+- *Keeping the completion-status rules on for the other RPs.* They judge one bit for
+  all ports of a side, so the other RPs cannot be told apart.
+- *A stand-down flag per checker, set by each test in its own way.* Each new case
+  would need its own set of flags, and a checker missed in one place would judge the
+  window there.
 
-**Where.** `uvm/seq_lib/errors/aou_id_mismatch_vseq.svh` (`+inflight=1`),
-`uvm/env/aou_t1_env.svh` (`give_up_m_port`), `uvm/env/aou_t1_remote_mgr_driver.svh`
-and `uvm/env/chk/aou_dest_rp_chk.svh` (`drop_unmatched`),
-`uvm/env/aou_t1_axi4pc_ctl.svh` (`hold_m`), `uvm/env/l3/aou_l3_model.svh`
-(`rsp_unjudged`), `uvm/env/aou_t1_tr_done_chk.svh`;
+**Where.** `uvm/env/checkers/aou_unjudged.svh` (the record and `report()`),
+`uvm/env/aou_t1_env.svh` (`give_up()`, cleared in `reset_flush()`), and the checkers
+and agents that ask it; the tests in `uvm/seq_lib/errors/` (`aou_id_mismatch_vseq.svh`,
+`aou_slv_id_mismatch_vseq.svh`, `aou_int_vseq.svh`, `aou_invalid_actmsg_vseq.svh`) and
+`uvm/seq_lib/link/aou_act_profile_vseq.svh`;
 [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) appendix, "T1 env: where the implementation departs
 from the test layer API".
 
-**Consequences.** A DUT bug confined to the window is not caught by this test; the
-dropped responses are logged, with a count at the end of the test, so a reader can
-still see them.
-If the owners define the outcome, the window shrinks to what remains undefined and
-the defined part becomes checks. The policy is applied per test, by one env call;
-nothing else in the bench gives up on an RP.
+**Consequences.** A DUT bug confined to the window is not caught by these tests; what
+the checkers would have reported is still logged as "not judged", so a reader can see
+it. If the owners make an outcome in the window a guarantee, the window shrinks to what
+remains undefined and the guaranteed part becomes checks. A test that injects new kinds
+of illegal input uses the same call.
 
 ## Open items
 

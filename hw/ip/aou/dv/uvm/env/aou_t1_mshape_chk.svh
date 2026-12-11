@@ -80,7 +80,7 @@ class aou_t1_mshape_chk extends uvm_component;
   protected int unsigned n_req;
   protected int unsigned n_m;
   protected int unsigned n_bad;
-  protected int unsigned n_stray;   // M-port bursts no remote request predicts
+  protected int unsigned n_stray;   // M-port bursts no remote request predicts (judged ports)
   protected int unsigned n_promoted[string];
 
   protected int cv_dir;
@@ -253,10 +253,11 @@ class aou_t1_mshape_chk extends uvm_component;
     fc_split.sample(cv_dir, cv_limit, cv_subs, cv_start, cv_agg);
   endfunction
 
-  protected function void bad(string rule, string msg);
-    n_bad++;
-    aou_rule_log::fire(rule, get_type_name());
-    `uvm_error(get_type_name(), {rule, ": ", msg})
+  // A broken rule on RP x's M port (logged only, and not counted, while a test
+  // has given up on it, aou_unjudged).
+  protected function void bad(int unsigned x, string rule, string msg);
+    if (!aou_unjudged::off(AOU_UJ_M, x)) n_bad++;
+    `AOU_UJ_RULE_ERROR(rule, AOU_UJ_M, x, ({rule, ": ", msg}))
   endfunction
 
   // An M-port burst completed: it is the head of its request's queue.
@@ -275,7 +276,7 @@ class aou_t1_mshape_chk extends uvm_component;
     if (t.beats() > per) begin
       bit en;
       if (!(dbg != null && align(t.addr, 7) == dbg.window_of(x, en) && en))
-        bad("FEAT-R01", $sformatf("RP%0d M-port burst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
+        bad(x, "FEAT-R01", $sformatf("RP%0d M-port burst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
                                   t.beats(), rd ? "AR" : "AW", per - 1, t.convert2string()));
     end
     if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) begin
@@ -284,9 +285,11 @@ class aou_t1_mshape_chk extends uvm_component;
       // reset flushed is dropped by the M-port monitor with the bus.
       bit en;
       if (dbg != null && align(t.addr, 7) == dbg.window_of(x, en)) return;
+      // The first 8 are reported one by one and the total at the end of the
+      // test; one on a given-up port is only logged and not counted.
       aou_rule_log::check("FEAT-R33", get_type_name());
-      if (++n_stray <= 8)
-        bad("FEAT-R33", $sformatf("RP%0d M-port %s burst no remote request predicts: %s", x,
+      if (aou_unjudged::off(AOU_UJ_M, x) || ++n_stray <= 8)
+        bad(x, "FEAT-R33", $sformatf("RP%0d M-port %s burst no remote request predicts: %s", x,
                                   rd ? "read" : "write", t.convert2string()));
       else n_bad++;
       return;
@@ -300,7 +303,7 @@ class aou_t1_mshape_chk extends uvm_component;
         (e.exact ? t.addr != e.addr :
                    align(t.addr, 32'(e.size)) != align(e.addr, 32'(e.size)))) begin
       string rule = e.agg == 1 ? "FEAT-R03" : (t.size != e.size) ? "FEAT-R04" : "FEAT-R02";
-      bad(rule, $sformatf({"RP%0d %s ID %0h: M-port burst addr %0h size %0d len %0d, expected ",
+      bad(x, rule, $sformatf({"RP%0d %s ID %0h: M-port burst addr %0h size %0d len %0d, expected ",
                            "addr %0h size %0d len %0d (split length %0d, aggregator %s)"}, x,
                           rd ? "read" : "write", t.id, t.addr, t.size, t.len, e.addr, e.size,
                           e.len, per, e.agg == 0 ? "off" : e.agg == 1 ? "promotes it" :
