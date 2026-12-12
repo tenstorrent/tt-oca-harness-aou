@@ -242,13 +242,13 @@
 | 8.4 | Send 2 read requests before receiving data | P0 | merged into 8.1; its own case: `aou_t1_slice_test`
 | 8.5 | Send 4 read requests before receiving data | P1 | merged into 8.1; its own case: `aou_dp_random_test.dp_dir-both`
 | 8.6 | Send maximum outstanding reads per credit limit | P1 | merged into 8.1; its own case: `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64`, `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64`, `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128`, `aou_zero_credit_test.credit-rreq.limit-12`, `aou_zero_credit_test.credit-rreq.limit-4`
-| 8.7 | Writes and reads outstanding at the same time | P0 | `aou_t1_slice_test`
-| 8.8 | 4 outstanding writes + 4 outstanding reads | P1 | merged into 8.7; its own case: `aou_dp_random_test.dp_dir-both`
+| 8.7 | Writes and reads outstanding at the same time | P0 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high`, `aou_dp_random_test.dp_dir-both`, `aou_t1_slice_test`
+| 8.8 | 4 outstanding writes + 4 outstanding reads | P1 | merged into 8.7; its own case: `aou_dp_outstanding_test.dp_batch-16.dp_ids-high`, `aou_dp_random_test.dp_dir-both`
 | 8.9 | Verify BRESP ID matches AWID | P0 | `aou_dp_random_test.dp_dir-both`, `aou_dp_random_test.dp_dir-both.1x1024-sp256-nxt`, `aou_dp_random_test.dp_dir-both.1x512-sp64-nxt`, `aou_dp_random_test.dp_dir-both.4xmix-sp256-rxf`, `aou_dp_random_test.dp_dir-r2l`, `aou_t1_slice_test`
 | 8.10 | Verify RID matches ARID | P0 | `aou_dp_random_test.dp_dir-both`, `aou_dp_random_test.dp_dir-both.1x1024-sp256-nxt`, `aou_dp_random_test.dp_dir-both.1x512-sp64-nxt`, `aou_dp_random_test.dp_dir-both.4xmix-sp256-rxf`, `aou_dp_random_test.dp_dir-r2l`, `aou_t1_slice_test`
-| 8.11 | Write responses return in different order (different IDs) | P1 | `aou_t1_slice_test`
-| 8.12 | Read data returns in different order (different IDs) | P1 | `aou_t1_slice_test`
-| 8.13 | Multiple transactions with same ID (must complete in order) | P1 | `aou_t1_slice_test`
+| 8.11 | Write responses return in different order (different IDs) | P1 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high`, `aou_dp_random_test.dp_dir-both`, `aou_t1_slice_test`
+| 8.12 | Read data returns in different order (different IDs) | P1 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high`, `aou_dp_random_test.dp_dir-both`, `aou_t1_slice_test`
+| 8.13 | Multiple transactions with same ID (must complete in order) | P1 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-same.rtl_asserts-1`, `aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off`, `aou_dp_random_test.dp_dir-both`, `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same`, `aou_t1_slice_test`
 | 8.14 | Read data beats from different IDs interleaved | P2 | `aou_chan_test.chan-ilv`
 | 8.15 | Test with ID values 0x000 through 0x3FF | P2 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high`
 | 11.13 | AWLEN=0 / ARLEN=0 (single beat) | P0 | `aou_dp_size_test.dp_size-0_1_2_3_4_5_6`

@@ -33,6 +33,7 @@ class aou_axi_sub_agent extends uvm_agent;
       // response to a request the reset cut off ever comes, so a response on
       // an ID a reset left open belongs to the manager's next request.
       mon.stale_window = 0;
+      mon.sub_side = 1'b1;
     end
     if (cfg.is_active == UVM_ACTIVE) begin
       drv = aou_axi_sub_driver::type_id::create("drv", this);

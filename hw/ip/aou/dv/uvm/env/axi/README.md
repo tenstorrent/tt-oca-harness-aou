@@ -28,7 +28,7 @@ cross-checked against pulp's `AXI_BUS_DV` assertion list. No pulp code is copied
 | `aou_mem` | Sparse memory with seeded hashed initial contents, error regions (SLVERR/DECERR) and an exclusive monitor, absent on `no_excl_pct`% of its 4 KB pages |
 | `aou_axi_mgr_agent` | `sqr` (`aou_axi_sequencer`), `drv`, `mon`, `ap` |
 | `aou_axi_sub_agent` | `drv` (answers from `cfg.mem`), `mon`, `ap` |
-| `aou_axi_monitor` | Rebuilds transactions and publishes them on `ap` (writes after B, reads after RLAST). Checks rules AXI-R01..R19 (`checkers/rules.csv`). Coverage in `txn_cg` and `zero_cg` |
+| `aou_axi_monitor` | Rebuilds transactions and publishes them on `ap` (writes after B, reads after RLAST). Checks rules AXI-R01..R19 (`checkers/rules.csv`). Coverage in `txn_cg`, `zero_cg`, `depth_cg` (writes and reads outstanding together, same-ID requests in flight) and `order_cg` (responses out of request order) |
 | `aou_remote_axi_model` | L4a remote subordinate: `execute(req, rsp)`. See AOU_TB_ARCH.adoc |
 | `aou_axi_rand_seq` | Random legal traffic. Each in-flight transaction gets its own 4KB slot |
 | `aou_axi_unaligned_wr_seq` | #56: single-beat writes and reads of every size at every offset |

@@ -1348,7 +1348,7 @@
   old_test: aou_mixed_outstanding_2w2r_test
   old_status: '100%'
   old_title: 2 outstanding writes + 2 outstanding reads
-  note: 'Merges 8.8 (4 + 4 beside 2 + 2). Kept apart from 8.1: no bin crosses write with read outstanding, so the evidence is the scenarios that list it.'
+  note: 'Merges 8.8 (4 + 4 beside 2 + 2). Evidence: the AXI monitors'' axi.depth_cg x_os cells, writes x reads outstanding at one port when a request is accepted, at S and M ports; the cells of two or more of each serve 8.7, four or more of each also 8.8.'
 
 - id: '8.8'
   section: '2.8'
@@ -1381,6 +1381,7 @@
   title: Write responses return in different order (different IDs)
   priority: P1
   old_test: aou_ooo_write_test
+  note: 'Evidence: axi.order_cg, a B for a write accepted after an older write with another ID that is still outstanding, at S and M ports. The local subordinates and the remote die''s model answer out of order across IDs. Each B is matched to the oldest outstanding write of its ID (AXI-R07; the remote manager, T1-RM01), and its BRESP and BUSER are checked against that write (AXI-S01; DP-R12 at the S port, DP-R08 at the M port).'
 
 - id: '8.12'
   section: '2.8'
@@ -1388,6 +1389,7 @@
   title: Read data returns in different order (different IDs)
   priority: P1
   old_test: aou_ooo_read_test
+  note: 'Evidence: axi.order_cg, a read''s last R beat ahead of an older read with another ID that is still outstanding, at S and M ports. Each R beat is matched to the oldest outstanding read of its ID (AXI-R08; the remote manager, T1-RM02) and judged by data (AXI-S04), RRESP (AXI-S03), RLAST (AXI-R09, T1-RM04) and RUSER (DP-R12 at the S port, DP-R08 at the M port).'
 
 - id: '8.13'
   section: '2.8'
@@ -1395,6 +1397,7 @@
   title: Multiple transactions with same ID (must complete in order)
   priority: P1
   old_test: aou_same_id_order_test
+  note: 'Evidence: axi.depth_cg x_same, a request accepted while one or more requests of the same direction and ID are outstanding, at S and M ports. Responses are matched to the oldest request of their ID, so a same-ID response out of order fails the checks of 8.11 and 8.12: from the remote die, BUSER and RUSER (DP-R12) and read data (AXI-S04); from an M-port subordinate, read data (AXI-S04) and RLAST (AXI-R09, T1-RM04). A B carries only its ID, so two same-ID Bs swapped at an M port look the same on the wire.'
 
 - id: '8.14'
   section: '2.8'
