@@ -532,10 +532,11 @@ include::gen/vplan_matrix.adoc[tag=perf]
 *Summary.* What the bench does not verify on this RTL, grouped by reason. The
 item tables mark each such item `dropped` with its reason.
 
-* *Not in this RTL.* No FDID field (6.16, 9.7); no RX incomplete-flit time-out:
-  the Adapter completes or cancels every flit (9.8); `AOU_CORE_TOP` is not
-  integrated without the bring-up controller (22.5); the peer's maximum data
-  width is fixed at 1024 bits (14.17).
+* *Not in this RTL.* No check of the FDId of received flits (9.7); no RX
+  incomplete-flit time-out: the Adapter completes or cancels every flit (9.8);
+  `AOU_TOP` only adds the bring-up controller to `AOU_CORE_TOP`, so there is
+  no second data path to compare (22.5); the peer's maximum data width is
+  fixed at 1024 bits (14.17).
 * *INCR bursts only.* AoU carries no AxBURST, so FIXED and WRAP are out of
   scope (4.16, 4.17, 5.16, 5.17); AXI-R19 flags any other burst as a stimulus
   error.

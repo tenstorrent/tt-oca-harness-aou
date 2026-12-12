@@ -195,11 +195,11 @@
 - id: '2.9'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: Request and response credits managed separately during deactivation (AoU v0.8 8.4); responses and response credits continue after DeactivateReq
+  title: 'Request and response credits are managed separately during deactivation (AoU v0.8 8.4): responses continue in both directions after a DeactivateReq, the DUT uses the remote die''s response credits after its own DeactivateReq, and grants no response credit after it (MAS 7.3.1)'
   priority: P1
   old_test: aou_credit_manage_mode1_test
   old_title: Test separate req/resp credit management during deactivation; verify response messages allowed
-  note: 'The old 2.9 tested CREDIT_MANAGE = 1, now the only behaviour.'
+  note: 'The old 2.9 tested CREDIT_MANAGE = 1, now the only behaviour. The previous title had the DUT keep granting response credits after its DeactivateReq, which MAS 7.3.1 rules out; T1-C45 checks that it does not.'
 
 - id: '2.10'
   section: '2.2'
@@ -1119,11 +1119,11 @@
 - id: '6.16'
   section: '2.6'
   section_title: Flit Packing Tests
-  title: Verify FDID correctly set in protocol header bytes 62-65
+  title: Every DUT flit carries the FDId of the bridge pair under test in its protocol header (AoU v0.8 4.3.1)
   priority: P1
   old_test: aou_fdid_encoding_test
-  dropped: No FDID field exists in this RTL; the UCIe D2D adapter owns it.
-  note: Obsolete for this design.
+  old_title: Verify FDID correctly set in protocol header bytes 62-65
+  note: 'Was "FDID correctly set in protocol header bytes 62-65", which is not the AoU layout, and was dropped as "no FDID field in this RTL". AoU v0.8 4.3.1 defines a 2-bit FDId field in protocol header byte 0; AOU-R9 checks it on every DUT flit, and the message-error test shows that the check fires.'
 
 - id: '6.17'
   section: '2.6'
@@ -1467,8 +1467,8 @@
   title: Receive flit with incorrect FDID
   priority: P2
   old_test: aou_invalid_fdid_test
-  dropped: 'No FDID field exists in this RTL, so there is no FDID check to trigger.'
-  note: Obsolete for this design.
+  dropped: 'AOU_CORE does not use the FDId bits (protocol header byte 0, bits 1:0) of the flits it receives, and AoU v0.8 defines no receiver reaction to a wrong FDId, so there is nothing to trigger.'
+  note: 'Was dropped as "no FDID field in this RTL"; AoU v0.8 4.3.1 does define the field.'
 
 - id: '9.8'
   section: '2.9'
@@ -3153,9 +3153,11 @@
 - id: '20.13'
   section: '2.20'
   section_title: Register Access Tests
-  title: Read/W1C slave ID errors
+  title: 'Subordinate ID-mismatch status: a stray response from the remote die sets AXI_SLV_BID/RID_MISMATCH_ERR, read back with the ID and INT_SI0_ID_MISMATCH; a write of 1 clears the bit and its ID; AOU_SW_RESET clears both'
   priority: P1
   old_test: aou_reg_slv_id_mismatch_test
+  old_title: Read/W1C slave ID errors
+  note: 'Was "read/W1C slave ID errors". A stray response is illegal input, after which the S port is not judged until the reset (the after-error decision in DECISIONS.md), but the write-1 clear MAS 7.2.2 defines is part of the documented report: the interrupt test (modes multi and all) judges it while that S port presents no response that could set the bit again (env.cg_irq_w1c x_w1c si0_id,clear_set). A write of 1 while the bits are clear is checked by the register tests and the interrupt test. Align with the owners'' answer on the stray-response handling, which 9.11, 9.12 and 19.3 also wait on.'
 
 - id: '20.14'
   section: '2.20'
@@ -3216,6 +3218,7 @@
   title: 'Test various `tx_lp_mode_threshold` values'
   priority: P2
   old_test: aou_lp_mode_thresh_test
+  note: 'The heartbeat-window bound that judges this (FEAT-R08) is interim until tenstorrent/tt-oca-harness-aou#205 settles the heartbeat text.'
 
 - id: '21.6'
   section: '2.21'
@@ -3267,7 +3270,7 @@
   title: Compare integration with and without bringup controller
   priority: P2
   old_test: aou_top_integration_test
-  dropped: 'The bench integrates only AOU_TOP; AOU_CORE_TOP shares the same core, and 22.1-22.4 cover the bringup controller.'
+  dropped: 'AOU_TOP is AOU_CORE_TOP plus the bring-up controller. The T1 bench integrates AOU_TOP and the register bench AOU_CORE_TOP, and 22.1-22.4 cover the controller, so there is no second data path to compare.'
   note: Dropped by the coverage-closure review (2026-10-14).
 
 - id: '22.6'

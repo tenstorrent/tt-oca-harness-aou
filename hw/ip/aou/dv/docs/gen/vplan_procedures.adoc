@@ -24,7 +24,7 @@ the #64 zero-cycle-B sequence both ways, and drain.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_t1_slice_test` |  | 1-6 |  | 1.1,1.2,1.7,3.1,3.2,4.1,4.3,4.4,4.5,4.6,4.7,4.9,4.10,4.11,4.12,4.13,4.14,4.18,4.20,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.9,5.10,5.11,5.12,5.13,5.14,5.18,5.19,5.20,6.1,6.9,7.2,7.10,7.11,7.16,8.1,8.4,8.7,8.9,8.10,8.11,8.12,8.13,18.2,18.6,18.7,18.8,18.10,22.2,22.3,18.11,18.12,3.24,18.19,18.20,18.26
+| `aou_t1_slice_test` |  | 1-6 |  | 1.1,1.2,1.7,3.1,3.2,4.1,4.3,4.4,4.5,4.6,4.7,4.9,4.10,4.11,4.12,4.13,4.14,4.18,4.20,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.9,5.10,5.11,5.12,5.13,5.14,5.18,5.19,5.20,6.1,6.9,6.16,7.2,7.10,7.11,7.16,8.1,8.4,8.7,8.9,8.10,8.11,8.12,8.13,18.2,18.6,18.7,18.8,18.10,22.2,22.3,18.11,18.12,3.24,18.19,18.20,18.26
 | `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
 | `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2x512-tp32_64` | 18.25,18.4
 | `aou_t1_slice_test.rtl_asserts-1.1x512-sp64-assert` | `+rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
@@ -398,7 +398,7 @@ activation come back, and traffic passes again.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_t1_hard_reset_test` |  | 1-3 |  | 1.6,2.4,20.14
+| `aou_t1_hard_reset_test` |  | 1-3 |  | 1.6,2.4
 |===
 
 [[aou-proc-aou_dp_random_test]]
@@ -2077,9 +2077,9 @@ then +starve_rp, +limit and +beside; +deact applies only when none is set.
 | `aou_zero_credit_test.credit-wreq.deact-1` | `+credit=wreq +deact=1` | 1-2 |  | 2.5
 | `aou_zero_credit_test.credit-rreq.deact-1` | `+credit=rreq +deact=1` | 1-2 |  | 2.5
 | `aou_zero_credit_test.credit-wdata.deact-1` | `+credit=wdata +deact=1` | 1-2 |  | 2.5
-| `aou_zero_credit_test.credit-rdata.deact-1` | `+credit=rdata +deact=1` | 1-2 |  | 2.5
-| `aou_zero_credit_test.credit-wresp.deact-1.grant-2` | `+credit=wresp +deact=1 +grant=2` | 1-2 |  | 2.5
-| `aou_zero_credit_test.credit-wresp.deact-1` | `+credit=wresp +deact=1` | 1-2 |  | 2.5
+| `aou_zero_credit_test.credit-rdata.deact-1` | `+credit=rdata +deact=1` | 1-2 |  | 2.5,2.9
+| `aou_zero_credit_test.credit-wresp.deact-1.grant-2` | `+credit=wresp +deact=1 +grant=2` | 1-2 |  | 2.5,2.9
+| `aou_zero_credit_test.credit-wresp.deact-1` | `+credit=wresp +deact=1` | 1-2 |  | 2.5,2.9
 |===
 
 [[aou-proc-aou_link_force_deact_test]]
@@ -2631,7 +2631,7 @@ Knobs: +kind=<one of the above>|all +T1_TXN.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_rx_msg_error_test` | `+kind=all` | 1-2 |  | 9.3,9.4,1.13,9.15,9.16
+| `aou_rx_msg_error_test` | `+kind=all` | 1-2 |  | 9.3,9.4,1.13,9.15,9.16,6.16
 |===
 
 [[aou-proc-aou_slv_id_mismatch_test]]
@@ -2679,8 +2679,8 @@ Knobs: +kind=b|r|both (default both) +id=<hex>.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_slv_id_mismatch_test.4x512-sp64` |  | 1-2 | `4x512-sp64` | 9.11,9.12
-| `aou_slv_id_mismatch_test.1x512-sp64` |  | 1 | `1x512-sp64` | 9.11,9.12
+| `aou_slv_id_mismatch_test.4x512-sp64` |  | 1-2 | `4x512-sp64` | 9.11,9.12,20.13
+| `aou_slv_id_mismatch_test.1x512-sp64` |  | 1 | `1x512-sp64` | 9.11,9.12,20.13
 |===
 
 [[aou-proc-aou_axi_err_resp_test]]
@@ -3070,9 +3070,9 @@ and +rready_low=0|1.
 | `aou_id_mismatch_test.side-mgr.kind-b.detect_only-1` | `+side=mgr +kind=b +detect_only=1` | 1-2 |  | 9.9,19.4
 | `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,19.4
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8
-| `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3
-| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3
-| `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3
+| `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13
+| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3,20.13
+| `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3,20.13
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7
 | `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1` | `+side=mgr +kind=b +inflight=1 +split=1` | 1-2 |  | 9.9,15.14
 | `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31` | `+side=mgr +kind=b +inflight=1 +split=31` | 1-2 |  | 9.9
@@ -3164,11 +3164,11 @@ Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 | `aou_int_test.mode-early` | `+mode=early` | 1-2 |  | 19.5,19.11
 | `aou_int_test.mode-early.4x512-sp64` | `+mode=early` | 1 | `4x512-sp64` | 19.5,19.11
 | `aou_int_test.mode-early.mask-1` | `+mode=early +mask=1` | 1-2 |  | 19.9
-| `aou_int_test.mode-multi` | `+mode=multi` | 1-2 |  | 19.12
-| `aou_int_test.mode-multi.4x512-sp64` | `+mode=multi` | 1 | `4x512-sp64` | 19.12
+| `aou_int_test.mode-multi` | `+mode=multi` | 1-2 |  | 19.12,20.13
+| `aou_int_test.mode-multi.4x512-sp64` | `+mode=multi` | 1 | `4x512-sp64` | 19.12,20.13
 | `aou_int_test.mode-race` | `+mode=race` | 1-2 |  | 19.11
-| `aou_int_test.mode-all` | `+mode=all` | 1-2 |  | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21
-| `aou_int_test.mode-all.4xmix4211-sp128` | `+mode=all` | 1-2 | `4xmix4211-sp128` | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21
+| `aou_int_test.mode-all` | `+mode=all` | 1-2 |  | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21,20.13
+| `aou_int_test.mode-all.4xmix4211-sp128` | `+mode=all` | 1-2 | `4xmix4211-sp128` | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21,20.13
 | `aou_int_test.mode-idle` | `+mode=idle` | 1-2 |  | 19.7,19.8,19.9,19.10,19.11,16.21
 | `aou_int_test.mode-w1c.pclk_ps-40000` | `+mode=w1c +pclk_ps=40000` | 1 |  | 11.17
 | `aou_int_test.mode-w1c.pclk_ps-600` | `+mode=w1c +pclk_ps=600` | 1 |  | 11.17
@@ -3895,7 +3895,7 @@ Class `aou_reg_access_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_reg_access_test` |  | 1-2 |  | 20.2,20.3,20.4,20.5,20.6,20.7,20.8,20.9,20.10,20.11,20.12,20.13
+| `aou_reg_access_test` |  | 1-2 |  | 20.2,20.3,20.4,20.5,20.6,20.7,20.8,20.9,20.10,20.11,20.12,20.13,20.14
 | `aou_reg_access_test.pclk_ps-40000` | `+pclk_ps=40000` | 1 |  | 11.17
 | `aou_reg_access_test.pclk_ps-600` | `+pclk_ps=600` | 1 |  | 11.17
 | `aou_reg_access_test.pclk_ps-1013` | `+pclk_ps=1013` | 1 |  | 11.17

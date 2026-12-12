@@ -1409,7 +1409,12 @@ expectation changes to match it and cites the source.
     and its captured ID must clear. Only a response still presented on that S port, or
     a new stray, can set the bit again, so the clear is judged only while that S port
     shows no BVALID or RVALID and no core reset comes between, and is otherwise logged
-    as not judged. The set-versus-clear race in the interrupt test races only the
+    as not judged. So the plan item for that status (20.13) is judged on detection, the
+    read-back, the write-1 clear and the clear by AOU_SW_RESET; the write of 1 to those
+    fields while they are clear is checked by the register tests and by the interrupt
+    test (`aou_int_vseq::slv_idle_w1c()`). (On the manager side MAS 7.2.2 also says
+    the bit is set again after every write-1 clear while the stray response is still
+    presented.) The set-versus-clear race in the interrupt test races only the
     early-response error: each trial on an ID mismatch would need a new stray and a
     reset;
   - an out-of-protocol activation message (the invalid-activation test, the
