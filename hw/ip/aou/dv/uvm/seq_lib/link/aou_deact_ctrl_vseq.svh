@@ -36,12 +36,13 @@
 //   WriteResp) are out of scope. For a write class early write response is
 //   off (MAS 3.7.1): it answers writes at the S port while they still wait,
 //   so the stall would not show as requests outstanding. Once the class's
-//   credit at the DUT is used up on every port with traffic (less than its
-//   largest message left), software stops issuing new requests and sets
-//   DEACTIVATE_START without waiting for the ones already on the bus, which
-//   cannot finish. The DUT's DeactivateReq is held (MAS 7.1: requests are
-//   unanswered and the TX path is not quiet). +stall_hold cycles later
-//   (default 2000, past the longest quiet window) the stall must still hold.
+//   credit at the DUT is used up on every wire RP with traffic (less than
+//   the largest message of the ports that share it left), software stops
+//   issuing new requests and sets DEACTIVATE_START without waiting for the
+//   ones already on the bus, which cannot finish. The DUT's DeactivateReq is
+//   held (MAS 7.1: requests are unanswered and the TX path is not quiet). The
+//   stall must still hold +stall_hold cycles later (default 2000, past the
+//   longest quiet window).
 //   With +remote_deact=1 the remote die then deactivates too: it has no
 //   requests of its own outstanding, so it sends its DeactivateReq, the DUT
 //   acknowledges it and enters DEACTIVATE, and its own DeactivateReq stays
@@ -176,6 +177,7 @@ class aou_deact_ctrl_vseq extends aou_link_base_vseq;
     bit keep_ack = cfg.l3_cfg.auto_deact_ack;
     aou_t1_feature_cfg early_off;
     aou_reg_activation_seq s;
+    int unsigned occ0[AOU_RP_MAX];
     int unsigned n = 0;
     if (!(c inside {AOU_CC_WREQ, AOU_CC_RREQ, AOU_CC_WDATA}))
       `uvm_fatal(get_type_name(), "+stall_credit needs wreq, rreq or wdata")
@@ -205,12 +207,14 @@ class aou_deact_ctrl_vseq extends aou_link_base_vseq;
     cfg.l3_cfg.ret_policy[c] = AOU_RET_ON_CONSUME;
     env.l3.set_rx_stall(1'b1);
     env.l3.model.crd.reset_link();
+    foreach (occ0[r]) occ0[r] = env.l3.model.crd.rx_occupancy[r][c];
     sw_activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
     traffic_nb(AOU_T1_L2R, num_txns, p);
-    // Wait until the DUT has used up its credit of class c on every port with
-    // traffic, so the run is stuck on that class and not only on responses.
-    while (!class_spent(c, p) && n++ < cfg.act_timeout) wait_cycles(1);
-    if (!class_spent(c, p))
+    // Wait until the DUT has used up its credit of class c on every wire RP
+    // with traffic (less than the largest message of the ports that share it
+    // left), so the run is stuck on that class and not only on responses.
+    while (!class_spent(c, p, occ0) && n++ < cfg.act_timeout) wait_cycles(1);
+    if (!class_spent(c, p, occ0))
       `uvm_error(get_type_name(), $sformatf(
           "scenario precondition: %s credit at the DUT not used up %0d cycles after activation",
           aou_cc_name(c), cfg.act_timeout))
@@ -226,11 +230,18 @@ class aou_deact_ctrl_vseq extends aou_link_base_vseq;
     s.wait_done = 1'b0;
     s.start(null);
     wait_cycles(hold);
+    // The remote die's record of the DUT's DeactivateReq is cleared when its
+    // link enters DISABLED, so a completed deactivation reads from its state.
     if (env.l3.model.lnk.dreq_rcvd || env.status.disabled || !s_port_busy())
       `uvm_error(get_type_name(), $sformatf(
-          {"stall not established %0d cycles after DEACTIVATE_START: DUT DeactivateReq %0s, ",
-           "DUT %0s, local requests %0s"}, hold, env.l3.model.lnk.dreq_rcvd ? "sent" : "not sent",
-          env.status.disabled ? "DISABLED" : "not DISABLED",
+          {"stall not established %0d cycles after DEACTIVATE_START: DUT %0s, remote die %0s, ",
+           "DUT DeactivateReq %0s, local requests %0s"}, hold,
+          env.status.enabled ? "ENABLED" :
+          env.status.disabled ? "DISABLED" : "neither ENABLED nor DISABLED",
+          env.l3.model.lnk.state.name(),
+          env.l3.model.lnk.dreq_rcvd ? "received by the remote die" :
+          env.l3.model.lnk.state == AOU_LS_DISABLED ? "sent and the deactivation completed" :
+                                                      "not received by the remote die",
           s_port_busy() ? "outstanding" : "none outstanding"))
     else
       `uvm_info(get_type_name(), $sformatf(
@@ -261,11 +272,31 @@ class aou_deact_ctrl_vseq extends aou_link_base_vseq;
     sw_deactivate(AOU_T1_BY_APB);
   endtask
 
-  // On every local port the traffic p uses, the credit of class c the remote
-  // die granted on its RP is less than the class's largest message there.
-  protected function bit class_spent(aou_cred_class_e c, aou_t1_traffic_cfg p);
-    for (int unsigned x = 0; x < cfg.n_rp; x++)
-      if (p.rp_mask[x] && l2r_reach(x) && env.crd_chk.cred(x, c)) return 1'b0;
+  // On every wire RP that carries class-c messages of the traffic p, the
+  // credit the remote die granted there is less than the largest class-c
+  // message of the local ports that use it, and the remote die's buffer has
+  // taken class-c messages since occ0 was recorded at the set-up. Right after
+  // activation the DUT holds no credit either, because none has been granted
+  // yet; the buffer's growth shows the credit was granted and used.
+  // The check is per wire RP, not per port: with asymmetric RP mapping (MAS
+  // 3.10) several ports may share one TX lane and its credit, a WriteData is
+  // charged at its source port's width, and the lane takes the writes of its
+  // ports one at a time. A wide port's write at the head of the lane can then
+  // stop it with less credit than its own message needs but more than a
+  // narrow port's message needs, and the narrow port cannot use it.
+  protected function bit class_spent(aou_cred_class_e c, aou_t1_traffic_cfg p,
+                                     int unsigned occ0[AOU_RP_MAX]);
+    int unsigned need[AOU_RP_MAX] = '{default: 0};
+    for (int unsigned x = 0; x < cfg.n_rp; x++) begin
+      int unsigned w = env.crd_chk.wire_of(x, c);
+      if (p.rp_mask[x] && l2r_reach(x) && env.crd_chk.need(x, c) > need[w])
+        need[w] = env.crd_chk.need(x, c);
+    end
+    foreach (need[w])
+      if (need[w] != 0 &&
+          (env.l3.model.crd.rx_outstanding[w][c] >= need[w] ||
+           env.l3.model.crd.rx_occupancy[w][c] <= occ0[w]))
+        return 1'b0;
     return 1'b1;
   endfunction
 

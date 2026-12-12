@@ -1906,12 +1906,13 @@ keeps granting whenever it has space. Stalls on response credit (ReadData,
 WriteResp) are out of scope. For a write class early write response is
 off (MAS 3.7.1): it answers writes at the S port while they still wait,
 so the stall would not show as requests outstanding. Once the class's
-credit at the DUT is used up on every port with traffic (less than its
-largest message left), software stops issuing new requests and sets
-DEACTIVATE_START without waiting for the ones already on the bus, which
-cannot finish. The DUT's DeactivateReq is held (MAS 7.1: requests are
-unanswered and the TX path is not quiet). +stall_hold cycles later
-(default 2000, past the longest quiet window) the stall must still hold.
+credit at the DUT is used up on every wire RP with traffic (less than
+the largest message of the ports that share it left), software stops
+issuing new requests and sets DEACTIVATE_START without waiting for the
+ones already on the bus, which cannot finish. The DUT's DeactivateReq is
+held (MAS 7.1: requests are unanswered and the TX path is not quiet). The
+stall must still hold +stall_hold cycles later (default 2000, past the
+longest quiet window).
 With +remote_deact=1 the remote die then deactivates too: it has no
 requests of its own outstanding, so it sends its DeactivateReq, the DUT
 acknowledges it and enters DEACTIVATE, and its own DeactivateReq stays
