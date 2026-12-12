@@ -84,7 +84,8 @@ class aou_lp_mode_test extends aou_dp_base_test;
 
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
-    // Two-PHY builds pick the active PHY per seed; the idle flits go out on it.
+    // Two-PHY builds pick the active PHY per seed and test (+active_phy=P fixes
+    // it); the idle flits go out on it.
     env.fdi[cfg.lsm_cfg.active_phy].mon.ap_tx.connect(cnt.analysis_export);
   endfunction
 endclass

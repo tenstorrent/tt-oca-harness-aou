@@ -505,10 +505,12 @@ class aou_t1_env_cfg extends uvm_object;
 
   // Every per-seed draw below comes from a stream of its own (aou_t1_draw):
   // one per knob group (fdi, axi, resp, remote, rp_map, phase, sw_restart) and
-  // one per DUT feature (feat.split, feat.agg, ...), each seeded from the run's
-  // seed, the test's name and the stream's name. An override of one group or
-  // feature (+<group>_wts, +feat, a test's own setting) changes only what it
-  // names: every other stream, and the traffic, draw as without it.
+  // one per DUT feature (feat.split, feat.agg, ...), each keyed on the run's
+  // seed, the test's name, the build (+aou_config) and the stream's name. The
+  // test draws a two-PHY build's active PHY from a stream of the same kind
+  // (active_phy). An override of one group or feature (+<group>_wts, +feat, a
+  // test's own setting) changes only what it names: every other stream, and
+  // the traffic, draw as without it.
 
   // A seed for a process of this test that should vary with the test as well
   // as the seed (aou_t1_stim_ctl's phases).

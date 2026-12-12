@@ -36,7 +36,7 @@
 // none; aou_t1_env_cfg::add_remote_err_pages()).
 // +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
-// the PHY the remote die uses in two-PHY builds (default: random per seed);
+// the PHY the remote die uses in two-PHY builds (default: drawn per seed and test);
 // +trdy=always|random|bursty|holes, +trdy_pct=N, +hole_pct=N, +burst_max=N the
 // Adapter's pl_trdy policy on every PHY (ucie_fdi_cfg), over what the test sets;
 // the L1 stall and cancel knobs of aou_t1_env_cfg::l1_plusargs().
@@ -189,7 +189,11 @@ class aou_base_test extends ocah_test;
                                             cfg.remote_max_burst))
     cfg.l1_plusargs();
     if (AOU_T1_N_PHY > 1) begin
-      cfg.lsm_cfg.active_phy = $urandom_range(AOU_T1_N_PHY - 1);
+      // Drawn from a stream of its own, which hashes in the test's name and the
+      // build: the simulator's first draw here gives the same PHY for every test
+      // at a given seed, and PHY 0 for the small seeds a regression runs.
+      aou_t1_draw d = new("active_phy");
+      cfg.lsm_cfg.active_phy = d.below(AOU_T1_N_PHY);
       void'($value$plusargs("active_phy=%d", cfg.lsm_cfg.active_phy));
     end
     configure();

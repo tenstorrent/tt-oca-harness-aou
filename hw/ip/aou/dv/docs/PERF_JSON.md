@@ -125,7 +125,7 @@ unchanged. Schema version: 1.
 | `config` | Build configuration (`CONFIG`, README "Build configurations"); `""` when the run was not started by `make run`. |
 | `sim` | `vcs`, `verilator`, `xcelium`, `questa` or `unknown`. |
 | `test`, `seed`, `perf_mode` | `+UVM_TESTNAME`, the run's seed (`SEED`), `+perf_mode`. |
-| `active_phy`, `n_phy` | The PHY the link runs on (two-PHY builds pick it per seed unless `+active_phy=P`), and the PHY count. |
+| `active_phy`, `n_phy` | The PHY the link runs on (two-PHY builds draw it per seed and test unless `+active_phy=P`), and the PHY count. |
 | `beat_bytes` | FDI data bytes per cycle on the active PHY; peak flit rate is `beat_bytes / 256`. |
 | `rp_count`, `rp_bytes[]` | DUT AXI data bytes per RP. |
 | `remote_bytes[]` | Remote die's AXI data bytes per RP (its WriteData/ReadData DLENGTH). |

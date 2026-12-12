@@ -19,9 +19,6 @@
 class aou_lp_mode_traffic_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_lp_mode_traffic_vseq)
 
-  // Cycles per 256-byte flit at the build's FDI width.
-  localparam int unsigned FLIT_CYCLES = 256 / AOU_T1_BEAT0;
-
   int unsigned idle_n;
 
   function new(string name = "aou_lp_mode_traffic_vseq");
@@ -31,18 +28,21 @@ class aou_lp_mode_traffic_vseq extends aou_link_base_vseq;
   task body();
     int thr = arg_int("threshold", ($urandom_range(2) == 0) ? 0 : $urandom_range(255, 1));
     int unsigned win = 4000 + 16 * thr;
-    int unsigned slot = (thr + 1 > FLIT_CYCLES) ? thr + 1 : FLIT_CYCLES;
+    // Cycles per 256-byte flit on the active PHY's FDI.
+    int unsigned flit_cyc = 256 / cfg.fdi_cfg[cfg.lsm_cfg.active_phy].beat_bytes;
+    int unsigned slot = (thr + 1 > flit_cyc) ? thr + 1 : flit_cyc;
     int unsigned base;
     int unsigned lp;
-    `uvm_info(get_type_name(), $sformatf("LP threshold %0d, idle window %0d cycles", thr, win),
-              UVM_LOW)
+    `uvm_info(get_type_name(), $sformatf(
+              "LP threshold %0d, idle window %0d cycles, %0d cycles per flit, heartbeat bound %0d",
+              thr, win, flit_cyc, (win + slot - 1) / slot + 1), UVM_LOW)
     link_up();
     lp_mode(1'b0);
     sw_activate();
     check_traffic(num_txns);
     idle_flits(win);
     base = idle_n;
-    if (base < win / FLIT_CYCLES / 4)
+    if (base < win / flit_cyc / 4)
       `uvm_error(get_type_name(), $sformatf("T1-L20: TX_LP_MODE=0 but %0d flits in %0d cycles",
                                             base, win))
     reprogram(1'b1, thr);
@@ -65,7 +65,7 @@ class aou_lp_mode_traffic_vseq extends aou_link_base_vseq;
     reprogram(1'b0, -1);
     idle_flits(win);
     lp = idle_n;
-    if (lp < win / FLIT_CYCLES / 4)
+    if (lp < win / flit_cyc / 4)
       `uvm_error(get_type_name(), $sformatf("T1-L20: %0d idle flits after TX_LP_MODE returned to 0",
                                             lp))
     sw_deactivate();
