@@ -66,18 +66,6 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
     drain();
   endtask
 
-  // Granules of the smallest message of class c (WriteDataFull256 and
-  // ReadData256 for the data classes): sizes the offered work so it covers
-  // the credit whatever size the DUT's messages take.
-  static function int unsigned min_msg(aou_cred_class_e c);
-    case (c)
-      AOU_CC_WREQ, AOU_CC_RREQ: return 3;
-      AOU_CC_WDATA:             return 7;
-      AOU_CC_RDATA:             return 8;
-      default:                  return 1;
-    endcase
-  endfunction
-
   // Why the step can't judge the DUT now; "" when it can.
   function string skip_reason();
     string why;
@@ -134,7 +122,7 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
     for (int unsigned w = 0; w < AOU_RP_MAX; w++) begin
       int unsigned k;
       if (!rps[w]) continue;
-      k = m.crd.rx_outstanding[w][c] / min_msg(c) + 2;
+      k = m.crd.rx_outstanding[w][c] / aou_t1_crd_flow_chk::min_msg(c) + 2;
       if (c inside {AOU_CC_WDATA, AOU_CC_RDATA}) k = (k + BURST - 1) / BURST + 1;
       if (k > n) n = k;
     end

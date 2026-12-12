@@ -44,6 +44,16 @@
 // 7.1): requests must still go out before the DUT's DeactivateReq (AOU-R34,
 // AOU-R33 in the L3 model), responses to the remote die before DISABLED, and
 // every transaction completes (scoreboard).
+// With +beside=1, zero credit of the class on every RP as above, and once
+// that traffic has waited +beside_wait cycles, +beside_n transactions per
+// RP of traffic that needs none of the class (the other kind on the starved
+// class's side, both kinds on the other side) run beside it and must complete
+// while the class stays at zero credit: a stall is T1-V08 here and T1-C02/T1-C43
+// in aou_t1_crd_flow_chk. The starved stream keeps at most 4 transactions in
+// flight per manager, below the managers' outstanding limits, so it never holds
+// a manager's other requests back. Then the grant comes and everything drains.
+// The modes are exclusive, in this order of precedence: +fair, +hold_wreq_rp,
+// then +starve_rp, +limit and +beside; +deact applies only when none is set.
 class aou_zero_credit_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_zero_credit_vseq)
 
@@ -77,6 +87,10 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     end
     if (limit != 0) begin
       credit_limit(c, limit);
+      return;
+    end
+    if (arg_int("beside", 0) != 0) begin
+      zero_beside(c);
       return;
     end
     zero_all(c);
@@ -175,6 +189,7 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     int unsigned n = num_txns;
     int unsigned unit = REQ_GRANULES;
     int unsigned used[AOU_RP_MAX];
+    int unsigned depth;
     if (!(c inside {AOU_CC_WREQ, AOU_CC_RREQ, AOU_CC_WDATA}))
       `uvm_fatal(get_type_name(), "+limit needs +credit=wreq, +credit=rreq or +credit=wdata")
     if (c == AOU_CC_WDATA) begin
@@ -192,12 +207,13 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
       p.num_slots = n;
       p.max_len = 0;
     end
-    `uvm_info(get_type_name(), $sformatf("%s credit for %0d messages (%0d granules) per RP, %0d %s",
-                                         aou_cc_name(c), k, k * unit, n,
-                                         c == AOU_CC_WDATA ? "writes of more beats per RP" :
-                                         "queued per RP"), UVM_LOW)
+    depth = k * unit;
+    `uvm_info(get_type_name(), $sformatf(
+              "%s credit for %0d messages (%0d granules) per RP, %0d %s",
+              aou_cc_name(c), k, depth, n,
+              c == AOU_CC_WDATA ? "writes of more beats per RP" : "queued per RP"), UVM_LOW)
     link_up();
-    cfg.l3_cfg.rx_depth[c] = k * unit;
+    cfg.l3_cfg.rx_depth[c] = depth;
     cfg.l3_cfg.ret_policy[c] = AOU_RET_WITHHELD;
     env.l3.model.crd.reset_link();
     sw_activate();
@@ -205,10 +221,12 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     wait_cycles(hold);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       int unsigned left = env.l3.model.crd.rx_outstanding[r][c];
-      used[r] = k * unit - left;
+      used[r] = depth - left;
       `uvm_info(get_type_name(), $sformatf(
-                "RP%0d: %0d of %0d granules of %s credit used, %0d left", r, used[r], k * unit,
-                aou_cc_name(c), left), UVM_LOW)
+                "RP%0d: %0d of %0d granules of %s credit used, %0d left%s", r, used[r], depth,
+                aou_cc_name(c), left,
+                left != 0 && left < aou_t1_crd_flow_chk::min_msg(c) ? " (partial credit)" : ""),
+                UVM_LOW)
     end
     if (n_traffic == 0)
       `uvm_error(get_type_name(), $sformatf("T1-L11: traffic completed on %0d %s credits",
@@ -320,6 +338,47 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
       deact_pending(c, grant, depth0);
       return;
     end
+    for (int unsigned r = 0; r < cfg.n_rp; r++) grant_rp(c, r, grant);
+    wait_traffic();
+    drain();
+    sw_deactivate();
+  endtask
+
+  task zero_beside(aou_cred_class_e c);
+    int unsigned hold = arg_int("beside_wait", 1000);
+    int unsigned grant = arg_int("grant", default_grant(c));
+    int unsigned nb = arg_int("beside_n", 16);
+    aou_t1_dir_e dir = dir_for(c);
+    aou_t1_dir_e odir = (dir == AOU_T1_L2R) ? AOU_T1_R2L : AOU_T1_L2R;
+    aou_t1_traffic_cfg ps = profile_for(c);
+    aou_t1_traffic_cfg pk = profile_for(c);
+    aou_t1_traffic_cfg po = aou_t1_traffic_cfg::named("short");
+    ps.num_slots = 4;
+    // The other kind on the starved class's side, in its own address window.
+    pk.wr_pct = 100 - ps.wr_pct;
+    pk.base = ps.base + ps.span;
+    po.wr_pct = 50;
+    `uvm_info(get_type_name(), $sformatf(
+              "zero %s credit, %s traffic waiting; other classes' traffic beside it",
+              aou_cc_name(c), dir.name()), UVM_LOW)
+    link_up();
+    cfg.l3_cfg.rx_depth[c] = 0;
+    env.l3.model.crd.reset_link();
+    sw_activate();
+    traffic_nb(dir, num_txns, ps);
+    wait_cycles(hold);
+    fork
+      traffic(dir, nb, pk);
+      traffic(odir, nb, po);
+    join
+    if (n_traffic == 0)
+      `uvm_error(get_type_name(), $sformatf("T1-L11: traffic completed with no %s credit",
+                                            aou_cc_name(c)))
+    for (int unsigned r = 0; r < cfg.n_rp; r++)
+      if (env.l3.model.crd.rx_outstanding[r][c] != 0)
+        `uvm_error(get_type_name(), $sformatf(
+                   "T1-L12: %0d %s credits outstanding on RP%0d, none granted",
+                   env.l3.model.crd.rx_outstanding[r][c], aou_cc_name(c), r))
     for (int unsigned r = 0; r < cfg.n_rp; r++) grant_rp(c, r, grant);
     wait_traffic();
     drain();

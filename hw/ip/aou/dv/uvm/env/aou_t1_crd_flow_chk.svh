@@ -109,6 +109,18 @@
 //          starve_cycles (env cfg crd_starve_cycles) is reported once. The wait
 //          covers sharing the TX with the other RPs and classes; the bound
 //          catches an RP that is passed over, not slow service.
+//
+// Coverage (not while the remote die holds a class back for the end-of-test
+// usable-credit step): env.cg_crd, an RP starved and an RP eligible beside a
+// starved one (plan 3.15); env.cg_crd_part, an RP whose queued work of a class
+// waits on partial credit, some but less than the smallest message of the class
+// at any width (3, 7 and 8 granules for a request, WriteData and ReadData), so
+// that no message of the class can go, and the DUT's next message of the class
+// on that RP once the rest has arrived (plan 3.13; AOU-R16 in the L3 model
+// judges that it never goes on less); env.cg_crd_cls, a message of one class
+// sent while some RP's work of another class has waited without credit for
+// block_cycles (plan 3.16; T1-C02 and T1-C43 judge that the other classes keep
+// flowing).
 typedef class aou_t1_crd_block_chk;
 typedef class aou_t1_early_tbl_chk;
 typedef class aou_t1_mshape_chk;
@@ -136,8 +148,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
   // Two flits on the narrowest (32-byte) FDI path.
   int unsigned    busy_cycles = 16;
 
-  // Sampled values of cg_crd.
-  int unsigned s_cls, s_ev;
+  // Sampled values of cg_crd, cg_crd_part and cg_crd_cls.
+  int unsigned s_cls, s_ev, s_held;
 
   covergroup cg_crd;
     cp_cls: coverpoint s_cls {
@@ -149,6 +161,28 @@ class aou_t1_crd_flow_chk extends uvm_component;
     x_cls_ev: cross cp_cls, cp_ev;
   endgroup
   aou_fc_group fc_crd;
+
+  covergroup cg_crd_part;
+    cp_cls: coverpoint s_cls {
+      `AOU_T1_CRD_FC_PART_CLS(AOU_FC_CG)
+    }
+    cp_ev: coverpoint s_ev {
+      `AOU_T1_CRD_FC_PART(AOU_FC_CG)
+    }
+    x_cls_ev: cross cp_cls, cp_ev;
+  endgroup
+  aou_fc_group fc_crd_part;
+
+  covergroup cg_crd_cls;
+    cp_flow: coverpoint s_cls {
+      `AOU_T1_CRD_FC_CLS(AOU_FC_CG)
+    }
+    cp_held: coverpoint s_held {
+      `AOU_T1_CRD_FC_CLS(AOU_FC_CG)
+    }
+    x_flow_held: cross cp_flow, cp_held;
+  endgroup
+  aou_fc_group fc_crd_cls;
 
   int unsigned longest[AOU_CC_NUM];
   int unsigned n_c01;
@@ -192,6 +226,17 @@ class aou_t1_crd_flow_chk extends uvm_component;
   protected bit          rep[AOU_CC_NUM];
   protected bit          was_starved[AOU_RP_MAX][AOU_CC_NUM];
   protected bit          was_beside[AOU_RP_MAX][AOU_CC_NUM];
+  // Coverage of partial credit and of class independence: x's work of c waits
+  // on partial credit now (was_partial) or did since x's last message of c
+  // (part_wait), and the remote model's RX flit count when that wait was
+  // first seen (part_flit); the cycles counted that x's work of c has waited
+  // without credit; a class pair already sampled in the held class's current
+  // wait.
+  protected bit          was_partial[AOU_RP_MAX][AOU_CC_NUM];
+  protected bit          part_wait[AOU_RP_MAX][AOU_CC_NUM];
+  protected int unsigned part_flit[AOU_RP_MAX][AOU_CC_NUM];
+  protected int unsigned st_cyc[AOU_RP_MAX][AOU_CC_NUM];
+  protected bit          cls_seen[AOU_CC_NUM][AOU_CC_NUM];
   // T1-C43: each RP's wait per class and whether it was reported.
   protected int unsigned rp_wait[AOU_RP_MAX][AOU_CC_NUM];
   protected bit          rp_rep[AOU_RP_MAX][AOU_CC_NUM];
@@ -209,6 +254,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
     super.new(name, parent);
     rx_msg_imp = new("rx_msg_imp", this);
     cg_crd = new();
+    cg_crd_part = new();
+    cg_crd_cls = new();
     db = aou_fc_db::get();
     fc_crd = db.group("env.cg_crd", fresh);
     if (fresh) begin
@@ -219,6 +266,20 @@ class aou_t1_crd_flow_chk extends uvm_component;
       // Merged 12.14: one RP's class flows while another RP is starved.
       fc_crd.plan("3.15 12.14", "cp_ev", "eligible_beside_starved");
       fc_crd.plan("3.15 12.14", "x_cls_ev", "*,eligible_beside_starved");
+    end
+    fc_crd_part = db.group("env.cg_crd_part", fresh);
+    if (fresh) begin
+      p = fc_crd_part.cp("cp_cls"); `AOU_T1_CRD_FC_PART_CLS(AOU_FC_REG)
+      p = fc_crd_part.cp("cp_ev"); `AOU_T1_CRD_FC_PART(AOU_FC_REG)
+      void'(fc_crd_part.add_cross("x_cls_ev", "cp_cls cp_ev"));
+      fc_crd_part.plan("3.13");
+    end
+    fc_crd_cls = db.group("env.cg_crd_cls", fresh);
+    if (fresh) begin
+      p = fc_crd_cls.cp("cp_flow"); `AOU_T1_CRD_FC_CLS(AOU_FC_REG)
+      p = fc_crd_cls.cp("cp_held"); `AOU_T1_CRD_FC_CLS(AOU_FC_REG)
+      p = fc_crd_cls.add_cross("x_flow_held", "cp_flow cp_held"); `AOU_T1_CRD_FC_X_CLS(AOU_FC_REG)
+      fc_crd_cls.plan("3.16");
     end
   endfunction
 
@@ -253,6 +314,20 @@ class aou_t1_crd_flow_chk extends uvm_component;
           if (cfg.remote_bytes_of(r) > rb) rb = cfg.remote_bytes_of(r);
         return rb <= 32 ? 8 : rb <= 64 ? 14 : 27;
       end
+    endcase
+  endfunction
+
+  // Granules of the smallest message of class c at any width: WriteDataFull
+  // and ReadData at 256 bits (Tables 4-12). With less credit than this the DUT
+  // can send no message of c at all, whatever it has queued; and work offered
+  // in messages of this size covers the credit whatever size the DUT's
+  // messages take (aou_crd_usable_vseq).
+  static function int unsigned min_msg(aou_cred_class_e c);
+    case (c)
+      AOU_CC_WREQ, AOU_CC_RREQ: return 3;
+      AOU_CC_WDATA: return 7;
+      AOU_CC_RDATA: return 8;
+      default: return 1;
     endcase
   endfunction
 
@@ -437,9 +512,18 @@ class aou_t1_crd_flow_chk extends uvm_component;
       id = q.id;
       if (rp_map != null) rp_map.resolve(m, px, id);
     end
+    if (!sender_off(m, c, q != null, px)) cover_cls(c);
     for (int unsigned x = 0; x < cfg.n_rp; x++) begin
       if (wire_of(x, c) != int'(m.rp)) continue;
       if (q != null && rp_map != null && px != int'(x)) continue;
+      // Only a message that started after the wait was seen shows that the
+      // rest of the credit arrived: the DUT may start one only with its full
+      // credit. The tail of a message that started earlier, such as the one
+      // whose credit caused the wait, leaves the wait armed.
+      if (part_wait[x][c] && m.start_flit >= int'(part_flit[x][c])) begin
+        if (!aou_unjudged::off(uj_path(c), x)) sample_part(c, 1);
+        part_wait[x][c] = 1'b0;
+      end
       rp_wait[x][c] = 0;
       rp_rep[x][c] = 1'b0;
       if (q != null) begin
@@ -580,6 +664,17 @@ class aou_t1_crd_flow_chk extends uvm_component;
       rep[c] = 1'b0;
     end
     forget_waits();
+    forget_cover();
+  endfunction
+
+  // The waits coverage follows end (a reset, a closed link, a class held).
+  protected function void forget_cover();
+    foreach (st_cyc[x, c]) begin
+      st_cyc[x][c] = 0;
+      was_partial[x][c] = 1'b0;
+      part_wait[x][c] = 1'b0;
+    end
+    foreach (cls_seen[h, f]) cls_seen[h][f] = 1'b0;
   endfunction
 
   // The handshakes of local RP x on this edge.
@@ -672,6 +767,48 @@ class aou_t1_crd_flow_chk extends uvm_component;
     fc_crd.sample(int'(c), int'(ev));
   endfunction
 
+  protected function void sample_part(int unsigned c, int unsigned ev);
+    s_cls = c;
+    s_ev = ev;
+    cg_crd_part.sample();
+    fc_crd_part.sample(int'(c), int'(ev));
+  endfunction
+
+  // The DUT's message m of class c came from a path a test has given up on
+  // (aou_unjudged): any local RP that sends on its wire RP (on a merged lane,
+  // the port the mapping resolved for a request, px).
+  protected function bit sender_off(aou_msg m, aou_cred_class_e c, bit is_req, int px);
+    for (int unsigned x = 0; x < cfg.n_rp; x++) begin
+      if (wire_of(x, c) != int'(m.rp)) continue;
+      if (is_req && rp_map != null && px != int'(x)) continue;
+      if (aou_unjudged::off(uj_path(c), x)) return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
+  // The DUT sent a message of class f: once per wait, each class whose work
+  // some RP has held without credit for block_cycles.
+  // Neither the sender (the caller checks sender_off()) nor the held RP
+  // (held_long()) may be on a path a test has given up on.
+  protected function void cover_cls(aou_cred_class_e f);
+    for (int h = 0; h < AOU_CC_NUM; h++) begin
+      if (h == int'(f) || cls_seen[h][f] || !held_long(h)) continue;
+      cls_seen[h][f] = 1'b1;
+      s_cls = int'(f);
+      s_held = h;
+      cg_crd_cls.sample();
+      fc_crd_cls.sample(int'(f), h);
+    end
+  endfunction
+
+  // Some RP has had work of class c waiting without credit for at least
+  // crd_block_cycles, on a path a test has not given up on.
+  function bit held_long(int c);
+    for (int unsigned x = 0; x < cfg.n_rp; x++)
+      if (st_cyc[x][c] >= block_cycles && !aou_unjudged::off(uj_path(c), x)) return 1'b1;
+    return 1'b0;
+  endfunction
+
   // Not while the remote die holds a class back for T1-C47's end-of-test step,
   // which starves every RP on purpose: the bins show what the tests reach.
   protected function void cover_rp(int unsigned x, bit any_starved);
@@ -679,10 +816,24 @@ class aou_t1_crd_flow_chk extends uvm_component;
     for (int c = 0; c < AOU_CC_NUM; c++) begin
       bit st = queued(x, aou_cred_class_e'(c)) && !cred(x, aou_cred_class_e'(c));
       bit bs = any_starved && eligible(x, aou_cred_class_e'(c));
-      if (st && !was_starved[x][c]) sample(c, 0);
-      if (bs && !was_beside[x][c]) sample(c, 1);
+      int unsigned h = cred_held(x, c);
+      // A path a test has given up on (aou_unjudged) feeds none of the
+      // starved, beside, partial-credit and class-independence coverage.
+      bit uj = aou_unjudged::off(uj_path(c), x);
+      bit pt = !uj && st && h != 0 && h < min_msg(aou_cred_class_e'(c));
+      if (st && !was_starved[x][c] && !uj) sample(c, 0);
+      if (bs && !was_beside[x][c] && !uj) sample(c, 1);
+      if (pt && !was_partial[x][c]) sample_part(c, 0);
+      // The model charges a message's credit in the flit it starts in, so
+      // every message started by now is in rx_flits' count.
+      if (pt && !part_wait[x][c]) begin
+        part_wait[x][c] = 1'b1;
+        part_flit[x][c] = model.rx_flits;
+      end
       was_starved[x][c] = st;
       was_beside[x][c] = bs;
+      was_partial[x][c] = pt;
+      st_cyc[x][c] = st && !uj ? st_cyc[x][c] + 1 : 0;
     end
   endfunction
 
@@ -707,6 +858,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
           rep[c] = 1'b0;
           sent[c] = 1'b0;
         end
+        forget_cover();
         continue;
       end
       was_open = 1'b1;
@@ -726,7 +878,10 @@ class aou_t1_crd_flow_chk extends uvm_component;
       st[x] = starved(x, why[x]);
       if (st[x]) any_st = 1'b1;
     end
+    if (model.crd.held_any()) forget_cover();
     for (int unsigned x = 0; x < cfg.n_rp; x++) cover_rp(x, any_st && !st[x]);
+    for (int h = 0; h < AOU_CC_NUM; h++)
+      if (!held_long(h)) for (int f = 0; f < AOU_CC_NUM; f++) cls_seen[h][f] = 1'b0;
     for (int c = 0; c < AOU_CC_NUM; c++) begin
       el[c] = -1;
       // Write classes count only for an RP next in write order (as T1-C43): a

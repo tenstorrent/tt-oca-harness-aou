@@ -8,6 +8,8 @@
 |===
 | Covergroup | Report name | Component | File | Coverpoints | Crosses
 | `cg_crd` | `env.cg_crd` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_cls`, `cp_ev` | `x_cls_ev`
+| `cg_crd_part` | `env.cg_crd_part` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_cls`, `cp_ev` | `x_cls_ev`
+| `cg_crd_cls` | `env.cg_crd_cls` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_flow`, `cp_held` | `x_flow_held`
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
 | `cg_force_deact` | `env.cg_force_deact` | `aou_t1_force_deact_chk` | `uvm/env/aou_t1_force_deact_chk.svh` | `cp_state`, `cp_out`, `cp_cls` | `x_out`, `x_cls`

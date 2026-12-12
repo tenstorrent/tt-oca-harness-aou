@@ -332,6 +332,53 @@ tags = ["link"]
 run_modes = ["link"]
 args = ["+credit=wdata", "+limit=6"]
 
+# 3.16: zero credit of one class on every RP while traffic that needs only the other
+# classes runs beside it and completes; the starved class waits until the grant.
+[[tests]]
+name = "aou_zero_credit_test.credit-wreq.beside-1"
+module = { uvm = "aou_zero_credit_test" }
+seed = 1
+reseed = 2
+tags = ["link"]
+run_modes = ["link"]
+args = ["+credit=wreq", "+beside=1"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rreq.beside-1"
+module = { uvm = "aou_zero_credit_test" }
+seed = 1
+reseed = 2
+tags = ["link"]
+run_modes = ["link"]
+args = ["+credit=rreq", "+beside=1"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-wdata.beside-1"
+module = { uvm = "aou_zero_credit_test" }
+seed = 1
+reseed = 2
+tags = ["link"]
+run_modes = ["link"]
+args = ["+credit=wdata", "+beside=1"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rdata.beside-1"
+module = { uvm = "aou_zero_credit_test" }
+seed = 1
+reseed = 2
+tags = ["link"]
+run_modes = ["link"]
+args = ["+credit=rdata", "+beside=1"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-wresp.beside-1"
+module = { uvm = "aou_zero_credit_test" }
+seed = 1
+reseed = 2
+tags = ["link"]
+run_modes = ["link"]
+args = ["+credit=wresp", "+beside=1"]
+
 # 4.32: the remote die holds its WriteReqs on one RP while their WriteData goes, so
 # the data of several writes waits in the DUT's RX W FIFO ahead of every WriteReq.
 [[tests]]
@@ -618,7 +665,7 @@ args = ["+fdi_trdy=always"]
 
 [[groups]]
 name = "link"
-expected_count = 63
+expected_count = 68
 tests = [
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
@@ -653,6 +700,11 @@ tests = [
   "aou_zero_credit_test.credit-rreq.limit-12",
   "aou_zero_credit_test.credit-wdata.limit-2",
   "aou_zero_credit_test.credit-wdata.limit-6",
+  "aou_zero_credit_test.credit-wreq.beside-1",
+  "aou_zero_credit_test.credit-rreq.beside-1",
+  "aou_zero_credit_test.credit-wdata.beside-1",
+  "aou_zero_credit_test.credit-rdata.beside-1",
+  "aou_zero_credit_test.credit-wresp.beside-1",
   "aou_zero_credit_test.hold_wreq_rp-0",
   "aou_zero_credit_test.hold_wreq_rp-2.hold_max_len-31.4x512-sp64",
   "aou_zero_credit_test.fair-1.4x512-sp64",

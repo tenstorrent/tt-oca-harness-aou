@@ -7,6 +7,20 @@
 // starved.
 `define AOU_T1_CRD_FC_CLS(B) `B``_VALS(c, 0, 4)
 `define AOU_T1_CRD_FC_EV(B) `B``_BIN(starved, 0, 0) `B``_BIN(eligible_beside_starved, 1, 1)
+// aou_t1_crd_flow_chk, waits on partial credit: an RP held work of a class with
+// some credit for it, but less than the smallest message of the class
+// (partial_wait), and the DUT then sent that class on the RP (resumed: the
+// rest of the credit had arrived). A WriteResp is one granule, so it has no
+// partial credit.
+`define AOU_T1_CRD_FC_PART_CLS(B) `B``_VALS(c, 0, 3) `B``_IGN(wresp, 4, 4)
+`define AOU_T1_CRD_FC_PART(B) `B``_BIN(partial_wait, 0, 0) `B``_BIN(resumed, 1, 1)
+// aou_t1_crd_flow_chk, class independence: the DUT sent a message of one class
+// (cp_flow) while some RP had had work of another class (cp_held) waiting
+// without credit for at least crd_block_cycles. A class beside itself is
+// env.cg_crd's eligible_beside_starved.
+`define AOU_T1_CRD_FC_X_CLS(B) \
+  `B``_XIGN("c[0],c[0]") `B``_XIGN("c[1],c[1]") `B``_XIGN("c[2],c[2]") `B``_XIGN("c[3],c[3]") \
+  `B``_XIGN("c[4],c[4]")
 // aou_t1_early_tbl_chk: the early table filled (an AW held), and a held AW
 // was accepted once an entry was freed; and a local read that overlapped a
 // write answered early and not yet landed at the remote die, whose data the

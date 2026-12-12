@@ -1996,8 +1996,18 @@ cycles later. Messages waiting for credit remain to be transmitted (MAS
 7.1): requests must still go out before the DUT's DeactivateReq (AOU-R34,
 AOU-R33 in the L3 model), responses to the remote die before DISABLED, and
 every transaction completes (scoreboard).
+With +beside=1, zero credit of the class on every RP as above, and once
+that traffic has waited +beside_wait cycles, +beside_n transactions per
+RP of traffic that needs none of the class (the other kind on the starved
+class's side, both kinds on the other side) run beside it and must complete
+while the class stays at zero credit: a stall is T1-V08 here and T1-C02/T1-C43
+in aou_t1_crd_flow_chk. The starved stream keeps at most 4 transactions in
+flight per manager, below the managers' outstanding limits, so it never holds
+a manager's other requests back. Then the grant comes and everything drains.
+The modes are exclusive, in this order of precedence: +fair, +hold_wreq_rp,
+then +starve_rp, +limit and +beside; +deact applies only when none is set.
 
-*Rules named.* `AOU-R16`, `AOU-R33`, `AOU-R34`, `T1-C01`, `T1-C02`, `T1-C43`
+*Rules named.* `AOU-R16`, `AOU-R33`, `AOU-R34`, `T1-C01`, `T1-C02`, `T1-C43`, `T1-V08`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -2006,15 +2016,15 @@ every transaction completes (scoreboard).
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_zero_credit_test.credit-wreq.feat-always_on_lp_long` | `+credit=wreq +feat=always:on,lp:long` | 1-2 | `1x512-sp64` | 3.8,3.16,16.2,21.3
-| `aou_zero_credit_test.credit-rdata.feat-tmo_on` | `+credit=rdata +feat=tmo:on` | 1-2 | `1x512-sp64` | 3.8,3.16
-| `aou_zero_credit_test.credit-wreq.feat-lp_mode0` | `+credit=wreq +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,3.16,21.1
-| `aou_zero_credit_test.credit-rdata.feat-lp_mode0` | `+credit=rdata +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,3.16,21.1
-| `aou_zero_credit_test.credit-wreq` | `+credit=wreq` | 1-2 |  | 3.8,3.16
-| `aou_zero_credit_test.credit-rreq` | `+credit=rreq` | 1-2 |  | 3.9,3.16
-| `aou_zero_credit_test.credit-wdata` | `+credit=wdata` | 1-2 |  | 3.10,3.13,3.16
-| `aou_zero_credit_test.credit-rdata` | `+credit=rdata` | 1-2 |  | 3.11,3.16
-| `aou_zero_credit_test.credit-wresp` | `+credit=wresp` | 1-2 |  | 3.12,3.16
+| `aou_zero_credit_test.credit-wreq.feat-always_on_lp_long` | `+credit=wreq +feat=always:on,lp:long` | 1-2 | `1x512-sp64` | 3.8,16.2,21.3
+| `aou_zero_credit_test.credit-rdata.feat-tmo_on` | `+credit=rdata +feat=tmo:on` | 1-2 | `1x512-sp64` | 3.8
+| `aou_zero_credit_test.credit-wreq.feat-lp_mode0` | `+credit=wreq +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,21.1
+| `aou_zero_credit_test.credit-rdata.feat-lp_mode0` | `+credit=rdata +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,21.1
+| `aou_zero_credit_test.credit-wreq` | `+credit=wreq` | 1-2 |  | 3.8
+| `aou_zero_credit_test.credit-rreq` | `+credit=rreq` | 1-2 |  | 3.9
+| `aou_zero_credit_test.credit-wdata` | `+credit=wdata` | 1-2 |  | 3.10,3.13
+| `aou_zero_credit_test.credit-rdata` | `+credit=rdata` | 1-2 |  | 3.11
+| `aou_zero_credit_test.credit-wresp` | `+credit=wresp` | 1-2 |  | 3.12
 | `aou_zero_credit_test.credit-wreq.starve_rp-0` | `+credit=wreq +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15,12.14
 | `aou_zero_credit_test.credit-rreq.starve_rp-1` | `+credit=rreq +starve_rp=1` | 1-3 | `4x512-sp64` | 3.15
 | `aou_zero_credit_test.credit-wdata.starve_rp-2` | `+credit=wdata +starve_rp=2` | 1-3 | `4x512-sp64` | 3.15
@@ -2028,6 +2038,11 @@ every transaction completes (scoreboard).
 | `aou_zero_credit_test.credit-rreq.limit-12` | `+credit=rreq +limit=12` | 1-2 |  | 8.6
 | `aou_zero_credit_test.credit-wdata.limit-2` | `+credit=wdata +limit=2` | 1-3 |  | 3.10,3.13
 | `aou_zero_credit_test.credit-wdata.limit-6` | `+credit=wdata +limit=6` | 1-2 |  | 3.10,3.13
+| `aou_zero_credit_test.credit-wreq.beside-1` | `+credit=wreq +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-rreq.beside-1` | `+credit=rreq +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-wdata.beside-1` | `+credit=wdata +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-rdata.beside-1` | `+credit=rdata +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-wresp.beside-1` | `+credit=wresp +beside=1` | 1-2 |  | 3.16
 | `aou_zero_credit_test.hold_wreq_rp-0` | `+hold_wreq_rp=0` | 1-3 |  | 4.32
 | `aou_zero_credit_test.hold_wreq_rp-2.hold_max_len-31.4x512-sp64` | `+hold_wreq_rp=2 +hold_max_len=31` | 1-2 | `4x512-sp64` | 4.32
 | `aou_zero_credit_test.fair-1.4x512-sp64` | `+fair=1` | 1-3 | `4x512-sp64` | 12.21
@@ -2117,11 +2132,11 @@ withheld|rand +depth=<granules, all classes> +overgrant=0|1 +T1_TXN.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_credit_return_test.method-grant` | `+method=grant` | 1-2 |  | 3.1,3.3,3.4,3.5,3.6,3.7,3.17
-| `aou_credit_return_test.method-hdr` | `+method=hdr` | 1-2 |  | 3.2,6.17
-| `aou_credit_return_test.method-mixed.ret-withheld` | `+method=mixed +ret=withheld` | 1-2 |  | 3.2,3.14,3.21
-| `aou_credit_return_test.ret-delayed.overgrant-1` | `+ret=delayed +overgrant=1` | 1-2 |  | 3.17,3.21,10.6,3.22
-| `aou_credit_return_test` |  | 1-4 |  | 3.1,3.2,3.17,3.21
+| `aou_credit_return_test.method-grant` | `+method=grant` | 1-2 |  | 3.1,3.3,3.4,3.5,3.6,3.7,3.13,3.17
+| `aou_credit_return_test.method-hdr` | `+method=hdr` | 1-2 |  | 3.2,3.13,6.17
+| `aou_credit_return_test.method-mixed.ret-withheld` | `+method=mixed +ret=withheld` | 1-2 |  | 3.2,3.13,3.14,3.21
+| `aou_credit_return_test.ret-delayed.overgrant-1` | `+ret=delayed +overgrant=1` | 1-2 |  | 3.13,3.17,3.21,10.6,3.22
+| `aou_credit_return_test` |  | 1-4 |  | 3.1,3.2,3.13,3.17,3.21
 | `aou_credit_return_test.method-grant.rtl_asserts-1` | `+method=grant +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
 |===
 
