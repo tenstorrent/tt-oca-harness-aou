@@ -67,6 +67,10 @@
 `define AOU_L3_FC_NMSGS(B) \
   `B``_BIN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(few, 2, 4) `B``_BIN(many, 5, 15) \
   `B``_BIN(dense, 16, 48)
+// A flit in which a WriteReq, a ReadReq and a WriteResp all start
+// (aou_l3_cov::mixed_layout()): packed back to back, or with an empty granule
+// between two messages (AoU 4.4 lets a sender leave granules empty).
+`define AOU_L3_FC_MIXED(B) `B``_IGN(other, 0, 0) `B``_BIN(tight, 1, 1) `B``_BIN(gap, 2, 2)
 // WriteResp starting in one flit (cg_wresp_flit; flits with none aren't
 // sampled). A WriteResp is one granule, so a flit holds at most 48.
 `define AOU_L3_FC_NWRESP(B) \

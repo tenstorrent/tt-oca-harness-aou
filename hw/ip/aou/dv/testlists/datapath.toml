@@ -255,9 +255,9 @@ args = ["+dp_mfull=600", "+dp_wr_pct=100"]
 # 8.1: the S-port managers try to keep 8 requests past each port's outstanding
 # limit (S_WR_MO_CNT, S_RD_MO_CNT) in flight and hold BREADY or RREADY low until
 # they do, sometimes for over 1000 cycles, so every S port reaches its limit with
-# its responses backed up (cg_os at the limit, cg_bp stalls at the limit). The
-# subordinate ID check is on, so the DUT holds AW, W and AR at the limit while
-# the managers keep presenting more.
+# its responses backed up (cg_os at the limit or above, cg_bp stalls at or
+# above it). The subordinate ID check is on, so the DUT holds AW, W and AR at
+# the limit while the managers keep presenting more.
 [[tests]]
 name = "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100"
 module = { uvm = "aou_dp_outstanding_test" }

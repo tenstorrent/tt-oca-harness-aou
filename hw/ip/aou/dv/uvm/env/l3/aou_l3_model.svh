@@ -240,8 +240,7 @@ class aou_l3_model extends uvm_object;
       end
     end
     if (cov != null) begin
-      // The half-flit Misc counts are AOU-R7's own, from the unpacker.
-      cov.sample_flit(f, tx_unp.misc_n[0], tx_unp.misc_n[1]);
+      cov.sample_flit(f, tx_unp);
       cov.sample_grant_slots(f, cfg.fdi_bytes);
       sample_grants(f, AOU_L3_TX);
       sample_overgrant();
@@ -397,8 +396,7 @@ class aou_l3_model extends uvm_object;
     // 4. Deliver complete messages.
     foreach (rx_unp.done[i]) rx_deliver(rx_unp.done[i]);
     if (cov != null) begin
-      // The half-flit Misc counts are AOU-R7's own, from the unpacker.
-      cov.sample_flit(f, rx_unp.misc_n[0], rx_unp.misc_n[1]);
+      cov.sample_flit(f, rx_unp);
       sample_grants(f, AOU_L3_RX);
     end
     dut_dreq_done |= dut_dreq_flit;

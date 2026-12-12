@@ -942,12 +942,12 @@ move (connect_phase).
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_dp_outstanding_test.dp_batch-16.dp_ids-high` | `+dp_batch=16 +dp_ids=high` | 1-2 |  | 8.15,8.7,8.8,8.11,8.12
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1,8.3
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1,8.6
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1,8.3
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.6
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.3
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `1x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `4xmix4211-sp128` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4xmix4211-sp128` | 9.20,8.1
 | `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `+dp_sfull=1 +dp_wr_pct=100 +feat=idchk:on` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `+dp_sfull=1 +dp_wr_pct=0 +feat=idchk:on` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off` | `+dp_sfull=2 +dp_wr_pct=100 +feat=idchk:off,early:off` | 1-2 |  | 8.1

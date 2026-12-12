@@ -14,6 +14,7 @@ package aou_l3_pkg;
   `include "aou_fc_macros.svh"
 
   typedef class aou_l3_cov;
+  typedef class aou_unpacker;
 
   `include "aou_l3_types.svh"
   `include "aou_l3_rule_chk.svh"

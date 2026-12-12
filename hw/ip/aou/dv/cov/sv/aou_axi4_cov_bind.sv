@@ -11,7 +11,8 @@
 //   Attached via `bind AOU_CORE_TOP`: no RTL/TB source modified, no
 //   VIP / BFM / UVM dependency, works in any TB that instantiates the core.
 //   Ports carry AOU_CORE_TOP's names so the bind connects with `.*`;
-//   all inputs (observe-only).
+//   all inputs (observe-only). All are AOU_CORE_TOP ports except one
+//   internal net, its core reset (w_DFTED_sw_resetn), used for coverage only.
 //
 //   Enable with +define+AOU_AXI4_FC_COV_EN (Makefile: COV=1).
 //
@@ -33,7 +34,8 @@ module aou_axi4_cov_bind #(
   parameter int AXI_LEN_WD   = 8,
   parameter int AXI_STRB_WD  = AXI_DATA_WD / 8,
   // Outstanding limits per RP, as AOU_CORE_TOP takes them: the S port's read and
-  // write limits and the M port's pending-ID table depths.
+  // write limits, and the M port's, which bound remote requests in service (the
+  // pending-ID table depths), not M-port bursts.
   parameter int RP0_S_RD_MO_CNT = 32,
   parameter int RP0_S_WR_MO_CNT = 32,
   parameter int RP0_M_RD_MO_CNT = 32,
@@ -53,6 +55,10 @@ module aou_axi4_cov_bind #(
 ) (
   input wire                                     I_CLK,
   input wire                                     I_RESETN,
+  // AOU_CORE_TOP's core reset (I_RESETN and AOU_SW_RESET), the reset of every
+  // AXI port: transactions in flight at either are lost (MAS 7.3.6), so the
+  // monitors restart with it. An internal net, used for coverage only.
+  input wire                                     w_DFTED_sw_resetn,
 
   // ---- TX direction: AXI slave ports (local masters -> DUT) ----
   input wire [RP_COUNT-1:0][AXI_ID_WD-1:0]       I_AOU_TX_AXI_S_AWID,
@@ -161,7 +167,7 @@ module aou_axi4_cov_bind #(
       .MAX_OUTSTANDING (S_MAX_OS)
     ) u_cov_tx (
       .clk      (I_CLK),
-      .rst_n    (I_RESETN),
+      .rst_n    (w_DFTED_sw_resetn),
 
       .aw_valid (I_AOU_TX_AXI_S_AWVALID[g]),
       .aw_ready (O_AOU_TX_AXI_S_AWREADY[g]),
@@ -208,15 +214,16 @@ module aou_axi4_cov_bind #(
       .DATA_WIDTH      (WD),
       .ID_WIDTH        (AXI_ID_WD),
       .MAX_OUTSTANDING (M_MAX_OS),
-      // A B stall at an M port never ends with the port at its write limit, so
-      // that bin is no target here: the DUT accepts write responses into its own
-      // buffering and drops BREADY only once the port is already below its write
-      // limit. The passing runs reach the write limit and B stalls of every
-      // length on every M port, never both at once.
-      .B_AT_MAX_TARGET (1'b0)
+      // The M port's limit is on remote requests in service, each of which
+      // the DUT may split into several bursts (MAS "Outstanding requests"), so
+      // this monitor counts burst depth, which may pass M_MAX_OS legally. Its
+      // top outstanding and stall-at-limit bins are no limit evidence here,
+      // and a B stall at that depth is not counted at all; env.cg_mo shows the
+      // limit (aou_t1_mo_chk, FEAT-R22, checks it).
+      .OS_IS_LIMIT     (1'b0)
     ) u_cov_rx (
       .clk      (I_CLK),
-      .rst_n    (I_RESETN),
+      .rst_n    (w_DFTED_sw_resetn),
 
       .aw_valid (O_AOU_RX_AXI_M_AWVALID[g]),
       .aw_ready (I_AOU_RX_AXI_M_AWREADY[g]),

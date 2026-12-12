@@ -1001,6 +1001,7 @@
   priority: P1
   old_test: aou_mixed_msg_flit_test
   old_status: '50%'
+  note: 'Evidence: l3.cg_flit_occ cp_mixed x tx/rx, a flit in which a WriteReq, a ReadReq and a WriteResp all start, packed back to back (tight) or with an empty granule between two messages (gap). The scoreboard judges the DUT''s decoding of the flits it receives; AOU-R3 and AOU-R4 judge the flits it sends.'
 
 - id: '6.4'
   section: '2.6'
@@ -1292,7 +1293,7 @@
   old_test: aou_outstanding_2wr_test
   old_status: '100%'
   old_title: Send 2 write requests before receiving responses
-  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2-15, up to half, up to the limit less one, at the limit) per port and env.cg_mo. Every limit is reached: the S-port limits in random traffic with held responses, the M-port limits by the M-port-full scenarios.'
+  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2, 3, 4, 5-15, up to half, up to the limit less one, at the limit or above) per port, which show the depth at S and M ports (in bursts at an M port), and env.cg_mo. Every limit is reached: the S-port limits in the monitors'' top bins, in random traffic with held responses; the M-port limits, on remote requests in service, in env.cg_mo''s full bins, by the M-port-full scenarios.'
 
 - id: '8.2'
   section: '2.8'
@@ -1301,7 +1302,7 @@
   priority: P1
   old_test: aou_outstanding_4wr_test
   merged_into: '8.1'
-  note: 'One depth of 8.1''s family.'
+  note: 'One depth of 8.1''s family. Evidence: the AXI4 port monitors'' cg_os cp_wr_outstanding os_4 (exactly 4 writes outstanding).'
 
 - id: '8.3'
   section: '2.8'
@@ -1310,7 +1311,7 @@
   priority: P1
   old_test: aou_max_outstanding_wr_test
   merged_into: '8.1'
-  note: 'The write limit of 8.1''s family.'
+  note: 'The write limit of 8.1''s family, set by WriteReq credit. Evidence: aou_zero_credit_test +credit=wreq +limit=4 and +limit=12, which hold each RP at a known number of WriteReqs sent on credit the remote die does not return, with more queued; and l3.cg_credit dut_zero_stall for WriteReq, the DUT spending every WriteReq credit granted in random traffic and sending again soon after the next grant. Credit returns when the remote die frees an entry, so neither counts writes outstanding at the AXI ports. AOU-R16 bounds it, T1-C02 judges that held credit is used.'
 
 - id: '8.4'
   section: '2.8'
@@ -1320,7 +1321,7 @@
   old_test: aou_outstanding_2rd_test
   old_status: '100%'
   merged_into: '8.1'
-  note: 'One depth of 8.1''s family.'
+  note: 'One depth of 8.1''s family. Evidence: cg_os cp_rd_outstanding os_2.'
 
 - id: '8.5'
   section: '2.8'
@@ -1329,7 +1330,7 @@
   priority: P1
   old_test: aou_outstanding_4rd_test
   merged_into: '8.1'
-  note: 'One depth of 8.1''s family.'
+  note: 'One depth of 8.1''s family. Evidence: cg_os cp_rd_outstanding os_4.'
 
 - id: '8.6'
   section: '2.8'
@@ -1338,7 +1339,7 @@
   priority: P1
   old_test: aou_max_outstanding_rd_test
   merged_into: '8.1'
-  note: 'The read limit of 8.1''s family.'
+  note: 'The read limit of 8.1''s family, set by ReadReq credit. Evidence: l3.cg_credit dut_zero_stall for ReadReq, as for 8.3.'
 
 - id: '8.7'
   section: '2.8'
@@ -2360,9 +2361,11 @@
 - id: '15.3'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Long write split into 4 sub-bursts
+  title: 'Long write split into 3 or 4 sub-bursts, so at least one sub-burst is neither the first nor the last'
   priority: P1
   old_test: aou_wr_split_4_test
+  old_title: Long write split into 4 sub-bursts
+  note: 'Was "split into 4 sub-bursts", after the old test aou_wr_split_4_test. The splitter makes every sub-burst but the last as long as the RP''s limit (MAS 3.6; FEAT-R02 checks it), so 3 and 4 differ in nothing it does; the case beyond 2 (15.2) is a middle sub-burst. Evidence: env.cg_split x_split wr,*,few (3 or 4); 5-16 is the many bin.'
 
 - id: '15.4'
   section: '2.15'
@@ -2374,9 +2377,11 @@
 - id: '15.5'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Long read split into 4 sub-bursts
+  title: 'Long read split into 3 or 4 sub-bursts, so at least one sub-burst is neither the first nor the last'
   priority: P1
   old_test: aou_rd_split_4_test
+  old_title: Long read split into 4 sub-bursts
+  note: 'Was "split into 4 sub-bursts", after the old test aou_rd_split_4_test. As 15.3, for reads (env.cg_split x_split rd,*,few).'
 
 - id: '15.6'
   section: '2.15'
