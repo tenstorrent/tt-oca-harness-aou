@@ -74,6 +74,7 @@
 | `cg_rd_size` | `l3.cg_rd_size` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_arsize`, `cp_dlen`, `cp_dir` | `x_size_dlen_dir`
 | `cg_deact_traffic` | `l3.cg_deact_traffic` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_cls`, `cp_when`, `cp_dir` | `x_cls_when_dir`
 | `cg_act_order` | `l3.cg_act_order` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_hs`, `cp_who` | `x_hs_who`
+| `walk_cg` | `seq.walk_cg` | `aou_pattern_seq` | `uvm/seq_lib/stress/aou_pattern_seq.svh` | `cp_walk` | -
 | `cg_aw` | `axi4.<port>.cg_aw` | `aou_axi4_coverage_mod` | `cov/sv/aou_axi4_coverage_mod.sv` | `cp_aw_size`, `cp_aw_len`, `cp_aw_burst`, `cp_aw_cache`, `cp_aw_prot`, `cp_aw_qos`, `cp_aw_lock`, `cp_aw_id`, `cp_aw_addr_align`, `cp_aw_addr_range`, `cp_aw_4k_boundary` | `cx_size_x_len`, `cx_size_x_align`
 | `cg_ar` | `axi4.<port>.cg_ar` | `aou_axi4_coverage_mod` | `cov/sv/aou_axi4_coverage_mod.sv` | `cp_ar_size`, `cp_ar_len`, `cp_ar_burst`, `cp_ar_cache`, `cp_ar_prot`, `cp_ar_qos`, `cp_ar_lock`, `cp_ar_id`, `cp_ar_addr_align`, `cp_ar_addr_range`, `cp_ar_4k_boundary` | `cx_size_x_len`, `cx_size_x_align`
 | `cg_w` | `axi4.<port>.cg_w` | `aou_axi4_coverage_mod` | `cov/sv/aou_axi4_coverage_mod.sv` | `cp_w_strb_pattern`, `cp_w_last`, `cp_w_first_lead_mask` | -

@@ -142,7 +142,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 330
+expected_count = 331
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -189,6 +189,7 @@ tests = [
   "aou_dp_burst_test.dp_len-31_63_255.wdata_first_pct-100.wdata_first_beats-256",
   "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.remote_kind-matched.4x512-sp64",
   "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-1_31_63_127_255.remote_max_burst_rand-1",
+  "aou_dp_wstrb_test",
   "aou_dp_wstrb_test.dp_strb-sparse",
   "aou_dp_unaligned_test",
   "aou_dp_b_zero_test",
@@ -479,7 +480,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 635
+expected_count = 636
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -536,6 +537,7 @@ tests = [
   "aou_dp_burst_test.dp_len-31_63_255.wdata_first_pct-100.wdata_first_beats-256",
   "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.remote_kind-matched.4x512-sp64",
   "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-1_31_63_127_255.remote_max_burst_rand-1",
+  "aou_dp_wstrb_test",
   "aou_dp_wstrb_test.dp_strb-sparse",
   "aou_dp_unaligned_test",
   "aou_dp_b_zero_test",

@@ -25,7 +25,8 @@
   localparam string RESP_BINS[4]  = '{"okay","exokay","slverr","decerr"};
   localparam string LAST_BINS[2]  = '{"not_last","last"};
   localparam string LOCK_BINS[2]  = '{"normal","exclusive"};
-  localparam string WPAT_BINS[3]  = '{"none_set","partial","all_set"};
+  // alternating (every strobe byte 0x55, or every one 0xAA) also counts as partial.
+  localparam string WPAT_BINS[4]  = '{"none_set","partial","all_set","alternating"};
   localparam string LEAD_BINS[3]  = '{"aligned_b0","masked_low","masked_high"};
   // The small depths 2, 3 and 4 each have a bin, so a run shows those exact
   // depths; a count moves by one per handshake, so a run reaching depth N
@@ -46,7 +47,7 @@
   // aou_fc_point::mark pattern over the names fc_report.py gives them (a cross
   // bin "A,B"); <cp> "*" is every point of <cg>. Every port has the same items,
   // except where fc_plan_fits() leaves one out. check-config checks every ID.
-  localparam int N_PLAN = 75;
+  localparam int N_PLAN = 76;
   localparam string FC_PLAN[N_PLAN] = '{
     "cg_aw cp_aw_size * 4.1",
     "cg_aw cp_aw_len beat_1 11.13",
@@ -81,6 +82,7 @@
     "cg_w cp_w_strb_pattern all_set 4.18",
     "cg_w cp_w_strb_pattern none_set 4.19",
     "cg_w cp_w_strb_pattern partial 4.20",
+    "cg_w cp_w_strb_pattern alternating 4.21",
     "cg_r cp_r_resp okay 5.20",
     "cg_r cp_r_resp slverr 5.21",
     "cg_r cp_r_resp decerr 5.22",
@@ -316,6 +318,7 @@
     end
     if (w_vld_r) begin
       fc_bump($sformatf("cg_w|cp_w_strb_pattern|%s", fc_wpat_name(w_strb_r)));
+      if (w_strb_r == STRB_55 || w_strb_r == ~STRB_55) fc_bump("cg_w|cp_w_strb_pattern|alternating");
       fc_bump($sformatf("cg_w|cp_w_last|%s",         fc_last_name(w_last_r)));
       if (w_first_r) fc_bump($sformatf("cg_w|cp_w_first_lead_mask|%s", fc_lead_name(w_strb_lead0_r)));
     end

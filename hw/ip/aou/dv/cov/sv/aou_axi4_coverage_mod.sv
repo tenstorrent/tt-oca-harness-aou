@@ -112,6 +112,8 @@ module aou_axi4_coverage_mod #(
   //==========================================================================
   localparam int STRB_WIDTH    = DATA_WIDTH/8;
   localparam int MAX_SIZE_CODE = $clog2(STRB_WIDTH);          // 512b->6(64B)
+  // Every other byte lane enabled, 0x55 in each strobe byte (~STRB_55 is 0xAA).
+  localparam logic [STRB_WIDTH-1:0] STRB_55 = {(STRB_WIDTH/2){2'b01}};
   // Wide enough for every burst a split can put on an M port; saturating.
   localparam int OS_CNT_W      = 16;
   localparam longint ID_MAX    = (longint'(1) << ID_WIDTH)   - 1;
@@ -612,13 +614,17 @@ module aou_axi4_coverage_mod #(
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_w_channel"};
 
-    // 0 = none asserted, 1 = partial, 2 = all asserted
+    // 0 = none asserted, 1 = partial, 2 = all asserted, 3 = partial with
+    // every strobe byte 0x55, or every one 0xAA (alternating also counts as
+    // partial)
     cp_w_strb_pattern: coverpoint (
-      (&w_strb_r) ? 2'd2 : ((|w_strb_r) ? 2'd1 : 2'd0)
+      (&w_strb_r) ? 2'd2 :
+      ((w_strb_r == STRB_55 || w_strb_r == ~STRB_55) ? 2'd3 : ((|w_strb_r) ? 2'd1 : 2'd0))
     ) iff (w_vld_r) {
-      bins none_set = {0};
-      bins partial  = {1};
-      bins all_set  = {2};
+      bins none_set    = {0};
+      bins partial     = {1, 3};
+      bins all_set     = {2};
+      bins alternating = {3};
     }
 
     cp_w_last: coverpoint w_last_r iff (w_vld_r) {

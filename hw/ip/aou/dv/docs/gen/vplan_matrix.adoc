@@ -181,8 +181,8 @@
 | 4.17 | [NEG] Verify FIXED burst type is rejected/not supported | P1 | dropped: The DUT supports INCR bursts only; AoU carries no AxBURST, so FIXED is out of scope (AXI-R19 flags it as a stimulus error).
 | 4.18 | All byte enables asserted | P0 | `aou_t1_slice_test`
 | 4.19 | No byte enables (no data written) | P2 | `aou_dp_random_test.dp_dir-both`
-| 4.20 | Partial byte enables for various patterns | P0 | `aou_dp_unaligned_test`, `aou_dp_wstrb_test.dp_strb-sparse`, `aou_t1_slice_test`
-| 4.21 | Alternating byte enable pattern (0x55, 0xAA) | P1 | `aou_dp_random_test.dp_dir-both`
+| 4.20 | Partial byte enables for various patterns | P0 | `aou_dp_unaligned_test`, `aou_dp_wstrb_test`, `aou_dp_wstrb_test.dp_strb-sparse`, `aou_t1_slice_test`
+| 4.21 | Alternating byte enable pattern (0x55, 0xAA) | P1 | `aou_dp_random_test.dp_dir-both`, `aou_dp_wstrb_test`
 | 4.22 | Verify BRESP = OKAY on successful write | P0 | `aou_dp_size_test.dp_size-0_1_2_3_4_5_6`, `aou_t1_slice_test`
 | 4.23 | Verify BRESP = SLVERR on slave error | P1 | `aou_axi_err_resp_test`, `aou_axi_err_resp_test.4x512-sp64`
 | 4.24 | Verify BRESP = DECERR on decode error | P1 | `aou_axi_err_resp_test`, `aou_axi_err_resp_test.4x512-sp64`
