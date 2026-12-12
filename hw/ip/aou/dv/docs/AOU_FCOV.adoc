@@ -322,7 +322,8 @@ Code: `uvm/env/aou_t1_mo_chk.svh`, `uvm/env/aou_t1_early_tbl_chk.svh`,
 | `cg_mo` | M-port pending-request table occupancy (requests in service, not bursts) | write/read × {1, below half, half or more, full} | `env.cg_mo`
 | `cg_early_tbl` | Early-response table back-pressure | table full with an AW held; the held AW accepted once an entry frees; a local read on an RP with early response on, whose data the scoreboard does not compare | `env.cg_early_tbl`
 | `cg_early_err_proof` | How each remote error of a write answered early was first shown reported (MAS 3.7.3), credited to plan 16.5 | a rise of `INT_EARLY_RESP_ERR` only its RP could cause; a read of its RP's `WRITE_EARLY_RESPONSE` with `WRITE_RESP_ERR` set | `env.cg_early_err_proof`
-| `cg_wdt` | Write-watchdog expiry and software handling | expiry with early response off and on; at threshold zero, small, large; while masked; on each RP; an AW restarting the count near and exactly at the threshold; W1C while the RP is still hung; unmask with status set; two or more RPs set; expiry again after a software and after a hard reset | `env.cg_wdt`
+| `cg_early_order` | Same-ID writes of mixed bufferability with early response on (MAS 3.7 Mixed Ordering), credited to plan 16.9 and 16.10 | a non-bufferable write issued while an older same-ID write answered early had not completed at the remote die, its early B given or not yet; a bufferable write whose early B was held behind an older non-bufferable write, and one whose release was timed | `env.cg_early_order`
+| `cg_wdt` | Write-watchdog expiry and software handling | expiry with early response off and on; at threshold zero, small, large; while masked; on each RP; an AW restarting the count near and exactly at the threshold; a remote write response restarting it near and exactly at the threshold, and one arriving just after an expiry; W1C while the RP is still hung; unmask with status set; two or more RPs set; expiry again after a software and after a hard reset | `env.cg_wdt`
 |===
 
 ==== 9. AXI4 Port Monitors
@@ -453,7 +454,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `depth_cg`, `order_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, outstanding, back-pressure); data integrity has no group of its own: the scoreboard checks every transfer these count
 | Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
-| Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_wdt`
+| Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_early_order`, `cg_wdt`
 | Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`
 | TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits)
 | Registers; resets, clocks, DFT and RTL assertions; performance | none (<<aou-fcov-not-covered>>)

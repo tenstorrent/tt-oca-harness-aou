@@ -490,6 +490,20 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+wdt_case=near_miss", "+wdt_thr=64"]
 
+# B handshakes of non-bufferable writes, placed by holding BREADY, restart the
+# count T-3..T idle cycles after their AW, with another write still hung (no
+# expiry: a watchdog that ignored responses would fire), then one comes 2
+# cycles after the threshold, after the expiry. The threshold must exceed the
+# write round trip.
+[[tests]]
+name = "aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400"
+module = { uvm = "aou_wdt_test" }
+seed = 1
+reseed = 2
+tags = ["features"]
+run_modes = ["features"]
+args = ["+wdt_case=near_miss_b", "+wdt_thr=400"]
+
 [[tests]]
 name = "aou_wdt_test.wdt_thr-0.wdt_reset-sw"
 module = { uvm = "aou_wdt_test" }
@@ -536,7 +550,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 50
+expected_count = 51
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -583,6 +597,7 @@ tests = [
   "aou_early_bresp_test.early_en-1.early_full-1.early_over-1",
   "aou_wdt_test",
   "aou_wdt_test.wdt_case-near_miss.wdt_thr-64",
+  "aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400",
   "aou_wdt_test.wdt_thr-0.wdt_reset-sw",
   "aou_wdt_test.wdt_case-masked",
   "aou_wdt_test.wdt_case-multi_rp.4x512-sp64",

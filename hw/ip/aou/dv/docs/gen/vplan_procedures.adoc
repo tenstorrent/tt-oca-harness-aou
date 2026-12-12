@@ -1286,8 +1286,16 @@ reads back the same bytes, without waiting for the write to land
 early_lat cycles late, so every read-back overlaps a write answered early
 that has not landed: the scoreboard leaves its data unchecked and counts it
 (env.cg_early_tbl rd_data_unchecked).
+Without early_full, the remote die answers +early_slow_pct of the writes
+(default 30 with one ID for every write, +dp_ids=same, and 0 otherwise) 300
+to 600 cycles late, the rest promptly: with one ID, a bufferable write held
+behind an older non-bufferable one then often completes remotely well after
+the older write's B, which is when FEAT-R34 can judge that its early B did
+not wait for that completion.
+A +dp_profile that sets its own timing (stall, b_zero) cancels the slow
+responses, as it does early_full's late ones.
 
-*Rules named.* `FEAT-R07`, `FEAT-R15`, `FEAT-R16`, `FEAT-R21`
+*Rules named.* `FEAT-R07`, `FEAT-R15`, `FEAT-R16`, `FEAT-R21`, `FEAT-R34`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -1424,9 +1432,12 @@ Class `aou_wdt_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_wdt_tes
 *Purpose.* Write-transaction watchdog (plan 16.17-16.23; MAS software-operation 7.2.6):
 aou_wdt_vseq hangs writes until the watchdog expires, clears it, resets the
 device and hangs them again; the env's aou_t1_wdt_chk judges every step.
-The case is +wdt_case=expiry|near_miss|masked|multi_rp (default expiry).
-near_miss: AW handshakes restart the count just before the threshold
-(needs a threshold of at least 8); masked: INT_EARLY_WDT_MASK set, then
+The case is +wdt_case=expiry|near_miss|near_miss_b|masked|multi_rp (default
+expiry). near_miss: AW handshakes restart the count just before the
+threshold (needs a threshold of at least 8); near_miss_b: B handshakes of
+writes answered by the remote die do, with BREADY held to place them, then
+one comes just after it (needs a threshold above the round trip, at least
+400); masked: INT_EARLY_WDT_MASK set, then
 cleared with the status set; multi_rp: every RP hangs (several RPs).
 The threshold is +wdt_thr=T core cycles (default 300; 0 is legal). The
 device reset (+wdt_reset=sw|hard: AOU_SW_RESET or I_RESETN), the RP that
@@ -1448,7 +1459,11 @@ lands and only its B waits. The flow:
 2. hang: writes on each RP in `rps` whose requests reach the remote die
 (multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
 AW lands T-3..T idle cycles after the last handshake, the last ones in
-the cycle that would have expired;
+the cycle that would have expired; near_miss_b instead keeps one write
+hung and sends single writes on another ID whose B handshake the
+S-port manager places T-3..T idle cycles after their AW (the count
+restarts, no expiry), then one 2 cycles after the threshold (the
+watchdog expires first);
 3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
 clear the mask, so the pin rises with the status set;
 4. W1C of WDT_TRANS_TIMEOUT_ERR on each RP, read-modify-write (the read
@@ -1474,6 +1489,7 @@ no rule ID; it polls the checker's model once per cycle for a bounded time.
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_wdt_test` |  | 1-2 |  | 16.18,16.22,16.13
 | `aou_wdt_test.wdt_case-near_miss.wdt_thr-64` | `+wdt_case=near_miss +wdt_thr=64` | 1-8 | `1x512-sp64` | 16.18,16.19,16.22
+| `aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400` | `+wdt_case=near_miss_b +wdt_thr=400` | 1-2 |  | 16.18,16.22
 | `aou_wdt_test.wdt_thr-0.wdt_reset-sw` | `+wdt_thr=0 +wdt_reset=sw` | 1-2 | `1x512-sp64` | 16.18,16.20,16.22
 | `aou_wdt_test.wdt_case-masked` | `+wdt_case=masked` | 1-2 | `1x512-sp64` | 16.18,16.21,16.22
 | `aou_wdt_test.wdt_case-multi_rp.4x512-sp64` | `+wdt_case=multi_rp` | 1-2 | `4x512-sp64` | 16.18,16.22,16.23

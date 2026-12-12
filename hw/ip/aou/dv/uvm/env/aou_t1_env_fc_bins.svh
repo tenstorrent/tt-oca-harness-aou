@@ -35,7 +35,11 @@
 // threshold's class, masked, per RP, again after a software or hard reset),
 // an AW restarting the count just before the threshold (aw_restart_edge: in
 // the cycle that would have expired), a W1C with the RP still hung and
-// WDT_EN set, the mask cleared with a status set, two or more RPs set at once.
+// WDT_EN set, the mask cleared with a status set, two or more RPs set at once;
+// a remote die's write response that leaves writes outstanding restarting the
+// count up to 3 cycles before the threshold (b_restart_near), in the cycle
+// that would have expired (b_restart_edge), or arriving up to 4 cycles after
+// an expiry (b_after_expiry).
 `define AOU_T1_WDT_FC_EV(B) \
   `B``_BIN(expiry_early_off, 0, 0) `B``_BIN(expiry_early_on, 1, 1) \
   `B``_BIN(expiry_thr_zero, 2, 2) `B``_BIN(expiry_thr_small, 3, 3) \
@@ -43,7 +47,9 @@
   `B``_BIN(aw_restart_near, 6, 6) `B``_BIN(aw_restart_edge, 7, 7) \
   `B``_BIN(w1c_while_hung, 8, 8) `B``_BIN(unmask_while_set, 9, 9) \
   `B``_BIN(multi_rp_set, 10, 10) `B``_BIN(re_expiry_after_sw, 11, 11) \
-  `B``_BIN(re_expiry_after_hard, 12, 12) `B``_VALS(expiry_rp, 13, 16)
+  `B``_BIN(re_expiry_after_hard, 12, 12) `B``_VALS(expiry_rp, 13, 16) \
+  `B``_BIN(b_restart_near, 17, 17) `B``_BIN(b_restart_edge, 18, 18) \
+  `B``_BIN(b_after_expiry, 19, 19)
 // aou_t1_status: what the DUT did with an injected DeactivateAck in ENABLED,
 // which no compliant peer sends, before the test's recovery: not flagged (0)
 // or flagged as an error (1). Nothing is judged from it (the DUT owes only the

@@ -500,6 +500,13 @@ Traffic and remote-die knobs (run time, any T1 test):
   credited messages held back, a long backlog ahead of the WriteResp) are counted, so a sequence
   that reads or clears `WRITE_EARLY_RESPONSE_RPn` while the remote die holds its responses
   drains first or raises the slack.
+- `+early_held_margin=N` (default 64): S-port cycles the remote completion of a bufferable write
+  held behind an older same-ID non-bufferable write must come after the older write's B, the
+  younger write's WLAST and the B handshake just before the held write's own, for FEAT-R34 to
+  judge that its early B rose before that completion (`aou_early_bresp_chk`).
+- `+early_slow_pct=N` (`aou_early_bresp_test`): the share of writes the remote die answers 300 to
+  600 cycles late, so held early Bs get judged; default 30 with one ID for every write
+  (`+dp_ids=same`), else 0; 0 with `+early_full`.
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
   (AxSIZE below 5), both from the S ports and from the remote die. The default
   is 0: ordinary random requests are 32 bytes up to the bus (AxSIZE 5 or more),

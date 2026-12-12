@@ -18,8 +18,16 @@
 // among in-flight writes. A remote completion carries the wire ID, which on a
 // lane the asymmetric RP mapping merges is a remapped one (MAS 3.10.5): it is
 // translated back to the S port's own ID (aou_t1_rp_map_chk).
-// Each write is judged as soon as it is paired and its BVALID rise is known,
-// so the checker keeps only the writes still waiting for one of them.
+// Same-ID B order (AXI A5.2; plan 16.8): the S-port monitor gives each B to
+// the oldest write of its ID still waiting for one, so each write is judged
+// with the B that AXI order assigns it. An early B that overtook an older
+// same-ID write still waiting for its remote completion lands on that older
+// write and fails FEAT-R06 (or FEAT-R05 when it is not OKAY), and the
+// scoreboard compares each BRESP. Two early Bs of one ID are both OKAY, so
+// their order cannot be seen at the port and needs no check.
+// Each write is judged as soon as it is paired and its BVALID rise is known;
+// the checker keeps the writes still waiting for one of them, and per RP and
+// ID the last write published (the same-ID ordering checks below).
 // The enables are per RP and may change between traffic phases (plan 16.14,
 // 16.15): the checker follows the register mirror each cycle and records each
 // change, and a write is judged by its RP's setting when its AW was accepted
@@ -110,6 +118,42 @@
 // Coverage: cg_early_err_proof, once per kept predicted error at its first proof:
 // a pin rise only its RP explains, or a register read showing it
 // (aou_early_bresp_fc_bins.svh).
+//
+// Same-ID writes of mixed bufferability (MAS 3.7 "ID Ordering" and the two
+// "Mixed Ordering" subsections), judged when the younger write is:
+//   A non-bufferable write issued behind an older same-ID write answered
+//   early whose remote die had not yet completed it gets its own response
+//   (FEAT-R06 above): its B comes after its own remote completion. Its B
+//   follows the older write's early B (the monitor pairs same-ID Bs in issue
+//   order), so a DUT that forwarded the older write's consumed response as
+//   the younger's B, or let the younger's B overtake the older's early one,
+//   fails FEAT-R05 or FEAT-R06 there.
+//   A bufferable write issued while an older same-ID non-bufferable write
+//   was still waiting for its B: its BVALID must rise before its own remote
+//   completion. It is judged only when that remote completion came more than
+//   +early_held_margin S-port cycles (default 64) after the latest of the
+//   older write's B handshake, the younger write's WLAST and the handshake of
+//   the B the S port completed just before it, since before all three the
+//   early B cannot be due (the port has one B channel: a B of another ID
+//   held there by a low BREADY holds the early B behind it); the margin is a
+//   bench allowance for the release, not a bound the documents set. The rule
+//   depends on when the younger write's WLAST was accepted, since that is
+//   when it enters the early table (MAS 3.7):
+//   - FEAT-R34, held: its WLAST was accepted while the older write was still
+//     waiting for its B. Its early B is held until the older write's B
+//     handshake, then released without waiting for its own remote
+//     completion (MAS 3.7 "Mixed Ordering, Non-Bufferable Before
+//     Bufferable"). How long the release took (B-idle cycles from the older
+//     write's B handshake to the BVALID rise) is logged, and the longest is
+//     reported at the end; it is not judged.
+//   - FEAT-R05, not held: the older write's B came at or before its WLAST,
+//     so it is a plain bufferable write and the early-B rule applies.
+// Coverage: cg_early_order, once per bufferable-then-non-bufferable pair and
+// per held pair, and once more for a held pair whose release FEAT-R34 judges
+// (aou_early_bresp_fc_bins.svh): plan 16.9
+// (bufferable then non-bufferable, the older write's early B given before
+// the younger was issued or not yet) and 16.10 (non-bufferable then
+// bufferable, held, and its release timed by FEAT-R34).
 // aou_t1_status accepts a rise of INT_EARLY_RESP_ERR only while some RP has a
 // predicted error that can have set its WRITE_RESP_ERR (int_explained(): not
 // cleared since, younger than the slack, or kept after a clear and the rise
@@ -124,6 +168,14 @@ class aou_early_bresp_wr;
   bit         timed;   // rise and queued are known
   time        rise;
   bit         queued;  // the B waited behind another one (BVALID held across)
+  time        prev_hs; // the B handshake on its RP just before its own (0: none)
+  // S-port cycles with BVALID low on its RP up to its BVALID rise and its B
+  // handshake (valid with timed).
+  longint unsigned rise_idle;
+  longint unsigned hs_idle;
+  // The write published before it with the same RP and ID (null: none, or
+  // judged and dropped); cleared when this one is judged.
+  aou_early_bresp_wr prev;
 endclass
 
 class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
@@ -144,12 +196,31 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   int unsigned n_early;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
   int unsigned n_normal;
+  int unsigned n_held_timed;   // held early Bs whose release FEAT-R34 judged
+  // The most B-idle S-port cycles from an older same-ID write's B handshake to
+  // a held early B's BVALID rise (a log value, not judged).
+  longint held_gap_max;
+  // FEAT-R34: S-port cycles the remote completion must come after the older
+  // write's B (and the younger write's WLAST and the B handshake just before
+  // its own) for the held early B to be judged (+early_held_margin=N).
+  int unsigned early_held_margin = 64;
 
   // Per RP, the BVALID rise of each B not yet matched to its write, in
   // handshake order, and the S-port writes not yet matched to their rise, in
   // publication (= handshake) order: the two match one to one, in order.
   protected time         b_rise[4][$];
   protected bit          b_queued[4][$];
+  protected longint unsigned b_rise_idle[4][$];
+  protected longint unsigned b_hs_idle[4][$];
+  protected longint unsigned b_idle[4];   // S-port cycles with BVALID low, per RP
+  // Per RP, the B handshake of the write matched to its rise last (0: none
+  // since the rise queues restarted).
+  protected time         last_hs[4];
+  // S-port clock period (0: not yet measured). One value for every RP, taken
+  // from whichever RP's clock ticks first: valid while all S ports share one clock.
+  protected time         clk_per = 0;
+  // Per RP and S-port ID, the last write published (prev of the next one).
+  protected aou_early_bresp_wr last_w[4][bit [9:0]];
   protected aou_early_bresp_wr s_ord[4][$];
   // Per RP and S-port ID, the issue and B times of the last write published:
   // same-ID Bs come in issue order (AXI), so it is the one an issue waits on.
@@ -221,6 +292,14 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endgroup
   aou_fc_group fc_proof;
 
+  protected int cv_order;
+  covergroup cg_early_order;
+    cp_order: coverpoint cv_order {
+      `AOU_EARLY_BRESP_FC_ORDER(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_order;
+
   function new(string name, uvm_component parent);
     aou_fc_db db;
     aou_fc_point p;
@@ -234,6 +313,13 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     if (fresh) begin
       p = fc_proof.cp("cp_proof"); `AOU_EARLY_BRESP_FC_PROOF(AOU_FC_REG)
       fc_proof.plan("16.5");
+    end
+    cg_early_order = new();
+    fc_order = db.group("env.cg_early_order", fresh);
+    if (fresh) begin
+      p = fc_order.cp("cp_order"); `AOU_EARLY_BRESP_FC_ORDER(AOU_FC_REG)
+      fc_order.plan("16.9", "cp_order", "buf_then_nonbuf_*");
+      fc_order.plan("16.10", "cp_order", "nonbuf_then_buf_*");
     end
   endfunction
 
@@ -255,6 +341,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     if (!uvm_config_db #(virtual aou_wdt_if)::get(this, "", "wdt", apb))
       `uvm_fatal(get_type_name(), "no aou_wdt_if under config_db key wdt")
     void'($value$plusargs("early_err_slack=%d", err_slack));
+    void'($value$plusargs("early_held_margin=%d", early_held_margin));
   endfunction
 
   // The enables' mirror fields (the env sets rm in its connect_phase, which
@@ -586,23 +673,32 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   // be recorded later as the next handshake's.
   task watch_b(int unsigned r);
     time t0;
+    longint unsigned i0;
     bit  in_b = 1'b0;
     bit  hs_last = 1'b0;
     bit  queued = 1'b0;
+    time t_prev = 0;
     forever begin
       @(vif[r].mon_cb);
+      if (clk_per == 0 && t_prev != 0) clk_per = $time - t_prev;
+      t_prev = $time;
       follow(r);
       b_held[r] = vif[r].mon_cb.bvalid === 1'b1 && vif[r].mon_cb.bready !== 1'b1;
-      if (vif[r].mon_cb.bvalid !== 1'b1) in_b = 1'b0;
-      else if (!in_b) begin
+      if (vif[r].mon_cb.bvalid !== 1'b1) begin
+        in_b = 1'b0;
+        b_idle[r]++;
+      end else if (!in_b) begin
         in_b = 1'b1;
         t0 = $time;
+        i0 = b_idle[r];
         queued = hs_last;
       end
       hs_last = 1'b0;
       if (in_b && vif[r].mon_cb.bready === 1'b1) begin
         b_rise[r].push_back(t0);
         b_queued[r].push_back(queued);
+        b_rise_idle[r].push_back(i0);
+        b_hs_idle[r].push_back(b_idle[r]);
         match_rise(r);
         in_b = 1'b0;
         hs_last = 1'b1;
@@ -618,6 +714,10 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       aou_early_bresp_wr w = s_ord[r].pop_front();
       w.rise = b_rise[r].pop_front();
       w.queued = b_queued[r].pop_front();
+      w.rise_idle = b_rise_idle[r].pop_front();
+      w.hs_idle = b_hs_idle[r].pop_front();
+      w.prev_hs = last_hs[r];
+      last_hs[r] = w.s.t_done;
       w.timed = 1'b1;
       if (w.r != null) evaluate(w);
     end
@@ -655,6 +755,9 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       s_ord[r].delete();
       b_rise[r].delete();
       b_queued[r].delete();
+      b_rise_idle[r].delete();
+      b_hs_idle[r].delete();
+      last_hs[r] = 0;
     end
   endfunction
 
@@ -662,26 +765,108 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     aou_axi_txn s = w.s;
     aou_axi_txn r = w.r;
     time        bt = w.timed ? w.rise : s.t_done;
+    // Counted in the rule ledger only while the S port is judged (aou_unjudged).
+    bit         uj = aou_unjudged::off(AOU_UJ_S, s.rp);
+    if (w.prev != null) mixed_order(w, w.prev);
+    w.prev = null;
     if (expect_early(s) && (w.held || (w.timed && w.queued))) begin
       n_early_held++;
-      if (s.bresp != AOU_AXI_OKAY)
-        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
-            "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()));
+      if (!uj) aou_rule_log::check("FEAT-R05", get_type_name());
+      if (s.bresp != AOU_AXI_OKAY) begin
+        `AOU_UJ_RULE_ERROR("FEAT-R05", AOU_UJ_S, s.rp, $sformatf(
+            "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()))
+      end
     end else if (expect_early(s)) begin
       n_early++;
-      if (!(bt < r.t_done))
-        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
+      if (!uj) aou_rule_log::check("FEAT-R05", get_type_name());
+      if (!(bt < r.t_done)) begin
+        `AOU_UJ_RULE_ERROR("FEAT-R05", AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R05: bufferable write's B at %0t is not before the remote completion at %0t: %s",
-            bt, r.t_done, s.convert2string()));
-      if (s.bresp != AOU_AXI_OKAY)
-        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
-            "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()));
+            bt, r.t_done, s.convert2string()))
+      end
+      if (s.bresp != AOU_AXI_OKAY) begin
+        `AOU_UJ_RULE_ERROR("FEAT-R05", AOU_UJ_S, s.rp, $sformatf(
+            "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()))
+      end
     end else begin
       n_normal++;
-      if (!(bt > r.t_done))
-        aou_unjudged::report(this, AOU_UJ_S, s.rp, $sformatf(
+      if (!uj) aou_rule_log::check("FEAT-R06", get_type_name());
+      if (!(bt > r.t_done)) begin
+        `AOU_UJ_RULE_ERROR("FEAT-R06", AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R06: write's B at %0t is not after the remote completion at %0t: %s",
-            bt, r.t_done, s.convert2string()));
+            bt, r.t_done, s.convert2string()))
+      end
+    end
+  endfunction
+
+  protected function void sample_order(int v);
+    cv_order = v;
+    cg_early_order.sample();
+    fc_order.sample(cv_order);
+  endfunction
+
+  // w was issued after p, the write before it with its RP and ID (see the
+  // header: plan 16.9 and 16.10, FEAT-R34). Early response must be on for w's
+  // RP; p's B handshake is p.s.t_done.
+  protected function void mixed_order(aou_early_bresp_wr w, aou_early_bresp_wr p);
+    aou_axi_txn s = w.s;
+    bit [1:0] v = en_at(s.rp, s.t_addr);
+    bit [1:0] p_en = en_at(p.s.rp, p.s.t_addr);
+    bit p_early = expect_early(p.s);
+    bit w_early = expect_early(s);
+    // Neither judged nor sampled on an S port a test has given up on until its
+    // reset (aou_unjudged); the per-ID history goes at that reset (reset_flush).
+    if (!v[0] || aou_unjudged::off(AOU_UJ_S, s.rp)) return;
+    if (p_early && !w_early && !s.lock) begin
+      // p not yet completed at the remote die when w was issued (p.r null:
+      // its completion is still to come, so after w's AW).
+      if (p.r != null && p.r.t_done <= s.t_addr) return;
+      sample_order(p.s.t_done < s.t_addr ? 0 : 1);
+    end else if (!p_early && !p.s.lock && p_en[0] && w_early && w.held) begin
+      // p is a non-exclusive write issued with early response on but not
+      // answered early: a non-bufferable write (MAS 3.7). An exclusive p, or
+      // one issued with early response off, is neither judged nor sampled.
+      // w enters the early table at its WLAST (MAS 3.7, write-outstanding
+      // queue), so the DUT holds w's early B behind p only when p's B
+      // handshake came after w's last W beat (held). When p's B came at or
+      // before w's WLAST, w is a plain bufferable write: the same judgement
+      // applies, but it is the early-B rule (FEAT-R05), and the pair is not
+      // covered as held.
+      longint gap;
+      time     due;
+      bit      held = s.t_w.size() > 0 && p.s.t_done > s.t_w[s.t_w.size() - 1];
+      if (held) sample_order(2);
+      // Judged only with both B timings and w's own remote completion known,
+      // and that completion more than the margin after the older write's B,
+      // w's WLAST and the B handshake just before w's own (header).
+      if (!w.timed || !p.timed || s.t_w.size() == 0 || clk_per == 0) return;
+      due = p.s.t_done > s.t_w[s.t_w.size() - 1] ? p.s.t_done : s.t_w[s.t_w.size() - 1];
+      if (w.prev_hs > due) due = w.prev_hs;
+      if (!(w.r.t_done > due + early_held_margin * clk_per)) return;
+      if (!held) begin
+        aou_rule_log::check("FEAT-R05", get_type_name());
+        if (!(w.rise < w.r.t_done)) begin
+          `AOU_UJ_RULE_ERROR("FEAT-R05", AOU_UJ_S, s.rp, $sformatf({"FEAT-R05: early B of a ",
+              "bufferable write behind an older same-ID non-bufferable write (B at %0t, by ",
+              "this write's WLAST) rose at %0t, not before its own remote completion at %0t: %s"},
+              p.s.t_done, w.rise, w.r.t_done, s.convert2string()))
+        end
+        return;
+      end
+      gap = longint'(w.rise_idle) - longint'(p.hs_idle);
+      n_held_timed++;
+      if (n_held_timed == 1 || gap > held_gap_max) held_gap_max = gap;
+      sample_order(3);
+      `uvm_info(get_type_name(), $sformatf(
+          "RP%0d ID %0h held early B rose %0d B-idle cycles after the older write's B", s.rp,
+          s.id, gap), UVM_HIGH)
+      aou_rule_log::check("FEAT-R34", get_type_name());
+      if (!(w.rise < w.r.t_done)) begin
+        `AOU_UJ_RULE_ERROR("FEAT-R34", AOU_UJ_S, s.rp, $sformatf({"FEAT-R34: early B of a ",
+            "bufferable write held behind an older same-ID non-bufferable write (B at %0t) ",
+            "rose at %0t, not before its own remote completion at %0t: %s"}, p.s.t_done, w.rise,
+            w.r.t_done, s.convert2string()))
+      end
     end
   endfunction
 
@@ -704,6 +889,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     foreach (last_addr[r]) begin
       last_addr[r].delete();
       last_done[r].delete();
+      last_w[r].delete();
     end
   endfunction
 
@@ -725,8 +911,11 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       w.s = t;
       w.held = last_addr[t.rp].exists(t.id) && last_addr[t.rp][t.id] < t.t_addr &&
                last_done[t.rp][t.id] >= t.t_addr;
+      if (last_w[t.rp].exists(t.id) && last_addr[t.rp][t.id] < t.t_addr)
+        w.prev = last_w[t.rp][t.id];
       last_addr[t.rp][t.id] = t.t_addr;
       last_done[t.rp][t.id] = t.t_done;
+      last_w[t.rp][t.id] = w;
       s_ord[t.rp].push_back(w);
       match_rise(t.rp);
       if (r_q.exists(k) && r_q[k].size() > 0) judge(w, r_q[k].pop_front());
@@ -793,8 +982,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
 
   function void report_phase(uvm_phase phase);
     `uvm_info(get_type_name(), $sformatf({
-        "%0d early, %0d early not timed (same-ID or B queue), %0d normal B; %0d remote ",
-        "errors after an early B"},
-        n_early, n_early_held, n_normal, n_err_pred), UVM_LOW)
+        "%0d early, %0d early held (same-ID or B queue), %0d normal B; %0d remote ",
+        "errors after an early B; %0d held early Bs timed (most %0d B-idle cycles)"},
+        n_early, n_early_held, n_normal, n_err_pred, n_held_timed, held_gap_max), UVM_LOW)
   endfunction
 endclass

@@ -707,7 +707,7 @@ stands down:
 * S port: the port's AXI monitor and manager (a response that matches no request),
   its Axi4PC, the scoreboard's rules for that port's transactions (AXI-S01 to S04;
   each byte a write through it addresses may hold any value until a checked write
-  defines it again), the early-response rules for that RP (FEAT-R05 to R07, R15, R16),
+  defines it again), the early-response rules for that RP (FEAT-R05 to R07, R15, R16, R34),
   the narrow-ReadData (DP-R02) and attribute rules for that RP's requests,
   the credit-progress rules for its requests and WriteData, and the subordinate-side
   completion-status rules (REG-R16, R17) for every RP.

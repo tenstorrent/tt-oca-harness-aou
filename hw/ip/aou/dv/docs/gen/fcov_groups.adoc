@@ -44,6 +44,7 @@
 | `depth_cg` | `axi.depth_cg` | `aou_axi_monitor` | `uvm/env/axi/aou_axi_monitor.svh` | `cp_port`, `cp_dir`, `cp_wr_os`, `cp_rd_os`, `cp_same` | `x_os`, `x_same`
 | `order_cg` | `axi.order_cg` | `aou_axi_monitor` | `uvm/env/axi/aou_axi_monitor.svh` | `cp_port`, `cp_dir`, `cp_order` | `x_order`
 | `cg_early_err_proof` | `env.cg_early_err_proof` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_proof` | -
+| `cg_early_order` | `env.cg_early_order` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_order` | -
 | `cg_qos_order` | `env.cg_qos_order` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_result` | -
 | `cg_fdi_xfer` | `l1.cg_fdi_xfer` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_dir`, `cp_width`, `cp_stall`, `cp_gap` | `x_dir_stall`, `x_dir_gap`
 | `cg_fdi_cancel` | `l1.cg_fdi_cancel` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_half`, `cp_kind`, `cp_repeat`, `cp_stalled` | `x_half_kind`

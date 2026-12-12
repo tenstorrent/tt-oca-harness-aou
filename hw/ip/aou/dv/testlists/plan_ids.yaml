@@ -120,6 +120,7 @@ plan_ids:
   aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64: '16.11,16.12,16.13'
   aou_wdt_test: '16.18,16.22,16.13'
   aou_wdt_test.wdt_case-near_miss.wdt_thr-64: '16.18,16.19,16.22'
+  aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400: '16.18,16.22'
   aou_wdt_test.wdt_thr-0.wdt_reset-sw: '16.18,16.20,16.22'
   aou_wdt_test.wdt_case-masked: '16.18,16.21,16.22'
   aou_wdt_test.wdt_case-multi_rp.4x512-sp64: '16.18,16.22,16.23'
