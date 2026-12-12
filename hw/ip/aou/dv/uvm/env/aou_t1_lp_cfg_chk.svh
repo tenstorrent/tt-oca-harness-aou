@@ -26,6 +26,10 @@
 // previous activation (aou_t1_lp_cfg_fc_bins.svh). The setting in effect is
 // the last written, else the reset value; the activation is the DUT's
 // ACTIVATE_STATE_ENABLED rising, as aou_t1_status reports it.
+// Coverage (plan 21.1, 21.3-21.5): env.cg_lp_thr, the setting the low-power
+// test's idle-flit check judged, reported through judged() (bins in
+// aou_t1_lp_cfg_fc_bins.svh): which thresholds were judged, relative to the
+// flit time of the active FDI.
 class aou_t1_lp_cfg_chk extends uvm_component;
   `uvm_component_utils(aou_t1_lp_cfg_chk)
 
@@ -51,6 +55,13 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     }
   endgroup
   aou_fc_group fc_switch;
+  protected int cv_thr;
+  covergroup cg_lp_thr;
+    cp_thr: coverpoint cv_thr {
+      `AOU_T1_LP_FC_THR(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_thr;
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -59,12 +70,29 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     super.new(name, parent);
     apb_imp = new("apb_imp", this);
     cg_lp_switch = new();
+    cg_lp_thr = new();
     db = aou_fc_db::get();
     fc_switch = db.group("env.cg_lp_switch", fresh);
     if (fresh) begin
       p = fc_switch.cp("cp_switch"); `AOU_T1_LP_FC_SWITCH(AOU_FC_REG)
       fc_switch.plan("21.7", "cp_switch", "on_to_off|off_to_on|thr_changed");
     end
+    fc_thr = db.group("env.cg_lp_thr", fresh);
+    if (fresh) begin
+      p = fc_thr.cp("cp_thr"); `AOU_T1_LP_FC_THR(AOU_FC_REG)
+      fc_thr.plan("21.1", "cp_thr", "off");
+      fc_thr.plan("21.4", "cp_thr", "gated");
+      fc_thr.plan("21.3", "cp_thr", "below_flit|mid|max");
+      fc_thr.plan("21.5", "cp_thr", "below_flit|mid|max");
+    end
+  endfunction
+
+  // The low-power test judged its idle window with TX_LP_MODE `mode` and
+  // threshold `thr` in effect, on an FDI that takes `flit_cyc` cycles a flit.
+  function void judged(int unsigned mode, int unsigned thr, int unsigned flit_cyc);
+    cv_thr = mode == 0 ? 0 : thr == 0 ? 1 : thr < flit_cyc ? 2 : thr < 255 ? 3 : 4;
+    cg_lp_thr.sample();
+    fc_thr.sample(cv_thr);
   endfunction
 
   function void reset_flush();

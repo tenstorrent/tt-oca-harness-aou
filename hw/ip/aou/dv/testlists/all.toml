@@ -142,7 +142,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 325
+expected_count = 331
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -246,6 +246,7 @@ tests = [
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",
+  "aou_lp_mode_test.lp_mode-1.lp_thr-255",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.dp_dir-l2r.dp_wr_pct-0.dp_n-64",
   "aou_lp_mode_test.lp_reset-1",
   "aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64",
@@ -345,7 +346,12 @@ tests = [
   "aou_linkreset_timeout_test.src-act_ack",
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
-  "aou_linkreset_timeout_test.mask-1",
+  "aou_linkreset_timeout_test.src-act_ack.tmo-0_1_2_4.1x512-sp64",
+  "aou_linkreset_timeout_test.src-deact_ack.tmo-0_1_2_4.1x512-sp64",
+  "aou_linkreset_timeout_test.src-msgcredit.tmo-0_1_2_4.1x512-sp64",
+  "aou_linkreset_timeout_test.mask-1.src-act_ack",
+  "aou_linkreset_timeout_test.mask-1.src-deact_ack",
+  "aou_linkreset_timeout_test.mask-1.src-msgcredit",
   "aou_msgcredit_shared_grant_test",
   "aou_msgcredit_shared_grant_test.act_share_pct-0",
   "aou_rx_msg_error_test",
@@ -474,7 +480,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 627
+expected_count = 633
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -588,6 +594,7 @@ tests = [
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",
+  "aou_lp_mode_test.lp_mode-1.lp_thr-255",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.dp_dir-l2r.dp_wr_pct-0.dp_n-64",
   "aou_lp_mode_test.lp_reset-1",
   "aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64",
@@ -764,7 +771,12 @@ tests = [
   "aou_linkreset_timeout_test.src-act_ack",
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
-  "aou_linkreset_timeout_test.mask-1",
+  "aou_linkreset_timeout_test.src-act_ack.tmo-0_1_2_4.1x512-sp64",
+  "aou_linkreset_timeout_test.src-deact_ack.tmo-0_1_2_4.1x512-sp64",
+  "aou_linkreset_timeout_test.src-msgcredit.tmo-0_1_2_4.1x512-sp64",
+  "aou_linkreset_timeout_test.mask-1.src-act_ack",
+  "aou_linkreset_timeout_test.mask-1.src-deact_ack",
+  "aou_linkreset_timeout_test.mask-1.src-msgcredit",
   "aou_msgcredit_shared_grant_test",
   "aou_msgcredit_shared_grant_test.act_share_pct-0",
   "aou_rx_msg_error_test",

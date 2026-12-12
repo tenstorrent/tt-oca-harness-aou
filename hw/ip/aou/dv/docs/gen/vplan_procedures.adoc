@@ -309,9 +309,10 @@ Class `aou_t1_lp_mode_test` extends `aou_base_test` (`uvm/tests/aou_t1_lp_mode_t
 
 TX low-power mode (plan 21.x). With TX_LP_MODE=0 the DUT keeps sending
 flits on an idle ENABLED link; with TX_LP_MODE=1 and threshold 0 it sends
-none without work (BUGS/017 interim: threshold 0 = no heartbeat). Traffic
-must pass in both modes. TX_LP_MODE is static configuration (T1-LP03), so
-each mode is its own activation session: deactivate, program, activate.
+none without work (MAS 7.1, Low Power mode: threshold 0 selects the
+fully-gated mode, with the heartbeat disabled). Traffic must pass in both
+modes. TX_LP_MODE is static configuration (T1-LP03), so each mode is its
+own activation session: deactivate, program, activate.
 The idle count is judged against the cycles the Adapter could take a beat
 (pl_trdy high, no stall), so the pl_trdy policy a seed draws doesn't
 decide it: with TX_LP_MODE=0 the DUT must send at least one flit per 16 such
@@ -522,7 +523,10 @@ than the DUT's own pipelines ever wait
 Class `aou_lp_mode_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_lp_mode_test.svh`).
 
 *Purpose.* TX low-power mode (plan 21.1-21.6; old F7). +lp_mode=0|1 and +lp_thr=T
-(default: random 1..255 when +lp_mode=1) are programmed before activation;
+are programmed before activation. Without +lp_thr, +lp_mode=1 draws the
+threshold: a quarter of the seeds one shorter than a flit on the active FDI
+(1 to the flit's cycles minus one; 1 where a flit takes one cycle), a
+quarter 255, the rest 1..254 (plan 21.5);
 
 ----
 +lp_reset=1 leaves both at their reset values (FEAT-R31) and takes no other LP plusarg;
@@ -534,7 +538,7 @@ before and after the idle window, so credits are returned in LP mode (21.6).
 
 *Procedure.* Virtual sequence `aou_lp_mode_vseq` (`uvm/seq_lib/aou_lp_mode_vseq.svh`):
 
-TX low-power mode (FEAT-R08; BUGS/017 interim expectation). After traffic
+TX low-power mode (FEAT-R08; interim expectation, tenstorrent/tt-oca-harness-aou#205). After traffic
 drains and credits settle, counts the flits the DUT starts in an idle window
 of WINDOW cycles:
 - TX_LP_MODE=0: flits keep flowing, at least a quarter of the flit slots
@@ -548,6 +552,8 @@ shares the FDI.
 The expectation comes from the setting in effect (the register mirror), so a
 value the seed's feature draw programmed is judged as programmed; a reset-
 configuration run that finds anything but the reset values fails as such.
+The setting judged feeds env.cg_lp_thr (plan 21.1, 21.3-21.5), by threshold
+against the flit time.
 Then traffic runs again, so leaving the idle state is covered too.
 
 *Rules named.* `FEAT-R08`, `FEAT-R31`
@@ -564,6 +570,7 @@ Then traffic runs again, so leaving the idle state is covered too.
 | `aou_lp_mode_test.lp_mode-0` | `+lp_mode=0` | 1-2 |  | 21.1
 | `aou_lp_mode_test.lp_mode-1.lp_thr-0` | `+lp_mode=1 +lp_thr=0` | 1-2 |  | 21.2,21.4,21.6
 | `aou_lp_mode_test.lp_mode-1` | `+lp_mode=1` | 1-3 |  | 21.3,21.5
+| `aou_lp_mode_test.lp_mode-1.lp_thr-255` | `+lp_mode=1 +lp_thr=255` | 1 |  | 21.3,21.5
 | `aou_lp_mode_test.lp_mode-1.lp_thr-0.dp_dir-l2r.dp_wr_pct-0.dp_n-64` | `+lp_mode=1 +lp_thr=0 +dp_dir=l2r +dp_wr_pct=0 +dp_n=64` | 1-2 |  | 21.6
 | `aou_lp_mode_test.lp_reset-1` | `+lp_reset=1` | 1-2 |  | 21.4
 | `aou_lp_mode_test.lp_mode-1.rtl_asserts-1` | `+lp_mode=1 +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
@@ -2487,11 +2494,35 @@ The three time-out LinkReset sources (MAS §7.2.3; plan 1.3, 2.6, 3.18):
 act_ack:   the remote die never answers the DUT's ActivateReq;
 deact_ack: it never answers the DUT's DeactivateReq;
 msgcredit: it completes activation but never sends a CrdtGrant.
-The time-out is shortened through its register (+tmo, 2^(tmo+18) cycles).
-The sticky bit must still be clear shortly before the time-out and set
-after it, with INT_REQ_LINKRESET unless the source is masked (BUGS/014).
-Software then recovers and traffic must work.
-Knobs: +src=act_ack|deact_ack|msgcredit|rand +mask=0|1 +tmo=0..7.
+The time-out field (ACK_TIME_OUT_VALUE or MSGCREDIT_TIME_OUT_VALUE) is
+programmed to each value of +tmo in turn, one time-out per value, each
+followed by software's recovery and traffic that must work. A value v means
+2^(v+18) core clock cycles (MAS 7.1 and 7.2.3).
+
+T1-L17 judges when each time-out fires. Its visible effect is the activation
+FSM returning to DISABLED (AOU_INIT.ACTIVATE_STATE_DISABLED), masked or not.
+The DUT starts counting when its activation FSM issues its request
+(ActivateReq, DeactivateReq; for an ActivateReq at the ACTIVATE_START write,
+even while the Adapter holds the flit: MAS 7.3.2) or when it receives the
+remote die's ActivateAck; the bench sees that point a little later: the
+request when the remote die decodes it, the ActivateAck when the DUT reports
+ENABLED. So the time from that reference to DISABLED must lie within 2 % of
+N = 2^(v+18): the documents give no tolerance, and 2 % (over 5000 cycles at
+value 0) covers the APB, Adapter and flit latency around the reference,
+while the documented step between two values is a factor of two, so the
+window tells every value apart. The sticky bit
+must then be set (T1-L01, T1-L02), with INT_REQ_LINKRESET unless the source
+is masked (MAS 7.2.3: masking also withholds the FDI LinkReset request).
+Knobs:
+
+----
++src=act_ack|deact_ack|msgcredit (default: one at random)
++mask=0|1 +tmo=v[,v...] (values 0-7, default 0; the reset value is 4)
+----
+
+A time-out at value 7 alone takes 2^25 cycles.
+
+*Rules named.* `T1-L01`, `T1-L02`, `T1-L17`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -2503,7 +2534,12 @@ Knobs: +src=act_ack|deact_ack|msgcredit|rand +mask=0|1 +tmo=0..7.
 | `aou_linkreset_timeout_test.src-act_ack` | `+src=act_ack` | 1 |  | 1.3,19.6,18.14
 | `aou_linkreset_timeout_test.src-deact_ack` | `+src=deact_ack` | 1 |  | 2.6,19.6,20.10,18.14
 | `aou_linkreset_timeout_test.src-msgcredit` | `+src=msgcredit` | 1 |  | 3.18,19.6,20.10,18.14
-| `aou_linkreset_timeout_test.mask-1` | `+mask=1` | 1-2 |  | 19.10
+| `aou_linkreset_timeout_test.src-act_ack.tmo-0_1_2_4.1x512-sp64` | `+src=act_ack +tmo=0,1,2,4` | 1 | `1x512-sp64` | 1.3,19.6,18.14
+| `aou_linkreset_timeout_test.src-deact_ack.tmo-0_1_2_4.1x512-sp64` | `+src=deact_ack +tmo=0,1,2,4` | 1 | `1x512-sp64` | 2.6,19.6,20.10,18.14
+| `aou_linkreset_timeout_test.src-msgcredit.tmo-0_1_2_4.1x512-sp64` | `+src=msgcredit +tmo=0,1,2,4` | 1 | `1x512-sp64` | 3.18,19.6,20.10,18.14
+| `aou_linkreset_timeout_test.mask-1.src-act_ack` | `+mask=1 +src=act_ack` | 1 |  | 1.3,19.10
+| `aou_linkreset_timeout_test.mask-1.src-deact_ack` | `+mask=1 +src=deact_ack` | 1 |  | 2.6,19.10
+| `aou_linkreset_timeout_test.mask-1.src-msgcredit` | `+mask=1 +src=msgcredit` | 1 |  | 3.18,19.10
 |===
 
 [[aou-proc-aou_msgcredit_shared_grant_test]]
@@ -3153,7 +3189,7 @@ holes);
 TX_LP_MODE=1, threshold 0    fully gated: no flit while idle;
 TX_LP_MODE=1, threshold T    a heartbeat: at least one flit and at most
 ceil(W / max(T+1, flit cycles)) + 1
-(BUGS/017 interim).
+(interim, tenstorrent/tt-oca-harness-aou#205).
 Traffic both ways runs in LP mode, so the remote side completes only if the
 DUT still returns credits (21.6). TX_LP_MODE and its threshold are static
 configuration, written only while the DUT is DISABLED (T1-LP03), so every

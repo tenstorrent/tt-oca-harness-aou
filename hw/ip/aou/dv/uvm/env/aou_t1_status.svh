@@ -73,6 +73,8 @@ class aou_t1_status extends uvm_component;
   bit                disabled;    // O_AOU_ACTIVATE_ST_DISABLED, sampled
   int unsigned       n_enabled;   // entries into ENABLED, so a waiter that samples
   int unsigned       n_disabled;  // the level late still sees a short visit
+  realtime           t_enabled;   // time of the last entry into ENABLED
+  realtime           t_disabled;  // time of the last entry into DISABLED
   uvm_event          state_ev;
   bit                act_ok;      // result of wait_act_state()
   uvm_event          act_start_ev;    // INT_ACTIVATE_START rose
@@ -272,9 +274,13 @@ class aou_t1_status extends uvm_component;
       end
       if (since_ld != '1) since_ld++;
       if (vif.mon_cb.act_st_enabled !== enabled || vif.mon_cb.act_st_disabled !== disabled) begin
-        if (vif.mon_cb.act_st_enabled === 1'b1 && !enabled) n_enabled++;
+        if (vif.mon_cb.act_st_enabled === 1'b1 && !enabled) begin
+          n_enabled++;
+          t_enabled = $realtime;
+        end
         if (vif.mon_cb.act_st_disabled === 1'b1 && !disabled) begin
           n_disabled++;
+          t_disabled = $realtime;
           // The counts are taken here: the forked task starts only when this
           // loop waits for the next sample, after this sample's rises are
           // counted below.

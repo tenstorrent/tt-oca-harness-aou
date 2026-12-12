@@ -377,6 +377,7 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 | `cg_feat` | The DUT features in effect, from the register mirror, at each completed activation and each deactivation the bench starts | event {activation, deactivation after no traffic, local-to-remote, remote-to-local, both}; aggregator on {no, some, every} RP; shortest split {under 16, 16, over 16}; remote-die kind; early response {off, on, EARLY_ALWAYS_EN}; ARB_MODE {0-3}; RP mapping {off, permutation, merged}; low-power mode {off, threshold 0, 1-4, more}; the remote die's response-ID check (`AXI_SLV_ID_MISMATCH_EN`) {off, on}, credited to plan 9.22; aggregator × split × remote kind, early response × event, QoS × mapping, low-power × event | `env.cg_feat`
 | `cg_stray_rsp` | Each stray AXI response the ID-mismatch test injects, after which its status, captured ID and interrupt are checked | side {the local subordinate on an M port, the remote die towards an S port}; kind {B, R}; the port's traffic when it arrives {none, requests outstanding, outstanding requests the DUT split, requests outstanding with the local manager holding RREADY low}; side × kind × traffic (the S side has no splitter: its split cells are excluded; only an S-port ReadData is sent with RREADY held low, so the other held cells are excluded); credited to plan 9.9-9.12, and to 15.14 and 15.15 from the M-port split cells only | `env.cg_stray_rsp`
 | `cg_lp_switch` | Low-power mode switched between activation sessions (plan 21.7), at each activation after the first since a core reset | the setting in effect against the previous activation's {same, turned off, turned on, heartbeat threshold changed}; a threshold change with low-power mode off counts as the same | `env.cg_lp_switch`
+| `cg_lp_thr` | The low-power setting the low-power test's idle-flit check judged (plan 21.1, 21.3-21.5), at each judgement | low-power mode off; threshold 0 (no heartbeat); a threshold shorter than one flit time on the active FDI (1 up to the flit's cycles minus one, so only on FDIs narrower than a flit); one flit time to 254; 255 | `env.cg_lp_thr`
 |===
 
 [[aou-fcov-not-covered]]
@@ -398,6 +399,11 @@ Interrupts are counted by `env.cg_irq` and `env.cg_irq_w1c`
 (`uvm/env/aou_t1_irq_chk.svh`): at every read of a register holding an
 interrupt's status bits, status × mask × pin, and the write-1-to-clear cases
 (nothing pending, a bit a read showed set, a clear racing a new error).
+`env.cg_tmo`, in the same checker, counts each Ack or MsgCredit time-out a read
+of LP_LINKRESET first shows set: source {ActivateAck, DeactivateAck, MsgCredit}
+× the time-out value read with it {0, 1, 2, 4: each bit of the field once; 3 and 5-7 ignored} and source × its INT_REQ_LINKRESET mask
+bit {clear, set} (plan 1.3, 2.6, 3.18, 19.10). When the time-out fired is
+judged by the time-out test (T1-L17).
 
 QoS arbitration outcomes are counted by `env.cg_qos_order`
 (`uvm/env/chk/aou_qos_order_chk.svh`), only in the QoS order test, which builds
@@ -458,8 +464,8 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_early_order`, `cg_wdt`
-| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`
-| TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits)
+| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`, `cg_tmo`
+| TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits), `cg_lp_switch`, `cg_lp_thr`
 | Registers; resets, clocks, DFT and RTL assertions; performance | `cg_reset_hs` (a reset inside the activation handshake); otherwise none (<<aou-fcov-not-covered>>)
 |===
 

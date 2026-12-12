@@ -163,3 +163,14 @@
   `B``_BIN(s1m1p0, 6, 6) `B``_IGN(s1m1p1, 7, 7)
 `define AOU_T1_IRQ_FC_W1C(B) \
   `B``_BIN(clear_none, 0, 0) `B``_BIN(clear_set, 1, 1) `B``_BIN(clear_race, 2, 2)
+// aou_t1_irq_chk, at each read of LP_LINKRESET that shows an Ack or MsgCredit
+// time-out status bit newly set (clear at the previous read): the source, the
+// time-out value (ACK_TIME_OUT_VALUE or MSGCREDIT_TIME_OUT_VALUE, read with
+// it; 4 is the reset value): 0, 1, 2 and 4 set each bit of the field once,
+// and 3, 5-7 are not targets (value 7 alone is 2^25 cycles); and whether the
+// source's INT_REQ_LINKRESET mask bit was set.
+`define AOU_T1_TMO_FC_SRC(B) \
+  `B``_BIN(act_ack, 0, 0) `B``_BIN(deact_ack, 1, 1) `B``_BIN(msgcredit, 2, 2)
+`define AOU_T1_TMO_FC_VAL(B) \
+  `B``_VALS(v, 0, 2) `B``_IGN(v3, 3, 3) `B``_BIN(v4, 4, 4) `B``_IGN(v5_7, 5, 7)
+`define AOU_T1_TMO_FC_MASK(B) `B``_BIN(unmasked, 0, 0) `B``_BIN(masked, 1, 1)

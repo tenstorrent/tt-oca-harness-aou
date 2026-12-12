@@ -9,7 +9,7 @@
 //   TX_LP_MODE=1, threshold 0    fully gated: no flit while idle;
 //   TX_LP_MODE=1, threshold T    a heartbeat: at least one flit and at most
 //                                ceil(W / max(T+1, flit cycles)) + 1
-//                                (BUGS/017 interim).
+//                                (interim, tenstorrent/tt-oca-harness-aou#205).
 // Traffic both ways runs in LP mode, so the remote side completes only if the
 // DUT still returns credits (21.6). TX_LP_MODE and its threshold are static
 // configuration, written only while the DUT is DISABLED (T1-LP03), so every
@@ -55,7 +55,7 @@ class aou_lp_mode_traffic_vseq extends aou_link_base_vseq;
       `uvm_error(get_type_name(), $sformatf("T1-L21: fully gated LP mode sent %0d idle flits", lp))
     if (thr != 0 && (lp == 0 || lp > (win + slot - 1) / slot + 1))
       `uvm_error(get_type_name(), $sformatf(
-                 "T1-L22: LP heartbeat %0d flits in %0d cycles (threshold %0d, BUGS/017 interim)",
+                 "T1-L22: LP heartbeat %0d flits in %0d cycles (threshold %0d, interim until #205)",
                  lp, win, thr))
     // Mode changes between sessions must not lose or corrupt anything.
     repeat ($urandom_range(4, 1)) begin

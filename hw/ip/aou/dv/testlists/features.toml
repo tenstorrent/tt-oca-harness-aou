@@ -257,6 +257,16 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+lp_mode=1"]
 
+# Plan 21.5: the largest heartbeat threshold (255); the entry above draws it
+# too, and also thresholds shorter than a flit.
+[[tests]]
+name = "aou_lp_mode_test.lp_mode-1.lp_thr-255"
+module = { uvm = "aou_lp_mode_test" }
+seed = 1
+tags = ["features"]
+run_modes = ["features"]
+args = ["+lp_mode=1", "+lp_thr=255"]
+
 # AOU-R31: with threshold 0 the DUT still returns every credit once idle
 # (MAS 7.1); main #49 stranded the last MsgCredit-header credit.
 [[tests]]
@@ -550,7 +560,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 51
+expected_count = 52
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -578,6 +588,7 @@ tests = [
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",
+  "aou_lp_mode_test.lp_mode-1.lp_thr-255",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.dp_dir-l2r.dp_wr_pct-0.dp_n-64",
   "aou_lp_mode_test.lp_reset-1",
   "aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64",
