@@ -139,7 +139,7 @@
   priority: P1
   old_test: aou_deact_outstanding_wr_test
   old_title: 'Attempt deactivation while write transactions are pending; verify `mst_tr_complete` gating'
-  note: 'Was "write transactions pending; mst_tr_complete gating". The MAS assigns the two bits by direction, not by read and write: MST_TR_COMPLETE covers the remote die''s requests, which gate nothing. The bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
+  note: 'Was "write transactions pending; mst_tr_complete gating". The MAS assigns the two bits by direction, not by read and write: MST_TR_COMPLETE covers the remote die''s requests, which gate nothing. Software polls AOU_INIT through the deactivation: the always-on completion-status checker judges every read (REG-R18 to REG-R20), and env.cg_tr_complete records the reads of 0 with remote work pending during a deactivation.'
 
 - id: '2.3'
   section: '2.2'
@@ -148,7 +148,7 @@
   priority: P1
   old_test: aou_deact_outstanding_rd_test
   old_title: 'Attempt deactivation while read transactions are pending; verify `slv_tr_complete` gating'
-  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); the bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
+  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); software polls AOU_INIT through the deactivation, the always-on completion-status checker judges every read (REG-R16, REG-R17), and env.cg_tr_complete records the reads of 0 with the DUT''s own requests unanswered during a deactivation.'
 
 - id: '2.4'
   section: '2.2'

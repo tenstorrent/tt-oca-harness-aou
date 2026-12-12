@@ -56,6 +56,19 @@
 // documented recovery); one DUT shows one outcome, so the target is that the
 // case was observed; the log names which.
 `define AOU_T1_STRAY_FC_OUTCOME(B) `B``_BIN(observed, 0, 1)
+// aou_t1_status: each reset, core (I_RESETN, or AOU_SW_RESET, which never lands
+// in a handshake: software's LinkReset sequence takes the link down first, so
+// the bench samples it as outside one) or I_PRESETN alone, by the activation
+// handshake it landed in, from the remote die's view: the DUT's ActivateReq
+// received and not yet answered (dut_req), the remote
+// die's ActivateReq sent and the DUT's ActivateAck not yet received
+// (remote_req), or both. A reset outside a handshake is no target here
+// (env.cg_link_event counts resets by activation state), nor is both: the
+// DUT, activating itself, answers the remote die's ActivateReq within a few
+// cycles, before software's reset path (which quiesces APB first) can land.
+`define AOU_T1_RST_FC_KIND(B) `B``_BIN(core, 0, 0) `B``_BIN(apb, 1, 1)
+`define AOU_T1_RST_FC_HS(B) \
+  `B``_IGN(none, 0, 0) `B``_BIN(remote_req, 1, 1) `B``_BIN(dut_req, 2, 2) `B``_IGN(both, 3, 3)
 // aou_t1_force_deact_chk: each DEACTIVATE_FORCE write that owes a DeactivateReq,
 // by the DUT's activation state at the write (ENABLED, or DEACTIVATE after the
 // remote die's DeactivateReq) and whether a request a local manager handed to
@@ -102,6 +115,33 @@
 // on a link still up is not something software does (MAS 7.3.6).
 `define AOU_T1_SWRST_FC_X_POS(B) \
   `B``_XIGN("adapter_linkerror|adapter_reset|not_linkerror,first_half|between_halves|second_half")
+// aou_t1_tr_done_chk: every AOU_INIT read the checker judges, by the phase of
+// the link, what was pending, and the bit read. The target is a deactivation
+// under way (DEACTIVATE_START written, or a DeactivateReq sent either way),
+// where software polls the bits (MAS 7.3.6); a read in ENABLED with no
+// deactivation asked, or in another state, is no target. SLV_TR_COMPLETE: a
+// request the DUT sent unanswered for more than the checker's slack (pending).
+// MST_TR_COMPLETE: a burst out at a manager port (m_port), or with the manager
+// ports idle a remote request delivered and unanswered (unanswered); unknown
+// once the checker has stood its manager-side counts down (no target).
+`define AOU_T1_TRD_FC_STATE(B) \
+  `B``_IGN(enabled, 0, 0) `B``_BIN(deactivating, 1, 1) `B``_IGN(other, 2, 2)
+`define AOU_T1_TRD_FC_SLV(B) `B``_BIN(none, 0, 0) `B``_BIN(pending, 1, 1)
+`define AOU_T1_TRD_FC_MST(B) \
+  `B``_BIN(none, 0, 0) `B``_BIN(m_port, 1, 1) `B``_BIN(unanswered, 2, 2) `B``_IGN(unknown, 3, 3)
+`define AOU_T1_TRD_FC_VAL(B) `B``_BIN(zero, 0, 0) `B``_BIN(one, 1, 1)
+// A 1 read with a request pending is what REG-R16 (SLV) and REG-R18 (a
+// manager-port burst out) report. With only a delivered remote request
+// unanswered, a 1 may be right (the DUT may count a response once its TX path
+// holds it); REG-R19 judges it later, so the cell is no target. A 0 with
+// nothing pending past the slack is a request still on its way, no target
+// either.
+`define AOU_T1_TRD_FC_X_SLV(B) `B``_XILL("*,pending,one", "") `B``_XIGN("*,none,zero")
+// A 0 with a remote request delivered and unanswered and the manager ports
+// idle: before the request's manager-port burst starts, or after it has
+// finished while the DUT still owes the remote die its response.
+`define AOU_T1_TRD_FC_X_MST(B) \
+  `B``_XILL("*,m_port,one", "") `B``_XIGN("*,unanswered,one") `B``_XIGN("*,none,zero")
 // aou_t1_irq_chk: the interrupt outputs (aou_t1_status::sample() order), and at
 // every read of a register holding one of an interrupt's status bits, the
 // combination read: status (any of its bits in that register set), mask, pin

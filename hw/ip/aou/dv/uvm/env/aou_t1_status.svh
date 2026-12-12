@@ -38,6 +38,11 @@
 // not counted; a core reset closes a window still open. With a LinkReset cause
 // masked it records nothing.
 // Cost: a few comparisons per cycle while a window is open.
+// Coverage (cg_reset_hs, sample_reset()) records each reset that lands inside
+// the activation handshake, after an ActivateReq crossed and before its
+// ActivateAck, by the reset (core or I_PRESETN alone) and by whose Req was
+// unanswered (the remote die's view); the bring-up after it is judged by the
+// test's activation (T1-V02, T1-V03) and the traffic that follows.
 typedef class aou_t1_l1_pump_seq;
 typedef class aou_early_bresp_chk;
 
@@ -88,6 +93,18 @@ class aou_t1_status extends uvm_component;
     }
   endgroup
   aou_fc_group fc_stray_dack;
+  int unsigned r_kind;
+  int unsigned r_hs;
+  covergroup cg_reset_hs;
+    cp_kind: coverpoint r_kind {
+      `AOU_T1_RST_FC_KIND(AOU_FC_CG)
+    }
+    cp_hs: coverpoint r_hs {
+      `AOU_T1_RST_FC_HS(AOU_FC_CG)
+    }
+    x_hs: cross cp_kind, cp_hs;
+  endgroup
+  aou_fc_group fc_reset_hs;
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -99,6 +116,14 @@ class aou_t1_status extends uvm_component;
     fc_stray_dack = db.group("env.cg_stray_dack", fresh);
     if (fresh) begin
       p = fc_stray_dack.cp("cp_outcome"); `AOU_T1_STRAY_FC_OUTCOME(AOU_FC_REG)
+    end
+    cg_reset_hs = new();
+    fc_reset_hs = db.group("env.cg_reset_hs", fresh);
+    if (fresh) begin
+      p = fc_reset_hs.cp("cp_kind"); `AOU_T1_RST_FC_KIND(AOU_FC_REG)
+      p = fc_reset_hs.cp("cp_hs"); `AOU_T1_RST_FC_HS(AOU_FC_REG)
+      p = fc_reset_hs.add_cross("x_hs", "cp_kind cp_hs");
+      fc_reset_hs.plan("11.10");
     end
     state_ev = new("state_ev");
     act_start_ev = new("act_start_ev");
@@ -305,6 +330,33 @@ class aou_t1_status extends uvm_component;
       end
     end
   endtask
+
+  // A reset (core = 1: I_RESETN or AOU_SW_RESET; 0: I_PRESETN alone), before
+  // the env flushes the remote die: the handshake it landed in (cg_reset_hs).
+  // sw = 1 for AOU_SW_RESET, which is sampled as outside any handshake: the
+  // bench applies it only in software's LinkReset sequence, after the FDI link
+  // is down, and the link loss ends the DUT's handshake (MAS 7.3). The remote
+  // model's handshake flags are cleared only by its own reset flush, after this
+  // sample, so they would still show the handshake open.
+  function void sample_reset(bit core, bit sw = 1'b0);
+    bit dut_open, rem_open;
+    if (model == null) return;
+    if (!sw) begin
+      dut_open = model.lnk.state == AOU_LS_ACTIVATE && model.lnk.req_rcvd && !model.lnk.ack_sent;
+      rem_open = model.lnk.state == AOU_LS_ACTIVATE && model.lnk.req_sent && !model.lnk.ack_rcvd;
+    end
+    r_kind = core ? 0 : 1;
+    r_hs = 32'({dut_open, rem_open});
+    // Only a reset inside the handshake is recorded (plan 11.10); one outside
+    // it would count the reset kind without the case.
+    if (r_hs == 0) return;
+    cg_reset_hs.sample();
+    fc_reset_hs.sample(int'(r_kind), int'(r_hs));
+    `uvm_info(get_type_name(), $sformatf(
+              "%s reset inside the activation handshake: %s ActivateReq unanswered",
+              core ? "core" : "I_PRESETN",
+              (r_hs == 1) ? "the remote die's" : (r_hs == 2) ? "the DUT's" : "both"), UVM_LOW)
+  endfunction
 
   function void reset_flush();
     enabled = 1'b0;

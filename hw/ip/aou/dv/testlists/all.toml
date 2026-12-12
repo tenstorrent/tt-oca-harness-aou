@@ -142,7 +142,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 321
+expected_count = 325
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -426,6 +426,10 @@ tests = [
   "aou_reset_test.reset-core.when-traffic",
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
+  "aou_reset_test.reset-core.when-activating.act_side-remote",
+  "aou_reset_test.reset-apb.when-activating.act_side-dut",
+  "aou_reset_test.reset-apb.when-activating.act_side-remote",
+  "aou_reset_test.reset-sw.when-activating",
   "aou_reset_test.when-queued",
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
@@ -470,7 +474,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 622
+expected_count = 627
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -841,6 +845,10 @@ tests = [
   "aou_reset_test.reset-core.when-traffic",
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
+  "aou_reset_test.reset-core.when-activating.act_side-remote",
+  "aou_reset_test.reset-apb.when-activating.act_side-dut",
+  "aou_reset_test.reset-apb.when-activating.act_side-remote",
+  "aou_reset_test.reset-sw.when-activating",
   "aou_reset_test.when-queued",
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
@@ -1072,6 +1080,7 @@ tests = [
   "aou_t1_slice_test.rtl_asserts-1.1x1024-sp256-assert",
   "aou_dp_random_test.dp_dir-both.rtl_asserts-1.1x1024-sp256-assert",
   "aou_dw_test.remote_bytes-32.rtl_asserts-1.1x1024-sp256-assert",
+  "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",
   "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128",

@@ -25,11 +25,13 @@
 | `cg_deact_race` | `env.cg_deact_race` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_race` | -
 | `cg_link_event` | `env.cg_link_event` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_event`, `cp_act`, `cp_out` | `x_act`, `x_out`
 | `cg_stray_dack` | `env.cg_stray_dack` | `aou_t1_status` | `uvm/env/aou_t1_status.svh` | `cp_outcome` | -
+| `cg_reset_hs` | `env.cg_reset_hs` | `aou_t1_status` | `uvm/env/aou_t1_status.svh` | `cp_kind`, `cp_hs` | `x_hs`
 | `cg_stim_draw` | `env.cg_stim_draw` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_profile`, `cp_timing`, `cp_trdy`, `cp_stall`, `cp_fill`, `cp_batch`, `cp_remote`, `cp_far`, `cp_ids`, `cp_over`, `cp_lane_bad` | `x_prof_timing`, `x_prof_trdy`, `x_prof_remote`
 | `cg_feat` | `env.cg_feat` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_event`, `cp_agg`, `cp_split`, `cp_remote`, `cp_early`, `cp_qos`, `cp_map`, `cp_lp`, `cp_idchk` | `x_agg_split_remote`, `x_early_event`, `x_qos_map`, `x_lp_event`
 | `cg_stim_phase` | `env.cg_stim_phase` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_kind`, `cp_prev`, `cp_point` | `x_trans`
 | `cg_stray_rsp` | `env.cg_stray_rsp` | `aou_t1_stim_ctl` | `uvm/env/aou_t1_stim_ctl.svh` | `cp_side`, `cp_kind`, `cp_ctx` | `x_stray`
 | `cg_sw_reset_link` | `env.cg_sw_reset_link` | `aou_t1_sw_reset_chk` | `uvm/env/aou_t1_sw_reset_chk.svh` | `cp_link`, `cp_pos` | `x_link_pos`
+| `cg_tr_complete` | `env.cg_tr_complete` | `aou_t1_tr_done_chk` | `uvm/env/aou_t1_tr_done_chk.svh` | `cp_state`, `cp_slv`, `cp_slv_val`, `cp_mst`, `cp_mst_val` | `x_slv`, `x_mst`
 | `cg_wdt` | `env.cg_wdt` | `aou_t1_wdt_chk` | `uvm/env/aou_t1_wdt_chk.svh` | `cp_ev` | -
 | `attr_cg` | `xfer.attr_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_path`, `cp_dir`, `cp_qos`, `cp_prot`, `cp_cache` | `x_qos`, `x_prot`, `x_cache`
 | `excl_cg` | `xfer.excl_cg` | `aou_t1_xfer_cov` | `uvm/env/aou_t1_xfer_cov.svh` | `cp_path`, `cp_dir`, `cp_resp` | `x_excl`

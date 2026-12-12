@@ -52,7 +52,15 @@
 // after a response the local subordinate presents on purpose), R18, R19 and R20
 // stand down for every RP, since MST_TR_COMPLETE is one bit for all M ports.
 // Both last until the next core reset.
-// Cost: per cycle a few comparisons; queues bounded by the requests in flight.
+// Coverage (env.cg_tr_complete): every judged read, by the link's phase
+// (ENABLED, or a deactivation under way: DEACTIVATE_START written while not
+// DISABLED, or the remote die in DEACTIVATE, i.e. a DeactivateReq sent either
+// way; only the deactivation is a target), by what was pending as the rules
+// above count it, and by the bit read. It shows each bit was read 0 while work
+// was pending during a deactivation, where a 1 would be REG-R16's or REG-R18's
+// report.
+// Cost: per cycle a few comparisons; queues bounded by the requests in flight;
+// one coverage sample per read.
 class aou_t1_tr_done_chk extends uvm_component;
   `uvm_component_utils(aou_t1_tr_done_chk)
 
@@ -109,11 +117,59 @@ class aou_t1_tr_done_chk extends uvm_component;
   protected bit              rd_mst_busy;
   protected bit              rd_mst_zero;
   protected longint unsigned rd_mst_need;      // 0: nothing to wait for
+  protected int              rd_state;         // cv_state at the read
+  protected bit              deact_asked;      // DEACTIVATE_START written, not DISABLED since
+  protected int unsigned     deact_lsb;
+
+  protected int cv_state;
+  protected int cv_slv;
+  protected int cv_slv_val;
+  protected int cv_mst;
+  protected int cv_mst_val;
+  covergroup cg_tr_complete;
+    cp_state: coverpoint cv_state {
+      `AOU_T1_TRD_FC_STATE(AOU_FC_CG)
+    }
+    cp_slv: coverpoint cv_slv {
+      `AOU_T1_TRD_FC_SLV(AOU_FC_CG)
+    }
+    cp_slv_val: coverpoint cv_slv_val {
+      `AOU_T1_TRD_FC_VAL(AOU_FC_CG)
+    }
+    cp_mst: coverpoint cv_mst {
+      `AOU_T1_TRD_FC_MST(AOU_FC_CG)
+    }
+    cp_mst_val: coverpoint cv_mst_val {
+      `AOU_T1_TRD_FC_VAL(AOU_FC_CG)
+    }
+    x_slv: cross cp_state, cp_slv, cp_slv_val;
+    x_mst: cross cp_state, cp_mst, cp_mst_val;
+  endgroup
+  aou_fc_group fc_trd;
 
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
     rem_msg_imp = new("rem_msg_imp", this);
     dut_msg_imp = new("dut_msg_imp", this);
+    cg_tr_complete = new();
+    db = aou_fc_db::get();
+    fc_trd = db.group("env.cg_tr_complete", fresh);
+    if (fresh) begin
+      p = fc_trd.cp("cp_state"); `AOU_T1_TRD_FC_STATE(AOU_FC_REG)
+      p = fc_trd.cp("cp_slv"); `AOU_T1_TRD_FC_SLV(AOU_FC_REG)
+      p = fc_trd.cp("cp_slv_val"); `AOU_T1_TRD_FC_VAL(AOU_FC_REG)
+      p = fc_trd.cp("cp_mst"); `AOU_T1_TRD_FC_MST(AOU_FC_REG)
+      p = fc_trd.cp("cp_mst_val"); `AOU_T1_TRD_FC_VAL(AOU_FC_REG)
+      p = fc_trd.add_cross("x_slv", "cp_state cp_slv cp_slv_val");
+      `AOU_T1_TRD_FC_X_SLV(AOU_FC_REG)
+      p = fc_trd.add_cross("x_mst", "cp_state cp_mst cp_mst_val");
+      `AOU_T1_TRD_FC_X_MST(AOU_FC_REG)
+      fc_trd.plan("2.3", "x_slv", "deactivating,pending,zero");
+      fc_trd.plan("2.2", "x_mst", "deactivating,m_port|unanswered,zero");
+    end
   endfunction
 
   function void build_phase(uvm_phase phase);
@@ -130,6 +186,7 @@ class aou_t1_tr_done_chk extends uvm_component;
     if (rm == null || wdt == null || model == null)
       `uvm_fatal(get_type_name(), "rm, wdt or model not set")
     init_addr = 16'(rm.get_reg_by_name("aou_init").get_offset());
+    deact_lsb = rm.aou_init.deactivate_start.get_lsb_pos();
     s_out = new[s_vif.size()];
     m_out = new[m_vif.size()];
     m_prev = new[m_vif.size()];
@@ -149,6 +206,7 @@ class aou_t1_tr_done_chk extends uvm_component;
     jd_left.delete();
     jd_t.delete();
     rd_pend = 1'b0;
+    deact_asked = 1'b0;
     slv_idle = 0;
     mst_idle = 0;
   endfunction
@@ -265,6 +323,7 @@ class aou_t1_tr_done_chk extends uvm_component;
     // The remote die back in DISABLED with requests unanswered.
     if (model.lnk.epoch != epoch) begin
       epoch = model.lnk.epoch;
+      deact_asked = 1'b0;
       if (mst_k.size() != 0) forget_mst();
     end
     while (pump != null && mst_deliv < mst_k.size() && mst_k[mst_deliv] <= pump.n_flits) begin
@@ -345,6 +404,24 @@ class aou_t1_tr_done_chk extends uvm_component;
              "remote request answered and the manager ports idle"}, d, idle))
       end
     end
+    // No coverage while a test has given up on any S or M port (aou_unjudged):
+    // the bits are shared by every RP, and the rules above stand down then.
+    if (aou_unjudged::any(AOU_UJ_S) || aou_unjudged::any(AOU_UJ_M)) return;
+    cv_state = rd_state;
+    cv_slv = rd_slv_bad ? 1 : 0;
+    cv_slv_val = d[9] ? 1 : 0;
+    cv_mst = rd_mst_busy ? 1 : rd_mst_need != 0 ? 2 : mst_off ? 3 : 0;
+    cv_mst_val = d[10] ? 1 : 0;
+    cg_tr_complete.sample();
+    fc_trd.sample(cv_state, cv_slv, cv_slv_val, cv_mst, cv_mst_val);
+  endfunction
+
+  // The link's phase for the coverage: 0 ENABLED with no deactivation asked,
+  // 1 a deactivation under way, 2 any other state.
+  protected function int link_phase();
+    if (model.lnk.state == AOU_LS_DEACTIVATE) return 1;
+    if (model.lnk.state != AOU_LS_ENABLED) return 2;
+    return deact_asked ? 1 : 0;
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -373,6 +450,10 @@ class aou_t1_tr_done_chk extends uvm_component;
         in_rst = 1'b0;
       end
       step();
+      if (vif.mon_cb.psel === 1'b1 && vif.mon_cb.penable === 1'b0 &&
+          vif.mon_cb.pwrite === 1'b1 && vif.mon_cb.paddr === init_addr &&
+          vif.mon_cb.pwdata[deact_lsb] === 1'b1 && model.lnk.state != AOU_LS_DISABLED)
+        deact_asked = 1'b1;
       if (rd_pend && vif.mon_cb.psel === 1'b1 && vif.mon_cb.penable === 1'b1 &&
           vif.mon_cb.pready === 1'b1) begin
         rd_pend = 1'b0;
@@ -387,6 +468,7 @@ class aou_t1_tr_done_chk extends uvm_component;
         rd_mst_busy = m_busy();
         rd_mst_zero = mst_idle >= idle;
         rd_mst_need = mst_need();
+        rd_state = link_phase();
       end
     end
   endtask

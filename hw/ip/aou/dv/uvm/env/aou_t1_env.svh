@@ -545,10 +545,13 @@ class aou_t1_env extends uvm_env;
   // lets the DUT activate (MAS 7.3.6, 7.1). So from the flush on, the local
   // managers issue nothing and software leaves INT_ACTIVATE_START alone until
   // the test activates again (aou_base_test_seq::release_after_reset()).
-  virtual function void reset_flush(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit bus_reset = 1'b1);
+  // sw is set for AOU_SW_RESET (aou_base_test_seq::sw_reset_core()).
+  virtual function void reset_flush(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit bus_reset = 1'b1,
+                                    bit sw = 1'b0);
     aou_axi_txn aborted[$];
     `uvm_info(get_type_name(), $sformatf("reset: flushing the environment (%s, bus reset %0b)",
                                          which.name(), bus_reset), UVM_LOW)
+    if (bus_reset || which == AOU_T1_RST_APB) status.sample_reset(which != AOU_T1_RST_APB, sw);
     sw_isr.cancel();
     sw_isr.end_reset();
     if (which == AOU_T1_RST_APB) return;

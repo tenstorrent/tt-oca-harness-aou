@@ -194,7 +194,7 @@ T1-L01,aou_link_base_vseq,,DUT,The provoked LP_LINKRESET sticky error bit is set
 T1-L02,aou_link_base_vseq,,DUT,No other LP_LINKRESET error bit is set by the provoked source,MAS software-operation 7.2.3
 T1-L03,aou_link_base_vseq,,DUT,INVALID_ACTMSG_INFO holds the offending ACTIVATIONOP,MAS software-operation 7.2.3
 T1-L04,aou_link_base_vseq,,DUT,"The FDI link is Active again after LinkReset recovery and after a software link restart, and stays Active across an AoU deactivation",MAS software-operation 7.3.6; integrator guide 6.6.2
-T1-L05,aou_link_base_vseq,,DUT,A remote ActivateReq raises INT_ACTIVATE_START,MAS software-operation 7.3.5
+T1-L05,aou_link_base_vseq,aou_reset_vseq,DUT,A remote ActivateReq raises INT_ACTIVATE_START,MAS software-operation 7.3.5
 T1-L06,aou_link_base_vseq,,DUT,A remote DeactivateReq raises INT_DEACTIVATE_START,MAS software-operation 7.3.5
 T1-L07,aou_link_act_deact_vseq,,DUT,Transactions caught by a deactivation complete after re-activation,MAS software-operation 7.3.6
 T1-L08,aou_link_act_deact_vseq,,DUT,ACTIVATE_STATE_ENABLED/DISABLED report the activation state,MAS software-operation 7.1; plan 1.7
@@ -202,7 +202,7 @@ T1-L09,aou_link_act_deact_vseq,,DUT,ACTIVATE_START/DEACTIVATE_START self-clear o
 T1-L10,aou_link_act_deact_vseq,,DUT,MST_TR_COMPLETE and SLV_TR_COMPLETE are 1 once DISABLED with nothing pending,MAS software-operation 7.1
 T1-L11,aou_zero_credit_vseq,,DUT,Traffic needing a class with no credit does not complete before the grant,AoU 6.1; plan 3.8-3.12
 T1-L12,aou_zero_credit_vseq,,DUT,The remote die advertised no credit of the starved class,test self-check
-T1-L13,aou_invalid_actmsg_vseq,aou_linkreset_timeout_vseq,DUT,The DUT sends ActivateReq/DeactivateReq when software starts the handshake,MAS software-operation 7.3.2/7.3.3
+T1-L13,aou_invalid_actmsg_vseq,aou_linkreset_timeout_vseq / aou_reset_vseq,DUT,The DUT sends ActivateReq/DeactivateReq when software starts the handshake,MAS software-operation 7.3.2/7.3.3
 T1-L14,aou_invalid_actmsg_vseq,,DUT,An invalid activation message raises INT_REQ_LINKRESET unless masked,MAS software-operation 7.2.3
 T1-L15,aou_invalid_actmsg_vseq,,DUT,"No activation message the MAS lists as invalid in the current state (an ActivateReq or ActivateAck in ENABLED or DEACTIVATE, a DeactivateReq or DeactivateAck in DISABLED or ACTIVATE) is answered: the MAS's flow takes the FSM to DISABLED with no ActivateAck or DeactivateAck sent until the reset, and the out-of-step message is an error in which nothing is transmitted. Checked: in the 1000 cycles after the message the remote-die model sees no Activation message from the DUT that is out of sequence for its own handshake state (so no ActivateAck or DeactivateAck); its state and other traffic are not judged until the reset",AoU v0.8 8.3.3 / 8.4; MAS software-operation 7.2.3 and 7.3
 T1-L16,aou_invalid_actmsg_vseq,,DUT,"After an out-of-protocol activation message (any opcode in the wrong state; no compliant peer sends one) and the documented recovery (the LinkReset sequence: the cause cleared, the link down, AOU_SW_RESET, re-activation), the link is ENABLED on both sides and carries traffic; nothing about the handshake is judged between the message and that reset, beyond the detection MAS 7.2.3 defines for the opcodes it lists as invalid and the absence of any Ack to them (T1-L15)",MAS software-operation 7.2.3; AoU v0.8 8.3.3

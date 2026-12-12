@@ -22,6 +22,15 @@
 // until DISABLED; requests already issued complete normally. It sets
 // DEACTIVATE_START once the managers have stopped (7.3.4), so it also waits
 // until no request is part-way onto the bus.
+// After DEACTIVATE_START software polls AOU_INIT until DISABLED, as the MAS PM
+// entry sequence has it (7.3.6: ACTIVATE_STATE_DISABLED, SLV_TR_COMPLETE and
+// MST_TR_COMPLETE), waiting 8-64 core cycles after each read
+// (poll_deact_status(), also used when the test itself starts a deactivation);
+// state_timeout bounds the waits, not counting the reads. The poll ends with
+// the deactivation it belongs to: on DISABLED reached since that deactivation
+// began, on its cancel (a reset) or on a link loss, without waiting out the
+// gap. The value decides nothing here: the wait for the state output does, and
+// aou_t1_tr_done_chk judges every value read.
 // drain_before_deact also waits for every response first (7.3.3: software
 // that guarantees this may shorten DEACTIVATE_TIME_OUT_VALUE; AoU 8.3.2
 // option 1). hold_on_deact = 0 breaks the rule on purpose (negative tests).
@@ -91,6 +100,12 @@ class aou_t1_sw_isr extends uvm_component;
   // LinkReset the state it waits for may never come).
   function void cancel();
     gen++;
+  endfunction
+
+  // The current cancel generation: a wait that took it ends once cancel() runs
+  // (poll_deact_status()).
+  function int unsigned generation();
+    return gen;
   endfunction
 
   // Software has decided to reset the core: from here until the env's flush
@@ -199,6 +214,29 @@ class aou_t1_sw_isr extends uvm_component;
     end
   endtask
 
+  // The deactivation a poll belongs to is over: DISABLED reached since entry
+  // count n0, cancelled since generation g, or the link lost.
+  protected function bit deact_over(int unsigned g, int unsigned n0);
+    return reached(1'b0, n0) || g != gen || link_lost();
+  endfunction
+
+  // Polls AOU_INIT until the deactivation that began at generation g and
+  // DISABLED entry count n0 (both taken by the caller before it quiesced
+  // and wrote DEACTIVATE_START) is over, or state_timeout cycles of gaps
+  // (header).
+  task poll_deact_status(int unsigned g, int unsigned n0);
+    int unsigned n = 0;
+    while (!deact_over(g, n0) && n < state_timeout) begin
+      uvm_reg_data_t v;
+      int unsigned gap = $urandom_range(64, 8);
+      read_reg(rm.aou_init, v);
+      for (int unsigned i = 0; i < gap && !deact_over(g, n0); i++) begin
+        @(status.vif.mon_cb);
+        n++;
+      end
+    end
+  endtask
+
   // Clears the interrupt a timed-out service left pending once its state
   // arrives; a reset or LinkReset recovery (cancel()) ends the wait.
   protected task late_clear(bit act, int unsigned g, int unsigned n0);
@@ -224,7 +262,10 @@ class aou_t1_sw_isr extends uvm_component;
                 act ? "ACTIVATE_START" : "DEACTIVATE_START"), UVM_LOW)
       write_field(act ? rm.aou_init.activate_start : rm.aou_init.deactivate_start, 1);
     end
-    wait_state(act, g, n0);
+    fork
+      wait_state(act, g, n0);
+      if (!act) poll_deact_status(g, n0);
+    join
     // Requests issued from here on wake the link again (7.3.5 INT_ACTIVATE_START
     // condition 2, 7.3.6).
     if (!act) hold_requests(1'b0);

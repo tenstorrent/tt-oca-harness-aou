@@ -154,7 +154,7 @@ packages, and calls `run_test()`. `tb/aou_waves.sv` is bound for `WAVES=1`.
 | `aou_scoreboard` | Golden local and remote `aou_mem` copies; checks bytes, responses, order within an ID, attributes; counts aborted transactions across resets; drain at end of test
 | `aou_t1_expect` / `aou_t1_expect_catcher` | The expectation registry: `expect_event(id, min, max)` declares a rule, interrupt or check a scenario is meant to cause; the catcher demotes and counts matching errors; the base test checks every count at end of test
 | `aou_t1_status` | Interrupt and status watcher on `aou_status_if` / `aou_irq_if`
-| `aou_t1_sw_isr` | The local software of the activation protocol: answers `INT_ACTIVATE_START` / `INT_DEACTIVATE_START` through the registers
+| `aou_t1_sw_isr` | The local software of the activation protocol: answers `INT_ACTIVATE_START` / `INT_DEACTIVATE_START` through the registers, and polls `AOU_INIT` through a deactivation until DISABLED (MAS 7.3.6 PM entry sequence)
 | `aou_t1_reset_agent` | Drives `I_RESETN` / `I_PRESETN` mid-test on `aou_rst_if`, quiesces APB first, flushes every component (`reset_flush()`)
 | `aou_t1_l4a_adapter` | Implements L3's `aou_l4a_if_c` responder over `aou_remote_axi_model.execute()`
 | `aou_t1_remote_mgr` | Remote managers: AXI transactions that originate on the remote die and travel through L3 to the DUT's M ports
@@ -615,7 +615,7 @@ count, `+remote_rp_count`), `env.outstanding(why)`, and in the base vseq `inject
 (`aou_t1_traffic_cfg::named("rand"|"unaligned"|"b_zero"|"long"|"short"|"narrow"|"stall"|"low")`).
 `scoreboard.remote_imp` gets the remote managers' completed transactions (originated by L4a), not the remote model's responses.
 
-Reset contract as implemented: `env.reset_flush(which, bus_reset)`. I_PRESETN alone
+Reset contract as implemented: `env.reset_flush(which, bus_reset, sw)` (`sw` set only by `sw_reset_core()`). I_PRESETN alone
 only cancels the software ISR (the core and link keep running). I_RESETN and
 AOU_SW_RESET (`sw_reset()`; both bus_reset = 1): the local AXI agents are on the
 DUT's AXI-port reset (`tb_top.axi_port_rst_n`, the core reset read from the DUT), as

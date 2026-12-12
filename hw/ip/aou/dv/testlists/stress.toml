@@ -792,6 +792,19 @@ args = ["+st_bp=all", "+small_size_pct=5"]
 # (uvm/env/aou_t1_draw.svh), and a seed keeps its draw only across small
 # changes. The one exception says so.
 #
+# The stress profile with software deactivating while traffic is in flight both
+# ways, on any build: software polls AOU_INIT through each deactivation, so the
+# completion bits are read with the DUT's own requests unanswered and with
+# remote requests at a manager port (plan 2.2, 2.3; env.cg_tr_complete).
+[[tests]]
+name = "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1"
+module = { uvm = "aou_link_act_deact_test" }
+seed = 1
+reseed = 3
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+deact_who=apb", "+busy=1"]
+
 # The stress profile on the activation and deactivation tests: odd stimulus on
 # every knob group and stress phases across repeated activations and
 # deactivations, against a remote die with more RPs than the DUT on builds of
@@ -1031,7 +1044,7 @@ args = ["+feat=idchk:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 99
+expected_count = 100
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -1111,6 +1124,7 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
   "aou_qos_order_test.arb_mode-3.4xmix-sp256",
+  "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",
   "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128",
