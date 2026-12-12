@@ -250,6 +250,8 @@ class aou_l3_model extends uvm_object;
         foreach (f.msgs[i])
           if (f.msgs[i].cred_class() != AOU_CC_NONE)
             cov.sample_deact_traffic(f.msgs[i].cred_class(), lnk.dreq_sent, AOU_L3_TX);
+        if (grants_rsp_credit(f))
+          cov.sample_deact_traffic(AOU_CC_NONE, lnk.dreq_sent, AOU_L3_TX, 1'b1);
       end
       if (pk.credit_stalls != 0) begin
         foreach (pk.q[i]) begin
@@ -310,6 +312,20 @@ class aou_l3_model extends uvm_object;
         overgrant_seen[r][c] = over;
       end
     end
+  endfunction
+
+  // The flit grants ReadData or WriteResp credit, in its header or a CrdtGrant.
+  function bit grants_rsp_credit(aou_flit f);
+    int unsigned hr;
+    int unsigned hn[AOU_CC_NUM];
+    aou_msg_crdtgrant cg;
+    aou_credit_mgr::hdr_decode(f.msg_credit, hr, hn);
+    if (hr < cfg.eff_rp_count() && (hn[AOU_CC_RDATA] != 0 || hn[AOU_CC_WRESP] != 0)) return 1'b1;
+    foreach (f.msgs[i])
+      if ($cast(cg, f.msgs[i]))
+        for (int unsigned r = 0; r < cfg.eff_rp_count(); r++)
+          if (cg.enc[r][AOU_CC_RDATA] != 0 || cg.enc[r][AOU_CC_WRESP] != 0) return 1'b1;
+    return 1'b0;
   endfunction
 
   function void sample_grants(aou_flit f, aou_l3_dir_e dir);

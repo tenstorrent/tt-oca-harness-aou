@@ -24,6 +24,7 @@ class aou_l3_cov extends uvm_object;
   // cg_grant_slot cp_ord: a grant that starts in G47, apart from any place in
   // the flit (AOU_L3_FC_GRANT_ORD ignores it).
   localparam int GRANT_AT_G47 = 15;
+  localparam int DEACT_CRDT_RSP = 5;  // cg_deact_traffic cp_cls crdt_rsp
   localparam int EV_DUT_SATURATE   = 8;
   localparam int EV_INJ_OVERFLOW   = 9;
   // x_start_size bins of a message that ends exactly at granule 47 (start 48 - size;
@@ -523,8 +524,6 @@ class aou_l3_cov extends uvm_object;
       p = fc_act_flit.add_cross("x_layout_dir", "cp_layout cp_dir");
       `AOU_L3_FC_X_ACT_FLIT(AOU_FC_REG)
       fc_act_flit.plan("6.20");
-      fc_act_flit.plan("2.9", "cp_layout", "dreq_rsp");
-      fc_act_flit.plan("2.9", "x_layout_dir", "dreq_rsp,*");
     end
     fc_credit = db.group("l3.cg_credit", fresh);
     if (fresh) begin
@@ -637,6 +636,7 @@ class aou_l3_cov extends uvm_object;
       `AOU_L3_FC_X_DEACT(AOU_FC_REG)
       fc_deact_traffic.plan("2.9", "cp_cls", "rdata|wresp");
       fc_deact_traffic.plan("2.9", "x_cls_when_dir", "rdata|wresp,after_own,*");
+      fc_deact_traffic.plan("2.9", "x_cls_when_dir", "crdt_rsp,after_peer,tx");
       fc_deact_traffic.plan("2.14", "x_cls_when_dir", "wreq|rreq|wdata,after_peer,*");
     end
     fc_act_order = db.group("l3.cg_act_order", fresh);
@@ -887,8 +887,10 @@ class aou_l3_cov extends uvm_object;
   endfunction
 
   // after_own: the sender's own DeactivateReq went before the message.
-  function void sample_deact_traffic(aou_cred_class_e cls, bit after_own, aou_l3_dir_e dir);
-    s_cls = int'(cls);
+  // crdt_rsp: a ReadData or WriteResp credit grant instead of a message.
+  function void sample_deact_traffic(aou_cred_class_e cls, bit after_own, aou_l3_dir_e dir,
+                                     bit crdt_rsp = 1'b0);
+    s_cls = crdt_rsp ? DEACT_CRDT_RSP : int'(cls);
     s_when = int'(after_own);
     s_dir = int'(dir);
     cg_deact_traffic.sample();

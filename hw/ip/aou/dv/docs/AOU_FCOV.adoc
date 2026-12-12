@@ -174,7 +174,7 @@ Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_status.svh`,
 | `cg_reset_hs` | Each reset that lands inside the activation handshake (plan 11.10), after which the test's activation and traffic must work | {core reset (I_RESETN or AOU_SW_RESET), I_PRESETN alone} × whose ActivateReq had crossed with its ActivateAck not back, from the remote die's view {the remote die's, the DUT's}. A reset outside a handshake is ignored here (`cg_link_event` counts resets by activation state), as is one with both unanswered: the DUT, activating itself, answers the remote die's ActivateReq within a few cycles, before software's reset path can land. The reset test's `+when=activating` holds the handshake open (`+act_side`); a software reset follows the MAS LinkReset sequence and takes the link down first, which ends the handshake before the reset | `env.cg_reset_hs`
 | `cg_stray_dack` (DUT) | What the DUT did with an out-of-protocol DeactivateAck in ENABLED | one bin: flagged (an error interrupt rose) or not flagged, up to the test's own recovery. The outcome is recorded, not judged: the DUT owes only the documented recovery, and one DUT shows one of them, so the target is that the case was observed; the run log names which | `env.cg_stray_dack`
 | `cg_act_order` | Who started each activation and deactivation, seen from the remote die when the DUT's ActivateReq or DeactivateReq arrives | {activation, deactivation} × {the DUT (the remote die had not decided to send its own), the remote die (its own was already on the wire), crossing (the remote die had decided on its own but its request was not on the wire yet)}. A deactivation the remote die wants waits for its own requests to complete (AoU v0.8 8.4); an activation it wants waits for the FDI link to come up | `l3.cg_act_order`
-| `cg_deact_traffic` | Traffic in DEACTIVATE (AoU v0.8 8.4): each credited message a side sent while its link was in DEACTIVATE | class {WriteReq, ReadReq, WriteData, ReadData, WriteResp} × after the other side's DeactivateReq only (requests may still go) or after the sender's own (responses, and the WriteData of writes already requested) × tx/rx. On rx, "after the other's" means after the remote die sent its DeactivateReq: when the DUT received it is not visible | `l3.cg_deact_traffic`
+| `cg_deact_traffic` | Traffic in DEACTIVATE (AoU v0.8 8.4): each credited message a side sent while its link was in DEACTIVATE, and each flit in which the remote die granted ReadData or WriteResp credit then | class {WriteReq, ReadReq, WriteData, ReadData, WriteResp, response credit} × after the other side's DeactivateReq only (requests may still go) or after the sender's own (responses, and the WriteData of writes already requested) × tx/rx. On rx, "after the other's" means after the remote die sent its DeactivateReq: when the DUT received it is not visible | `l3.cg_deact_traffic`
 |===
 
 Ignored in `cg_force_deact`: DEACTIVATE with nothing outstanding. There only
@@ -208,6 +208,10 @@ before its own are ignored too: under the strict reading of AoU v0.8 8.4 a die
 sends its DeactivateReq only once its requests have their responses, so a
 conforming remote die is owed none. The RX-drain test's loop that sends the
 DeactivateReq with requests open is an out-of-protocol peer test.
+Response credits are counted only from the remote die after the DUT's
+DeactivateReq and before its own, where the DUT's responses still need them
+(MAS 7.3.1). The DUT's response credits after its own DeactivateReq are
+T1-C45's report, and the remote die's after its own serve no open request.
 
 ==== 4. Messages and Flit Packing (AoU v0.8 chapters 4 and 5)
 

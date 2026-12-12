@@ -237,9 +237,12 @@
 // still send requests, AoU v0.8 8.4), or its own (after_own: responses, and
 // WriteData of writes already requested). On rx, after_peer means after the
 // model sent its DeactivateReq: when the DUT received it is not visible.
+// crdt_rsp is not a message but a ReadData or WriteResp credit the remote
+// die grants (in the header or a CrdtGrant): after the DUT's DeactivateReq
+// the DUT still sends responses, which need that credit (MAS 7.3.1).
 `define AOU_L3_FC_DEACT_CLS(B) \
   `B``_BIN(wreq, 0, 0) `B``_BIN(rreq, 1, 1) `B``_BIN(wdata, 2, 2) `B``_BIN(rdata, 3, 3) \
-  `B``_BIN(wresp, 4, 4)
+  `B``_BIN(wresp, 4, 4) `B``_BIN(crdt_rsp, 5, 5)
 `define AOU_L3_FC_DEACT_WHEN(B) `B``_BIN(after_peer, 0, 0) `B``_BIN(after_own, 1, 1)
 // No request after a die's own DeactivateReq (AoU v0.8 8.4): the DUT's is
 // AOU-R34's report, and the model never sends one (aou_link_ctrl::can_send).
@@ -260,12 +263,20 @@
 // it no ReadData or WriteResp before its own DeactivateReq. The model follows
 // that rule (aou_l3_model::maybe_release_deact()); the RX-drain test's loop
 // that breaks it is an out-of-protocol peer test.
+// Response credits the remote die grants are sampled after either
+// DeactivateReq; the target is the one after the DUT's alone (crdt_rsp,
+// after_peer, tx, plan 2.9). Response credits the DUT grants after its own
+// DeactivateReq are a deactivation credit-window error the model reports
+// (T1-C45), and the model's after its own DeactivateReq serve no open request
+// of its, so those cells are ignored.
 `define AOU_L3_FC_X_DEACT(B) \
   `B``_XILL("wreq|rreq,after_own,rx", "AOU-R34") \
   `B``_XIGN("wreq|rreq,after_own,tx") \
   `B``_XILL("wdata,after_own,rx", "T1-C45") \
   `B``_XIGN("wdata,after_own,tx") \
-  `B``_XIGN("rdata|wresp,after_peer,rx")
+  `B``_XIGN("rdata|wresp,after_peer,rx") \
+  `B``_XIGN("crdt_rsp,*,rx") \
+  `B``_XIGN("crdt_rsp,after_own,tx")
 // Who started an activation or a deactivation (cg_act_order), seen from the
 // model when the DUT's ActivateReq or DeactivateReq arrives: the DUT (the
 // model had not decided to send its own), the model (its own was already on
