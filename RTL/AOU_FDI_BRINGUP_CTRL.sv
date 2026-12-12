@@ -179,8 +179,10 @@ module AOU_FDI_BRINGUP_CTRL (
     // AOU_SW_RESET seen since LINKERROR entry
     //
     // A LinkError may leave Active in the middle of a flit in either
-    // direction (UCIe r1.1 8.3.3.7). AOU_CORE's FDI data paths keep
-    // their beat position across it and are cleared only by
+    // direction (UCIe r1.1 8.3.3.7). AOU_CORE's RX path returns to the
+    // start of a flit by itself (the FDI RX flush in AOU_CORE_TOP), but
+    // its TX FDI data path keeps its beat position and partly received
+    // messages stay in the RX stores; those are cleared only by
     // AOU_CON0.AOU_SW_RESET, which the MAS LinkReset sequence already
     // requires. Until software has applied that reset the link is held
     // down: LINKERROR does not leave for RESET, so a flit abandoned by

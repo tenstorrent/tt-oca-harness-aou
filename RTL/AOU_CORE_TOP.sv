@@ -22,6 +22,25 @@
 //  Date       : 26-02-26
 //  Author     : Soyoung Min, Jaeyun Lee, Hojun Lee, Kwanho Kim
 //
+//  FDI RX flush: the RX path of AOU_CORE drops what the FDI delivers and
+//  returns its flit position to the start of a flit
+//    - while pl_state_sts of the PHY in use reads LinkError, LinkReset or
+//      Disabled, the states in which UCIe has the Protocol Layer clean up
+//      its data path (UCIe r1.1 8.3.3.5 to 8.3.3.7; r3.0 10.3.3), and
+//    - after I_INT_FSM_IN_ACTIVE has fallen while pl_state_sts did not read
+//      one of those states or Reset, until it does: the link has been given
+//      up (lp_linkerror) and the D2D Adapter has not reported it down yet.
+//  The flush is registered: it starts and ends one cycle after its cause. A
+//  half flit completed before the cause is still decoded. A beat in the first
+//  Reset cycle after LinkError, LinkReset or Disabled would be dropped; there
+//  is none, because the link has to be trained again before the Adapter can
+//  deliver a flit (UCIe r1.1 8.3.3.8) and lp_rx_active_sts rises at least one
+//  cycle after pl_rx_active_req (UCIe r1.1 8.2.7). Its two flops are on
+//  I_RESETN only: AOU_SW_RESET does not end it. Reset, Active, Retrain and L1
+//  do not flush by themselves, so flits the Adapter delivers in Reset once
+//  the rx_active handshake is complete are received, and a message may span
+//  a Retrain.
+//
 // *****************************************************************************
 
 `timescale 1ns/1ps
@@ -479,6 +498,17 @@ import packet_def_pkg::*;
     logic                                   w_DFTED_sw_resetn;
     logic                                   w_aou_sw_reset_scan_buf;
 
+    // pl_state_sts encodings (UCIe r1.1 Table 8-2; same in r2.0 and r3.0)
+    localparam  FDI_STS_RESET               = 4'b0000;
+    localparam  FDI_STS_LINKRESET           = 4'b1001;
+    localparam  FDI_STS_LINKERROR           = 4'b1010;
+    localparam  FDI_STS_DISABLED            = 4'b1100;
+
+    logic [3:0]                             w_fdi_pl_state_sts;     // of the PHY in use
+    logic                                   w_fdi_pl_down;          // LinkError, LinkReset or Disabled
+    logic                                   r_fdi_link_seen;
+    logic                                   r_fdi_rx_flush;
+
     logic [RP_COUNT-1:0]                    w_aou_rx_fifo_rready;
     logic [RP_COUNT-1:0][AXI_ID_WD-1:0]     w_aou_rx_axi_s_rid;
     logic [RP_COUNT-1:0][1:0]               w_aou_rx_axi_s_rresp;
@@ -507,6 +537,37 @@ import packet_def_pkg::*;
             r_sw_reset <= 1'b0;
         end else begin
             r_sw_reset <= w_sw_reset;
+        end
+    end
+
+//----------------------------------------------------------------------------
+    // FDI RX flush (see the module header).
+`ifdef TWO_PHY
+    assign w_fdi_pl_state_sts = I_PHY_TYPE ? I_FDI_PL_1_STATE_STS : I_FDI_PL_0_STATE_STS;
+`else
+    assign w_fdi_pl_state_sts = I_FDI_PL_0_STATE_STS;
+`endif
+    assign w_fdi_pl_down      = (w_fdi_pl_state_sts == FDI_STS_LINKERROR) |
+                                (w_fdi_pl_state_sts == FDI_STS_LINKRESET) |
+                                (w_fdi_pl_state_sts == FDI_STS_DISABLED);
+
+    // r_fdi_link_seen: the link has been established and the Adapter has not
+    // reported it down since. With I_INT_FSM_IN_ACTIVE at 0 that is a link
+    // given up while the Adapter may still deliver flits. Both flops are on
+    // I_RESETN, not on the core reset: an AOU_SW_RESET written in that window
+    // clears the RX flit position in the middle of the Adapter's stream, and
+    // the flush must outlast it so that nothing is decoded from there.
+    always @(posedge I_CLK or negedge I_RESETN) begin
+        if (!I_RESETN) begin
+            r_fdi_link_seen <= 1'b0;
+            r_fdi_rx_flush  <= 1'b0;
+        end else begin
+            if (w_fdi_pl_down | (w_fdi_pl_state_sts == FDI_STS_RESET))
+                r_fdi_link_seen <= 1'b0;
+            else if (I_INT_FSM_IN_ACTIVE)
+                r_fdi_link_seen <= 1'b1;
+
+            r_fdi_rx_flush <= w_fdi_pl_down | (r_fdi_link_seen & ~I_INT_FSM_IN_ACTIVE);
         end
     end
 
@@ -826,6 +887,7 @@ import packet_def_pkg::*;
         .O_INT_FDI_LINK_DOWN                ( w_int_fdi_link_down               ),
 
         .I_INT_FSM_IN_ACTIVE                ( I_INT_FSM_IN_ACTIVE               ),
+        .I_FDI_RX_FLUSH                     ( r_fdi_rx_flush                    ),
         .O_AOU_ACTIVATE_ST_DISABLED         ( O_AOU_ACTIVATE_ST_DISABLED        ),
         .O_AOU_ACTIVATE_ST_ENABLED          ( O_AOU_ACTIVATE_ST_ENABLED         ),
         .O_AOU_REQ_LINKRESET                ( w_int_aou_req_linkreset           ),

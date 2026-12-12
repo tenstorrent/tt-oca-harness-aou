@@ -43,6 +43,15 @@
 //      i.e. while r_hf_phase is 1: the half flit presented there is taken as
 //      the second half, whose bits [7:6] are MsgCredit and are not tested.
 //
+//  Link down: while I_FDI_RX_FLUSH is 1 (the FDI link is down or has been
+//  given up, see AOU_CORE_TOP) AOU_RX_FDI_IF presents nothing, and the state
+//  that ties one half flit to the next (r_hf_phase, the data message remainder
+//  r_carry_rem and the straddled request or CrdtGrant r_nd_valid) is cleared.
+//  The first half flit after the flush is therefore decoded as the first half
+//  of a flit with no message pending, whether or not AOU_CORE was reset
+//  meanwhile. Messages already passed to the FIFOs and granule stores are not
+//  touched. Retrain and L1 do not flush: a message may span them.
+//
 //  Stage A (on the half flit AOU_RX_FDI_IF presents): every MsgStart granule
 //  gives a message length from its header; a message that runs past the last
 //  granule leaves a remainder that covers the first granules of the next half
@@ -85,6 +94,9 @@ import packet_def_pkg::*;
 (
     input                                                           I_CLK,
     input                                                           I_RESETN,
+
+    // 1: drop the FDI beats and return the RX framing to the start of a flit
+    input                                                           I_FDI_RX_FLUSH,
 
     input                                                           I_FDI_PL_VALID,
     input   [FDI_IF_WD-1: 0]                                        I_FDI_PL_DATA,
@@ -212,6 +224,7 @@ import packet_def_pkg::*;
     (
         .I_CLK                      ( I_CLK                 ),
         .I_RESETN                   ( I_RESETN              ),
+        .I_FDI_RX_FLUSH             ( I_FDI_RX_FLUSH        ),
         .I_FDI_PL_VALID             ( I_FDI_PL_VALID        ),
         .I_FDI_PL_DATA              ( I_FDI_PL_DATA         ),
         .I_FDI_PL_FLIT_CANCEL       ( I_FDI_PL_FLIT_CANCEL  ),
@@ -259,9 +272,13 @@ import packet_def_pkg::*;
             // flit. The phase advances on w_hf_valid, so a NOP half flit
             // leaves it at 0 and the half flit after a NOP, or after a NOP of
             // which only one half was presented, is again taken as a first half.
+            // A flush returns the phase to 0: the D2D Adapter starts a link
+            // with the first half of a flit.
             assign w_hf_nop        = ~r_hf_phase & w_pid_nop;
             always_ff @(posedge I_CLK or negedge I_RESETN) begin
                 if (!I_RESETN)
+                    r_hf_phase <= 1'b0;
+                else if (I_FDI_RX_FLUSH)
                     r_hf_phase <= 1'b0;
                 else if (w_hf_valid)
                     r_hf_phase <= ~r_hf_phase;
@@ -327,8 +344,9 @@ import packet_def_pkg::*;
         w_carry_is_w_nxt = r_carry_is_w;
         w_carry_rp_nxt   = r_carry_rp;
         // (compared at full width: G_CNT = 48 does not fit LEN_WD, and a
-        // remainder never exceeds it there)
-        if (7'(r_carry_rem) > 7'(G_CNT)) begin
+        // remainder never exceeds it there). Not during a flush: nothing is
+        // presented then, so a_start is 0 and the remainder comes out as 0.
+        if ((7'(r_carry_rem) > 7'(G_CNT)) && !I_FDI_RX_FLUSH) begin
             w_carry_rem_nxt = LEN_WD'(7'(r_carry_rem) - 7'(G_CNT));
         end
         for (int p = 0; p < G_CNT; p++) begin
@@ -346,7 +364,9 @@ import packet_def_pkg::*;
             r_carry_rem  <= '0;
             r_carry_is_w <= 1'b0;
             r_carry_rp   <= '0;
-        end else if (w_hf_valid) begin
+        end else if (w_hf_valid | I_FDI_RX_FLUSH) begin
+            // A flush loads a remainder of 0 (see w_carry_rem_nxt): no data
+            // message continues across it.
             r_carry_rem  <= w_carry_rem_nxt;
             r_carry_is_w <= w_carry_is_w_nxt;
             r_carry_rp   <= w_carry_rp_nxt;
@@ -465,6 +485,10 @@ import packet_def_pkg::*;
             r_nd_class <= ND_AW;
             r_nd_saved <= '0;
             r_nd_g     <= '0;
+        end else if (I_FDI_RX_FLUSH) begin
+            // no request or CrdtGrant continues across a flush (the other
+            // r_nd_* are read only under r_nd_valid)
+            r_nd_valid <= 1'b0;
         end else if (r_valid) begin
             r_nd_valid <= w_nd_valid_nxt;
             r_nd_class <= w_nd_class_nxt;

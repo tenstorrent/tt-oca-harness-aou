@@ -32,6 +32,11 @@
 //  the output valid with the cancel drops it; a beat coincident with the
 //  cancel is accumulated as beat 0 of the replay.
 //
+//  I_FDI_RX_FLUSH (the FDI link is down or has been given up, see
+//  AOU_CORE_TOP) drops what the FDI delivers: no half flit is presented, a
+//  beat in such a cycle is not counted and the beat position returns to 0, so
+//  the first beat after the flush is taken as the first beat of a half flit.
+//
 // *****************************************************************************
 
 `timescale 1ns/1ps
@@ -44,6 +49,9 @@ module AOU_RX_FDI_IF #(
 (
     input I_CLK,
     input I_RESETN,
+
+    // 1: drop the FDI beats and return to the start of a half flit
+    input                           I_FDI_RX_FLUSH,
 
     //------------------------------------------------------------
     //AOU_RX_CORE Interface
@@ -72,7 +80,7 @@ module AOU_RX_FDI_IF #(
                     r_data  <= 'd0;
                     r_valid <= 1'b0;
                 end else begin
-                    r_valid <= I_FDI_PL_VALID;
+                    r_valid <= I_FDI_PL_VALID & ~I_FDI_RX_FLUSH;
                     if (I_FDI_PL_VALID)
                         r_data <= I_FDI_PL_DATA;
                 end
@@ -94,7 +102,7 @@ module AOU_RX_FDI_IF #(
                     r_data  <= 'd0;
                     r_valid <= 1'b0;
                 end else begin
-                    r_valid <= I_FDI_PL_VALID & w_last_beat;
+                    r_valid <= I_FDI_PL_VALID & w_last_beat & ~I_FDI_RX_FLUSH;
                     if (I_FDI_PL_VALID) begin
                         if (w_last_beat) begin
                             r_beat <= 'd0;
@@ -109,12 +117,16 @@ module AOU_RX_FDI_IF #(
                     end else if (I_FDI_PL_FLIT_CANCEL) begin
                         r_beat <= 'd0;
                     end
+                    // A flushed beat is not counted (r_acc and r_data may
+                    // take it: they are read only with a counted last beat).
+                    if (I_FDI_RX_FLUSH)
+                        r_beat <= 'd0;
                 end
             end
         end
     endgenerate
 
-    assign O_AOU_RX_HF_VALID = r_valid & ~I_FDI_PL_FLIT_CANCEL;
+    assign O_AOU_RX_HF_VALID = r_valid & ~I_FDI_PL_FLIT_CANCEL & ~I_FDI_RX_FLUSH;
     assign O_AOU_RX_HF_DATA  = r_data;
 
 endmodule
