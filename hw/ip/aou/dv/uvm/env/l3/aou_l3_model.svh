@@ -240,7 +240,8 @@ class aou_l3_model extends uvm_object;
       end
     end
     if (cov != null) begin
-      cov.sample_flit(f, misc_in_half(f, 0), misc_in_half(f, 1));
+      // The half-flit Misc counts are AOU-R7's own, from the unpacker.
+      cov.sample_flit(f, tx_unp.misc_n[0], tx_unp.misc_n[1]);
       cov.sample_grant_slots(f, cfg.fdi_bytes);
       sample_grants(f, AOU_L3_TX);
       sample_overgrant();
@@ -297,15 +298,6 @@ class aou_l3_model extends uvm_object;
       end
       default: ;
     endcase
-  endfunction
-
-  static function int unsigned misc_in_half(aou_flit f, int unsigned h);
-    int unsigned n = 0;
-    foreach (f.msgs[i]) begin
-      if (f.msgs[i].is_misc() && f.msgs[i].start_flit == int'(f.seq) &&
-          f.msgs[i].start_granule / AOU_HALF_G == int'(h)) n++;
-    end
-    return n;
   endfunction
 
   // Credit we advertised beyond our buffer: an over-grant the DUT must absorb.
@@ -405,7 +397,8 @@ class aou_l3_model extends uvm_object;
     // 4. Deliver complete messages.
     foreach (rx_unp.done[i]) rx_deliver(rx_unp.done[i]);
     if (cov != null) begin
-      cov.sample_flit(f, misc_in_half(f, 0), misc_in_half(f, 1));
+      // The half-flit Misc counts are AOU-R7's own, from the unpacker.
+      cov.sample_flit(f, rx_unp.misc_n[0], rx_unp.misc_n[1]);
       sample_grants(f, AOU_L3_RX);
     end
     dut_dreq_done |= dut_dreq_flit;

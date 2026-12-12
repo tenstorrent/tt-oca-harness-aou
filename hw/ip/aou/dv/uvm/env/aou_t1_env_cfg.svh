@@ -189,10 +189,11 @@ class aou_t1_env_cfg extends uvm_object;
   bit            sw_hold_on_deact = 1'b1;
   // +v0p9draft: hold the DUT to expectations added after v0.7.1, which the
   // DUT implements; the peg is the v0.9 draft until that revision is
-  // accepted. Today: the 4.4 Misc placement, AOU-R6 (an Activation message
-  // shares its flit only with one CrdtGrant after an ActivateReq/Ack or with
-  // responses after a DeactivateReq) and AOU-R7 (at most 2 other Misc per
-  // half-flit). Further post-v0.7.1 DUT checks belong behind the same switch.
+  // accepted. Today: AOU-R6, an Activation message shares its flit only with
+  // one CrdtGrant after an ActivateReq/Ack or with responses after a
+  // DeactivateReq (4.4). The v0.8 limit of 2 other Misc per half-flit (AOU-R7)
+  // is checked either way. Further DUT checks from the v0.9 draft belong
+  // behind the same switch.
   bit            v0p9draft;
   bit            sw_drain_before_deact = 1'b0;
   // aou_t1_rx_fifo_chk (T1-C41, T1-L40, T1-L46) and the messages per RP and

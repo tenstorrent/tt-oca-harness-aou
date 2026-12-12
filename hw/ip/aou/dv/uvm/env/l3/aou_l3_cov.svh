@@ -128,6 +128,8 @@ class aou_l3_cov extends uvm_object;
       `AOU_FC_DIR_BINS(AOU_FC_CG)
     }
     x_nmsgs_dir: cross cp_nmsgs, cp_dir;
+    x_misc_half0_dir: cross cp_misc_half0, cp_dir;
+    x_misc_half1_dir: cross cp_misc_half1, cp_dir;
   endgroup
 
   // WriteResp starting in one flit, by direction: how densely each side's
@@ -474,12 +476,21 @@ class aou_l3_cov extends uvm_object;
       p = fc_flit_occ.cp("cp_credit_only"); `AOU_L3_FC_CREDIT_ONLY(AOU_FC_REG)
       p = fc_flit_occ.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
       void'(fc_flit_occ.add_cross("x_nmsgs_dir", "cp_nmsgs cp_dir"));
+      // By direction: rx n[1] shows the unpacker's half-flit Misc check
+      // (AOU-R7) reaches the DUT's own flits; rx n[2] is beyond this RTL
+      // (rtl-limit), so the remote die's flits (tx) carry the limit itself.
+      p = fc_flit_occ.add_cross("x_misc_half0_dir", "cp_misc_half0 cp_dir");
+      `AOU_L3_FC_X_MISC_DIR(AOU_FC_REG)
+      p = fc_flit_occ.add_cross("x_misc_half1_dir", "cp_misc_half1 cp_dir");
+      `AOU_L3_FC_X_MISC_DIR(AOU_FC_REG)
       fc_flit_occ.plan("6.1 6.14", "cp_nmsgs", "one");
       fc_flit_occ.plan("6.15", "cp_nmsgs", "few|many|dense");
       fc_flit_occ.plan("6.1 6.14", "x_nmsgs_dir", "one,*");
       fc_flit_occ.plan("6.15", "x_nmsgs_dir", "few|many|dense,*");
       fc_flit_occ.plan("6.21", "cp_misc_half0", "n[1]|n[2]");
       fc_flit_occ.plan("6.21", "cp_misc_half1", "n[1]|n[2]");
+      fc_flit_occ.plan("6.21", "x_misc_half0_dir", "n[1]|n[2],*");
+      fc_flit_occ.plan("6.21", "x_misc_half1_dir", "n[1]|n[2],*");
       fc_flit_occ.plan("6.4", "cp_carry", "short_carry|long_carry");
     end
     fc_wresp_flit = db.group("l3.cg_wresp_flit", fresh);
@@ -781,8 +792,8 @@ class aou_l3_cov extends uvm_object;
   endfunction
 
   // Every CrdtGrant with credit that flit f of ours carries, by its Misc slot
-  // (half * 2 + the Misc messages other than Activation before it in that
-  // half) and by its place among every Misc message starting in the flit
+  // (half * 2 + the Misc messages other than Activation starting before it
+  // in that half) and by its place among every Misc message starting in the flit
   // (0-3; GRANT_AT_G47 when it starts in the last granule, where a receiver
   // takes it with the next flit). fdi_bytes: the FDI's beat width (0: unknown).
   function void sample_grant_slots(aou_flit f, int unsigned fdi_bytes);

@@ -362,13 +362,16 @@ fast (600) and near-equal (1013) PCLK:CLK ratios (plan 11.17).
 
 `+v0p9draft` holds the DUT to expectations that AoU adds after v0.7.1, as the v0.9
 draft words them (a placeholder until v0.9 is accepted); the DUT implements v0.7.1.
-Today that is the 4.4 Misc placement on the DUT's flits: AOU-R6 (an Activation message
-shares its flit only with one CrdtGrant after an ActivateReq/Ack or with responses after
-a DeactivateReq; nothing follows a DeactivateAck) and AOU-R7 (at most 2 other Misc per
-half-flit). Without it the DUT is held to v0.7.1's rule (at most one Activation message
-per flit, at G0). The remote die's own flits follow the draft either way; the share of
-its Activation flits that carry the permitted company is `act_share_pct` (default 50).
-Further post-v0.7.1 DUT checks belong behind the same switch.
+Today that is what may share an Activation message's flit (4.4) on the DUT's flits,
+AOU-R6: one CrdtGrant after an ActivateReq/Ack, or responses after a DeactivateReq;
+nothing follows a DeactivateAck. Without it the DUT is held to v0.7.1's rule (at most one
+Activation message per flit, at G0). The v0.8 limit of 2 other Misc messages per
+half-flit (AOU-R7; one that crosses G23/G24 counts in both halves, and one that continues
+from G47 into the next flit's G0 counts in that flit's first half too: the bench's strict
+reading, as v0.8 does not say where it counts) is checked on the DUT's flits either way.
+The remote die's own flits follow the draft either way; the share of its Activation
+flits that carry the permitted company is `act_share_pct` (default 50).
+Further DUT checks from the v0.9 draft belong behind the same switch.
 
 Stimulus profiles (run time, any T1 test; `uvm/env/aou_t1_profile.svh`, docs/AOU_TB_ARCH.adoc
 "Stimulus profiles"): every random choice a test makes per seed belongs to a knob group (FDI

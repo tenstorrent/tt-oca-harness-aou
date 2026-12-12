@@ -1315,8 +1315,25 @@ to pin. Traffic shape is still each test's own.
 - **Activation messages in a flit** (#127). An Activation message shares its
   flit with nothing, except one CrdtGrant with an ActivateReq or ActivateAck,
   and WriteResp or ReadData with a DeactivateReq; a DeactivateAck shares its
-  flit with nothing. This is a later AoU draft's rule, so it is checked on the
+  flit with nothing. These sharing exceptions are a later AoU draft's rule
+  (v0.8 puts an Activation message alone in its flit), so they are checked on the
   DUT's flits only with `+v0p9draft`, and always on the bench's own.
+- **Misc messages per half-flit.** AoU v0.8 4.4 allows at most two Misc
+  messages other than Activation per half-flit. It does not define the
+  half-flit or say where a message that crosses from G23 into G24, or from
+  G47 into the next flit's G0, counts. The bench takes the halves as G0-23 and
+  G24-47 and the strict reading: a message counts in every half it occupies,
+  so one crossing G23/G24 counts in both halves and one continuing into the
+  next flit's G0 counts in that flit's first half too (a sender that meets this
+  meets any other reading too). The limit is v0.8 text, not a draft rule, so it
+  is checked on the DUT's flits and the bench's always (AOU-R7); `+v0p9draft`
+  does not change it. The bench's packer still places crossing CrdtGrants, at
+  G47 by policy and at G23 when a grant lands there, counting them in every
+  half they occupy. So the packer no longer sends a crossing grant followed by
+  two more Misc messages in the half it enters. That was the only stimulus that
+  filled all three Misc lanes of the DUT's half-flit receiver at once. The
+  combination is legal only if a message counts in the half where it starts,
+  so it is not used.
 - **Width conversion.** ReadData has the size of its ReadReq's ARSIZE, and at
   least 256 bits (AoU 5.7). WriteData the DUT sends is at least the AWSIZE of
   the write it came from, and at least 256 bits. A burst is split only where it

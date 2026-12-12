@@ -73,8 +73,8 @@
 // DeactivateReq, where they can cross the DUT's final DeactivateAck and reach
 // a DUT already DISABLED (keep N below the remote die's RX depth);
 // +v0p9draft holds the DUT to the expectations added after AoU v0.7.1, pegged
-// to the v0.9 draft (aou_t1_env_cfg::v0p9draft; today AOU-R6/AOU-R7, the 4.4
-// Misc placement);
+// to the v0.9 draft (aou_t1_env_cfg::v0p9draft; today AOU-R6, what may share an
+// Activation message's flit in 4.4);
 // +crd_usable=0 skips the end-of-test step of T1-C47 (aou_crd_usable_vseq):
 // every credit granted to the DUT is credit it can use; +crd_usable_quiet=N
 // its bound (aou_l3_cfg::cred_usable_quiet, default 400 counted cycles);
@@ -163,7 +163,7 @@ class aou_base_test extends ocah_test;
     if ($value$plusargs("v0p9draft%s", v0p9draft)) cfg.v0p9draft = (v0p9draft != "=0");
     cfg.l3_cfg.v0p9draft = cfg.v0p9draft;
     `uvm_info(get_type_name(), cfg.v0p9draft ? "DUT rules: AoU v0.9 draft (+v0p9draft)" :
-              "DUT rules: AoU v0.7.1 Misc placement", UVM_LOW)
+              "DUT rules: AoU v0.7.1 Activation placement", UVM_LOW)
     void'($value$plusargs("l3_deact_ack_hold=%d", cfg.l3_cfg.deact_ack_hold));
     void'($value$plusargs("l3_ack_first=%d", cfg.l3_cfg.ack_first));
     void'($value$plusargs("l3_late_adv=%d", cfg.l3_cfg.late_adv));

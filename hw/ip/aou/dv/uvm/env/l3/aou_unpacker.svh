@@ -24,6 +24,12 @@ class aou_unpacker extends uvm_object;
   aou_granule_t   st_g0[$];
   int unsigned    st_pos[$];
   int unsigned    st_len[$];
+  // AOU-R7's count for the last flit unpacked: Misc messages other than
+  // Activation in each half (G0-23, G24-47), each counted in every half it
+  // occupies, and whether a message crossing G23/G24 or G47/G0 occupies that
+  // half. Coverage samples these counts.
+  int unsigned    misc_n[2];
+  bit             misc_x[2];
 
   // The Basic Profile (0/0/0) for every RP: what the DUT's ActivateReq carries.
   const bit [4:0]  zero5[AOU_RP_MAX] = '{default: '0};
@@ -120,12 +126,13 @@ class aou_unpacker extends uvm_object;
   function void unpack(aou_flit f);
     int unsigned g = 0;
     int unsigned acts[$];
-    int unsigned misc_half[2];
     bit [3:0] act_ops[$];
     done.delete();
     st_g0.delete();
     st_pos.delete();
     st_len.delete();
+    misc_n = '{0, 0};
+    misc_x = '{0, 0};
     flits++;
 
     ledger_chk("AOU-R1");
@@ -157,6 +164,13 @@ class aou_unpacker extends uvm_object;
         end
       end
       if (!bad) begin
+        // A Misc message other than Activation continuing from G47 of the
+        // last flit occupies G0 here, so it counts in this flit's first half
+        // too (see AOU-R7 below).
+        if (carry_g[0][39:36] == AOU_MT_MISC && carry_g[0][35:33] != AOU_MISCOP_ACT) begin
+          misc_n[0]++;
+          misc_x[0] = 1'b1;
+        end
         for (int unsigned i = 0; i < owed; i++) carry_g.push_back(f.g[i]);
         finish(f, carry_g, carry_flit, carry_pos, 2);
         g = owed;
@@ -179,7 +193,14 @@ class aou_unpacker extends uvm_object;
           acts.push_back(g);
           act_ops.push_back(f.g[g][32:29]);
         end else begin
-          misc_half[g / AOU_HALF_G]++;
+          // Counted in every half-flit it occupies (see AOU-R7 below).
+          misc_n[g / AOU_HALF_G]++;
+          if (g < AOU_HALF_G && g + len > AOU_HALF_G) begin
+            misc_n[1]++;
+            misc_x = '{1'b1, 1'b1};
+          end else if (g + len > AOU_GRANULES) begin
+            misc_x[1] = 1'b1;   // continues into the next flit's G0
+          end
         end
       end
       if (len == 0) begin
@@ -233,17 +254,30 @@ class aou_unpacker extends uvm_object;
       viol((req && ack) ? "AOU-R8" : "AOU-R6", f, acts[1],
            $sformatf("%0d Activation messages in one flit", acts.size()));
     end
-    // 4.4 placement beyond v0.7.1, independent of the wire format (spec_rev),
-    // as the v0.9 draft words it: an Activation message shares its flit with
-    // nothing, except one CrdtGrant after an ActivateReq or ActivateAck and
-    // WriteResp/ReadData after a DeactivateReq (a message continuing into
-    // the next flit counts by its kind); at most 2 other Misc per half-flit.
-    // Whether a credit may be sent yet is AOU-R29's question, not this one.
-    // Always on our own flits; on the DUT's only with cfg.v0p9draft
-    // (+v0p9draft), whatever the wire format: the DUT sends the v0.8
-    // ActivateReq but places Misc by v0.7.1's rule (GitHub #127).
+    // AoU v0.8 4.4 allows at most two Misc messages other than Activation per
+    // half-flit. It does not define the half-flit or say where a message that
+    // crosses from G23 into G24, or from G47 into the next flit's G0, counts;
+    // the bench takes the halves as G0-23 and G24-47 and the strict reading: a
+    // message counts in every half it occupies, so a crossing one counts in
+    // both. Checked on every flit, the DUT's and ours, whatever the wire
+    // format (spec_rev).
+    ledger_chk("AOU-R7");
+    foreach (misc_n[h]) begin
+      if (misc_n[h] > 2)
+        viol("AOU-R7", f, h * AOU_HALF_G, $sformatf("%0d Misc messages in half %0d%s",
+             misc_n[h], h, misc_x[h] ? {" (one crosses a half-flit or flit boundary ",
+             "and counts in every half it occupies: AoU v0.8 4.4 does not say where a ",
+             "crossing message counts, and the bench takes the strict reading)"} : ""));
+    end
+    // What may share an Activation message's flit, as the v0.9 draft words
+    // 4.4: nothing, except one CrdtGrant after an ActivateReq or ActivateAck
+    // and WriteResp/ReadData after a DeactivateReq (a message continuing into
+    // the next flit counts by its kind). Whether a credit may be sent yet is
+    // AOU-R29's question, not this one. Always on our own flits; on the DUT's
+    // only with cfg.v0p9draft (+v0p9draft), whatever the wire format: the DUT
+    // sends the v0.8 ActivateReq but places Activation messages by v0.7.1's
+    // rule (GitHub #127).
     if (dir == AOU_L3_TX || cfg.v0p9draft) begin
-      ledger_chk("AOU-R7");
       if (acts.size() > 0 && f.num_starts() > acts.size()) begin
         string k = "", bad = "";
         int unsigned grants = 0;
@@ -268,11 +302,6 @@ class aou_unpacker extends uvm_object;
           viol("AOU-R6", f, acts[0],
                $sformatf("Activation message shares its flit: %s%s (not permitted:%s)",
                          aou_msg_act::op_name(act_ops[0]), k, bad));
-      end
-      foreach (misc_half[h]) begin
-        if (misc_half[h] > 2)
-          viol("AOU-R7", f, h * AOU_HALF_G, $sformatf("%0d Misc messages in half %0d",
-                                                     misc_half[h], h));
       end
     end
   endfunction

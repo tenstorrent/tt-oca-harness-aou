@@ -79,10 +79,18 @@
 // than ignored, so they stay recorded and reported apart; if the packer
 // changes and they are hit, drop this line.
 `define AOU_L3_FC_X_NWRESP(B) `B``_TAG("dense|full,rx", "rtl-limit")
-// Misc messages other than Activation in one half-flit. AoU v0.8 4.4 allows at
-// most two, so three or more is a violation, not a target: the unpacker's
-// half-flit Misc check (AOU-R7) reports it.
+// Misc messages other than Activation in one half-flit: AOU-R7's own count,
+// taken from the unpacker (one that crosses G23/G24 counts in both halves,
+// and one continuing from G47 into the next flit's G0 counts in both flits).
+// AoU v0.8 4.4 allows at most two, so three or more is a violation, not a
+// target: the unpacker's half-flit Misc check (AOU-R7) reports it.
 `define AOU_L3_FC_MISC(B) `B``_VALS(n, 0, 2) `B``_ILL(over, 3, 24, "")
+// The DUT sends one CrdtGrant per activation (beside its ActivateAck) and
+// returns all later credit in the flit header's MsgCredit (MAS 3.9), so its
+// flits (rx) never hold two non-Activation Misc in a half-flit, which AoU v0.8
+// 4.4 allows. Tagged rtl-limit on both halves; if the TX credit path changes
+// and they are hit, drop this line.
+`define AOU_L3_FC_X_MISC_DIR(B) `B``_TAG("n[2],rx", "rtl-limit")
 // A flit that starts an Activation message, by what shares it (cg_act_flit;
 // aou_l3_cov::act_layout()). AoU v0.8 4.4 puts an Activation message alone in
 // its flit. The v0.9 draft of 4.4 permits one CrdtGrant beside an
@@ -174,13 +182,15 @@
   `B``_XIGN("rp[0],*,*,*,absent") \
   `B``_XIGN("*,basic,nonzero,*,present") `B``_XIGN("*,basic,zero,nonzero,present")
 // A CrdtGrant with credit that the model sent (cg_grant_slot), by the Misc
-// slot it took: AoU v0.8 4.4 allows two Misc messages other than Activation
-// per half-flit, so a flit has four (s0, s1 in G0-23; s2, s3 in G24-47), and
-// a receiver must take the credit of a CrdtGrant in any of them. Crossed with
-// the FDI: a 256-byte FDI moves the whole flit in one beat, and its receiver
-// decodes the Misc slots of both halves at once (#165). The model fills the
-// later slots with credit on the seeds that draw
-// aou_packer_policy::grant_spread_pct.
+// slot it took: its position among the Misc messages other than Activation
+// that start in its half (a message carried in from G47 or crossing from G23
+// is not counted here). AoU v0.8 4.4 allows two Misc messages other than
+// Activation per half-flit, so a flit has four (s0, s1 starting in G0-23;
+// s2, s3 starting in G24-47), and a receiver must take the credit of a
+// CrdtGrant in any of them. Crossed with the FDI: a 256-byte FDI moves the
+// whole flit in one beat, and its receiver decodes the Misc slots of both
+// halves at once (#165). The model fills the later slots with credit on the
+// seeds that draw aou_packer_policy::grant_spread_pct.
 `define AOU_L3_FC_GRANT_SLOT(B) `B``_VALS(s, 0, 3)
 // The same grant by its place among every Misc message that starts in the
 // flit, Activation messages included: first to fourth (v0.8 4.4 allows at most
