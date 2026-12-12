@@ -25,8 +25,8 @@ the #64 zero-cycle-B sequence both ways, and drain.
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_t1_slice_test` |  | 1-6 |  | 1.1,1.2,1.7,3.1,3.2,4.1,4.3,4.4,4.5,4.6,4.7,4.9,4.10,4.11,4.12,4.13,4.14,4.18,4.20,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.9,5.10,5.11,5.12,5.13,5.14,5.18,5.19,5.20,6.1,6.9,7.2,7.10,7.11,7.16,8.1,8.4,8.7,8.9,8.10,8.11,8.12,8.13,18.2,18.6,18.7,18.8,18.10,22.2,22.3,18.11,18.12,3.24,18.19,18.20,18.26
-| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2xmix-tp64_128` | 18.25
-| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2x512-tp32_64` | 18.25
+| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
+| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2x512-tp32_64` | 18.25,18.4
 | `aou_t1_slice_test.rtl_asserts-1.1x512-sp64-assert` | `+rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
 | `aou_t1_slice_test.rtl_asserts-1.4x512-sp64-assert` | `+rtl_asserts=1` | 1 | `4x512-sp64-assert` | 11.18
 | `aou_t1_slice_test.rtl_asserts-1.4xmix4211-sp128-assert` | `+rtl_asserts=1` | 1 | `4xmix4211-sp128-assert` | 11.18
@@ -423,8 +423,8 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2` | `+dp_dir=both +fdi_stall_pct=10 +fdi_stall_hold_min=0 +fdi_stall_hold_max=2` | 1 |  | 18.22
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-3 |  | 18.24
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1 +fdi_trdy=holes +fdi_stall_pct=8 +fdi_stall_mid_pct=50 +fdi_stall_trdy_free=1` | 1-2 |  | 18.22,18.24
-| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2xmix-tp64_128` | 18.25
-| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25
+| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
+| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25,18.4
 | `aou_dp_random_test.dp_dir-r2l` | `+dp_dir=r2l` | 1-5 |  | 6.10,6.11,6.12,6.13,6.15,7.16,8.9,8.10,12.1,12.16,18.2
 | `aou_dp_random_test.dp_dir-r2l.wdata_first_pct-100` | `+dp_dir=r2l +wdata_first_pct=100` | 1-3 |  | 4.32
 | `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.7,8.8,8.11,8.12,8.13
@@ -1175,7 +1175,7 @@ bursts the DUT splits on its M port (aou_split_chk).
 | `aou_split_test.remote_bytes-64.split-15.4xmix4211-sp128` | `+remote_bytes=64 +split_aw=15 +split_ar=15` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.remote_bytes-32.split-3.4xmix4211-sp128` | `+remote_bytes=32 +split_aw=3 +split_ar=3` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.remote_bytes-128.split-255.4xmix2144-sp64` | `+remote_bytes=128 +split_aw=255 +split_ar=255` | 1-2 | `4xmix2144-sp64` | 15.17
-| `aou_split_test.remote_bytes-128.split-15.4xmix2144-sp64` | `+remote_bytes=128 +split_aw=15 +split_ar=15` | 1-2 | `4xmix2144-sp64` | 15.17
+| `aou_split_test.remote_bytes-128.split-15` | `+remote_bytes=128 +split_aw=15 +split_ar=15` | 1 |  | 15.17
 | `aou_split_test.remote_bytes-64.split-3.4xmix4211-sp128` | `+remote_bytes=64 +split_aw=3 +split_ar=3` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.remote_bytes-64.split-255.4xmix4211-sp128` | `+remote_bytes=64 +split_aw=255 +split_ar=255` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.split_aw-sweep.split_ar-sweep.dp_len-0_15_63_255.rtl_asserts-1` | `+split_aw=sweep +split_ar=sweep +dp_len=0,15,63,255 +rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
@@ -1316,10 +1316,9 @@ responses, as it does early_full's late ones.
 | `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same` | `+early_en=1 +dp_buf_pct=50 +dp_ids=same` | 1-2 |  | 16.8,16.9,16.10,8.13
 | `aou_early_bresp_test.early_en-1.early_err-1` | `+early_en=1 +early_err=1` | 1-2 |  | 16.4,16.5,16.6,16.7,16.13
 | `aou_early_bresp_test.early_en-1.early_overlap-1` | `+early_en=1 +early_overlap=1` | 1-2 |  | 16.2
-| `aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64` | `+early_en=1 +early_full=1` | 1-3 | `1x512-sp64` | 16.11,16.12,16.13
-| `aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64` | `+early_en=1 +early_full=1` | 1-2 | `4x512-sp64` | 16.11,16.12,16.13
-| `aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50` | `+early_en=1 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14,16.13
-| `aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50` | `+early_en=0 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14,16.13
+| `aou_early_bresp_test.early_en-1.early_full-1` | `+early_en=1 +early_full=1` | 1-2 |  | 16.11,16.12,16.13
+| `aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50` | `+early_en=1 +early_toggle=1 +dp_buf_pct=50` | 1-2 |  | 16.14,16.13
+| `aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50` | `+early_en=0 +early_toggle=1 +dp_buf_pct=50` | 1-2 |  | 16.14,16.13
 | `aou_early_bresp_test.early_en-per_rp.early_toggle-1.dp_buf_pct-50` | `+early_en=per_rp +early_toggle=1 +dp_buf_pct=50` | 1-2 | `4x512-sp64` | 16.14,16.15,16.13
 | `aou_early_bresp_test.early_en-per_rp.dp_buf_pct-50` | `+early_en=per_rp +dp_buf_pct=50` | 1-3 | `4x512-sp64` | 16.15
 | `aou_early_bresp_test.early_en-1.early_full-1.early_over-1` | `+early_en=1 +early_full=1 +early_over=1` | 1-2 | `1x512-sp64` | 16.17
@@ -1370,7 +1369,10 @@ local RPs, programmed before activation, and the remote die's map is its
 inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP; the env's
 aou_dest_rp_chk checks the RP field of every AXI message the DUT sends and
 the CrdtGrant slots, the scoreboard and remote manager that each response
-returns to its own plane. With one RP the permutation is identity.
+returns to its own plane. With one RP the permutation is identity. Every
+lane gets a remote RP, so the remote die has at least as many RPs as the DUT
+(MAS 3.10.1: each lane's remote RP must exist on both dies); a wider remote
+die and the drawn asymmetric mapping stay in the draw.
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
 
@@ -3533,11 +3535,12 @@ Class `aou_dest_rp_dup_test` extends `aou_dest_rp_test` (`uvm/tests/matrix/aou_d
 the same remote plane as RP0, the remote die's map is the identity. The MAS
 says nothing detects it: no interrupt or error is flagged, and credits for a
 remote plane no local RP maps to fall to RP0's view (silent credit
-accounting errors). Traffic both ways on RP0, RP2 and RP3 (RP1 idle: its
+accounting errors). Traffic both ways on every RP but RP1 (idle: its
 responses could not reach it). Checked: AXI messages carry the programmed
 DEST_RP (FEAT-R09, so RP0 and RP1 share a plane), data end to end, no
 interrupt; a DUT message beyond its credit (AOU-R16) is allowed, as the MAS
-describes. Needs 4 RPs.
+describes. Needs 2 or more RPs: RP1 always shares RP0's plane, every other
+RP keeps its own.
 
 *Procedure.* The class's own `run_phase` (see the file).
 
@@ -3551,6 +3554,9 @@ describes. Needs 4 RPs.
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_dest_rp_dup_test` |  | 1-3 | `4x512-sp64` | 12.12
+| `aou_dest_rp_dup_test.2xmix41-sp128` |  | 1-2 | `2xmix41-sp128` | 12.12
+| `aou_dest_rp_dup_test.3x512-sp64` |  | 1-2 | `3x512-sp64` | 12.12
+| `aou_dest_rp_dup_test.4xmix4211-sp128` |  | 1-2 | `4xmix4211-sp128` | 12.12
 |===
 
 [[aou-proc-aou_dw_test]]

@@ -74,8 +74,45 @@ class aou_t1_env extends uvm_env;
   // reports a test that ends without it.
   bit                     rp_map_bad_done;
 
+  // env.cg_phy, once per test for each PHY that carried flits both ways: the
+  // build's PHY count, which PHY and its FDI beat bytes (aou_t1_env_fc_bins.svh).
+  // On a two-PHY build it shows each PHY's data path was used (plan 18.4, 18.5).
+  protected int cv_nphy;
+  protected int cv_phy;
+  protected int cv_bytes;
+  covergroup cg_phy;
+    cp_nphy: coverpoint cv_nphy {
+      `AOU_T1_PHY_FC_NPHY(AOU_FC_CG)
+    }
+    cp_phy: coverpoint cv_phy {
+      `AOU_T1_PHY_FC_PHY(AOU_FC_CG)
+    }
+    cp_bytes: coverpoint cv_bytes {
+      `AOU_T1_PHY_FC_BYTES(AOU_FC_CG)
+    }
+    x_phy: cross cp_nphy, cp_phy, cp_bytes;
+  endgroup
+  aou_fc_group fc_phy;
+
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
+    cg_phy = new();
+    db = aou_fc_db::get();
+    fc_phy = db.group("env.cg_phy", fresh);
+    if (fresh) begin
+      p = fc_phy.cp("cp_nphy"); `AOU_T1_PHY_FC_NPHY(AOU_FC_REG)
+      p = fc_phy.cp("cp_phy"); `AOU_T1_PHY_FC_PHY(AOU_FC_REG)
+      p = fc_phy.cp("cp_bytes"); `AOU_T1_PHY_FC_BYTES(AOU_FC_REG)
+      p = fc_phy.add_cross("x_phy", "cp_nphy cp_phy cp_bytes");
+      `AOU_T1_PHY_FC_X_PHY(AOU_FC_REG)
+      fc_phy.plan("18.4", "x_phy", "two,phy0,b32");
+      fc_phy.plan("18.4", "x_phy", "two,phy1,b64");
+      fc_phy.plan("18.5", "x_phy", "two,phy0,b64");
+      fc_phy.plan("18.5", "x_phy", "two,phy1,b128");
+    end
   endfunction
 
   function void build_phase(uvm_phase phase);
@@ -90,6 +127,7 @@ class aou_t1_env extends uvm_env;
       `uvm_fatal(get_type_name(), "no aou_bringup in config_db")
 
     expects = aou_t1_expect::type_id::create("expects", this);
+    expects.l3_chk = cfg.l3_cfg.chk;
     rst = aou_t1_reset_agent::type_id::create("rst", this);
     rst.apb_cfg = cfg.apb_cfg;
 
@@ -639,6 +677,15 @@ class aou_t1_env extends uvm_env;
                                     "an S port", "the activation handshake"};
     super.check_phase(phase);
     mshape.check_left(outstanding(why) == 0);
+    // env.cg_phy: each PHY that carried flits both ways in this test.
+    foreach (fdi[p])
+      if (fdi[p].mon.n_tx_flits != 0 && fdi[p].mon.n_rx_flits != 0) begin
+        cv_nphy = AOU_T1_N_PHY;
+        cv_phy = p;
+        cv_bytes = int'(cfg.fdi_cfg[p].beat_bytes);
+        cg_phy.sample();
+        fc_phy.sample(cv_nphy, cv_phy, cv_bytes);
+      end
     for (int p = 0; p < AOU_UJ_NONE; p++)
       if (aou_unjudged::any(aou_uj_path_e'(p)))
         `uvm_error(get_type_name(), {uj_name[p], " was given up and no core reset ended it: ",

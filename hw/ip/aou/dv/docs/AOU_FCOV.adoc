@@ -95,6 +95,7 @@ Code: `uvm/env/fdi/l1/aou_fdi_cov.svh`.
 | `cg_fdi_cancel` | `pl_flit_cancel` handling | first or second 128 B half, or the whole flit on a 256 B FDI, × with or without `pl_valid` in the cancel cycle; 1st, 2nd, 3rd+ cancel of one flit; TX stalled or not | `l1.cg_fdi_cancel`
 | `cg_fdi_stall` (DUT) | The stall handshake before a state change (UCIe r1.1 8.3.2) | `pl_stallreq` to `lp_stallack` latency {2, 3, 4-6, 7+ cycles} × request at a flit boundary or mid-flit; `lp_stallack` hold {1, 2-4, 5+}; `pl_trdy` high or low when the request rose, × boundary or mid-flit | `l1.cg_fdi_stall`
 | `cg_fdi_abandon` | A partial flit dropped because the Adapter left Active mid-flit | TX, RX | `l1.cg_fdi_abandon`
+| `cg_phy` | Which PHY carried the traffic, once per test for each PHY with flits both ways (`aou_t1_env`) | PHY count {one, two} × PHY {0, 1} × its beat {32, 64, 128, 256 B}; on a two-PHY build each PHY of the 32/64 B and 64/128 B pairs (PHY 0 the narrower; cells no build has are ignored) | `env.cg_phy`
 |===
 
 Excluded from `cg_fdi_stall`: an `lp_stallack` held one cycle, which can't
@@ -307,7 +308,7 @@ Code: `uvm/env/aou_t1_xfer_cov.svh`, bins in `aou_t1_xfer_fc_bins.svh`.
 | `width_cg` | All nine pairings, each way, at every request size | DUT 256/512/1024 × remote 256/512/1024; that × l2r/r2l × write/read; × request at the requester's full width or narrower; × AxSIZE {under 32, 32, 64, 128 B} | `xfer.width_cg`
 | `mwr_cg` | What the DUT's up- and downsizers made of remote writes at the M port | DUT width × remote width × single-beat or multi-beat burst | `xfer.mwr_cg`
 | `split_cg` (stimulus) | The remote model's splitter, which turns remote requests into native bursts. Not the DUT's splitter | maximum burst {1, 2, 4, ..., 256 beats} × split or whole | `xfer.split_cg`
-| `cg_split` | The DUT's splitter and aggregator, per remote request at the M port (`aou_t1_mshape_chk`) | direction; the RP's split length {1, 2, 4, ..., 256 beats}; M-port bursts {1, 2, 3-4, 5-16, 17+}; start aligned or not; aggregator {off, promoted, passed: one beat, full width, non-modifiable or exclusive write}; crosses of direction with length × bursts, start × bursts, aggregator, aggregator × bursts (a one-beat request the aggregator passes is never more than one burst; those cells are ignored) | `env.cg_split`
+| `cg_split` | The DUT's splitter and aggregator, per remote request at the M port (`aou_t1_mshape_chk`) | direction; the RP's split length {1, 2, 4, ..., 256 beats}; M-port bursts {1, 2, 3-4, 5-16, 17+}; start aligned or not; aggregator {off, promoted, passed: one beat, full width, non-modifiable or exclusive write}; request beats not cut by the downsizer, cut with the remote length within the split length (so any split is the conversion's), or cut with a remote length that splits anyway; crosses of direction with length × bursts, start × bursts, aggregator, aggregator × bursts (a one-beat request the aggregator passes is never more than one burst; those cells are ignored), downsized × bursts (the downsizer makes 2 or 4 RP-wide beats of each remote beat, so a request within the split length becomes at most four bursts and one beyond it at least three; the other cells are ignored) | `env.cg_split`
 |===
 
 Excluded: a request wider than its requester's bus; a split at a maximum of
@@ -452,7 +453,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 [cols="3,4",options="header"]
 |===
 | Plan area | Groups
-| FDI bring-up and link events | `cg_fdi_xfer`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`, `cg_sw_reset_link`
+| FDI bring-up and link events | `cg_fdi_xfer`, `cg_phy`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`, `cg_sw_reset_link`
 | Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`, `cg_force_deact`, `cg_tr_complete`
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_part`, `cg_crd_cls`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`

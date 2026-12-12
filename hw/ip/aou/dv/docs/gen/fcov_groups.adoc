@@ -12,6 +12,7 @@
 | `cg_crd_cls` | `env.cg_crd_cls` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_flow`, `cp_held` | `x_flow_held`
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
+| `cg_phy` | `env.cg_phy` | `aou_t1_env` | `uvm/env/aou_t1_env.svh` | `cp_nphy`, `cp_phy`, `cp_bytes` | `x_phy`
 | `cg_force_deact` | `env.cg_force_deact` | `aou_t1_force_deact_chk` | `uvm/env/aou_t1_force_deact_chk.svh` | `cp_state`, `cp_out`, `cp_cls` | `x_out`, `x_cls`
 | `cg_irq` | `env.cg_irq` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_state` | `x_state`
 | `cg_irq_w1c` | `env.cg_irq_w1c` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_w1c` | `x_w1c`
@@ -19,7 +20,7 @@
 | `cg_lp_switch` | `env.cg_lp_switch` | `aou_t1_lp_cfg_chk` | `uvm/env/aou_t1_lp_cfg_chk.svh` | `cp_switch` | -
 | `cg_lp_thr` | `env.cg_lp_thr` | `aou_t1_lp_cfg_chk` | `uvm/env/aou_t1_lp_cfg_chk.svh` | `cp_thr` | -
 | `cg_mo` | `env.cg_mo` | `aou_t1_mo_chk` | `uvm/env/aou_t1_mo_chk.svh` | `cp_dir`, `cp_occ` | `x_mo`
-| `cg_split` | `env.cg_split` | `aou_t1_mshape_chk` | `uvm/env/aou_t1_mshape_chk.svh` | `cp_dir`, `cp_limit`, `cp_subs`, `cp_start`, `cp_agg` | `x_split`, `x_start`, `x_agg`, `x_agg_subs`
+| `cg_split` | `env.cg_split` | `aou_t1_mshape_chk` | `uvm/env/aou_t1_mshape_chk.svh` | `cp_dir`, `cp_limit`, `cp_subs`, `cp_start`, `cp_agg`, `cp_down` | `x_split`, `x_start`, `x_agg`, `x_agg_subs`, `x_down`
 | `cg_rp_map_req` | `env.cg_rp_map_req` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_dir`, `cp_port`, `cp_lane`, `cp_route` | `x_target`, `x_route_dir`
 | `cg_rp_map_cfg` | `env.cg_rp_map_cfg` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_shape`, `cp_pair`, `cp_merge`, `cp_width`, `cp_wide`, `cp_remote` | `x_pair_merge`
 | `cg_crdtgrant` | `env.cg_crdtgrant` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_grant` | -

@@ -2,6 +2,17 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // Bins tables of the env checkers' covergroups (aou_fc_macros.svh).
+// aou_t1_env: env.cg_phy, each PHY that carried flits both ways in a test, by
+// the build's PHY count, the PHY and its FDI beat bytes. A single-PHY build
+// has only PHY 0; a two-PHY build pairs 32/64 or 64/128 bytes, PHY 0 the
+// narrower (FDI_CFG_TP_32B_64B, FDI_CFG_TP_64B_128B), and no 256-byte PHY.
+`define AOU_T1_PHY_FC_NPHY(B) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2)
+`define AOU_T1_PHY_FC_PHY(B) `B``_BIN(phy0, 0, 0) `B``_BIN(phy1, 1, 1)
+`define AOU_T1_PHY_FC_BYTES(B) \
+  `B``_BIN(b32, 32, 32) `B``_BIN(b64, 64, 64) `B``_BIN(b128, 128, 128) `B``_BIN(b256, 256, 256)
+`define AOU_T1_PHY_FC_X_PHY(B) \
+  `B``_XIGN("one,phy1,*") `B``_XIGN("two,*,b256") `B``_XIGN("two,phy0,b128") \
+  `B``_XIGN("two,phy1,b32")
 // aou_t1_crd_flow_chk: an RP held work of a class with no credit for it
 // (starved), and an RP with credit and work of the class while another RP was
 // starved.

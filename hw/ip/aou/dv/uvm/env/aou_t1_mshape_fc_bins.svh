@@ -22,8 +22,17 @@
 `define AOU_T1_MSHAPE_FC_AGG(B) \
   `B``_BIN(off, 0, 0) `B``_BIN(promoted, 1, 1) `B``_BIN(single, 2, 2) `B``_BIN(full, 3, 3) \
   `B``_BIN(attr, 4, 4)
-// A request of at most 256 beats is cut into at most 256 / limit bursts, and
-// reads are always eligible for the aggregator (MAS 3.8.3).
+// Whether the downsizer cut the request's beats into RP-wide beats before the
+// splitter counted them (MAS 3.6.1, 3.6.2): not cut (same); cut, and the
+// remote length alone fits the split length (down: with two or more bursts,
+// the width conversion is what made it split, plan 15.17); cut, and the
+// remote length alone would already split (down_long).
+`define AOU_T1_MSHAPE_FC_DOWN(B) \
+  `B``_BIN(same, 0, 0) `B``_BIN(down, 1, 1) `B``_BIN(down_long, 2, 2)
+// A request is cut into at most 256 / limit bursts: one that is not
+// downsized has at most 256 beats, and a downsized one at most 128 RP-wide
+// beats (4 KB at 32 B or more per beat). Reads are always eligible for the
+// aggregator (MAS 3.8.3).
 `define AOU_T1_MSHAPE_FC_X_SPLIT(B) \
   `B``_XIGN("*,b256,two|few|many|lots") `B``_XIGN("*,b128,few|many|lots") \
   `B``_XIGN("*,b64,many|lots") `B``_XIGN("*,b32|b16,lots")
@@ -32,3 +41,11 @@
 // single beat is never split.
 `define AOU_T1_MSHAPE_FC_X_AGG_SUBS(B) \
   `B``_XIGN("rd,attr,*") `B``_XIGN("*,single,two|few|many|lots")
+// The downsizer cuts each remote beat into 2 or 4 RP-wide beats: a beat is at
+// most 1024 bits (AXI4 A3.4.1: no wider than the remote bus) and an RP at
+// least 256. A request whose remote length fits the split length (down) so
+// becomes at most 4 x limit beats, at most four bursts; one whose remote
+// length alone would split (down_long, at least limit + 1 beats) becomes at
+// least 2 x limit + 2 beats, at least three bursts.
+`define AOU_T1_MSHAPE_FC_X_DOWN(B) \
+  `B``_XIGN("*,down,many|lots") `B``_XIGN("*,down_long,one|two")

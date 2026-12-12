@@ -6,7 +6,10 @@
 // inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP; the env's
 // aou_dest_rp_chk checks the RP field of every AXI message the DUT sends and
 // the CrdtGrant slots, the scoreboard and remote manager that each response
-// returns to its own plane. With one RP the permutation is identity.
+// returns to its own plane. With one RP the permutation is identity. Every
+// lane gets a remote RP, so the remote die has at least as many RPs as the DUT
+// (MAS 3.10.1: each lane's remote RP must exist on both dies); a wider remote
+// die and the drawn asymmetric mapping stay in the draw.
 class aou_dest_rp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_dest_rp_test)
 
@@ -27,6 +30,7 @@ class aou_dest_rp_test extends aou_dp_base_test;
   endfunction
 
   function void configure_test();
+    cfg.remote_rp_min = cfg.n_rp;
     foreach (perm[r]) cfg.l3_cfg.dest_rp[perm[r]] = 2'(r);
   endfunction
 endclass

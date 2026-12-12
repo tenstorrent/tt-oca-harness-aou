@@ -118,7 +118,9 @@
 `define AOU_L3_FC_CREDIT_ONLY(B) `B``_BIN(no, 0, 0) `B``_BIN(yes, 1, 1)
 // The model's own counter saturating is no target. Sending without credit
 // (inj_overflow, an injection) is none either: AoU v0.8 6.1 defines no
-// receiver reaction to it, so it is undefined stimulus.
+// receiver reaction to it, so it is undefined stimulus. A DUT message beyond
+// its credit (overflow) is illegal; it is not sampled when the test expects
+// AOU-R16, as with a duplicate DEST_RP (MAS 3.10.3).
 `define AOU_L3_FC_CREDIT_EV(B) \
   `B``_BIN(hdr_grant, EV_HDR_GRANT, EV_HDR_GRANT) \
   `B``_BIN(crdt_grant, EV_CRDT_GRANT, EV_CRDT_GRANT) \
