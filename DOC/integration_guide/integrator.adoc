@@ -1052,6 +1052,45 @@ returns the FSM to DISABLED and raises [.monospaced]#++INT_FDI_LINK_DOWN++#, so 
 controller that drops it on every Retrain gives software that interrupt on
 every Retrain. This is what [.monospaced]#++AOU_FDI_BRINGUP_CTRL++#'s
 [.monospaced]#++O_INT_FSM_IN_ACTIVE++# does inside [.monospaced]#++AOU_TOP++#.
+* FDI RX flush. [.monospaced]#++AOU_CORE_TOP++# drops what the FDI delivers and
+returns its RX flit position (the beat pairing of a two-PHY build, the beat
+and half-flit position, and messages that continue into the next flit) to
+the start of a flit in two cases, each from one clock after it begins until
+one clock after it ends:
+(a) while [.monospaced]#++I_FDI_PL_x_STATE_STS++# of the PHY in use reads LinkError,
+LinkReset or Disabled, the states in which UCIe has the Protocol Layer clean
+up its data path; (b) after [.monospaced]#++I_INT_FSM_IN_ACTIVE++# has fallen while
+that [.monospaced]#++pl_state_sts++# read none of these states nor Reset, until it
+reads one of the four (or [.monospaced]#++I_INT_FSM_IN_ACTIVE++# is 1 again). Case
+(b) is a link the controller has given up with [.monospaced]#++lp_linkerror++# while
+the D2D Adapter still reports it up and may still deliver flits. So the first
+flit of the next link is received from its first beat, whenever
+[.monospaced]#++AOU_SW_RESET++# was written. Case (b) exists for a reset written
+before the Adapter reports LinkError: the reset clears the RX position in the
+middle of the Adapter's stream, and without the flush the rest of that stream
+would be decoded from the wrong position. The flush state is reset by
+[.monospaced]#++I_RESETN++# only, not by [.monospaced]#++AOU_SW_RESET++#. A beat in the
+first Reset clock after LinkError, LinkReset or Disabled would therefore be
+dropped; there is none, because the link has to be trained again before the
+Adapter can deliver a flit and the rx_active handshake cannot be complete in
+that clock. Apart from case (b), nothing is flushed while
+[.monospaced]#++pl_state_sts++# reads Reset, Active, Retrain or L1: flits the Adapter delivers in Reset
+once the rx_active handshake is complete are received whether or not
+[.monospaced]#++I_INT_FSM_IN_ACTIVE++# is 1 yet, and a message may span a Retrain.
+A link that the Adapter takes from Active straight to Reset, without
+reporting LinkError, LinkReset or Disabled, is not flushed.
+* For the FDI RX flush an external controller drives
+[.monospaced]#++I_INT_FSM_IN_ACTIVE++# to 0 no later than the clock in which it
+starts to drive [.monospaced]#++lp_linkerror++#, and before it lets an
+[.monospaced]#++AOU_SW_RESET++# count as the reset that follows a LinkError
+([.monospaced]#++AOU_FDI_BRINGUP_CTRL++# does both on entry to LINKERROR); keeps it
+at 1 through Retrain and L1, where a falling edge would flush the RX path in
+the middle of the Adapter's stream (the flit or message that the Retrain or
+L1 interrupts is lost, and the RX path is then out of step with the
+Adapter's flits and receives nothing until the next flush or reset); and
+connects the D2D
+Adapter's [.monospaced]#++pl_state_sts++# to [.monospaced]#++I_FDI_PL_x_STATE_STS++#
+unchanged, which the TX path needs as well.
 * Bus quiescence (whether every request sent to or received from the
 remote die has been answered) is tracked inside AOU_CORE and reported in
 [.monospaced]#++AOU_INIT.SLV_TR_COMPLETE++# / [.monospaced]#++AOU_INIT.MST_TR_COMPLETE++#; no external
@@ -1077,9 +1116,11 @@ Active (xref:aou-ig-supported-state-transitions[]).
 [.monospaced]#++AOU_CON0.AOU_SW_RESET++# holds AOU_CORE in reset. An external FDI
 state machine should use it the way [.monospaced]#++AOU_FDI_BRINGUP_CTRL++# does
 (xref:aou-ig-supported-state-transitions[]): after a LinkError,
-AOU_CORE's FDI data paths keep the position of the flit the LinkError
-interrupted until this reset, so the link must not return to Active before
-it has been applied.
+AOU_CORE's TX FDI data path keeps the position of the flit the LinkError
+interrupted, and a message received in part stays in the RX stores, until
+this reset, so the link must not return to Active before it has been
+applied. (The RX flit position itself is returned to the start of a flit by
+the FDI RX flush above.)
 
 [[aou-ig-dft]]
 === DFT
@@ -1131,7 +1172,8 @@ falls, and the software reset then takes effect.
 
 The flops outside the mux take [.monospaced]#++I_RESETN++# directly, whatever the pin
 does: [.monospaced]#++r_sw_reset++#, the [.monospaced]#++I_CLK++# side of the APB bridge and, on
-[.monospaced]#++AOU_TOP++#, the FDI bringup controller.
+[.monospaced]#++AOU_TOP++#, the FDI bringup controller; and the two flops of the FDI
+RX flush in [.monospaced]#++AOU_CORE_TOP++#.
 
 *Driving the pin in scan.* Which scan signal drives
 [.monospaced]#++TIEL_DFT_MODESCAN++# is the integratorpass:[']s choice. The hardware is the
@@ -1917,9 +1959,12 @@ request still high when the FSM enters RESET or LINKERROR keeps the
 status until the PL withdraws it.
 
 *LinkError recovery.* A LinkError may take the Adapter out of ACTIVE in
-the middle of a flit in either direction. AOU_CORE's FDI data paths keep
-the position of that flit, and only [.monospaced]#++AOU_CON0.AOU_SW_RESET++# clears
-it, so the FSM holds the link down in LINKERROR
+the middle of a flit in either direction. The RX flit position returns to
+the start of a flit by itself (the FDI RX flush of
+xref:aou-ig-ucie-external-control-and-status[]), but AOU_CORE's TX FDI data path keeps
+the position of that flit and a message received in part stays in the RX
+stores, and only [.monospaced]#++AOU_CON0.AOU_SW_RESET++# clears those, so the FSM
+holds the link down in LINKERROR
 ([.monospaced]#++lp_state_req = NOP++#, [.monospaced]#++O_FDI_FSM_STATE = LinkError++#,
 [.monospaced]#++O_FDI_LINK_UP = 0++#) until software has applied that reset, whether
 the LinkError came from the Adapter, from [.monospaced]#++O_AOU_REQ_LINKRESET++# or
@@ -1940,6 +1985,18 @@ request. The FSM leaves LINKERROR once [.monospaced]#++pl_state_sts = RESET++# a
 passes through RESET and WAIT_PRESENCE as after a cold reset
 (xref:aou-ig-bringup-sequence[]). Integrators of
 [.monospaced]#++AOU_CORE_TOP++# get the reset on [.monospaced]#++O_SW_RESET++#.
+On the FSM's own request the Adapter may stay Active, and keep delivering
+flits, for some time after the FSM has entered LINKERROR. The order to use
+is the one of the register description: [.monospaced]#++AOU_SW_RESET++# with the
+FDI link down. The RX path tolerates a reset written earlier, in that time:
+from the clock after the FSM enters LINKERROR until the Adapter reports
+LinkError it drops every flit the Adapter delivers (the FDI RX flush), so the
+reset cannot leave it in the middle of a flit. Those flits belong to the link
+that has been given up. On the TX path such a reset acts at once:
+[.monospaced]#++lp_stallack++# falls even while [.monospaced]#++pl_stallreq++# is high, and a
+TX flit in flight is cut. Software that needs the TX side of the FDI to stay
+within the handshake rules while the Adapter is Active writes the reset after
+the Adapter has reported LinkError.
 
 [[aou-ig-phy-type-mux]]
 ==== PHY Type Mux
