@@ -36,6 +36,14 @@ endclass
 // older waiting one still holds the address of. A requester transaction that
 // never matches (reset, a response the DUT made up) or a far request that
 // never matches is only counted; other checkers own those.
+// A reset drops both queues (reset_flush()). The remote die is not reset with
+// the DUT, so its subordinate may finish a request the DUT sent before the
+// reset only afterwards; aou_remote_axi_model marks such an execution as
+// ended by the reset and it is dropped here, counted. Queued, it would be the
+// oldest piece of its RP, direction and ID, and a request the S port issues
+// after the reset would take it if it holds its start address. As a check on
+// the bench itself, an unmarked execution of a request the remote die took
+// before the last reset is an error.
 // DP-R05: the remote die decodes the AxLOCK/AxCACHE/AxPROT/AxQOS the S port got.
 // DP-R06: the M port presents the AxLOCK/AxCACHE/AxPROT/AxQOS the remote die sent.
 // DP-R07: an exclusive transaction's BRESP/RRESP at the requester is the far
@@ -94,6 +102,8 @@ class aou_t1_attr_chk extends uvm_component;
   int unsigned n_flex_chk;      // DP-R08: FLEX values of DUT messages
   int unsigned n_rx_flex_chk;   // DP-R12: USER values the DUT presented
   int unsigned n_wsize_chk;
+  int unsigned n_far_ended[2];  // far requests a reset ended: dropped
+  protected time t_flush;       // the last reset_flush()
   protected aou_axi_txn wire_w;  // scratch: a repacked write's link geometry
 
   protected aou_msg_wreq wreq_q[string][$];   // DUT WriteReqs not yet matched
@@ -150,6 +160,7 @@ class aou_t1_attr_chk extends uvm_component;
     foreach (near_q[p]) near_q[p].delete();
     wreq_q.delete();
     aw_q.delete();
+    t_flush = $time;
   endfunction
 
   static function string wkey(int rp, bit [9:0] id);
@@ -212,7 +223,19 @@ class aou_t1_attr_chk extends uvm_component;
   // per ID (A5.3).
   function void take_far(int p, aou_axi_txn f);
     string k = key(f, p == 0, p == 0);
-    if (f.aborted) return;
+    if (f.aborted) begin
+      n_far_ended[p]++;
+      return;
+    end
+    // The remote model stamps t_addr when it accepts a request and marks what
+    // it has in hand at a reset, so this cannot be a request of the new link.
+    if (p == 0 && f.t_addr < t_flush) begin
+      `uvm_error(get_type_name(), $sformatf(
+                 {"bench: the remote die executed a request it accepted at %0t, before the reset ",
+                  "flush at %0t, and did not mark it as ended by the reset: %s"}, f.t_addr,
+                 t_flush, f.convert2string()))
+      return;
+    end
     if (near_q[p].exists(k)) begin
       foreach (near_q[p][k][i]) begin
         aou_t1_attr_wait w = near_q[p][k][i];
@@ -674,11 +697,11 @@ class aou_t1_attr_chk extends uvm_component;
     foreach (aw_q[k]) w_left[1] += aw_q[k].size();
     `uvm_info(get_type_name(), $sformatf(
               {"matched L2R/R2L %0d/%0d, exclusive responses compared %0d/%0d, unmatched far ",
-               "%0d/%0d requester %0d/%0d (partly covered %0d/%0d); FLEX values checked: DUT ",
-               "messages %0d, USER the DUT presented %0d; WriteReq sizes checked %0d, ",
-               "unmatched WriteReq %0d S-port write %0d"},
+               "%0d/%0d requester %0d/%0d (partly covered %0d/%0d), far requests ended by a ",
+               "reset %0d/%0d; FLEX values checked: DUT messages %0d, USER the DUT presented ",
+               "%0d; WriteReq sizes checked %0d, unmatched WriteReq %0d S-port write %0d"},
               n_match[0], n_match[1], n_excl_cmp[0], n_excl_cmp[1], left[0][0], left[1][0],
-              left[0][1], left[1][1], part[0], part[1], n_flex_chk, n_rx_flex_chk, n_wsize_chk,
-              w_left[0], w_left[1]), UVM_LOW)
+              left[0][1], left[1][1], part[0], part[1], n_far_ended[0], n_far_ended[1],
+              n_flex_chk, n_rx_flex_chk, n_wsize_chk, w_left[0], w_left[1]), UVM_LOW)
   endfunction
 endclass

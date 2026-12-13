@@ -534,8 +534,10 @@ class aou_t1_env extends uvm_env;
   // only the APB side (integration guide 3.1.1): the core, the AoU link and every transaction
   // keep running, so only the local software's pending interrupt service is
   // cancelled. Otherwise the remote die (L3, its managers, the L1 pump) drops
-  // everything with the link, and transactions the AXI managers (local and
-  // remote) had outstanding end as aborted; the scoreboard counts them.
+  // everything with the link, its AXI subordinate finishes the requests it has
+  // accepted and publishes them marked aborted, and transactions the AXI
+  // managers (local and remote) had outstanding end as aborted; the scoreboard
+  // counts them.
   // A core reset returns the static configuration (DEST_RP, the RP mapping, the
   // split lengths, ...) to its reset values, and software rewrites it before it
   // lets the DUT activate (MAS 7.3.6, 7.1). So from the flush on, the local
@@ -579,6 +581,7 @@ class aou_t1_env extends uvm_env;
     end
     rmgr.reset_flush(aborted);
     l3.reset_flush();
+    remote.reset_flush();
     if (rx_fifo_chk != null) rx_fifo_chk.reset_flush();
     if (pump != null) pump.flush();
     foreach (cfg.fdi_cfg[p]) cfg.fdi_cfg[p].gate.epoch++;

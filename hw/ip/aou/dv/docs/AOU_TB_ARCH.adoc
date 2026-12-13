@@ -659,7 +659,11 @@ count only absorbs a response nothing else matches. The subordinate agents'
 monitors use no window (the responder is the bench's own driver, reset with the
 port). The remote die (L3
 `reset_flush()`: queues, credits, responder; L1 pump and
-PL driver: flits built before the reset) always drops everything. `traffic()` and
+PL driver: flits built before the reset) always drops everything. Its AXI
+subordinate (`aou_remote_axi_model`) is not reset with the DUT: it finishes the
+requests it has accepted, in same-ID order, L3 sends no response for them, and it
+publishes them marked `aborted`, so `aou_t1_attr_chk` and `aou_early_bresp_chk` never
+pair an execution from before a reset with a transaction issued after it. `traffic()` and
 `wait_traffic()` end with T1-V08 and `stop_traffic()` once `cfg.drain_timeout` cycles
 pass with no progress: no AXI handshake on any port, no message across the FDI, and
 the bench holding nothing back (`aou_t1_env::watch_progress()`). Backpressure is a
@@ -740,7 +744,11 @@ in call order within an ID, with reads and writes ordered independently. A
 write lands on the memory, and is judged by the exclusive monitor, when the
 call is made (arrival order, as at a subordinate that has accepted AW and
 W); only its B waits. A read's data is taken when the call returns.
-* *Publishing:* the model writes every response to its `ap`.
+* *Publishing:* the model writes every response to its `ap`, with `t_addr` the
+time it accepted the request.
+* *Reset:* `reset_flush()` marks the requests in hand `aborted` (the DUT that
+sent them was reset). They still complete in their turn and are published
+with the mark; a consumer of `ap` drops them.
 
 `aou_scoreboard` (`aou_env_pkg`) has three analysis imps:
 
