@@ -76,8 +76,46 @@ class ucie_fdi_smoke_test extends uvm_test;
     seq.start(e.fdi.sqr);
   endtask
 
-  // Link events alongside the traffic; none here.
+  // Link events alongside the traffic; none here, only the RX holds.
   virtual task events();
+    rx_holds();
+  endtask
+
+  // cfg.rx_hold at each place: where this FDI width has it, the PL driver
+  // must stop before the right beat and give none for the 40 clocks the hold
+  // lasts; where it has none (inside a half from 128 B up, between the halves
+  // from 256 B up) it must not stop. The scoreboard checks that every flit
+  // still arrives intact.
+  protected task rx_holds();
+    ucie_fdi_rx_hold_e places[3] = '{UCIE_RX_HOLD_START, UCIE_RX_HOLD_HALF, UCIE_RX_HOLD_IN_HALF};
+    ucie_fdi_gate g = env.fdi_cfg.gate;
+    int unsigned bph = env.fdi_cfg.bph();
+    foreach (places[i]) begin
+      bit has = i == 0 || (i == 1 ? env.fdi_cfg.bpf() > 1 : bph > 1);
+      int unsigned n = 0;
+      bit ok;
+      repeat (50) @(env.pl.mb.mon_cb);
+      env.fdi_cfg.rx_hold = places[i];
+      while (!g.rx_held && n++ < (has ? 2000 : 300)) @(env.pl.mb.mon_cb);
+      case (places[i])
+        UCIE_RX_HOLD_START: ok = g.rx_idx == 0;
+        UCIE_RX_HOLD_HALF:  ok = g.rx_idx == bph;
+        default:            ok = g.rx_idx % bph != 0;
+      endcase
+      if (g.rx_held != has || (has && !ok))
+        `uvm_error(get_type_name(), $sformatf("rx_hold %s: PL driver %s before beat %0d",
+                   places[i].name(), g.rx_held ? "stopped" : "not stopped", g.rx_idx))
+      if (g.rx_held) begin
+        repeat (40) begin
+          @(env.pl.mb.mon_cb);
+          if (env.pl.mb.mon_cb.pl_valid === 1'b1) begin
+            `uvm_error(get_type_name(), {"rx_hold ", places[i].name(), ": a beat during the hold"})
+            break;
+          end
+        end
+      end
+      env.fdi_cfg.rx_hold = UCIE_RX_HOLD_OFF;
+    end
   endtask
 
   task drain();
@@ -208,6 +246,46 @@ class ucie_fdi_cov_test extends ucie_fdi_events_test;
     if (n == 50000) `uvm_error(get_type_name(), "the link did not come back to Active")
   endtask
 
+  // A LinkError the Protocol Layer requests of an Adapter that is slow to
+  // bring the link down (le_react_min, le_react_max): the status must stay
+  // Active for the drawn time with flits still delivered, then go to
+  // LinkError. The stub holds lp_linkerror until it sees LinkError.
+  protected task late_linkerror();
+    localparam int unsigned LO = 150;
+    localparam int unsigned HI = 300;
+    int unsigned n_late = env.lsm.drv.n_le_react_late;
+    int unsigned n = 0;
+    int unsigned held = 0;
+    int unsigned rx0;
+    env.lsm_cfg.le_react_min = LO;
+    env.lsm_cfg.le_react_max = HI;
+    env.pl.linkerror_req = 1'b1;
+    while (env.pl.lsm.mon_cb.lp_linkerror !== 1'b1 && n++ < 20000) @(env.pl.lsm.mon_cb);
+    rx0 = env.sb.n_rx;
+    while (env.lsm.drv.state == LSM_ACTIVE && held < 20000) begin
+      @(env.pl.lsm.mon_cb);
+      held++;
+    end
+    env.lsm_cfg.le_react_min = 0;
+    env.lsm_cfg.le_react_max = 0;
+    if (env.lsm.drv.n_le_react_late != n_late + 1 || env.lsm.drv.state != LSM_LINKERROR)
+      `uvm_error(get_type_name(), $sformatf(
+                 {"lp_linkerror with le_react: Adapter %s, %0d late answers, expected LinkError ",
+                  "and %0d"}, env.lsm.drv.state.name(), env.lsm.drv.n_le_react_late, n_late + 1))
+    if (held < LO)
+      `uvm_error(get_type_name(), $sformatf(
+                 "the Adapter stayed Active %0d clocks after lp_linkerror, le_react_min is %0d",
+                 held, LO))
+    // The traffic may have ended by now; while it runs, flits must still pass.
+    if (env.sb.rx_exp.size() != 0 && env.sb.n_rx == rx0)
+      `uvm_error(get_type_name(), "no RX flit delivered while the Adapter stayed Active")
+    `uvm_info(get_type_name(), $sformatf(
+              "lp_linkerror answered after %0d clocks in Active, %0d RX flits delivered meanwhile",
+              held, env.sb.n_rx - rx0), UVM_LOW)
+    cev(LSM_EV_LINKERROR);
+    wait_active();
+  endtask
+
   task events();
     ucie_lsm_l1_seq l1 = ucie_lsm_l1_seq::type_id::create("l1");
     int unsigned n_react = env.lsm.drv.n_le_react;
@@ -238,6 +316,7 @@ class ucie_fdi_cov_test extends ucie_fdi_events_test;
     // brings the link up again (ucie_lsm_driver answer_linkerror).
     cev(LSM_EV_LINKERROR);
     wait_active();
+    late_linkerror();
     // Bringups and L1 exits abandoned part-way.
     abort(LSM_AB_RESET, LSM_LINKERROR, 2);
     abort(LSM_AB_RESET, LSM_LINKRESET, 2);

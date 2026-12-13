@@ -371,6 +371,9 @@ class aou_t1_env extends uvm_env;
       l3.ap_rx_msg.connect(attr_chk.dut_fifo.analysis_export);
     end
     sw_rst_chk.rst_vif = rst.vif;
+    sw_rst_chk.brg_vif = brg_vif;
+    sw_rst_chk.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
+    sw_rst_chk.fdi_cfg = cfg.fdi_cfg[cfg.lsm_cfg.active_phy];
     sw_rst_chk.m_vif = new[cfg.n_rp];
     foreach (m_sub[r]) sw_rst_chk.m_vif[r] = m_sub[r].cfg.vif;
     lp_cfg_chk.rm = regs.model;

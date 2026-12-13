@@ -5,4 +5,5 @@
 `include "lifecycle/aou_link_event_test.svh"
 `include "lifecycle/aou_lp_mode_traffic_test.svh"
 `include "lifecycle/aou_reset_test.svh"
+`include "lifecycle/aou_linkerror_reset_test.svh"
 `include "lifecycle/aou_dft_scan_test.svh"

@@ -143,7 +143,12 @@ Active.PMNAK are never reported, so their columns do not arise.
   `remote_rsp_max` for the remote die's sideband answer while the link is up or
   training; down and not training (Reset before `pl_inband_pres`, LinkReset) the Adapter
   completes them locally (§10.3.3.8 Implementation Note). `lp_linkerror` is answered at
-  once. In Reset a request held from the state before, or reached from another request,
+  once by default. With `le_react_max` an `lp_linkerror` that finds the link Active is
+  answered `le_react_min`..`le_react_max` clocks later: the Adapter passes the request on
+  to RDI and moves to LinkError after that (Table 10-3 `lp_linkerror`), which UCIe bounds
+  only by the sideband handshake's time-out (8 ms, §10.3.3.8). Until then the status
+  stays Active and the mainband runs on, whole flits both ways, so a Protocol Layer that
+  has given the link up still receives flits. In Reset a request held from the state before, or reached from another request,
   is no request (Table 10-4 note a). The Active entry from Reset starts only with
   `pl_inband_pres` 1: the Protocol Layer waits for it before it requests Active
   (§10.2.3.2, last paragraph), so a NOP->Active given with `pl_inband_pres` 0 and
@@ -440,6 +445,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `le_stall_drain` | 0 | a stall handshake open when the link enters LinkError (r3.0 §10.3.3.7): 0 abandoned a clock after the status changes (`pl_stallreq`, still high in the first clock that shows LinkError, falls unacknowledged on the next, and `pl_trdy` stays low); 1 performed there, `pl_trdy` draining the Protocol Layer until `lp_stallack` (the transfers dropped), and abandoned with the move to Reset if still open. Either way the Adapter never waits for `lp_stallack` in LinkError (Known limits) |
 | `stall_timeout` | 2000 | cycles the Protocol Layer has to answer `pl_stallreq` with `lp_stallack` (FDI-R57), a liveness bound: r3.0 §10.3.2 rule 4 gives no time |
 | `tx_hold` | 0 | `pl_trdy` low from the next flit boundary (back-pressure) |
+| `rx_hold` | `UCIE_RX_HOLD_OFF` | stops the RX stream at a known place for as long as it is set, for a test that needs it there: `UCIE_RX_HOLD_START` before the first beat of the next flit (or of the replay of a cancelled first half); `UCIE_RX_HOLD_HALF` between the two 128B halves; `UCIE_RX_HOLD_IN_HALF` before the next beat that is not the first of its half. The last two are bubbles inside a flit (r3.0 §10.2.4 allows them and gives no length). A cancel that rides on a replay's first beat is never delayed. `gate.rx_held` is 1 while the PL driver is stopped, `gate.rx_idx` says before which beat. No stop where the width has no such place: inside a half from 128 B up, between the halves from 256 B up |
 | `random_adapter_bytes` | 0 | random Flit Header and CRC bytes on RX (the Protocol Layer must ignore them); the Protocol ID is kept, since 00b would make the flit a NOP, and so is the Flit Type (Byte 1 [7:6], 00b: a protocol flit, r3.0 Table 3-5) |
 | `poison_cancelled` | 1 | cancelled halves carry random bytes |
 | `partial_beat_pct` | 0 | 512 B and up: chance an RX transfer carries fewer flits than it could, the empty lanes zero (NOPs) |
@@ -451,7 +457,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `fcov_en` | 1 | the model's own covergroups (`ucie_fdi_fcov`); `+ucie_fcov` overrides it |
 | `check_tx_adapter_bytes` | 1 | check the Adapter-owned bytes and the Protocol ID of every TX flit (FDI-R45, see "Flit format and protocol") |
 | `irdy_reset_grace` | 4 | cycles `lp_irdy` may stay high after LinkError -> Reset (FDI-R44); r3.0 Table 10-3 allows "a few clocks" there and gives no number, so this is a liveness bound. On any other entry to Reset `lp_irdy` must already be low |
-| `gate` | | `ucie_fdi_gate`, shared with L2: `open`, `rx_early`, `abort`, `n_abandoned` (the RX flits, NOPs not counted, the PL driver abandoned on a mid-flit LinkError), `epoch`, `retrain_req` (a framing error asks L2 to retrain), `quiet()` (true from the edge after a TX flit's last transfer, so the state never changes on that edge) |
+| `gate` | | `ucie_fdi_gate`, shared with L2: `open`, `rx_early`, `rx_busy` (the PL driver is inside a flit), `rx_idx` (the beat of that flit it gives next or is giving, 0 between flits), `rx_held` (stopped by `rx_hold`), `abort`, `n_abandoned` (the RX flits, NOPs not counted, the PL driver abandoned on a mid-flit LinkError), `epoch`, `retrain_req` (a framing error asks L2 to retrain), `quiet()` (true from the edge after a TX flit's last transfer, so the state never changes on that edge) |
 
 ### L1: classes
 
@@ -490,6 +496,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `sw_restart_delay` | 300 | cycles in Reset after a link-down before the Adapter restarts the training on its own (`restart_on` SW or EITHER); the agent keeps the value set here (a bench that wants many delays draws one per run, as the self-test does in [50:1500]) |
 | `remote_active_first_pct` | 0 | chance an Active entry from Reset (after `pl_inband_pres`, under `pl_clk_req`) or from a Retrain entered from Active starts the rx_active handshake before the Protocol Layer's Active request, as when the remote die's Active request arrives first (r3.0 §10.2.7 rule 1, §10.2.8 step 4) |
 | `le_mid_flit_pct` | 0 | chance an Adapter LinkError is entered mid-flit |
+| `le_react_min`, `le_react_max` | 0, 0 | clocks, drawn in [min:max] for each answer, the Adapter stays Active with the mainband running after an `lp_linkerror` that finds the link Active, before it enters LinkError (r3.0 Table 10-3 `lp_linkerror`: it passes the request on to RDI first; no time is given short of the sideband time-out, 8 ms, §10.3.3.8); 0, 0 enters LinkError at the next flit boundary. Requests in other states are answered at once |
 | `rx_early` | 0 | cycles RX flits flow in Reset once the Receiver is active (r3.0 §10.2.7 rule 3) |
 | `protocol` | 0111b (Streaming) | `pl_protocol` |
 | `speedmode`, `max_speedmode` | 101b, 0 | `pl_speedmode`, `pl_max_speedmode`: the PHY's rate as the Adapter reports it, an encoding (101b is the one for 32 GT/s; FDI has no rate of its own) |
@@ -512,7 +519,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `ucie_lsm_item` | one event | `kind`, `cycles`; `to` (how it ends), `at`, `in_l1`, `gap`, `hold_wake_ack`, `early` (aborts) |
 | `ucie_lsm_event_seq` | one event | `of(kind)`; `ev_kind`, `ev_cycles`, `ev_to`, `ev_at`, `ev_in_l1`, `ev_gap`, `ev_hold_wake_ack`, `ev_early` |
 | `ucie_lsm_l1_seq` | L1 entry, `ev_cycles` in L1, remote exit | as `ucie_lsm_event_seq` |
-| `ucie_lsm_driver` | Adapter state machine | `ap_event` (each event once run), `state`, `link_active`, `execute(item)`, `set_state()`, `wait_cycles()`, `parked()`, `idle()` (no event and no answer under way); counters `n_le`, `n_le_react` (LinkErrors on `lp_linkerror`), `n_down_req` (LinkReset and Disabled on `lp_state_req`), `n_via_active`, `n_exit_req` (link-down states left on the Active request), `n_le_mid_tx`, `n_le_mid_rx` |
+| `ucie_lsm_driver` | Adapter state machine | `ap_event` (each event once run), `state`, `link_active`, `execute(item)`, `set_state()`, `wait_cycles()`, `parked()`, `idle()` (no event and no answer under way); counters `n_le`, `n_le_react` (LinkErrors on `lp_linkerror`), `n_le_react_late` (of them after clocks in Active), `n_down_req` (LinkReset and Disabled on `lp_state_req`), `n_via_active`, `n_exit_req` (link-down states left on the Active request), `n_le_mid_tx`, `n_le_mid_rx` |
 | `ucie_lsm_monitor` | checks | `add_observer()`, `cur`, `prev` |
 | `ucie_lsm_obs_t` | struct: one clock | `rst_n`, `pl_state_sts`, `sts`, `inband_pres`, `clk_req`, `wake_ack`, `rx_active_req`, `lp_state_req`, `req`, `wake_req`, `clk_ack`, `rx_active_sts`, `linkerror`; `obs_reset()`, `obs2string()` |
 | `ucie_lsm_observer` | interface class: follows the link state | `observe(cur, prev)` (Extension API) |
@@ -528,6 +535,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `+ucie_down_exit=internal\|pl\|either` | | `ucie_lsm_cfg.down_exit_on` |
 | `+ucie_remote_active_first_pct=N` | | `ucie_lsm_cfg.remote_active_first_pct` |
 | `+ucie_le_mid_flit_pct=N` | `+le_mid_flit_pct` | `ucie_lsm_cfg.le_mid_flit_pct` |
+| `+ucie_le_react_min=N`, `+ucie_le_react_max=N` | | `ucie_lsm_cfg.le_react_min`, `le_react_max` |
 | `+ucie_rx_early=N` | `+fdi_rx_early` | `ucie_lsm_cfg.rx_early` |
 | `+ucie_park_idle_phy=0\|1` | `+park_idle_phy` | `ucie_lsm_cfg.park_idle_phy` |
 | `+ucie_inband_drop_clk_lag=N` | | `ucie_lsm_cfg.inband_drop_clk_lag` |
@@ -688,7 +696,7 @@ means anything.
 | `cg_clk` | `ucie_lsm_fcov` | `lp_clk_ack` rising | the state: Reset, Active, L1, LinkReset, LinkError, Disabled |
 | `cg_wake` | `ucie_lsm_fcov` | `pl_wake_ack` rising | the state: Reset, L1 (an exit the Protocol Layer starts), Retrain |
 | `cg_rx_active` | `ucie_lsm_fcov` | `pl_rx_active_req` changing | entry in Reset or Retrain, exit in Active or LinkError |
-| `cg_event` | `ucie_lsm_fcov` | every link event the driver runs, and what it does on its own | the bringup, Retrain (ending in Active, LinkError, LinkReset or Disabled), LinkError (at a boundary, mid-flit, on `lp_linkerror`), a Retrain after `pl_error`, L1 entry and exit (by the Adapter or on `lp_wake_req`), LinkReset and Disabled (each also escalated to LinkError), the clock wake, an abort (`LSM_EV_INBAND_DROP` has none: it is for a link a test keeps in Reset) |
+| `cg_event` | `ucie_lsm_fcov` | every link event the driver runs, and what it does on its own | the bringup, Retrain (ending in Active, LinkError, LinkReset or Disabled), LinkError (at a boundary, mid-flit, on `lp_linkerror`, on `lp_linkerror` after clocks in Active with `le_react_max`), a Retrain after `pl_error`, L1 entry and exit (by the Adapter or on `lp_wake_req`), LinkReset and Disabled (each also escalated to LinkError), the clock wake, an abort (`LSM_EV_INBAND_DROP` has none: it is for a link a test keeps in Reset) |
 | `cg_reset_req` | `ucie_lsm_fcov` | an Active request in Reset; `pl_rx_active_req` rising before it | NOP then Active with `pl_inband_pres` 1 (the request) or 0 (the early training trigger), Active held into Reset, Active straight from another request, the rx_active handshake before the request in Reset and in Retrain ("before" judged by the NOP->Active progress since the entry to that state, so an Active held into it does not count as the request) |
 | `cg_request` | `ucie_lsm_fcov` | every Protocol Layer request the driver answers (r3.0 Table 10-4) | LinkReset in Active, Retrain, L1 and Reset; Disabled in those and in LinkReset; `lp_linkerror` in Reset, Active, Retrain, L1, LinkReset and Disabled, and abandoning an event; an answer through Active; LinkReset, Disabled and LinkError left on the Active request |
 | `cg_abort` | `ucie_lsm_fcov` | every abort | where (Reset, after the wake, after the Active request, in L1), what it ends in (LinkError, LinkReset, Disabled, Reset), and whether it is an early one (the item's `early`: the status changes in the waiting state's first clock) |
@@ -730,9 +738,9 @@ make test UVM_HOME=<uvm-core checkout> SIM=verilator TEST=ucie_fdi_events_test P
 
 | Test | Covers |
 |---|---|
-| `ucie_fdi_smoke_test` | traffic both ways: cancels of every shape (whole-transfer cancels from 256 B up), short RX transfers with NOP lanes at 512 and 1024 B, bubbles, gaps, `pl_trdy` policy, stand-alone and mid-flit stalls, random Adapter bytes; fails if no RX flit was cancelled |
+| `ucie_fdi_smoke_test` | traffic both ways: cancels of every shape (whole-transfer cancels from 256 B up), short RX transfers with NOP lanes at 512 and 1024 B, bubbles, gaps, `pl_trdy` policy, stand-alone and mid-flit stalls, random Adapter bytes; fails if no RX flit was cancelled. It also sets `rx_hold` to each place in turn for 40 clocks: the PL driver must stop before the right beat and give none meanwhile, and must not stop where the width has no such place |
 | `ucie_fdi_events_test` | the same under Retrain, L1 entry and exit, a clock wake, LinkError entered mid-flit, LinkReset, Disabled and a Retrain ending in LinkError, with `pl_phyinrecenter` reporting the training |
-| `ucie_fdi_cov_test` | the events test's traffic under every link event and ending the model has, for its coverage: Retrains ending in each state, LinkReset and Disabled escalated to LinkError, L1 exits by both sides, a LinkError the stub requests, and aborts at every point into every state; stalls keep their `pl_trdy` policy, and some are as short as the model makes them |
+| `ucie_fdi_cov_test` | the events test's traffic under every link event and ending the model has, for its coverage: Retrains ending in each state, LinkReset and Disabled escalated to LinkError, L1 exits by both sides, a LinkError the stub requests, the same with `le_react_min`/`le_react_max` 150/300 (the status must stay Active at least 150 clocks after `lp_linkerror`, with RX flits still delivered while traffic runs, then go to LinkError), and aborts at every point into every state; stalls keep their `pl_trdy` policy, and some are as short as the model makes them |
 | `ucie_fdi_nop_test` | NOP flits on the smoke test's traffic: the PL driver forwards NOPs (`nop_pct` 15) with a random sequence number and Ack/Nak field and an all-zero body, uncancelled, cancelled and replayed, cancelled and dropped, and from 512 B up in lanes among other flits, which the scoreboard must never see delivered. `+nop_tx=1` runs the link as CXL.2 (stream 03h), where the stub starts a tenth of its TX transfers with a NOP flit that FDI-R45 must accept. Fails if no NOP of each kind was seen |
 | `ucie_fdi_error_test` | the smoke test's traffic on a CXL.2 link (stream 03h) with framing errors (`error_pct` 10: `pl_error`, cancel, Retrain, replay) and the stub asking for corrupted CRCs (`lp_corrupt_crc` on the second half or both); fails if neither happened |
 | `ucie_fdi_legal_test` | the cov test with a Protocol Layer doing what UCIe r3.0 allows (`+legal=all`, or a comma-separated list): `early` presents flits without waiting for `pl_trdy` and through Retrain, LinkError, the start of LinkReset and Disabled, and a few clocks into Reset after LinkError; `valid` drives `lp_valid` without `lp_irdy` between flits; `hs_lag` drops `lp_clk_ack` and `lp_rx_active_sts` 30 clocks after their requests; `le_hold` holds `lp_linkerror` 25000 clocks into LinkError; `wake_late` raises `lp_wake_req` a clock after its Active request. Any error fails it |

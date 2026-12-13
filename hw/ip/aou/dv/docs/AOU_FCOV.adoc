@@ -14,7 +14,7 @@ attribute at every port, and every RP width pairing. It doesn't judge the
 DUT; the always-on checkers do. A hit bin means the situation occurred in a
 passing run, so the checkers looked at it.
 
-The model has 56 testbench covergroups and a generic AXI4 monitor (eight more)
+The model has 57 testbench covergroups and a generic AXI4 monitor (eight more)
 bound to every S and M port. The full regression of the model as it stood at PR #142
 (11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
 headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
@@ -113,8 +113,10 @@ in 2 cycles, and 148294 mid-flit ones, all in 3 or more.
 
 Every change of `pl_state_sts` or of the DUT's `lp_state_req`, and the DUT's
 bring-up controller (a DUT feature the MAS and the integration guide
-describe) as the bench's reference model of it tracks it.
-Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`.
+describe) as the bench's reference model of it tracks it; and where the link
+stood at each software reset.
+Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`;
+`uvm/env/aou_t1_sw_reset_chk.svh`, bins in `aou_t1_env_fc_bins.svh`.
 
 [cols="2,3,5,2",options="header"]
 |===
@@ -123,7 +125,22 @@ Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`.
 | `cg_bringup_fsm` | The bring-up controller's sequence, in FDI terms | waiting for `pl_inband_pres` and giving up when it drops; the sideband wake handshake; the Active request and Active; Retrain and its return or link error; L1 and its two exits (clock wake, or a wake request); LinkError or link down back to Reset; the Adapter abandoning a bring-up or an L1 exit part-way (LinkError, LinkReset or Disabled from each waiting state), `pl_inband_pres` dropping while the DUT waits for `pl_wake_ack` or has requested Active: every transition the bring-up model can make (35 bins; Active straight to Reset and L1 straight to Reset ignored, as UCIe r3.0 §10.2.9 and §10.3.3.1 give L1 no arc to Reset; waiting for a trigger or L1 straight to link-down need LinkReset or Disabled in the state's first clock under a `pl_clk_req` held from before it, UCIe r3.0 §10.2.3.2 rule 7) | `l2.cg_bringup_fsm`
 |===
 
-Excluded: Active straight to Reset in both groups. The UCIe r1.1 Adapter
+`cg_sw_reset_link` (report name `env.cg_sw_reset_link`) shows where the FDI
+link stood when each `AOU_SW_RESET` took effect. Software writes it after a
+LinkError (MAS 7.3.6), and it may do so before the D2D Adapter has reported
+the LinkError the DUT asked for: UCIe r3.0 Table 10-3 `lp_linkerror` gives
+the Adapter no time for that, and it delivers flits meanwhile. Bins: the link
+{the DUT's bring-up controller in LinkError and the Adapter not yet reporting
+the link down; the controller in LinkError and the Adapter in LinkError; the
+same with the Adapter already in Reset; the controller not in LinkError, as
+after a LinkReset or Disabled} × where the Adapter's RX stream stood in a
+flit {at its start, inside the first 128 B half, between the halves, inside
+the second half}. Only the first link state can find a flit part-way, so the
+other three count at a flit start only. A 128 B FDI has no beat inside a
+half and a 256 B FDI one beat per flit, so the union over the configurations
+is the number. `aou_linkerror_reset_test` reaches the cells (`+reset_at`).
+
+Excluded: Active straight to Reset in both link-state groups. The UCIe r1.1 Adapter
 state diagram (8.3.3, Figure 8-17) reaches Reset from LinkReset, Disabled or
 LinkError; only a hard reset without warning while Active gets there, which is
 no normal scenario, and resets in traffic stay covered through LinkReset and
@@ -362,7 +379,10 @@ with no functional group: register fields and access (the register bench has
 no covergroups); the arbitration inside a merge group of the asymmetric RP
 mapping (the QoS arbitration between RPs has `env.cg_qos_order`, below);
 DEST_RP permutations (the asymmetric mapping has `cg_rp_map_req`
-and `cg_rp_map_cfg`); software and core resets during traffic; and
+and `cg_rp_map_cfg`); software and core resets during traffic, beyond what
+`cg_link_event` (the activation state and the transactions outstanding at
+each core reset) and `cg_sw_reset_link` (the FDI link and the RX flit
+position at each software reset) count; and
 performance, which the performance tests check against their own targets.
 Groups for them are open work in the verification plan's road-map.
 
@@ -422,7 +442,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 [cols="3,4",options="header"]
 |===
 | Plan area | Groups
-| FDI bring-up and link events | `cg_fdi_xfer`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`
+| FDI bring-up and link events | `cg_fdi_xfer`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`, `cg_sw_reset_link`
 | Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`, `cg_force_deact`
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`

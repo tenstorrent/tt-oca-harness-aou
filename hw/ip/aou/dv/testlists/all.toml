@@ -40,7 +40,7 @@ tests = [
 # the fix merges, and its testlist entry cites the issue.
 [[groups]]
 name = "ci"
-expected_count = 89
+expected_count = 90
 tests = [
   "aou_sanity_test",
   "aou_fdi_t1_bringup_test",
@@ -76,6 +76,7 @@ tests = [
   "aou_reset_test.reset-both.when-activating",
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside",
   "aou_aggregator_test.agg_en-0",
   "aou_aggregator_test.agg_en-1",
   "aou_aggregator_test.agg_en-1.dp_n-1",
@@ -140,7 +141,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 303
+expected_count = 314
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -422,6 +423,17 @@ tests = [
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside",
+  "aou_linkerror_reset_test.cause-inject.reset_at-half",
+  "aou_linkerror_reset_test.cause-inject.reset_at-start",
+  "aou_linkerror_reset_test.cause-linkreset.reset_at-inside",
+  "aou_linkerror_reset_test.reset_at-late",
+  "aou_linkerror_reset_test.cause-adapter",
+  "aou_linkerror_reset_test",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",
@@ -450,7 +462,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 604
+expected_count = 615
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -819,6 +831,17 @@ tests = [
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside",
+  "aou_linkerror_reset_test.cause-inject.reset_at-half",
+  "aou_linkerror_reset_test.cause-inject.reset_at-start",
+  "aou_linkerror_reset_test.cause-linkreset.reset_at-inside",
+  "aou_linkerror_reset_test.reset_at-late",
+  "aou_linkerror_reset_test.cause-adapter",
+  "aou_linkerror_reset_test",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",

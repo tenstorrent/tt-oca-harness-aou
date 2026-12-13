@@ -32,7 +32,10 @@
 //    §10.3.3.1 rule 4, §10.3.3.5 rule 4, §10.3.3.6, §10.3.3.8), out of Reset,
 //    LinkReset, Disabled and L1 with the pl_clk_req handshake first (rule 6).
 //    Every LinkError, whoever entered it, is held while lp_linkerror is 1
-//    (Table 10-3: "It must stay there as long as lp_linkerror=1").
+//    (Table 10-3: "It must stay there as long as lp_linkerror=1"). With
+//    cfg.le_react_max the answer to a request that finds the link Active
+//    takes a drawn number of clocks, the link Active and the mainband running
+//    meanwhile (le_react_wait).
 //  - lp_state_req Active in LinkReset, Disabled and LinkError, with
 //    cfg.down_exit_on PL or EITHER (§10.3.3.5 rule 1, §10.3.3.6, §10.3.3.7).
 // The responder does not wait for pl_wake_ack (§10.2.3.1 rule 5 lets the
@@ -115,6 +118,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   ucie_lsm_state_e state = LSM_RESET;
   bit             link_active;   // Active and the gates are open
   int unsigned    n_le_react;    // LinkErrors entered on lp_linkerror (req_loop)
+  int unsigned    n_le_react_late; // ... of them after clocks in Active (cfg.le_react_max)
   int unsigned    n_down_req;    // LinkReset and Disabled entered on lp_state_req
   int unsigned    n_via_active;  // ... of them through Active
   int unsigned    n_exit_req;    // LinkReset, Disabled and LinkError left on its Active request
@@ -411,6 +415,8 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // The answer to lp_linkerror: LinkError at once (r3.0 Table 10-3: "to allow
   // immediate action"), at the next flit boundary and without waiting for a
   // stall handshake under way (linkerror_down), held while lp_linkerror is 1.
+  // With cfg.le_react_max a request that finds the link Active is answered
+  // only after le_react_wait().
   // Having abandoned a job (`cut`) it ends as an event that ends in LinkError
   // does; otherwise the link stays in Reset (le_absorbed).
   local task answer_linkerror(bit cut);
@@ -431,9 +437,28 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       endcase
       if (cut) fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_CUTS_EVENT);
     end
+    if (state == LSM_ACTIVE && cfg.le_react_max != 0) le_react_wait();
     linkerror_down(cfg.dwell());
     if (cut && cfg.rebringup_after_down) do_bringup();
     else le_absorbed = 1'b1;
+  endtask
+
+  // The time the layers below take to bring the link down after the Adapter
+  // has passed lp_linkerror on (cfg.le_react_min, le_react_max): the Adapter
+  // stays Active and changes nothing, so the mainband runs on as it was (open,
+  // or closed by the event the request abandoned). The request is not looked
+  // at again: the Adapter has seen it (req_loop). No event starts meanwhile,
+  // and a reset ends the wait with the job.
+  local task le_react_wait();
+    int unsigned lo = cfg.le_react_min < cfg.le_react_max ? cfg.le_react_min : cfg.le_react_max;
+    int unsigned n = $urandom_range(cfg.le_react_max, lo);
+    if (n == 0) return;
+    `uvm_info(get_type_name(), $sformatf(
+              "lp_linkerror: the Adapter stays Active for %0d more clocks (r3.0 Table 10-3)", n),
+              UVM_LOW)
+    n_le_react_late++;
+    if (fcov != null) fcov.sample_own(ucie_lsm_fcov::EV_LINKERROR_ON_REQUEST_LATE);
+    wait_cycles(n);
   endtask
 
   // The answer to lp_state_req LinkReset or Disabled (see the header).
