@@ -211,24 +211,39 @@ reseed = 2
 tags = ["features"]
 run_modes = ["features"]
 
-# Pinned: these permute DEST_RP over four and three RPs (the entry above runs everywhere).
+# Pinned: every DEST_RP permutation on 4-, 3- and 2-RP builds (plan 12.11). The
+# test programs permutation number <seed> modulo RP_COUNT!, so reseed = RP_COUNT!
+# walks all of them; with the asymmetric mapping off every lane carries traffic
+# and env.cg_rp_map_dest counts each one (the entry above runs everywhere).
 [[tests]]
-name = "aou_dest_rp_test.4x512-sp64"
+name = "aou_dest_rp_test.rp_map_pct-0.4x512-sp64"
 module = { uvm = "aou_dest_rp_test" }
 target = "4x512-sp64"
 seed = 1
-reseed = 4
+reseed = 24
 tags = ["features"]
 run_modes = ["features"]
+args = ["+rp_map_pct=0"]
 
 [[tests]]
-name = "aou_dest_rp_test.3x512-sp64"
+name = "aou_dest_rp_test.rp_map_pct-0.3x512-sp64"
 module = { uvm = "aou_dest_rp_test" }
 target = "3x512-sp64"
 seed = 1
-reseed = 3
+reseed = 6
 tags = ["features"]
 run_modes = ["features"]
+args = ["+rp_map_pct=0"]
+
+[[tests]]
+name = "aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128"
+module = { uvm = "aou_dest_rp_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["features"]
+run_modes = ["features"]
+args = ["+rp_map_pct=0"]
 
 [[tests]]
 name = "aou_lp_mode_test.lp_mode-0"
@@ -548,7 +563,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 51
+expected_count = 52
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -571,8 +586,9 @@ tests = [
   "aou_qos_test.arb_mode-3",
   "aou_qos_test.arb_mode-1.4x512-sp64",
   "aou_dest_rp_test",
-  "aou_dest_rp_test.4x512-sp64",
-  "aou_dest_rp_test.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.4x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128",
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",

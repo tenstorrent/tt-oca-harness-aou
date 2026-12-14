@@ -23,6 +23,7 @@
 | `cg_split` | `env.cg_split` | `aou_t1_mshape_chk` | `uvm/env/aou_t1_mshape_chk.svh` | `cp_dir`, `cp_limit`, `cp_subs`, `cp_start`, `cp_agg`, `cp_down` | `x_split`, `x_start`, `x_agg`, `x_agg_subs`, `x_down`
 | `cg_rp_map_req` | `env.cg_rp_map_req` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_dir`, `cp_port`, `cp_lane`, `cp_route` | `x_target`, `x_route_dir`
 | `cg_rp_map_cfg` | `env.cg_rp_map_cfg` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_shape`, `cp_pair`, `cp_merge`, `cp_width`, `cp_wide`, `cp_remote` | `x_pair_merge`
+| `cg_rp_map_dest` | `env.cg_rp_map_dest` | `aou_t1_rp_map_chk` | `uvm/env/aou_t1_rp_map_chk.svh` | `cp_perm` | -
 | `cg_crdtgrant` | `env.cg_crdtgrant` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_grant` | -
 | `cg_quiet` | `env.cg_quiet` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_tov`, `cp_quiet` | `x_tov_quiet`
 | `cg_deact_race` | `env.cg_deact_race` | `aou_t1_rx_fifo_chk` | `uvm/env/aou_t1_rx_fifo_chk.svh` | `cp_race` | -

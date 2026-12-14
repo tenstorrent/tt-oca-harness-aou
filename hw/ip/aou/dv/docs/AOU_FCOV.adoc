@@ -14,7 +14,7 @@ attribute at every port, and every RP width pairing. It doesn't judge the
 DUT; the always-on checkers do. A hit bin means the situation occurred in a
 passing run, so the checkers looked at it.
 
-The model has 68 testbench covergroups and a generic AXI4 monitor (eight more)
+The model has 69 testbench covergroups and a generic AXI4 monitor (eight more)
 bound to every S and M port. The full regression of the model as it stood at PR #142
 (11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
 headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
@@ -25,8 +25,8 @@ headline once the DUT started sending that ActivateReq (PR #147); and groups for
 partial-credit waits and credit-class independence, the active PHY, the time-out
 values, the low-power threshold, a reset inside the activation handshake,
 completion status, AXI outstanding depth and response order, the order of
-mixed-bufferability early responses and walking-1/0 reach were added. The
-figures below stay those of the PR #142 snapshot:
+mixed-bufferability early responses, walking-1/0 reach and the DEST_RP
+permutation were added. The figures below stay those of the PR #142 snapshot:
 
 [cols="3,1,1",options="header"]
 |===
@@ -46,8 +46,7 @@ Where the real holes are (details in <<aou-fcov-gaps>>):
   state.
 
 Several behaviours have no bins at all: registers, the arbitration inside a merge
-group of the asymmetric RP mapping, every DEST_RP permutation, and performance
-(<<aou-fcov-not-covered>>).
+group of the asymmetric RP mapping, and performance (<<aou-fcov-not-covered>>).
 
 [[aou-fcov-reading]]
 === How to Read the Coverage
@@ -253,7 +252,11 @@ WriteResp); resource planes are independent. The asymmetric RP mapping
 lane and may merge several ports onto one; the bench programs a random legal
 mapping per seed and draws the remote die's RP count and widths per seed
 (mostly matched to the DUT), and the two `cg_rp_map` groups show which routes,
-mappings and remote dies carried traffic.
+mappings and remote dies carried traffic. `aou_dest_rp_test` programs the
+DEST_RP permutation numbered by `+dest_perm`, or else by its seed, so RP_COUNT!
+consecutive seeds (2, 6 or 24) reach every permutation in `cg_rp_map_dest`. A
+run that replaces or caps the seeds (`run_list.py --fresh-seeds` or `--reseed`)
+breaks that walk, and the permutations are then reached at random.
 Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_crd_flow_chk.svh`,
 `uvm/env/aou_t1_crd_rr_chk.svh`, `uvm/env/aou_t1_rp_map_chk.svh`.
 
@@ -268,6 +271,7 @@ Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_crd_flow_chk.svh`,
 | `cg_crd_enc` | Every credit encoding each side sent (AoU v0.8 Table 17); the credit accounting checks judge the decode | class × encoded value {0, 1, 4, 8, 16, 32, 64, 128} × tx/rx, from the header MsgCredit of each flit that carries one and every field of every CrdtGrant for the RPs both dies have. WriteResp has a two-bit field, so its 16-128 can't occur. A class sends only what its buffer size and returns produce: the remote die's request classes (64-granule buffers) send 128 only when a test over-grants | `l3.cg_crd_enc`
 | `cg_rp_map_req` | The route each request the DUT sent took (MAS 3.10.4) | write/read; the S port it came from × the TX lane it went on (every port to every lane); route: mapping disabled, enabled on the port's own lane, moved to another port's lane alone, merged with other ports; route × direction | `env.cg_rp_map_req`
 | `cg_rp_map_cfg` | Each mapping that carried a request, once per programming or activation | shape: disabled with the lane selects at reset or not, enabled as the identity, moved ports only, one merge group of 2, 3 or 4 ports, two pairs; the DUT's RP count against the remote die's (2-4 × 1-4); merged or not, crossed with that pairing; a merge group of one width or of mixed widths; a port on a lane whose own port is narrower; the remote die's width on the RPs the lanes in use send to, against the widest port on each lane: all matched, some narrower, some wider, both | `env.cg_rp_map_cfg`
+| `cg_rp_map_dest` | Every valid DEST_RP permutation (MAS 3.10.1: unique values on the lanes in use), once per mapping and activation in which every lane of the build carried a request | the remote RP of each TX lane, one bin per permutation of the build's RPs: 2 on 2-RP builds, 6 on 3-RP, 24 on 4-RP. A DEST_RP naming a remote RP the build lacks (valid against a wider remote die) is no permutation, and a mapping with merged ports leaves lanes idle; neither counts | `env.cg_rp_map_dest`
 |===
 
 Excluded: the model's own credit counter saturating (no target); the model
@@ -394,9 +398,7 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 These are verified by checks and directed tests and measured by code coverage,
 with no functional group: register fields and access (the register bench has
 no covergroups); the arbitration inside a merge group of the asymmetric RP
-mapping (the QoS arbitration between RPs has `env.cg_qos_order`, below);
-DEST_RP permutations (the asymmetric mapping has `cg_rp_map_req`
-and `cg_rp_map_cfg`); and
+mapping (the QoS arbitration between RPs has `env.cg_qos_order`, below); and
 performance, which the performance tests check against their own targets.
 Groups for them are open work in the verification plan's road-map.
 
@@ -466,7 +468,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_part`, `cg_crd_cls`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `depth_cg`, `order_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, strobe patterns, outstanding, back-pressure); `walk_cg` shows a manager's walking 1 and walking 0 reached every bit of its port's beat, and the scoreboard checks every transfer these count
-| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
+| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `cg_rp_map_dest` (DEST_RP permutations), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_early_order`, `cg_wdt`
 | Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`, `cg_tmo`

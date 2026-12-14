@@ -143,7 +143,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 332
+expected_count = 333
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -243,8 +243,9 @@ tests = [
   "aou_qos_test.arb_mode-3",
   "aou_qos_test.arb_mode-1.4x512-sp64",
   "aou_dest_rp_test",
-  "aou_dest_rp_test.4x512-sp64",
-  "aou_dest_rp_test.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.4x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128",
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",
@@ -482,7 +483,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 637
+expected_count = 638
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -592,8 +593,9 @@ tests = [
   "aou_qos_test.arb_mode-3",
   "aou_qos_test.arb_mode-1.4x512-sp64",
   "aou_dest_rp_test",
-  "aou_dest_rp_test.4x512-sp64",
-  "aou_dest_rp_test.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.4x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128",
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",

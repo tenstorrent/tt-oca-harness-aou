@@ -153,18 +153,13 @@ holes that point at a real gap (<<aou-fcov-gaps>> has the detail):
 
 . *ERROR entered from DISABLED* (an inconsistent request or acknowledge) has no
   bin.
-. *Link events with traffic in flight.* No bin combines a link event (Retrain,
-  LinkError, L1, reset) with traffic in flight or the activation state; only
-  directed tests cover it.
 . *AoU v0.8 profiles and FLEX/USER fields* have no bins; they need a v0.8 DUT.
 
 Also carried from the coverage-closure review of 2026-10-14 (recheck each
-before starting): functional groups for the features that have none
-(registers, interrupts, QoS arbitration outcomes, DEST_RP remapping, the DUT's
-own splitter and aggregator, resets during traffic, low-power mode);
-cross-layer groups (link event × activation state × outstanding; reset ×
-state; zero credit × FDI back-pressure; deactivation phase × message class); a
-full DEST_RP permutation sweep; random-traffic knobs for maximum burst length,
+before starting): a functional group for the registers; cross-layer groups (link
+event × activation state × outstanding, where `cg_link_event` crosses the link
+event, core resets included, with each of the other two but not with both; zero
+credit × FDI back-pressure); random-traffic knobs for maximum burst length,
 maximum ID and a low address window per RP; and a toggle-coverage triage.
 
 [[aou-vplan-scope]]
@@ -419,17 +414,19 @@ a merged lane issue no exclusives (MAS overview 2.2). The deep outstanding
 scenarios (`+dp_sfull=2`) fill a merged port's ID remap table, which holds AW
 or AR until an entry frees (MAS 3.10.5), and `+rp_map_bad` programs an invalid
 lane select while DISABLED, under which no S port may accept a request
-(FEAT-R32, MAS 3.10.3). Every T1 seed also
-draws the remote die: four in five face a matched one (as many RPs as the
-DUT, each as wide as the DUT port that sends to it), the rest a remote die
-with fewer or more RPs (1 to 4), other widths, or both; neither die issues on
-an RP the other lacks (MAS 3.10.1). The throughput tests draw only a matched
-remote die and a mapping that permutes ports of equal width, one port per
-lane, so their targets still describe ideal stimulus. `aou_qos_order_test`
-and the duplicate-DEST_RP test keep the mapping disabled and the remote die
-fixed, and the subordinate ID-mismatch injections keep the mapping disabled,
-since their outcome on a merged lane the documents leave open. `cg_rp_map_req` and `cg_rp_map_cfg` cover the mapping; no group covers
-arbitration outcomes or DEST_RP permutations (<<aou-fcov-not-covered>>).
+(FEAT-R32, MAS 3.10.3). Every T1 seed also draws the remote die: four in five
+face a matched one (as many RPs as the DUT, each as wide as the DUT port that
+sends to it), the rest a remote die with fewer or more RPs (1 to 4), other
+widths, or both; neither die issues on an RP the other lacks (MAS 3.10.1). The
+throughput tests draw only a matched remote die and a mapping that permutes
+ports of equal width, one port per lane, so their targets still describe ideal
+stimulus. `aou_qos_order_test` and the duplicate-DEST_RP test keep the mapping
+disabled and the remote die fixed, and the subordinate ID-mismatch injections
+keep the mapping disabled, since their outcome on a merged lane the documents
+leave open. `cg_rp_map_req` and `cg_rp_map_cfg` cover the mapping,
+`cg_rp_map_dest` every DEST_RP permutation (`aou_dest_rp_test` walks them by
+`+dest_perm` or seed), and `cg_qos_order` the QoS arbitration between RPs; only
+the arbitration inside a merge group has no group (<<aou-fcov-not-covered>>).
 Lists: `matrix`, `features`, `stress`, and every other T1 list for the mapping.
 
 include::gen/vplan_matrix.adoc[tag=rp]

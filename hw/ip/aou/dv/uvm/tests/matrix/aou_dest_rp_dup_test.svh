@@ -18,6 +18,8 @@ class aou_dest_rp_dup_test extends aou_dest_rp_test;
     super.new(name, parent);
   endfunction
 
+  // The parent draws and logs a valid permutation (and reads +dest_perm);
+  // this test replaces it with its duplicate mapping, so both are unused.
   function void set_knobs();
     super.set_knobs();
     if (AOU_T1_RP_COUNT < 2) `uvm_fatal(get_type_name(), "needs a build with 2 or more RPs")
