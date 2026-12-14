@@ -110,8 +110,12 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
     end
 end
 
+// The prescaler holds its count while the buffer is empty. If
+// TIMER_RESOLUTION has since been lowered below that count, tick at once
+// so the next request still sees its first tick within
+// TIMER_RESOLUTION + 1 cycles, instead of after a 16-bit wrap.
 always_comb begin
-    w_internal_count_tic = (r_internal_counter == timer_resolution);
+    w_internal_count_tic = (r_internal_counter >= timer_resolution);
 end
 
 integer i;
