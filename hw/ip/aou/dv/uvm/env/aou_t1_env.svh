@@ -593,6 +593,7 @@ class aou_t1_env extends uvm_env;
     sw_isr.cancel();
     sw_isr.end_reset();
     if (which == AOU_T1_RST_APB) return;
+    sw_isr.core_reset();
     if (bus_reset) n_core_resets++;
     sw_isr.hold_requests(bus_reset);
     sw_isr.hold_act = bus_reset;

@@ -161,11 +161,8 @@ class aou_base_test_seq extends ocah_sequence;
     if (who == AOU_T1_BY_PIN) begin
       env.fdi_layer.pulse_sw(LSM_SW_ACTIVATE, 2);
     end else begin
-      aou_reg_activation_seq s = aou_reg_activation_seq::type_id::create("act");
-      prep_reg(s);
-      s.op = AOU_REG_ACTIVATE;
-      s.wait_done = 1'b0;
-      s.start(null);
+      // Through the software model, so its later AOU_INIT writes keep the bit.
+      env.sw_isr.write_start(1'b1);
     end
   endtask
 
@@ -316,10 +313,16 @@ class aou_base_test_seq extends ocah_sequence;
   // or both; waits for DISABLED on both sides. New local requests are held
   // from before DEACTIVATE_START until DISABLED.
   task deactivate(aou_t1_who_e who = AOU_T1_BY_APB, bit forced = 1'b0);
+    int unsigned g, n0;
+    // Wait for a running service of the software model (an activation the
+    // remote die started, say), as activate() does. DEACTIVATE_START below
+    // is written through the software model, so every later AOU_INIT write
+    // of its own, an interrupt clear included, keeps the bit.
+    env.sw_isr.wait_idle();
     // Software's poll below belongs to this deactivation: a reset from here
     // on (cancel()) or a DISABLED entry from here on ends it.
-    int unsigned g = env.sw_isr.generation();
-    int unsigned n0 = env.status.n_disabled;
+    g = env.sw_isr.generation();
+    n0 = env.status.n_disabled;
     who = pick_who(who);
     `uvm_info(get_type_name(), $sformatf("deactivate: %s forced=%0b", who.name(), forced),
               UVM_LOW)
@@ -337,13 +340,15 @@ class aou_base_test_seq extends ocah_sequence;
     // same when the remote die starts). A forced deactivation is not the
     // DEACTIVATE_START flow and leaves traffic alone.
     if (who != AOU_T1_BY_REMOTE && !forced) env.sw_isr.quiesce();
-    if (who != AOU_T1_BY_REMOTE) begin
+    // Deactivation has no pin (only I_SW_ACTIVATE_START exists), so BY_PIN
+    // deactivates through the register like BY_APB.
+    if (who != AOU_T1_BY_REMOTE && !forced) begin
+      env.sw_isr.write_start(1'b0);
+    end else if (who != AOU_T1_BY_REMOTE) begin
       aou_reg_activation_seq s = aou_reg_activation_seq::type_id::create("deact");
       prep_reg(s);
       s.wait_done = 1'b0;
-      // Deactivation has no pin (only I_SW_ACTIVATE_START exists), so BY_PIN
-      // deactivates through the register like BY_APB.
-      s.op = forced ? AOU_REG_FORCE_DEACTIVATE : AOU_REG_DEACTIVATE;
+      s.op = AOU_REG_FORCE_DEACTIVATE;
       s.start(null);
     end
     env.l3.model.maybe_release_deact();

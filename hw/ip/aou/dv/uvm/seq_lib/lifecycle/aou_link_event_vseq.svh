@@ -315,10 +315,11 @@ class aou_link_event_vseq extends aou_link_base_vseq;
     if (s == AOU_LS_DEACTIVATE) sw_activate();
   endtask
 
-  // Starts the handshake into s, as activate() and deactivate() do, without
-  // waiting for its end: from the DUT (ACTIVATE_START or DEACTIVATE_START by
-  // APB, a deactivation after software has stopped its managers), the remote
-  // die, or both, the DUT first. The DUT's register write is then done before
+  // Starts the handshake into s without waiting for its end: from the DUT
+  // (ACTIVATE_START or DEACTIVATE_START by APB, a deactivation after software
+  // has stopped its managers, with DEACTIVATE_START written directly after
+  // quiesce(), not through write_start()), the remote die, or both, the DUT
+  // first. The DUT's register write is then done before
   // the remote die can reach s, so it never races the recovery's core reset.
   task start_handshake(aou_link_state_e s);
     aou_t1_who_e who = pick_who(AOU_T1_BY_RANDOM);
