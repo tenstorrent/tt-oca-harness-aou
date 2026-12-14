@@ -81,14 +81,14 @@ Two behaviours have no bins at all: registers and performance
   hole there needs stimulus. Groups or bins marked *(DUT)* record a choice the
   DUT made; a hole there may need different RTL, not more stimulus.
 
-The AoU specification v0.8 is the deciding reference; UCIe r1.1 chapter 8
+The AoU specification v0.8 is the deciding reference; UCIe r3.0 chapter 10
 defines the FDI, AMBA AXI4 the ports, and the MAS and the integration guide
 the DUT's own features.
 
 === Coverage Groups
 
 [[aou-fcov-fdi]]
-==== 1. FDI Mainband (UCIe r1.1 chapter 8)
+==== 1. FDI Mainband (UCIe r3.0 chapter 10)
 
 The flit stream between the DUT's protocol layer and the Adapter, sampled by
 the L1 monitor per flit and per handshake.
@@ -99,7 +99,7 @@ Code: `uvm/env/fdi/l1/aou_fdi_cov.svh`.
 | Group | What it shows | Bins | Report name
 | `cg_fdi_xfer` | Every flit, each way, at every FDI width | direction × beat {32, 64, 128, 256 B}; cycles stalled inside the flit {0, 1, 2-4, 5+} (`pl_trdy` low on TX, bubbles on RX) and idle cycles before it {0, 1-3, 4+}, each × direction | `l1.cg_fdi_xfer`
 | `cg_fdi_cancel` | `pl_flit_cancel` handling | first or second 128 B half, or the whole flit on a 256 B FDI, × with or without `pl_valid` in the cancel cycle; 1st, 2nd, 3rd+ cancel of one flit; TX stalled or not | `l1.cg_fdi_cancel`
-| `cg_fdi_stall` (DUT) | The stall handshake before a state change (UCIe r1.1 8.3.2) | `pl_stallreq` to `lp_stallack` latency {2, 3, 4-6, 7+ cycles} × request at a flit boundary or mid-flit; `lp_stallack` hold {1, 2-4, 5+}; `pl_trdy` high or low when the request rose, × boundary or mid-flit | `l1.cg_fdi_stall`
+| `cg_fdi_stall` (DUT) | The stall handshake before a state change (UCIe r3.0 §10.3.2) | `pl_stallreq` to `lp_stallack` latency {2, 3, 4-6, 7+ cycles} × request at a flit boundary or mid-flit; `lp_stallack` hold {1, 2-4, 5+}; `pl_trdy` high or low when the request rose, × boundary or mid-flit | `l1.cg_fdi_stall`
 | `cg_fdi_abandon` | A partial flit dropped because the Adapter left Active mid-flit | TX, RX | `l1.cg_fdi_abandon`
 | `cg_phy` | Which PHY carried the traffic, once per test for each PHY with flits both ways (`aou_t1_env`) | PHY count {one, two} × PHY {0, 1} × its beat {32, 64, 128, 256 B}; on a two-PHY build each PHY of the 32/64 B and 64/128 B pairs (PHY 0 the narrower; cells no build has are ignored) | `env.cg_phy`
 |===
@@ -109,14 +109,14 @@ happen (it may not fall while `pl_stallreq` is high, and `pl_stallreq` falls
 only after it has seen the acknowledge, so the acknowledge lasts at least 2
 cycles); `pl_trdy` low at a flit-boundary request, which the monitor never
 records (it records `pl_trdy` low at the request only for a request inside a
-flit, the UCIe r1.1 8.3.2 corner the bin is there for); and the latencies the
+flit, the UCIe r3.0 §10.3.2 corner the bin is there for); and the latencies the
 DUT never chooses, since it acknowledges a request at a flit boundary in 2
 cycles and one inside a flit in 3 or more (the acknowledge can't rise inside a
 flit): boundary × 3, 4-6 and 7+ cycles, and mid-flit × 2 cycles. The regression
 of 2026-11-04 (5610 passing runs) saw 106869 boundary requests, all answered
 in 2 cycles, and 148294 mid-flit ones, all in 3 or more.
 
-==== 2. FDI Link State and Bring-up (UCIe r1.1 8.2 and 8.3)
+==== 2. FDI Link State and Bring-up (UCIe r3.0 §10.2 and §10.3)
 
 Every change of `pl_state_sts` or of the DUT's `lp_state_req`, and the DUT's
 bring-up controller (a DUT feature the MAS and the integration guide
@@ -128,7 +128,7 @@ Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`;
 [cols="2,3,5,2",options="header"]
 |===
 | Group | What it shows | Bins | Report name
-| `cg_link_state` | The Adapter states the DUT lives through, and what it requests in each | Transitions: Reset→Active; Active↔Retrain; Active→L1; L1→Retrain; Active→LinkReset→Reset; Active→Disabled→Reset; Active, Retrain or Reset→LinkError; LinkError→Reset. The 7 states. DUT requests NOP, Active, L1. Status × request: only the pairs UCIe r1.1 Table 8-3 gives a meaning to (Reset: NOP, Active; Active: Active; L1: L1, Active; Retrain: NOP, Active; LinkError, LinkReset, Disabled: NOP) | `l2.cg_link_state`
+| `cg_link_state` | The Adapter states the DUT lives through, and what it requests in each | Transitions: Reset→Active; Active↔Retrain; Active→L1; L1→Retrain; Active→LinkReset→Reset; Active→Disabled→Reset; Active, Retrain or Reset→LinkError; LinkError→Reset. The 7 states. DUT requests NOP, Active, L1. Status × request: only the pairs UCIe r3.0 Table 10-4 gives a meaning to (Reset: NOP, Active; Active: Active; L1: L1, Active; Retrain: NOP, Active; LinkError, LinkReset, Disabled: NOP) | `l2.cg_link_state`
 | `cg_bringup_fsm` | The bring-up controller's sequence, in FDI terms | waiting for `pl_inband_pres` and giving up when it drops; the sideband wake handshake; the Active request and Active; Retrain and its return or link error; L1 and its two exits (clock wake, or a wake request); LinkError or link down back to Reset; the Adapter abandoning a bring-up or an L1 exit part-way (LinkError, LinkReset or Disabled from each waiting state), `pl_inband_pres` dropping while the DUT waits for `pl_wake_ack` or has requested Active: every transition the bring-up model can make (35 bins; Active straight to Reset and L1 straight to Reset ignored, as UCIe r3.0 §10.2.9 and §10.3.3.1 give L1 no arc to Reset; waiting for a trigger or L1 straight to link-down need LinkReset or Disabled in the state's first clock under a `pl_clk_req` held from before it, UCIe r3.0 §10.2.3.2 rule 7) | `l2.cg_bringup_fsm`
 |===
 
@@ -147,14 +147,15 @@ other three count at a flit start only. A 128 B FDI has no beat inside a
 half and a 256 B FDI one beat per flit, so the union over the configurations
 is the number. `aou_linkerror_reset_test` reaches the cells (`+reset_at`).
 
-Excluded: Active straight to Reset in both link-state groups. The UCIe r1.1 Adapter
-state diagram (8.3.3, Figure 8-17) reaches Reset from LinkReset, Disabled or
-LinkError; only a hard reset without warning while Active gets there, which is
-no normal scenario, and resets in traffic stay covered through LinkReset and
-Disabled. Requests for Retrain, LinkReset or Disabled, which this DUT doesn't
-make (UCIe r1.1 8.3.3.4: a protocol layer requests Retrain only in Raw Format;
-LinkReset and Disabled are software's, on the UCIe controller). A reserved
-request is illegal.
+Excluded: Active straight to Reset in both link-state groups. The UCIe r3.0 FDI
+state machine (§10.2.6, Figure 10-19) reaches Reset from LinkReset, Disabled,
+LinkError or L2 (§10.3.3.1), never directly from Active; only a hard reset
+without warning while Active gets there, which is no normal scenario, and
+resets in traffic stay covered through LinkReset and Disabled. Requests for
+Retrain, LinkReset or Disabled, which this DUT doesn't make (UCIe r3.0
+§10.3.3.4: a protocol layer requests Retrain only in Raw Format; LinkReset and
+Disabled are software's, on the UCIe controller). A reserved request is
+illegal.
 
 ==== 3. AoU Activation and Deactivation (AoU v0.8 chapter 8)
 
@@ -478,8 +479,8 @@ for follow-up.
   (integration guide 3.15 and 6.6, MAS 7.3.6, where PM entry is software's on
   the UCIe controller after a deactivation). The passing runs show 527 L1
   entries, every one the Adapter's, with the DUT's L1 request one cycle later.
-  `cg_link_state` status Active × request L1 is therefore ignored. UCIe r1.1
-  8.2.9 has the protocol layer start PM entry, so a software-controlled L1
+  `cg_link_state` status Active × request L1 is therefore ignored. UCIe r3.0
+  §10.2.9 has the protocol layer start PM entry, so a software-controlled L1
   request is proposed as an enhancement; the bin returns if the DUT gains one.
 . *ERROR from DISABLED.* v0.8 enters ERROR on any inconsistent request or
   acknowledge, for example an ActivateAck in DISABLED. The `v0.8` bins start
@@ -611,12 +612,12 @@ coverage model or its tooling.
   `cov/config/vcs/cov_fsm_reset.filter`. Dead line, branch and FSM items are
   excluded one by one, each with its reason, in `cov/config/vcs/cov_exclude.el`.
 * The bring-up controller's L1 to Reset transition is excluded there: the UCIe
-  Adapter leaves L1 only through Retrain (UCIe r1.1 8.3.3; only L2 exits
-  through Reset), so `pl_state_sts` never goes from L1 straight to Reset. Its
-  two transitions into the link-down state, from L1 and from waiting for the
-  remote die, are not excluded: UCIe r3.0 §10.2.3.2 rule 7 requires
-  `pl_clk_req` before the status change and the controller leaves both states
-  on `pl_clk_req` in the next clock, so the Adapter model reaches them with a
+  Adapter leaves L1 only through Retrain (UCIe r3.0 §10.2.9 and §10.3.3.1; only
+  L2 exits through Reset), so `pl_state_sts` never goes from L1 straight to
+  Reset. Its two transitions into the link-down state, from L1 and from waiting
+  for the remote die, are not excluded: UCIe r3.0 §10.2.3.2 rule 7 requires
+  `pl_clk_req` before the status change and the controller leaves both states on
+  `pl_clk_req` in the next clock, so the Adapter model reaches them with a
   `pl_clk_req` raised before the controller entered the state and held, and
   LinkReset or Disabled in its first clock (the abort test, and the link-event
   test's L1 cycles, `+early_down_pct`).

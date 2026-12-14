@@ -26,7 +26,7 @@ records only the reasons.
   directory of the repository (`RTL/`, `csr/`, `DOC/`, `hw/`).
 - Spec citations give section numbers only. AoU means the AXI-over-UCIe
   specification (v0.7 unless v0.8 is named). UCIe means the UCIe base
-  specification (r1.1 unless named). MAS means the IP's micro-architecture
+  specification (r3.0 unless named). MAS means the IP's micro-architecture
   specification, and the integration guide is `DOC/integration_guide`.
 - Unresolved items are collected in [Open items](#open-items) at the end.
 
@@ -260,7 +260,7 @@ AOU_TB_ARCH.adoc's appendix; keep them current when a boundary moves.
 **Decision.** Every check reports under a rule ID listed in `checkers/rules.csv`,
 with exactly one primary checker, any secondary cross-checks, a scope and a
 spec reference. Rule families: `AOU-Rn` (the AoU specification's checkable
-rules), `FDI-Rn` (UCIe r1.1 chapter 8 FDI handshakes), `FDI-Mn` (the bringup
+rules), `FDI-Rn` (UCIe r3.0 chapter 10 FDI handshakes), `FDI-Mn` (the bringup
 reference model), `AXI-Rn` (AXI4 handshake rules on the DUT's ports), `AXI-Sn`
 (scoreboard: responses and data), `APB-Rn`, `REG-Rn` (registers), `DP-Rn`,
 `FEAT-Rn` (data-path and feature checks) and `T1-*` (bench-level scenario checks:
@@ -326,9 +326,10 @@ the inventory rather than forgotten.
   Until the DUT targets v0.8 they run between two L3 models on the L3 unit bench
   (`+L3_SPEC=v0.8`, group `v0p8`), and v0.8 features the DUT lacks are gaps for
   the owners.
-- **UCIe.** FDI behaviour follows UCIe r1.1 (chapter 8), written with knowledge
-  of r2.0's changes but not modelling them. System management (sideband and
-  management transport) is out of scope; the DUT has none.
+- **UCIe.** FDI behaviour follows UCIe r3.0 chapter 10 (FDI). FDI signals
+  added after r1.1 (Management Transport, vendor-defined bits) are out of
+  scope: AOU_TOP has no such ports and the DUT has no system management
+  (AOU_VPLAN, deferred items).
 - **AXI scope: INCR bursts only.** The DUT supports INCR bursts and nothing
   else. AoU's WriteReq and ReadReq carry no AxBURST field (AoU 2.5; the Basic
   Profile lists BURST as INCR only), so the remote die can only rebuild an INCR
@@ -385,8 +386,7 @@ check*: stalls the work and leaves the behaviour unchecked meanwhile.
 
 **Consequences.** Some checks encode an interim expectation, not a settled
 fact; their comments and expected-fail notes name the draft. When an answer
-arrives, the check changes to match it and cites the source. Concrete UCIe
-r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
+arrives, the check changes to match it and cites the source.
 
 ## D6. Verdict model: PASS, XFAIL, FAIL, XPASS, NOSTART
 
@@ -505,7 +505,7 @@ updates the bug's status; its scenarios may then join the `ci` group.
      earlier attempts.
 - **Never weaken a check to pass.** When a check turns out to be wrong, the fix
   to the check cites the specification section that proves it wrong (for
-  example the FDI Retrain exit rule, UCIe r1.1 8.3.3.4, corrected in the
+  example the FDI Retrain exit rule, UCIe r3.0 10.3.3.4, corrected in the
   bringup model and driver). A failure that is the DUT's stays a FAIL and
   cites its issue (D6; the existing entries for #127 and #131 excepted); it is
   never silenced.
@@ -769,6 +769,8 @@ twice.
     (`cov/config/vcs/cov_exclude.el`).
   * Closure is measured on the all-configurations union.
   * UCIe r2.0 FDI changes are deferred to the RTL and architecture review.
+    (Since settled: the bench follows UCIe r3.0 chapter 10; only the FDI
+    signals AOU_TOP lacks are deferred, D5.)
   * The ID-mismatch "detect, then hard reset" variant is a test option
     (`+detect_only=1`) that skips the write-1 clear. Every M-port ID-mismatch
     scenario ends with a reset (D22); the default runs wait up to 500 cycles for

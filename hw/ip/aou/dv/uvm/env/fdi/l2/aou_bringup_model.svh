@@ -3,7 +3,7 @@
 
 // Reference model of the DUT's FDI bringup controller, from the integrator
 // guide (§3.14-3.16 encodings and pins, §6.6.2 sequence, §6.6.3
-// transitions) and UCIe r1.1 §8.2-8.3 where the guide is silent (LinkError
+// transitions) and UCIe r3.0 §10.2-10.3 where the guide is silent (LinkError
 // from any state, the clk/rx_active handshakes). step() runs once per clock
 // with that clock's samples: it first checks the DUT outputs against the
 // prediction from the current state, then advances the state.
@@ -11,7 +11,7 @@
 // pl_state_sts, lp_state_req and O_FDI_FSM_STATE carry UCIe values. In
 // Retrain the protocol layer must not request Retrain, and the Adapter leaves
 // a Retrain entered from Active only after a NOP->Active transition on
-// lp_state_req (UCIe r1.1 §8.3.3.4 and rule 1). NOP may be held as long as the
+// lp_state_req (UCIe r3.0 §10.3.3.4 rule 1). NOP may be held as long as the
 // protocol layer likes, so in Retrain the model accepts NOP, and Active once
 // NOP has been seen in this Retrain.
 //
@@ -34,13 +34,13 @@
 //    leaves for BRG_RESET only
 //    once the Adapter reports Reset and a software reset has been seen since
 //    the LinkError began (either order), and requests nothing meanwhile (NOP;
-//    the Adapter leaves LinkError on its own, §8.3.3.7);
+//    the Adapter leaves LinkError on its own, §10.3.3.7);
 //  - LinkReset or Disabled from the Adapter (BRG_LINKDOWN)
-//    means Link Status Down (Table 8-2): O_FDI_LINK_UP=0, O_FDI_FSM_STATE
+//    means Link Status Down (Table 10-3): O_FDI_LINK_UP=0, O_FDI_FSM_STATE
 //    follows pl_state_sts, lp_state_req=NOP and lp_wake_req=0 until the
 //    Adapter reports Reset;
 //  - in BRG_RESET the request is NOP whatever the state was entered from:
-//    the training trigger after a link-down (§8.3.3.8) is software's or the
+//    the training trigger after a link-down (§10.3.3.8) is software's or the
 //    remote die's, and the FSM leaves Reset as after a cold reset, on
 //    pl_inband_pres and then an activation request or pl_clk_req.
 //
@@ -128,7 +128,7 @@ class aou_bringup_model extends uvm_object;
       BRG_LINKERROR: return {" (held down after a LinkError until AOU_SW_RESET, requesting ",
                              "nothing: the restart is software's; guide 6.6.2-6.6.3, MAS 7.3.6)"};
       BRG_LINKDOWN:  return {" (Adapter in LinkReset/Disabled: Link Status is Down and the IP ",
-                             "requests nothing; UCIe r1.1 Table 8-2, guide 6.6.2)"};
+                             "requests nothing; UCIe r3.0 Table 10-3, guide 6.6.2)"};
       default:       return "";
     endcase
   endfunction
@@ -212,7 +212,7 @@ class aou_bringup_model extends uvm_object;
     if (cmp(2, o.clk_ack == prev_clk_req))
       mismatch(2, "lp_clk_ack", $sformatf("DUT %0b", o.clk_ack));
     // lp_rx_active_sts rises on pl_rx_active_req outside Reset/LinkError and,
-    // once high, falls only after the request has (UCIe r1.1 8.2.7), whatever
+    // once high, falls only after the request has (UCIe r3.0 10.2.7), whatever
     // the state. A drop while the request is still high is wrong in the cycle
     // it happens, even if ref_slack is raised, since a one-cycle glitch would
     // hide under any allowance; it gets its own message, and FDI-R28 in the
@@ -221,7 +221,7 @@ class aou_bringup_model extends uvm_object;
     if (prev_rx_sts && prev_rx_req && !o.rx_active_sts) begin
       if (cfg.checks_en) n_cmp[3]++;
       mismatch(3, "lp_rx_active_sts",
-               "DUT 0, fell while pl_rx_active_req is still high (UCIe r1.1 8.2.7)");
+               "DUT 0, fell while pl_rx_active_req is still high (UCIe r3.0 10.2.7)");
     end else begin
       if (cmp(3, o.rx_active_sts == rx_sts_exp))
         mismatch(3, "lp_rx_active_sts", $sformatf("DUT %0b, expected %0b", o.rx_active_sts,

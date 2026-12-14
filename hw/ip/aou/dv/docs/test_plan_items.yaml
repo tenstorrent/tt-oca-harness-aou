@@ -1476,7 +1476,7 @@
   title: Incomplete flit received (timeout)
   priority: P2
   old_test: aou_partial_flit_test
-  dropped: 'The RTL has no RX incomplete-flit time-out, and on FDI the Adapter completes or cancels every flit (UCIe r1.1 8.2.4).'
+  dropped: 'The RTL has no RX incomplete-flit time-out, and on FDI the Adapter completes or cancels every flit (UCIe r3.0 10.2.4-10.2.5).'
   note: 'Dropped by the coverage-closure review (2026-10-14). The run-list entry was blocked on the L1 driver''s gap cap.'
 
 - id: '9.9'
@@ -1713,7 +1713,7 @@
   section_title: Performance Tests
   title: 'Back-pressure on every AXI channel and on FDI trdy: correctness and progress under stall'
   priority: P2
-  added: AXI4 A3.2.1; UCIe r1.1 8.2.4
+  added: AXI4 A3.2.1; UCIe r3.0 10.2.4-10.2.5
   note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. The title said "throughput and correctness"; backpressure tests correctness and progress, and throughput is judged only under ideal stimulus (the performance windows), so nothing judges it here.'
 
 - id: '11.1'
@@ -2869,7 +2869,7 @@
   section_title: UCIe FDI Interface Tests
   title: Retrain while ENABLED with traffic is transparent to AoU
   priority: P2
-  added: UCIe r1.1 8.3.3.4; MAS software-operation 7.3.7
+  added: UCIe r3.0 10.3.3.4; MAS software-operation 7.3.7
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.14'
@@ -2877,7 +2877,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'LinkError, Adapter- and DUT-initiated: lp_linkerror raise, hold and recovery'
   priority: P2
-  added: 'UCIe r1.1 8.3.3.7, Table 8-2'
+  added: 'UCIe r3.0 10.3.3.7, Table 10-3'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.15'
@@ -2885,15 +2885,15 @@
   section_title: UCIe FDI Interface Tests
   title: 'L1 entry and exit with the MAS power-management sequence, including the clk_req wake'
   priority: P2
-  added: UCIe r1.1 8.2.9; MAS 7.3.6
+  added: UCIe r3.0 10.2.9; MAS 7.3.6
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.16'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r1.1 §8.2.9), so DUT behaviour in L2 cannot be tested'
+  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r3.0 §10.2.9), so DUT behaviour in L2 cannot be tested'
   priority: P2
-  added: UCIe r1.1 8.2.9; integration guide bringup gaps
+  added: UCIe r3.0 10.2.9; integration guide bringup gaps
   note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "L2 is not supported (documented bringup gap)" when the FDI corner runs showed the DUT never requests L2.'
 
 - id: '18.17'
@@ -2901,7 +2901,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'LinkReset: Adapter state and the DUT''s request, O_AOU_REQ_LINKRESET and its mask'
   priority: P2
-  added: UCIe r1.1 8.3.3.5
+  added: UCIe r3.0 10.3.3.5
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.18'
@@ -2909,7 +2909,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'Disabled: Adapter-initiated entry and exit'
   priority: P2
-  added: UCIe r1.1 8.3.3.6; integration guide bringup gaps
+  added: UCIe r3.0 10.3.3.6; integration guide bringup gaps
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.19'
@@ -2917,7 +2917,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'rx_active request/status handshake: raise and fall rules'
   priority: P2
-  added: UCIe r1.1 8.2.7
+  added: UCIe r3.0 10.2.7
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.20'
@@ -2925,7 +2925,7 @@
   section_title: UCIe FDI Interface Tests
   title: wake_req/wake_ack handshake
   priority: P2
-  added: UCIe r1.1 8.2.3.1
+  added: UCIe r3.0 10.2.3.1
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.21'
@@ -2933,7 +2933,7 @@
   section_title: UCIe FDI Interface Tests
   title: pl_inband_pres drop
   priority: P2
-  added: 'UCIe r1.1 8.2.8, Table 8-2'
+  added: 'UCIe r3.0 10.2.8, Table 10-3'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.22'
@@ -2941,7 +2941,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'Stall corners: stallreq mid-flit (ack at the boundary), stallreq while trdy=0, stallreq with LP mode'
   priority: P2
-  added: UCIe r1.1 8.3.2
+  added: UCIe r3.0 10.3.2
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.23'
@@ -2949,7 +2949,7 @@
   section_title: UCIe FDI Interface Tests
   title: pl_state_sts leaves Active mid-flit
   priority: P2
-  added: UCIe r1.1 8.2.4/8.3.3
+  added: UCIe r3.0 10.2.4/10.3.3
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.24'
@@ -2957,7 +2957,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'Flit-cancel corners: during a multi-flit message, repeated cancel, cancel of the second half, cancel with stall'
   priority: P2
-  added: UCIe r1.1 Table 8-2; MAS 3.11
+  added: UCIe r3.0 Table 10-3; MAS 3.11
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.25'
@@ -2973,7 +2973,7 @@
   section_title: UCIe FDI Interface Tests
   title: 'Flit header fields: protocol ID, other header bits and CRC bytes are zero'
   priority: P2
-  added: UCIe r1.1 2.4.4/3.3.4
+  added: UCIe r3.0 2.4.4/3.3.4
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '19.1'
@@ -3300,5 +3300,5 @@
   section_title: FDI Bringup Controller Tests
   title: 'Restart after link-down is software''s on the UCIe controller: the DUT requests nothing in LinkError, LinkReset, Disabled or Reset'
   priority: P2
-  added: UCIe r1.1 8.3.3.8 (owner decision 7)
+  added: UCIe r3.0 10.3.3.8 (owner decision 7)
   note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "Restart after link-down needs NOP to Active on lp_state_req" (not a bug) when the owner assigned the restart to software.'

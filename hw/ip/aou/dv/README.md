@@ -1045,10 +1045,11 @@ Every checker counts its evaluations and violations in a rule ledger
 (`uvm/env/checkers/aou_rule_log.svh`), and each T1 run prints it at the end as
 `RULE-LEDGER <rule> <checker> checks=<n> fires=<n>` lines. `make rule_inventory`
 collects them from the runs under `out/` and writes `docs/checker_inventory.md`.
-For the AoU specification's 45 checkable rules and UCIe r1.1's 41 FDI handshake
-rules, it gives the primary checker, the test that exercises it most, and the
-evidence: fires in a negative test, and checks in passing runs. The summary lists the rules with no
-checker, two primaries, a checker that never runs, or one that never fired.
+For the AoU specification's 45 checkable rules and 41 FDI handshake rules from
+UCIe r3.0 chapter 10, it gives the primary checker, the test that exercises it
+most, and the evidence: fires in a negative test, and checks in passing runs.
+The summary lists the rules with no checker, two primaries, a checker that
+never runs, or one that never fired.
 
 ## RTL assertions
 
@@ -1149,6 +1150,6 @@ Apache-2.0); the file and `uvm/env/checkers/rules.csv` say which.
 
 Protocol rules from specifications are cited by document and section only, and
 no specification text is reproduced: AXI4 (Arm IHI 0022, sections such as
-A3.4.1), AMBA APB (Arm IHI 0024), UCIe r1.1 chapter 8 (FDI) and the AoU
+A3.4.1), AMBA APB (Arm IHI 0024), UCIe r3.0 chapter 10 (FDI) and the AoU
 specification. Arm's AXI4 protocol checker (BP063) is optional and never
 committed (see "Optional: Arm AXI4 protocol assertions").

@@ -48,8 +48,8 @@
 //   l1_traffic         software deactivates (ACTIVATE_START clear), the
 //                      adapter enters L1, and local AXI traffic arrives: its
 //                      INT_ACTIVATE_START is an activation request in L1, so
-//                      the DUT wakes the link itself (lp_wake_req; UCIe r1.1
-//                      8.2.9, integrator guide 6.6), the Adapter answers with
+//                      the DUT wakes the link itself (lp_wake_req; UCIe r3.0
+//                      10.2.9, integrator guide 6.6), the Adapter answers with
 //                      Retrain and Active, and the activation runs on the
 //                      interrupt; the traffic then completes.
 // A link loss with AoU in use (linkerror, link_reset, inband_drop, disabled)

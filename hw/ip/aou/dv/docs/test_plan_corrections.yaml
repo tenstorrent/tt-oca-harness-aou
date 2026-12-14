@@ -263,7 +263,7 @@
 
 # Coverage-closure review (2026-10-14; DECISIONS D10): drops and a retitle.
 - id: '9.8'
-  dropped: The RTL has no RX incomplete-flit time-out, and on FDI the Adapter completes or cancels every flit (UCIe r1.1 8.2.4).
+  dropped: The RTL has no RX incomplete-flit time-out, and on FDI the Adapter completes or cancels every flit (UCIe r3.0 10.2.4-10.2.5).
   note: Dropped by the coverage-closure review (2026-10-14). The run-list entry was blocked on the L1 driver's gap cap.
 - id: '22.5'
   dropped: 'AOU_TOP is AOU_CORE_TOP plus the bring-up controller. The T1 bench integrates AOU_TOP and the register bench AOU_CORE_TOP, and 22.1-22.4 cover the controller, so there is no second data path to compare.'
@@ -414,7 +414,7 @@
   title: 'Numeric performance bounds: latency and efficiency per FDI width from the PPA tables'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '10.15'
-  added: 'AXI4 A3.2.1; UCIe r1.1 8.2.4'
+  added: 'AXI4 A3.2.1; UCIe r3.0 10.2.4-10.2.5'
   priority: P2
   title: 'Back-pressure on every AXI channel and on FDI trdy: correctness and progress under stall'
   note: >-
@@ -528,62 +528,62 @@
   title: 'Write watchdog on several RPs: each expires on its own, and the pin stays high while any RP is set'
   note: 'Added with the write-watchdog checker.'
 - id: '18.13'
-  added: 'UCIe r1.1 8.3.3.4; MAS software-operation 7.3.7'
+  added: 'UCIe r3.0 10.3.3.4; MAS software-operation 7.3.7'
   priority: P2
   title: 'Retrain while ENABLED with traffic is transparent to AoU'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.14'
-  added: 'UCIe r1.1 8.3.3.7, Table 8-2'
+  added: 'UCIe r3.0 10.3.3.7, Table 10-3'
   priority: P2
   title: 'LinkError, Adapter- and DUT-initiated: lp_linkerror raise, hold and recovery'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.15'
-  added: 'UCIe r1.1 8.2.9; MAS 7.3.6'
+  added: 'UCIe r3.0 10.2.9; MAS 7.3.6'
   priority: P2
   title: 'L1 entry and exit with the MAS power-management sequence, including the clk_req wake'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.16'
-  added: 'UCIe r1.1 8.2.9; integration guide bringup gaps'
+  added: 'UCIe r3.0 10.2.9; integration guide bringup gaps'
   priority: P2
-  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r1.1 §8.2.9), so DUT behaviour in L2 cannot be tested'
+  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r3.0 §10.2.9), so DUT behaviour in L2 cannot be tested'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "L2 is not supported (documented bringup gap)" when the FDI corner runs showed the DUT never requests L2.
 - id: '18.17'
-  added: 'UCIe r1.1 8.3.3.5'
+  added: 'UCIe r3.0 10.3.3.5'
   priority: P2
   title: 'LinkReset: Adapter state and the DUT''s request, O_AOU_REQ_LINKRESET and its mask'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.18'
-  added: 'UCIe r1.1 8.3.3.6; integration guide bringup gaps'
+  added: 'UCIe r3.0 10.3.3.6; integration guide bringup gaps'
   priority: P2
   title: 'Disabled: Adapter-initiated entry and exit'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.19'
-  added: 'UCIe r1.1 8.2.7'
+  added: 'UCIe r3.0 10.2.7'
   priority: P2
   title: 'rx_active request/status handshake: raise and fall rules'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.20'
-  added: 'UCIe r1.1 8.2.3.1'
+  added: 'UCIe r3.0 10.2.3.1'
   priority: P2
   title: 'wake_req/wake_ack handshake'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.21'
-  added: 'UCIe r1.1 8.2.8, Table 8-2'
+  added: 'UCIe r3.0 10.2.8, Table 10-3'
   priority: P2
   title: 'pl_inband_pres drop'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.22'
-  added: 'UCIe r1.1 8.3.2'
+  added: 'UCIe r3.0 10.3.2'
   priority: P2
   title: 'Stall corners: stallreq mid-flit (ack at the boundary), stallreq while trdy=0, stallreq with LP mode'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.23'
-  added: 'UCIe r1.1 8.2.4/8.3.3'
+  added: 'UCIe r3.0 10.2.4/10.3.3'
   priority: P2
   title: 'pl_state_sts leaves Active mid-flit'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.24'
-  added: 'UCIe r1.1 Table 8-2; MAS 3.11'
+  added: 'UCIe r3.0 Table 10-3; MAS 3.11'
   priority: P2
   title: 'Flit-cancel corners: during a multi-flit message, repeated cancel, cancel of the second half, cancel with stall'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
@@ -593,7 +593,7 @@
   title: 'Two-PHY I_PHY_TYPE selection with PHY1 active: state and stall muxing for the second PHY'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.26'
-  added: 'UCIe r1.1 2.4.4/3.3.4'
+  added: 'UCIe r3.0 2.4.4/3.3.4'
   priority: P2
   title: 'Flit header fields: protocol ID, other header bits and CRC bytes are zero'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
@@ -603,7 +603,7 @@
   title: 'Every AOU_FDI_BRINGUP_CTRL transition, with the documented gaps as expected failures or waivers'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '22.7'
-  added: 'UCIe r1.1 8.3.3.8 (owner decision 7)'
+  added: 'UCIe r3.0 10.3.3.8 (owner decision 7)'
   priority: P2
   title: 'Restart after link-down is software''s on the UCIe controller: the DUT requests nothing in LinkError, LinkReset, Disabled or Reset'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "Restart after link-down needs NOP to Active on lp_state_req" (not a bug) when the owner assigned the restart to software.

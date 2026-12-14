@@ -11,7 +11,7 @@ schema_version = 1
 # scoreboard, AOU_FDI_CHECKER and the FDI-R rules judge the DUT. Format as in
 # link.toml.
 # Stall corners (18.22): pl_stallreq mid-flit (lp_stallack only at the flit boundary,
-# FDI-R13), with pl_trdy low before the ack (UCIe r1.1 8.3.2 rule 7), and with TX
+# FDI-R13), with pl_trdy low before the ack (UCIe r3.0 10.3.2 rule 7), and with TX
 # low-power mode; FDI-R57 bounds the ack.
 #
 # Scenario -> test-plan items: plan_ids.yaml. Scenario names are unique across
@@ -99,7 +99,7 @@ run_modes = ["fdi"]
 args = ["+dp_dir=both", "+l1_cancel_pct=40", "+l1_cancel_mix=1", "+fdi_trdy=holes", "+fdi_stall_pct=8", "+fdi_stall_mid_pct=50", "+fdi_stall_trdy_free=1"]
 
 # L2 (18.16): not implemented (integration guide 6.6.6 GAP-3), and the Adapter cannot
-# enter L2 without the Protocol Layer's request (UCIe r1.1 8.2.9), so the check is that
+# enter L2 without the Protocol Layer's request (UCIe r3.0 10.2.9), so the check is that
 # the DUT never requests it (FDI-R56) through every link event and PM flow.
 [[tests]]
 name = "aou_fdi_t1_link_stress_test"
@@ -110,8 +110,8 @@ reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
 
-# pl_state_sts leaves Active mid-flit (18.23): only LinkError may (UCIe r1.1 8.3.3.7;
-# other exits stop at a flit boundary, 8.3.2). L1 abandons the partial flits both ways;
+# pl_state_sts leaves Active mid-flit (18.23): only LinkError may (UCIe r3.0 10.3.3.7;
+# other exits stop at a flit boundary, 10.3.2). L1 abandons the partial flits both ways;
 # the DUT must drop its own (FDI-R02/R43/R44/R45 after recovery, AOU_FDI_CHECKER, and
 # with traffic the scoreboard).
 [[tests]]
@@ -125,7 +125,7 @@ run_modes = ["fdi"]
 args = ["+le_mid_flit_pct=100"]
 
 # RX flits before Active (18.19): once rx_active req and sts are both 1 the Receiver is
-# Active even in Reset (UCIe r1.1 8.2.7 rule 3), so a legal Adapter forwards flits there
+# Active even in Reset (UCIe r3.0 10.2.7 rule 3), so a legal Adapter forwards flits there
 # when the remote die went Active first. +fdi_rx_early=40 opens the RX mainband for 40
 # cycles of every Active entry from Reset; the DUT must keep those flits (scoreboard), with
 # and without mid-flit LinkErrors before them. On every target: the SP_32B and two-PHY

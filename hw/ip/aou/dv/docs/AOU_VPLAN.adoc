@@ -31,7 +31,7 @@ Eleven build configurations span one to four RPs, 32-, 64- and 128-byte FDIs,
 single- and two-PHY builds, non-default RX FIFO depths and the registered
 packer output (README "Build configurations").
 
-*Against what.* AoU specification v0.8 decides behaviour; UCIe r1.1 chapter 8
+*Against what.* AoU specification v0.8 decides behaviour; UCIe r3.0 chapter 10
 defines the FDI; AMBA AXI4 and APB define the buses. The MAS, the integration
 guide (`DOC/integration_guide/`) and the register description
 (`csr/aou-core.rdl`) define the implementation's own features: registers,
@@ -137,7 +137,7 @@ handful of bench additions, and coverage closure.
 | Item | Why | Revisit when
 | AoU v0.8 features the DUT lacks (the ERROR state, the four-granule ActivateReq with profiles, FLEX carried as AXI USER) | Not in the RTL; the bench checks the v0.7 wire format the RTL implements | The RTL adopts them; the v0.8 rule set and bins are ready
 | Latency and drain bounds | The latency and drain items are measurements, reported but not judged; a bound needs a source other than today's RTL | A performance model or a product target gives one
-| UCIe r2.0 FDI changes | The DUT implements r1.1 | An RTL or architecture decision to adopt r2.0
+| FDI signals added after UCIe r1.1 (Management Transport `dm_*`, vendor-defined bits) | AOU_TOP has no such ports | The RTL adds them
 | Xcelium and Questa | The Makefile paths exist and are untested; no coverage flow | A user needs them
 | Coverage closure | Listed below; none blocks a release of the plan | After the coverage clean-up lands
 |===
@@ -182,7 +182,7 @@ of `aou_sim_cfg.toml` (README "Build configurations"; `make configs`).
 * AoU specification v0.8 is the deciding reference. The RTL implements the
   v0.7 wire format; the bench checks that format and treats v0.8 features the
   RTL lacks as gaps for the owners, not as DUT failures.
-* UCIe r1.1 chapter 8 (FDI), AMBA AXI4, AMBA APB.
+* UCIe r3.0 chapter 10 (FDI), AMBA AXI4, AMBA APB.
 * The MAS (`DOC/MAS/`), the integration guide and `csr/aou-core.rdl` for
   registers, interrupts, debug, QoS, the watchdog and other
   implementation-defined behaviour. The RDL, the MAS and the RTL must agree on
@@ -324,7 +324,7 @@ with the scenarios that cite each item.
 [[aou-vplan-area-fdi]]
 ==== FDI Bring-up and Link Events
 
-UCIe r1.1 chapter 8: the FDI handshakes at every FDI width, flit cancel, the
+UCIe r3.0 chapter 10: the FDI handshakes at every FDI width, flit cancel, the
 stall handshake, the link states (Retrain, LinkError, L1, LinkReset,
 Disabled, link down) and the DUT's bring-up controller (integration guide). The
 remote die's Adapter model drives every state change and abort point; the FDI
@@ -544,8 +544,8 @@ item tables mark each such item `dropped` with its reason.
   bench sends PropertyReq 0 only (1.4 dropped, 2.10).
 * *Two-PHY builds.* The remote die uses one PHY per run (`+active_phy`), and
   `AOU_FDI_CHECKER` watches that PHY only.
-* *FDI state encoding.* The Adapter model uses the UCIe state codes (UCIe r1.1
-  Table 8-2) only.
+* *FDI state encoding.* The Adapter model uses the UCIe state codes (UCIe r3.0
+  Table 10-3) only.
 * *Simulators.* VCS and Verilator; covergroups are counted by the coverage
   service, not by Verilator. Xcelium and Questa paths exist and are untested.
 * *Spec revisions.* AoU v0.8 features the RTL lacks are checked between models

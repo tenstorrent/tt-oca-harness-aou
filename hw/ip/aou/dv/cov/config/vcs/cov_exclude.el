@@ -55,7 +55,7 @@ ANNOTATION: "Dead since #108: the MsgCredit wait counter clears whenever its fla
 Branch 27 "2125709549" "(~I_RESETN)" (3) "(~I_RESETN) 0,0,0,1"
 //
 // AOU_FDI_BRINGUP_CTRL: the bring-up FSM's L1 to Reset transition. The UCIe Adapter
-// leaves L1 only through Retrain (UCIe r1.1 8.3.3, Figure 8-17; UCIe r3.0 states it as "L1
+// leaves L1 only through Retrain (UCIe r3.0 §10.2.6, Figure 10-19; §10.2.9 states it as "L1
 // exit transitions the state machine through Retrain to Active", and only L2 exits through
 // Reset), so pl_state_sts never goes from L1 straight to Reset. A link loss in L1 goes to
 // LinkError, LinkReset or Disabled, which the FSM's other arms take.

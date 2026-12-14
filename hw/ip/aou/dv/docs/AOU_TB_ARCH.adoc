@@ -766,7 +766,7 @@ for driving, and timestamps. The L1 driver takes flits from a sequencer. The L1
 monitor publishes `ap_tx` (flits the DUT sent, after cancel rollback) and `ap_rx`
 (flits delivered to the DUT).
 * *L2:* `ucie_lsm_cfg` holds the latency ranges; states are encoded as in UCIe
-r1.1 Table 8-2. The agent publishes state changes, and L1 only drives while L2
+r3.0 Table 10-3. The agent publishes state changes, and L1 only drives while L2
 reports Active.
 * *L3 ↔ L4a:* L3 publishes decoded messages from the DUT (`aou_msg` subclasses)
 and accepts messages to send through `aou_l3_agent.send(aou_msg)`. Credits,
