@@ -79,6 +79,23 @@ tags = ["errors"]
 run_modes = ["errors"]
 args = ["+mask=1"]
 
+# The invalid-message LinkReset cause masked, in ENABLED, where the known bug
+# above does not fire. The run sends an ActivateReq, an ActivateAck and a
+# DeactivateAck; the first two are invalid in ENABLED by the MAS and are
+# judged: INVALID_ACTMSG_ERR and INVALID_ACTMSG_INFO still set,
+# INT_REQ_LINKRESET (and with it the LinkReset request to the Adapter, MAS
+# 7.2.3) stays low, and the link recovers. The DeactivateAck is not on the
+# MAS's invalid list, so it is sent but not judged. mask-1 stays as the
+# reproducer of that bug.
+[[tests]]
+name = "aou_invalid_actmsg_test.state-enabled.mask-1"
+module = { uvm = "aou_invalid_actmsg_test" }
+seed = 1
+reseed = 2
+tags = ["errors"]
+run_modes = ["errors"]
+args = ["+state=enabled", "+mask=1"]
+
 # The Adapter answers lp_linkerror by itself by default; here the test
 # recovers instead (an Adapter LinkError from the test). The invalid
 # ActivateReq gets no ActivateAck either way (AoU v0.8 8.3.3/8.4).
@@ -236,7 +253,7 @@ run_modes = ["errors"]
 
 [[groups]]
 name = "errors"
-expected_count = 24
+expected_count = 25
 tests = [
   "aou_invalid_actmsg_test.state-all.op-all",
   "aou_invalid_actmsg_test.state-enabled",
@@ -245,6 +262,7 @@ tests = [
   "aou_invalid_actmsg_test.state-deactivate",
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
+  "aou_invalid_actmsg_test.state-enabled.mask-1",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
   "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",

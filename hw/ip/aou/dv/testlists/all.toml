@@ -41,7 +41,7 @@ tests = [
 # (BUGS/NNN) until the issue is filed.
 [[groups]]
 name = "ci"
-expected_count = 90
+expected_count = 91
 tests = [
   "aou_sanity_test",
   "aou_fdi_t1_bringup_test",
@@ -115,6 +115,7 @@ tests = [
   "aou_invalid_actmsg_test.state-activate.op-deact_ack",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-enabled",
+  "aou_invalid_actmsg_test.state-enabled.mask-1",
   "aou_slv_id_mismatch_test.1x512-sp64",
   "aou_axi_err_resp_test.part-fifo.dbg_len-3.max_awburstlen-0.max_arburstlen-0",
   "aou_axi_err_resp_test.part-fifo.take_pair-1.dbg_len-15",
@@ -142,7 +143,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 331
+expected_count = 332
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -340,6 +341,7 @@ tests = [
   "aou_invalid_actmsg_test.state-deactivate",
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
+  "aou_invalid_actmsg_test.state-enabled.mask-1",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
   "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",
@@ -480,7 +482,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 636
+expected_count = 637
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -765,6 +767,7 @@ tests = [
   "aou_invalid_actmsg_test.state-deactivate",
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
+  "aou_invalid_actmsg_test.state-enabled.mask-1",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
   "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
   "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",
