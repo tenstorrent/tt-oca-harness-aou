@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// TX QoS arbitration modes (plan 13.1, 13.4, 13.11-13.14; 4x512-sp64 13.2-13.7).
+// TX QoS arbitration modes.
 // +arb_mode=0..3 (3 is reserved and behaves as round-robin per MAS), random
 // per-RP priorities including 0 (treated as 1), random starvation timer
 // including 0 and 0xFFFF, and with +qos_bounds=1 random AXI_QOS_TO_HP >
 // AXI_QOS_TO_NP. Local traffic uses AxQOS values at and either side of both
 // boundaries. Checks: every transfer intact and in ID order under each mode.
-// The arbitration order itself (FEAT-R11..R14) is checked by
+// The arbitration order itself (FEAT-R11..R14, FEAT-R35..R37) is checked by
 // aou_qos_order_test, which builds a backlog behind hold_tx().
 class aou_qos_test extends aou_dp_base_test;
   `uvm_component_utils(aou_qos_test)

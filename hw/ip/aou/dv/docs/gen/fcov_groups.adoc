@@ -52,6 +52,8 @@
 | `cg_early_err_proof` | `env.cg_early_err_proof` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_proof` | -
 | `cg_early_order` | `env.cg_early_order` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_order` | -
 | `cg_qos_order` | `env.cg_qos_order` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_result` | -
+| `cg_qos_judge` | `env.cg_qos_judge` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_kind` | -
+| `cg_qos_timer` | `env.cg_qos_timer` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_thr`, `cp_res` | -
 | `cg_fdi_xfer` | `l1.cg_fdi_xfer` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_dir`, `cp_width`, `cp_stall`, `cp_gap` | `x_dir_stall`, `x_dir_gap`
 | `cg_fdi_cancel` | `l1.cg_fdi_cancel` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_half`, `cp_kind`, `cp_repeat`, `cp_stalled` | `x_half_kind`
 | `cg_fdi_stall` | `l1.cg_fdi_stall` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_lat`, `cp_hold`, `cp_where`, `cp_trdy_at_req` | `x_where_lat`, `x_where_trdy`

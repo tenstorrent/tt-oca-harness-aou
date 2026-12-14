@@ -8,7 +8,7 @@ schema_version = 1
 # Stress, corners, packing and data integrity: flit packing
 # under non-DUT-like L3 policies, data patterns and address corners, back-pressure
 # extremes on every AXI channel and the FDI, and QoS arbitration order with a TX
-# backlog (FEAT-R11..R14). TB=t1. An entry without config runs on every CONFIG.
+# backlog (FEAT-R11..R14, FEAT-R35..R37). TB=t1. An entry without config runs on every CONFIG.
 #
 # Scenario -> test-plan items: plan_ids.yaml. Scenario names are unique across
 # every list all.toml includes; a name carries the plusargs, target or area only
@@ -672,6 +672,98 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=2", "+qos_tiers=2", "+qos_timer=promote"]
 
+# Round-robin on every RP (RP0 and RP1 among them), with more requests than the DUT
+# buffers, so requests keep arriving after release (FEAT-R36). Tier rank with an
+# AxQOS of its own for every request, and with AxQOS on the threshold boundaries
+# (FEAT-R35), the thresholds walked between reset and programmed values inside
+# each run. Starvation timer at intermediate THRESHOLD and RESOLUTION, six pairs
+# walked inside each run, each keeping the earliest promotion at least 160
+# cycles away: no promotion before the count can reach the threshold
+# (FEAT-R35), and a promoted request not held behind Normal traffic (FEAT-R37).
+# One build: mixed widths.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_mix-1.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_mix=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-edge.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=edge"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_timer-mid.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_timer=mid", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_timer-mid.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_timer=mid", "+qos_n=24"]
+
+# The round-robin rounds on every RP of the two- and three-RP builds, and the
+# three-tier rank on the three-RP build: the DUT has a separate arbiter for
+# each RP count.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.2xmix-tp64_128"
+module = { uvm = "aou_qos_order_test" }
+target = "2xmix-tp64_128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.3x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.3x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3"]
+
 # ARB_MODE 3 is reserved and behaves as round-robin (MAS 3.2.1); the order rounds
 # also run on the other four-RP width sets.
 [[tests]]
@@ -773,6 +865,58 @@ reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=3"]
+
+# Arbitration inside a merge group (MAS 3.10.4): every port merged onto one lane,
+# so the order rounds meet at the group's arbiter and no other lane carries traffic.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.qos_merge-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_timer=mid", "+qos_n=24", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
 
 # Stress with 5% small (register-like) requests mixed in.
 [[tests]]
@@ -1044,7 +1188,7 @@ args = ["+feat=idchk:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 100
+expected_count = 113
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -1107,6 +1251,14 @@ tests = [
   "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-thr0",
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-res0",
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-max",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_mix-1.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-edge.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-1.qos_timer-mid.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_timer-mid.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.2xmix-tp64_128",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.3x512-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.3x512-sp64",
   "aou_qos_order_test.arb_mode-0.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-1.qos_tiers-eq.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix4211-sp128",
@@ -1124,6 +1276,11 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
   "aou_qos_order_test.arb_mode-3.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.qos_merge-1",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1",
+  "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64",
   "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",

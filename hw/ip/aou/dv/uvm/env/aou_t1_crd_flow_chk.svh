@@ -105,10 +105,38 @@
 //          next while another port of the lane has a write accepted and not
 //          yet sent: the lane sends them one at a time in an order its
 //          arbiter picks (MAS 3.10.4), which this checker does not judge.
-//          A wait that reaches
-//          starve_cycles (env cfg crd_starve_cycles) is reported once. The wait
-//          covers sharing the TX with the other RPs and classes; the bound
-//          catches an RP that is passed over, not slow service.
+//          Under Port QoS or AXI QoS (PRIOR_RP_AXI.ARB_MODE 1 or 2) the DUT
+//          serves the highest tier present first on the AW and AR channels, and
+//          only PRIOR_TIMER bounds how long a Normal or Low request waits
+//          behind a higher tier: it is promoted to High after TIMER_THRESHOLD
+//          ticks of a prescaler that ticks every TIMER_RESOLUTION + 1 cycles
+//          (MAS 3.2.1, TX_CORE QoS scheme; RDL PRIOR_RP_AXI and PRIOR_TIMER).
+//          So a WriteReq or ReadReq cycle of x does not count while another RP
+//          y ranks strictly above x, sent a message of the class within the
+//          last busy_cycles and still has an accepted, unsent request of the
+//          class and is itself eligible for it (as x must be: credit and work,
+//          and for a WriteReq WriteData credit too), and x's wait, timed from
+//          the cycle it began, is still shorter than THRESHOLD x
+//          (RESOLUTION + 1) + RESOLUTION + 1 cycles (twice that on a lane the
+//          asymmetric RP mapping merges: a request there is arbitrated within
+//          its merge group, with timers of its own, then between lanes; MAS,
+//          "Arbitration within a merge group"). Port QoS ranks RPs by RPn_PRIOR
+//          (0 counts as 1): ports of one lane by their own, lanes by the lane
+//          index's. AXI QoS ranks by the tier of the AxQOS (AXI_QOS_TO_HP
+//          tested first, then AXI_QOS_TO_NP): y's last request of the class
+//          against x's oldest request of the class not yet sent; x's cycles
+//          count while it has none accepted. y counts as High once its own
+//          oldest unsent request of the class has waited y's bound since its
+//          handshake: it may then have been promoted. The settings come from
+//          the register mirror at each cycle, so the checker applies a
+//          reprogramming at once, to a wait in progress too; the MAS does not
+//          say how the DUT arbitrates requests it accepted before a
+//          mission-mode write. Being passed over within a tier, by a lower tier
+//          not yet past its bound, or after x's own bound, still counts.
+//          A wait that reaches starve_cycles (env cfg crd_starve_cycles) is
+//          reported once. The wait covers sharing the TX with the other RPs
+//          and classes; the bound catches an RP that is passed over, not slow
+//          service.
 //
 // Coverage (not while the remote die holds a class back for the end-of-test
 // usable-credit step): env.cg_crd, an RP starved and an RP eligible beside a
@@ -240,6 +268,19 @@ class aou_t1_crd_flow_chk extends uvm_component;
   // T1-C43: each RP's wait per class and whether it was reported.
   protected int unsigned rp_wait[AOU_RP_MAX][AOU_CC_NUM];
   protected bit          rp_rep[AOU_RP_MAX][AOU_CC_NUM];
+  // T1-C43 under QoS: the cycle each RP last sent a message of each class and
+  // the AxQOS of its last request of each class, the cycle its current wait
+  // for a class began (0: none), the AxQOS and acceptance cycle of each
+  // request in aw_pend and ar_pend, and the cycles not counted because a
+  // higher tier was legally served first (see the header).
+  protected longint unsigned rp_last_msg[AOU_RP_MAX][AOU_CC_NUM];
+  protected bit [3:0]        rp_last_qos[AOU_RP_MAX][AOU_CC_NUM];
+  protected longint unsigned wait_t0[AOU_RP_MAX][AOU_CC_NUM];
+  protected bit [3:0]        aw_pend_qos[AOU_RP_MAX][$];
+  protected bit [3:0]        ar_pend_qos[AOU_RP_MAX][$];
+  protected longint unsigned aw_pend_t[AOU_RP_MAX][$];
+  protected longint unsigned ar_pend_t[AOU_RP_MAX][$];
+  int unsigned           n_qos_skip;
   // The writes the DUT has sent whose WriteData is still owed, in the order
   // of their WriteReqs on the wire: wire RP and beats owed. Bounded by the
   // writes the DUT has outstanding.
@@ -526,6 +567,9 @@ class aou_t1_crd_flow_chk extends uvm_component;
       end
       rp_wait[x][c] = 0;
       rp_rep[x][c] = 1'b0;
+      rp_last_msg[x][c] = cyc;
+      wait_t0[x][c] = 0;
+      if (q != null) rp_last_qos[x][c] = q.qos;
       if (q != null) begin
         if (c == AOU_CC_WREQ) begin
           bit answered;
@@ -534,7 +578,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
             return;
           end
         end
-        if (c == AOU_CC_RREQ && drop_id(ar_pend[x], id)) begin
+        if (c == AOU_CC_RREQ && drop_ar(x, id)) begin
           ar_sent[x].push_back(id);
           return;
         end
@@ -567,13 +611,16 @@ class aou_t1_crd_flow_chk extends uvm_component;
     end
   endfunction
 
-  // Every per-RP wait and both W orders restart.
+  // Every per-RP wait and the W order restart, and no RP has sent recently.
   protected function void forget_waits();
     w_ord_rp.delete();
     w_ord_owed.delete();
     foreach (rp_wait[x, c]) begin
       rp_wait[x][c] = 0;
       rp_rep[x][c] = 1'b0;
+      wait_t0[x][c] = 0;
+      rp_last_msg[x][c] = 0;
+      rp_last_qos[x][c] = 0;
     end
   endfunction
 
@@ -600,8 +647,12 @@ class aou_t1_crd_flow_chk extends uvm_component;
     aw_pend[x].delete();
     aw_pend_beats[x].delete();
     aw_pend_early[x].delete();
+    aw_pend_qos[x].delete();
+    aw_pend_t[x].delete();
     pend_beats[x] = 0;
     ar_pend[x].delete();
+    ar_pend_qos[x].delete();
+    ar_pend_t[x].delete();
     aw_sent[x].delete();
     ar_sent[x].delete();
     rsp_clear(x);
@@ -617,6 +668,21 @@ class aou_t1_crd_flow_chk extends uvm_component;
         aw_pend[x].delete(i);
         aw_pend_beats[x].delete(i);
         aw_pend_early[x].delete(i);
+        aw_pend_qos[x].delete(i);
+        aw_pend_t[x].delete(i);
+        return 1'b1;
+      end
+    end
+    return 1'b0;
+  endfunction
+
+  // Drops x's oldest AR of this ID waiting to be sent.
+  protected function bit drop_ar(int unsigned x, bit [9:0] id);
+    foreach (ar_pend[x][i]) begin
+      if (ar_pend[x][i] == id) begin
+        ar_pend[x].delete(i);
+        ar_pend_qos[x].delete(i);
+        ar_pend_t[x].delete(i);
         return 1'b1;
       end
     end
@@ -691,6 +757,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
       aw_pend[x].push_back(s_vif[x].mon_cb.awid);
       aw_pend_beats[x].push_back(int'(s_vif[x].mon_cb.awlen) + 1);
       aw_pend_early[x].push_back(1'b0);
+      aw_pend_qos[x].push_back(s_vif[x].mon_cb.awqos);
+      aw_pend_t[x].push_back(cyc);
       pend_beats[x] += int'(s_vif[x].mon_cb.awlen) + 1;
       wr_fly[x]++;
       w_need[x] += int'(s_vif[x].mon_cb.awlen) + 1;
@@ -702,12 +770,14 @@ class aou_t1_crd_flow_chk extends uvm_component;
     end
     if (s_vif[x].mon_cb.arvalid === 1'b1 && s_vif[x].mon_cb.arready === 1'b1) begin
       ar_pend[x].push_back(s_vif[x].mon_cb.arid);
+      ar_pend_qos[x].push_back(s_vif[x].mon_cb.arqos);
+      ar_pend_t[x].push_back(cyc);
       rd_fly[x]++;
     end
     if (s_vif[x].mon_cb.rvalid === 1'b1 && s_vif[x].mon_cb.rready === 1'b1 &&
         s_vif[x].mon_cb.rlast === 1'b1) begin
       if (!drop_id(ar_sent[x], s_vif[x].mon_cb.rid))
-        void'(drop_id(ar_pend[x], s_vif[x].mon_cb.rid));
+        void'(drop_ar(x, s_vif[x].mon_cb.rid));
       if (rd_fly[x] > 0) rd_fly[x]--;
     end
     track_m(x);
@@ -921,6 +991,11 @@ class aou_t1_crd_flow_chk extends uvm_component;
   protected function void rp_progress(int unsigned x, int c);
     string cn;
     if (!eligible(x, aou_cred_class_e'(c)) || !at_head(x, aou_cred_class_e'(c))) return;
+    if (wait_t0[x][c] == 0) wait_t0[x][c] = cyc;
+    if (qos_outranked(x, c)) begin
+      n_qos_skip++;
+      return;
+    end
     if (rp_wait[x][c] == 0) aou_rule_log::check("T1-C43", get_type_name());
     rp_wait[x][c]++;
     if (rp_wait[x][c] > longest_rp_wait[c]) begin
@@ -936,6 +1011,92 @@ class aou_t1_crd_flow_chk extends uvm_component;
         {"T1-C43: RP%0d has credit (%0d granules) and a queued %s%s, but the DUT sent no %s ",
          "on it for %0d such cycles"}, x, cred_held(x, c), cn,
         c == AOU_CC_WDATA ? " and is next in write order" : "", cn, rp_wait[x][c]))
+  endfunction
+
+  // RP x's request of class c is legally outranked this cycle under Port QoS
+  // or AXI QoS, before its promotion (T1-C43; see the header): another RP y
+  // that sent the class within busy_cycles, still has an unsent request of
+  // it and is eligible for it, ranks strictly above x. y counts as High once
+  // its oldest unsent request has waited the promotion bound.
+  protected function bit qos_outranked(int unsigned x, int c);
+    uvm_reg_data_t mode;
+    int unsigned   tx, ty;
+    if (rm == null || !(c inside {AOU_CC_WREQ, AOU_CC_RREQ})) return 1'b0;
+    mode = rm.prior_rp_axi.arb_mode.get_mirrored_value();
+    if (!(mode inside {1, 2})) return 1'b0;
+    if (cyc - wait_t0[x][c] >= qos_bound(x)) return 1'b0;
+    // Under AXI QoS x's tier is that of its oldest unsent request; a request
+    // presented and not yet accepted has none, and its cycles count.
+    if (mode == 2) begin
+      if (pend_n(x, c) == 0) return 1'b0;
+      tx = axi_tier(pend_qos(x, c));
+    end
+    for (int unsigned y = 0; y < cfg.n_rp; y++) begin
+      if (y == x || rp_last_msg[y][c] == 0 || cyc - rp_last_msg[y][c] > 64'(busy_cycles) ||
+          pend_n(y, c) == 0 || !eligible(y, aou_cred_class_e'(c)))
+        continue;
+      if (mode == 2) begin
+        ty = axi_tier(rp_last_qos[y][c]);
+      end else begin
+        tx = same_lane(x, y) ? port_tier(x) : port_tier(lane_of(x));
+        ty = same_lane(x, y) ? port_tier(y) : port_tier(lane_of(y));
+      end
+      if (cyc - pend_t(y, c) >= qos_bound(y)) ty = 3;
+      if (ty > tx) return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
+  // The cycles after which a Normal or Low request of RP x has certainly been
+  // promoted: THRESHOLD x (RESOLUTION + 1) + RESOLUTION + 1, twice that on a
+  // merged lane; 0 with TIMER_THRESHOLD 0, which makes every request High.
+  protected function longint unsigned qos_bound(int unsigned x);
+    longint unsigned thr, res, bound;
+    thr = rm.prior_timer.timer_threshold.get_mirrored_value();
+    res = rm.prior_timer.timer_resolution.get_mirrored_value();
+    bound = thr == 0 ? 0 : thr * (res + 1) + res + 1;
+    if (rp_map != null && rp_map.merged(x)) bound *= 2;
+    return bound;
+  endfunction
+
+  // x's requests of class c (WriteReq or ReadReq) accepted and not yet sent,
+  // and the AxQOS and acceptance cycle of the oldest.
+  protected function int unsigned pend_n(int unsigned x, int c);
+    return c == AOU_CC_WREQ ? aw_pend[x].size() : ar_pend[x].size();
+  endfunction
+
+  protected function bit [3:0] pend_qos(int unsigned x, int c);
+    return c == AOU_CC_WREQ ? aw_pend_qos[x][0] : ar_pend_qos[x][0];
+  endfunction
+
+  protected function longint unsigned pend_t(int unsigned x, int c);
+    return c == AOU_CC_WREQ ? aw_pend_t[x][0] : ar_pend_t[x][0];
+  endfunction
+
+  // The AXI QoS tier of AxQOS q: 3 High (q >= AXI_QOS_TO_HP), 2 Normal
+  // (q >= AXI_QOS_TO_NP), 1 Low; HP is tested first, so with HP <= NP the
+  // Normal tier is empty (MAS 3.2.1, RDL PRIOR_RP_AXI).
+  protected function int unsigned axi_tier(bit [3:0] q);
+    if (64'(q) >= rm.prior_rp_axi.axi_qos_to_hp.get_mirrored_value()) return 3;
+    if (64'(q) >= rm.prior_rp_axi.axi_qos_to_np.get_mirrored_value()) return 2;
+    return 1;
+  endfunction
+
+  // The TX lane of local RP x (itself without the asymmetric RP mapping).
+  protected function int unsigned lane_of(int unsigned x);
+    return rp_map == null ? x : rp_map.lane(x);
+  endfunction
+
+  // RP y's Port QoS tier from RPy_PRIOR: 3 High, 2 Normal, 1 or 0 Low (RDL).
+  protected function int unsigned port_tier(int unsigned y);
+    uvm_reg_data_t p;
+    case (y)
+      0: p = rm.prior_rp_axi.rp0_prior.get_mirrored_value();
+      1: p = rm.prior_rp_axi.rp1_prior.get_mirrored_value();
+      2: p = rm.prior_rp_axi.rp2_prior.get_mirrored_value();
+      default: p = rm.prior_rp_axi.rp3_prior.get_mirrored_value();
+    endcase
+    return p == 0 ? 1 : int'(p);
   endfunction
 
   // The path of RP x's messages of class c for aou_unjudged: requests and
@@ -994,9 +1155,10 @@ class aou_t1_crd_flow_chk extends uvm_component;
     `uvm_info(get_type_name(), $sformatf(
         {"longest per-RP wait per class (cycles; WREQ RREQ WDATA RDATA WRESP): ",
          "%0d %0d %0d %0d %0d on RPs %0d %0d %0d %0d %0d; ",
-         "T1-C43 %0d (bound %0d)"}, longest_rp_wait[0], longest_rp_wait[1], longest_rp_wait[2],
+         "T1-C43 %0d (bound %0d; %0d request cycles outranked under QoS not counted)"},
+        longest_rp_wait[0], longest_rp_wait[1], longest_rp_wait[2],
         longest_rp_wait[3], longest_rp_wait[4], longest_rp[0], longest_rp[1], longest_rp[2],
-        longest_rp[3], longest_rp[4], n_c43, starve_cycles), UVM_LOW)
+        longest_rp[3], longest_rp[4], n_c43, starve_cycles, n_qos_skip), UVM_LOW)
     `uvm_info(get_type_name(), $sformatf(
         "longest per-RP wait per class ended at (WREQ RREQ WDATA RDATA WRESP): %0t %0t %0t %0t %0t",
         longest_at[0], longest_at[1], longest_at[2], longest_at[3], longest_at[4]), UVM_LOW)

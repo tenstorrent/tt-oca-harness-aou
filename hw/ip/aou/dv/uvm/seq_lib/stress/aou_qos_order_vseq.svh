@@ -3,12 +3,73 @@
 
 // QoS arbitration order (MAS 3.2.1, Figures 4-7). Each round holds the DUT's
 // TX (hold_tx), then issues reads and single-beat writes on each tier's RP,
-// lowest tier first with `gap` cycles between tiers so the ring buffer and the
-// lower tiers' queues fill before the higher tiers arrive, releases the TX and
-// hands the result to aou_qos_order_chk. Tiers: Port QoS (arb_mode 1) maps
-// RPn_PRIOR 3/2/1 to high/normal/low (Figure 6); AXI QoS (arb_mode 2) takes
-// each RP's AxQOS against AXI_QOS_TO_HP/NP; round-robin (arb_mode 0, or equal
-// priorities) puts every RP in one tier.
+// one tier at a time with `gap` cycles between tiers so the ring buffer and
+// the queues fill, releases the TX and hands the result to aou_qos_order_chk.
+// Tiers: Port QoS (arb_mode 1) maps RPn_PRIOR 3/2/1 to high/normal/low
+// (Figure 6); AXI QoS (arb_mode 2) takes each RP's AxQOS against
+// AXI_QOS_TO_HP/NP; round-robin (arb_mode 0 or 3, or equal priorities) puts every
+// RP in one tier. Tier-order rounds issue the tiers in a random order (High,
+// Normal, Low on the AxQOS boundaries), then a late High burst on an RP the
+// round leaves idle, `margin` + 16 cycles before release. After release the
+// High RPs alternate, so requests of every tier are granted after the late
+// burst was accepted: that shows black-box that they met the earlier,
+// lower-tier requests at the arbiter, which the coverage of the rank decisions
+// needs (aou_qos_order_chk::judge). The tier-order check leaves the late RP
+// out; the black-box checks take it as High. +qos_mix=1 (AXI QoS) gives each
+// request its own AxQOS from all three tiers; +qos_bounds=edge puts AxQOS on
+// the threshold boundaries (AXI_QOS_TO_HP on High, HP - 1 and AXI_QOS_TO_NP on
+// Normal, NP - 1 on Low) and walks the thresholds: round 0 at reset, odd
+// rounds at a drawn pair, even rounds back at reset. +qos_timer=mid walks
+// TIMER_THRESHOLD and TIMER_RESOLUTION over six pairs, one per two rounds,
+// that together reach every target bucket, and never lowers
+// TIMER_RESOLUTION within a run (rounds past the twelfth keep the last
+// pair): the RTL's prescaler keeps its count while its buffer is empty, so
+// after a decrease its next tick can come up to 65536 cycles late (taken
+// from the RTL; reported as tenstorrent/tt-oca-harness-aou#214). It
+// alternates two round kinds on
+// a High and a Low RP: "before" issues the High backlog, then the Low one,
+// then a late High burst on a fourth RP, and releases 40 to 64 cycles before
+// the Low requests can first be promoted, so the High requests must still win
+// (no early promotion); "after" (three or more RPs) issues the High backlog,
+// then the Low one, then, once the first Low request must be High, a Normal
+// backlog and, on four RPs, the late High burst, and releases: a promoted Low
+// request must not wait behind the Normal ones (on three RPs there is no late
+// burst). On four RPs the roles are drawn so that, going up in RP order from
+// the High RP, the late RP comes before the Low RP (late_first()). The RTL's
+// round-robin moves upward from the RP granted last, which at release is the
+// High RP whose backlog filled the held TX, so a late request is granted
+// before the promoted Low request, and that proves the Normal requests were
+// at the arbiter (cg_qos_judge timer_promoted). This is taken from the RTL:
+// MAS 3.2.1 says round-robin within a tier, but not where it starts or which
+// way it moves. Only the reach of that bin relies on it; every check holds
+// whatever the order. With +qos_merge=1 the same holds at the merge group's
+// arbiter, which indexes the ports by their position in the group: with
+// every port in one group that is the RP number.
+// Every pair keeps (THRESHOLD - 1) x (RESOLUTION + 1) at 160 cycles or more,
+// so the late burst and the release fit before the earliest promotion: in
+// runs, the High RP sent its first request after a late one 7 to 38 cycles
+// after release (logged per "before" round). +qos_merge=1: the test merges
+// every port onto one lane (aou_qos_order_test), so the rounds run unchanged
+// on the merge group's arbiter (MAS 3.10.4), which uses the same scheme, port
+// priorities, thresholds and timer values; only that lane carries traffic, so
+// the TX core's arbitration between lanes has nothing to decide. Each port
+// keeps one ID per direction, so a round stays within the ID remapper's
+// per-entry limit (RPn_S_*_MO_CNT, MAS 3.10.5), which would otherwise hold a
+// request between its handshake and the group's arbiter. The group's arbiter
+// sits at the ports: a merged port's request is accepted only when the group
+// grants it (in runs, about four requests per direction fill the lane while
+// the TX is held, and no other port's request is accepted), so a waiting
+// request is seen by its AWVALID/ARVALID, which AXI keeps asserted until the
+// handshake, not by an acceptance. The rounds therefore hand judge() the time
+// each request was presented in place of its handshake. The tier-span checks
+// (check_round(), FEAT-R11..R14) are not run on merged ports: the group puts
+// one request on its stalled output before release and keeps it there (AXI
+// holds a presented request), possibly one of the first tier issued, and
+// each port has only one request waiting, so their backlog premise fails.
+// For the same reason judge() can show a decision met at the arbiter only
+// where a request presented well after another one went ahead of it: the
+// rank rounds' later tiers and late burst give that, round-robin needs three
+// or more ports (+qos_rps=all), and a group of two ports shows none.
 class aou_qos_order_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_qos_order_vseq)
 
@@ -19,6 +80,24 @@ class aou_qos_order_vseq extends aou_dp_vseq;
   bit [3:0]    qos_of[4];
   aou_qos_order_chk::expect_e exp = aou_qos_order_chk::QOS_ORDER;
   aou_qos_order_chk chk;
+  aou_qos_order_chk::jcfg_t jc;
+  bit          mix;
+  bit          qedge;
+  bit          timer_mid;
+  bit          merged;
+  int          rp_lo = -1;   // timer rounds: the Low RP, the High RP, the Normal RP
+  int          rp_hi = -1;
+  int          rp_fill = -1;
+  int          rp_late = -1;  // the late High burst's RP (-1: none)
+  int unsigned n_late = 3;    // its requests per direction
+  int unsigned n_lo = 8;      // timer rounds: the Low RP's requests per direction
+  // Timer "before" rounds: the release comes rel_lead cycles (drawn from the
+  // range) before the first Low request's earliest promotion, and every
+  // timer pair keeps that earliest promotion at least timer_floor cycles
+  // after acceptance (see the header).
+  int unsigned rel_lead_min = 40;
+  int unsigned rel_lead_max = 64;
+  int unsigned timer_floor = 160;
 
   function new(string name = "aou_qos_order_vseq");
     super.new(name);
@@ -45,20 +124,82 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     int ntier = 3;
     bit eq01 = 1'b0;
     string timer = "off";
+    string rps_s = "";
     int unsigned v_u;
+    int n_in;
+    bit hp_reset = 1'b1;
+    bit rounds_set;
     void'($value$plusargs("arb_mode=%d", arb));
     void'($value$plusargs("qos_bounds=%s", bounds));
     void'($value$plusargs("qos_prior0=%d", prior0));
-    if ($value$plusargs("qos_rounds=%d", v_u)) rounds = v_u;
+    rounds_set = $value$plusargs("qos_rounds=%d", v_u);
+    if (rounds_set) rounds = v_u;
     if ($value$plusargs("qos_tiers=%s", s)) begin
       eq01 = s == "eq01";
       ntier = (s == "eq" || eq01) ? 1 : s.atoi();
     end
     void'($value$plusargs("qos_timer=%s", timer));
+    void'($value$plusargs("qos_rps=%s", rps_s));
+    if ($value$plusargs("qos_n=%d", v_u)) n = v_u;
+    if ($value$plusargs("qos_mix=%d", v_u)) mix = v_u != 0;
+    if ($value$plusargs("qos_merge=%d", v_u)) merged = v_u != 0;
+    if (merged) begin
+      for (int unsigned r = 0; r < cfg.n_rp; r++)
+        if (!cfg.rp_map_merged(r))
+          `uvm_fatal(get_type_name(), $sformatf("+qos_merge=1: RP%0d is not merged (rp_map %0h)",
+                                                r, cfg.rp_map))
+    end
+    timer_mid = timer == "mid";
+    if (timer_mid && (arb == 0 || arb == 3 || bounds == "inv"))
+      `uvm_fatal(get_type_name(), "+qos_timer=mid needs +arb_mode=1 or 2 and no +qos_bounds=inv")
     if (arb == 0 || arb == 3) ntier = 1;
+    if (timer_mid) ntier = 2;
+    // The test advertises credit for a whole round (aou_qos_order_test), so
+    // no RP leaves the arbitration for want of credit (the checker's
+    // premise); check it here in granules, a request being 3 and a
+    // full-width single-beat WriteData 8, 15 or 30 by the RP's width. An RP
+    // carries up to +qos_n requests per direction, the late burst n_late and,
+    // in timer rounds, the Low RP n_lo. Merged ports share their lane's credit
+    // (MAS 3.10.4), so there the lane must hold every port's share at once.
+    begin
+      int unsigned nmax = (n > n_late) ? n : n_late;
+      int unsigned nreq;
+      int unsigned wd_lane = 0;
+      if (timer_mid && n_lo > nmax) nmax = n_lo;
+      nreq = merged ? nmax * cfg.n_rp : nmax;
+      if (3 * nreq > cfg.l3_cfg.rx_depth[AOU_CC_RREQ] ||
+          3 * nreq > cfg.l3_cfg.rx_depth[AOU_CC_WREQ])
+        `uvm_fatal(get_type_name(), $sformatf(
+            "+qos_n=%0d: a round needs %0d request granules per class, over the credit",
+            n, 3 * nreq))
+      if (merged && nmax > AOU_T1_S_MO_CNT)
+        `uvm_fatal(get_type_name(), $sformatf(
+            "+qos_n=%0d: over the merged ports' ID remap limit of %0d", n, AOU_T1_S_MO_CNT))
+      for (int r = 0; r < int'(cfg.n_rp); r++) begin
+        wd_lane += nmax * wdata_gran(r);
+        if ((merged ? wd_lane : nmax * wdata_gran(r)) > cfg.l3_cfg.rx_depth[AOU_CC_WDATA])
+          `uvm_fatal(get_type_name(), $sformatf(
+              "+qos_n=%0d: a round needs %0d WriteData granules on %s, over the credit",
+              n, merged ? wd_lane : nmax * wdata_gran(r),
+              merged ? "the merged lane" : $sformatf("RP%0d", r)))
+      end
+    end
     for (int r = 0; r < int'(cfg.n_rp); r++) rps.push_back(r);
-    rps.shuffle();
-    if (bounds == "inv") begin
+    if (rps_s != "all") rps.shuffle();
+    // Timer rounds on four RPs: rps[0] High, rps[1] Low, rps[2] Normal,
+    // rps[3] late; keep the late RP first (header).
+    if (timer_mid && cfg.n_rp >= 4)
+      while (!late_first(rps[0], rps[3], rps[1], int'(cfg.n_rp))) rps.shuffle();
+    if (rps_s != "" && rps_s != "all")
+      `uvm_fatal(get_type_name(), {"+qos_rps=", rps_s, ": only all"})
+    if (rps_s != "" && ntier != 1) `uvm_fatal(get_type_name(), "+qos_rps needs one tier")
+    if ((mix || bounds == "edge") && (arb != 2 || ntier != 3))
+      `uvm_fatal(get_type_name(), "+qos_mix and +qos_bounds=edge need +arb_mode=2 +qos_tiers=3")
+    if (bounds == "edge") begin
+      // Round 0 runs at the reset thresholds (0xA, 0x5); run_round() walks
+      // them from there (edge_round()).
+      qedge = 1'b1;
+    end else if (bounds == "inv") begin
       // HP at or below NP (MAS 3.2.1: the Normal tier is empty). The
       // classifier tests HP first, so a QoS at or above HP is High even
       // when it is below NP: High is [HP, 15] and Low [0, HP-1].
@@ -68,14 +209,17 @@ class aou_qos_order_vseq extends aou_dp_vseq;
       np = $urandom_range(15, hp);
       k.feat.qos_to_hp = hp;
       k.feat.qos_to_np = np;
-    end else if (bounds != "0") begin
+      hp_reset = 1'b0;
+    end else if (bounds != "0" || mix) begin
       hp = $urandom_range(15, 2);
       np = $urandom_range(hp - 1, 1);
       k.feat.qos_to_hp = hp;
       k.feat.qos_to_np = np;
+      hp_reset = 1'b0;
     end
     tier = '{0, 0, 0, 0};
-    for (int i = 0; i < ((ntier == 3) ? 3 : 2); i++) begin
+    n_in = (ntier == 3) ? 3 : (rps_s == "all") ? int'(cfg.n_rp) : 2;
+    for (int i = 0; i < n_in; i++) begin
       int t = (ntier == 3) ? 3 - i : (ntier == 2) ? 3 - 2 * i : eq01 ? 1 : 2;
       tier[rps[i]] = t;
       case (t)
@@ -100,6 +244,17 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     end
     if (arb == 2) foreach (tier[r]) if (tier[r] != 0) k.feat.rp_prior[r] = $urandom_range(3);
     if (arb != 2) foreach (qos_of[r]) qos_of[r] = 4'($urandom_range(15));
+    // Timer rounds: the two tiered RPs are High and Low; a third RP, if there
+    // is one, is the Normal RP of the "after" rounds.
+    if (timer_mid) begin
+      rp_hi = (tier[rps[0]] == 3) ? rps[0] : rps[1];
+      rp_lo = (tier[rps[0]] == 3) ? rps[1] : rps[0];
+      if (cfg.n_rp >= 3) begin
+        rp_fill = rps[2];
+        k.feat.rp_prior[rp_fill] = 2;
+        qos_of[rp_fill] = (arb == 2) ? 4'($urandom_range(hp - 1, np)) : 4'($urandom_range(15));
+      end
+    end
     if (timer == "sweep") timer = ($urandom_range(1) == 1) ? "promote" : "off";
     // Timer extremes (plan 13.22). TIMER_RESOLUTION 0 ticks every cycle
     // (MAS 3.2.1, starvation-prevention timer), so it promotes only
@@ -126,6 +281,16 @@ class aou_qos_order_vseq extends aou_dp_vseq;
         k.feat.timer_threshold = 'hFFFF;
         k.feat.timer_resolution = res[$urandom_range(1)];
       end
+      "mid": begin
+        // A walk over the timer pairs, one per two rounds (timer_round());
+        // the first pair is programmed before activation.
+        int thr;
+        int res;
+        if (!rounds_set) rounds = 2 * N_PAIRS;
+        draw_pair(0, thr, res);
+        k.feat.timer_threshold = thr;
+        k.feat.timer_resolution = res;
+      end
       "off": begin
         int thr[3] = '{'h400, 'h1000, 'hFFFF};
         int res[2] = '{'h400, 'hFFFF};
@@ -137,18 +302,292 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     if (ntier == 1) exp = aou_qos_order_chk::QOS_RR;
     else if (timer inside {"promote", "thr0", "res0"}) exp = aou_qos_order_chk::QOS_PROMOTE;
     else exp = aou_qos_order_chk::QOS_ORDER;
+    // The late High burst (header): the first RP the round leaves idle, in
+    // tier-order rounds; in timer rounds the RP after the Normal one.
+    if (timer_mid) rp_late = (cfg.n_rp >= 4) ? rps[3] : -1;
+    else if (exp == aou_qos_order_chk::QOS_ORDER && n_in < int'(cfg.n_rp)) rp_late = rps[n_in];
+    if (rp_late >= 0) begin
+      k.feat.rp_prior[rp_late] = 3;
+      qos_of[rp_late] = 4'($urandom_range(15, hp));
+    end
+    jc.thr = k.feat.timer_threshold;
+    jc.res = k.feat.timer_resolution;
+    jc.hp = hp;
+    jc.np = np;
+    jc.hp_reset = hp_reset;
+    jc.rr_mode = arb == 0 || arb == 3;
+    jc.axi_mode = arb == 2;
+    chk.merged = merged;
     `uvm_info(get_type_name(), $sformatf(
-        "arb_mode=%0d tiers=%p qos=%p prior=%p hp/np=%0d/%0d timer=%0d x %0d expect %s",
+        {"arb_mode=%0d tiers=%p qos=%p prior=%p hp/np=%0d/%0d timer=%0d x %0d expect %s",
+         "%s%s n=%0d"},
               arb, tier, qos_of, k.feat.rp_prior, hp, np, k.feat.timer_threshold,
-              k.feat.timer_resolution, exp.name()), UVM_LOW)
+              k.feat.timer_resolution, exp.name(), mix ? " mixed AxQOS" : "",
+              qedge ? " AxQOS on the boundaries" : "", n), UVM_LOW)
+    if (merged)
+      `uvm_info(get_type_name(), $sformatf("every port merged onto one lane (rp_map %0h)",
+                                           cfg.rp_map), UVM_LOW)
+    if (rp_late >= 0)
+      `uvm_info(get_type_name(), $sformatf("late High burst on RP%0d", rp_late), UVM_LOW)
+  endfunction
+
+  // Going up in arbiter index from hi, wrapping over n_idx, whether late
+  // comes before lo: the first grant among them after one to hi goes to late
+  // when the round-robin moves upward from the last grant (taken from the
+  // RTL; header).
+  static function bit late_first(int hi, int late, int lo, int n_idx);
+    return (late - hi + n_idx) % n_idx < (lo - hi + n_idx) % n_idx;
+  endfunction
+
+  // Full-width single-beat WriteData of RP r, in granules.
+  function int unsigned wdata_gran(int r);
+    return cfg.rp_bytes[r] <= 32 ? 8 : cfg.rp_bytes[r] <= 64 ? 15 : 30;
+  endfunction
+
+  // Timer pairs of +qos_timer=mid: (threshold range, resolution range), each
+  // reaching cg_qos_timer bins the others don't. The value is drawn inside
+  // the ranges with (THRESHOLD - 1) x (RESOLUTION + 1) >= timer_floor.
+  localparam int N_PAIRS = 6;
+  localparam int PAIR_THR[N_PAIRS][2] = '{'{4, 255}, '{4, 255}, '{32, 63}, '{16, 31},
+                                         '{8, 15}, '{7, 7}};
+  localparam int PAIR_RES[N_PAIRS][2] = '{'{0, 0}, '{1, 1}, '{2, 3}, '{4, 7}, '{8, 15},
+                                         '{16, 31}};
+
+  function void draw_pair(int p, output int thr, output int res);
+    int rlo = PAIR_RES[p][0];
+    // The smallest resolution in range for which the largest threshold
+    // reaches the floor, then a threshold that does.
+    while (rlo <= PAIR_RES[p][1] && (PAIR_THR[p][1] - 1) * (rlo + 1) < int'(timer_floor)) rlo++;
+    if (rlo > PAIR_RES[p][1])
+      `uvm_fatal(get_type_name(), $sformatf("timer pair %0d cannot reach %0d cycles", p,
+                                            timer_floor))
+    res = $urandom_range(PAIR_RES[p][1], rlo);
+    thr = (int'(timer_floor) + res) / (res + 1) + 1;
+    if (thr < PAIR_THR[p][0]) thr = PAIR_THR[p][0];
+    thr = $urandom_range(PAIR_THR[p][1], thr);
+  endfunction
+
+  // Reprograms PRIOR_TIMER or the AxQOS thresholds between rounds (-1 leaves a
+  // field). MAS 3.2.1 lets software change them in mission mode; between
+  // rounds no request waits. The timer walk only raises TIMER_RESOLUTION
+  // (header).
+  task program_qos(int thr, int res, int hp, int np);
+    aou_reg_qos_seq s = aou_reg_qos_seq::type_id::create("qos_round");
+    prep_reg(s);
+    s.timer_threshold = thr;
+    s.timer_resolution = res;
+    s.qos_to_hp = hp;
+    s.qos_to_np = np;
+    s.start(null);
+  endtask
+
+  // The tier of an AxQOS (MAS 3.2.1, AXI QoS): High from AXI_QOS_TO_HP, else
+  // Normal from AXI_QOS_TO_NP, else Low.
+  function int qos_tier(bit [3:0] q);
+    return (int'(q) >= jc.hp) ? 3 : (int'(q) >= jc.np) ? 2 : 1;
+  endfunction
+
+  // AxQOS of request i of RP rp (on the boundaries, a Normal RP's first
+  // request is HP - 1, so the oldest one waiting sits on the HP boundary).
+  function bit [3:0] qos_for(int rp, int unsigned i);
+    if (rp == rp_late) return 4'($urandom_range(15, jc.hp));
+    if (mix) begin
+      case ($urandom_range(2))
+        0: return 4'($urandom_range(15, jc.hp));
+        1: return 4'($urandom_range(jc.hp - 1, jc.np));
+        default: return 4'($urandom_range(jc.np - 1, 0));
+      endcase
+    end
+    if (qedge) case (tier[rp])
+      3: return 4'(jc.hp);
+      2: return 4'((i % 2 == 0) ? jc.hp - 1 : jc.np);
+      default: return 4'(jc.np - 1);
+    endcase
+    return qos_of[rp];
   endfunction
 
   task body();
+    time t0;
     link_up();
     configure_dut();
     activate(($urandom_range(1) == 1) ? AOU_T1_BY_APB : AOU_T1_BY_BOTH, AOU_T1_ORDER_RANDOM);
-    for (int unsigned r = 0; r < rounds; r++) run_round(r);
+    t0 = $time;
+    wait_cycles(1);
+    jc.t_cyc = $time - t0;
+    for (int unsigned r = 0; r < rounds; r++) begin
+      if (timer_mid) run_timer_round(r);
+      else run_round(r);
+    end
     drain();
+  endtask
+
+  // Issues n reads and n single-beat writes on RP rp (per-request AxQOS from
+  // qos_for) without waiting; the sequences go to seqs.
+  task issue(int rp, int unsigned r, int unsigned nn, ref aou_burst_seq seqs[$]);
+    for (int d = 0; d < 2; d++) begin
+      aou_burst_seq s;
+      s = aou_burst_seq::type_id::create($sformatf("q%0d_rp%0d_%0d", r, rp, d));
+      s.n = nn;
+      s.dir = d == 0 ? AOU_AXI_RD : AOU_AXI_WR;
+      s.base = chk.base + 64'(rp) * chk.stride + 64'(r) * 64'h10_0000 + 64'(d) * 64'h8_0000;
+      s.qos = qos_of[rp];
+      for (int unsigned i = 0; i < nn; i++) s.qos_q.push_back(qos_for(rp, i));
+      s.id = 10'(16 * d);
+      seqs.push_back(s);
+      fork
+        automatic aou_burst_seq ss = s;
+        automatic int arp = rp;
+        ss.start(p_sequencer.s_mgr_sqr[arp]);
+      join_none
+    end
+  endtask
+
+  // The round's requests for aou_qos_order_chk::judge(): handshake times,
+  // tier (RPn_PRIOR, or the AxQOS in AXI QoS) and AxQOS, by address.
+  function void collect(aou_burst_seq seqs[$], int tr[4],
+                        ref aou_qos_order_chk::req_t req[bit [63:0]]);
+    foreach (seqs[i]) foreach (seqs[i].done_q[k]) begin
+      aou_axi_txn t = seqs[i].done_q[k];
+      aou_qos_order_chk::req_t e;
+      int rp = chk.local_rp(t.addr);
+      e.ta = t.t_addr;
+      e.tv = (seqs[i].dir == AOU_AXI_WR && t.t_wlast > t.t_addr) ? t.t_wlast : t.t_addr;
+      // Merged ports: presented, not accepted (header). An AW competes in its
+      // group without its W data: the group takes W only after granting it.
+      if (merged) begin
+        e.ta = t.t_valid;
+        e.tv = t.t_valid;
+      end
+      e.qos = t.qos;
+      e.tier = jc.axi_mode ? qos_tier(t.qos) : (jc.rr_mode ? 2 : tr[rp]);
+      req[t.addr] = e;
+    end
+  endfunction
+
+  // Cycles from t_rel to the first request of RP rp sent after one of RP
+  // rp_late, the later of ReadReq and WriteReq (-1 if none): how soon after
+  // release the late burst takes part in the High round-robin.
+  function int late_meet(time t_rel, int rp);
+    bit [3:0] cls_req[2] = '{AOU_MT_RREQ, AOU_MT_WREQ};
+    int c_max = -1;
+    chk.flush();
+    foreach (cls_req[c]) begin
+      bit late = 1'b0;
+      foreach (chk.ents[i]) begin
+        if (chk.ents[i].t < t_rel || chk.ents[i].mt != cls_req[c]) continue;
+        if (chk.ents[i].rp == rp_late) late = 1'b1;
+        else if (late && chk.ents[i].rp == rp) begin
+          int cy = int'((chk.ents[i].t - t_rel) / jc.t_cyc);
+          if (cy > c_max) c_max = cy;
+          break;
+        end
+      end
+    end
+    return c_max;
+  endfunction
+
+  // Starvation-timer round (+qos_timer=mid), "before" or "after" (header).
+  // Round r uses timer pair min(r / 2, N_PAIRS - 1) (see below).
+  task run_timer_round(int unsigned r);
+    aou_burst_seq seqs[$];
+    aou_qos_order_chk::req_t req[bit [63:0]];
+    int  tr[4] = '{0, 0, 0, 0};
+    time t_from;
+    time t_rel;
+    longint unsigned pmin;
+    longint unsigned pmax;
+    bit  after = rp_fill >= 0 && (r % 2 == 1);
+    string kind = after ? "after" : "before";
+    // Round 0 runs with the pair setup() programmed.
+    // A new pair every second round until the last; later rounds keep it, so
+    // TIMER_RESOLUTION never decreases (header). The last pair is not drawn
+    // again: a new draw could pick a lower resolution.
+    if (r > 0 && r % 2 == 0 && r / 2 < N_PAIRS) begin
+      int thr;
+      int res;
+      draw_pair(r / 2, thr, res);
+      program_qos(thr, res, -1, -1);
+      jc.thr = thr;
+      jc.res = res;
+    end
+    pmin = (longint'(jc.thr) - 1) * (longint'(jc.res) + 1) + 1;
+    pmax = longint'(jc.thr) * (longint'(jc.res) + 1);
+    tr[rp_hi] = 3;
+    tr[rp_lo] = 1;
+    if (after) tr[rp_fill] = 2;
+    if (rp_late >= 0) tr[rp_late] = 3;
+    hold_tx();
+    t_from = $time;
+    if (!after) begin
+      // The late High burst `margin` + 40 after the Low requests are issued
+      // (room for their handshakes, W data included, to come first); the
+      // release rel_lead cycles before their earliest promotion.
+      longint unsigned d = longint'($urandom_range(rel_lead_max, rel_lead_min));
+      longint unsigned w = 0;
+      issue(rp_hi, r, n, seqs);
+      wait_cycles(200);
+      issue(rp_lo, r, n_lo, seqs);
+      if (rp_late >= 0) begin
+        w = longint'(chk.margin) + 40;
+        wait_cycles(int'(w));
+        issue(rp_late, r, n_late, seqs);
+      end
+      if (pmin > d + w) wait_cycles(int'(pmin - d - w));
+      t_rel = $time;
+      release_tx();
+    end else begin
+      // The High backlog first, so the Low requests wait at the arbiter
+      // behind it; the Normal backlog once the first Low request must be
+      // High (`margin` after its handshake plus THRESHOLD x (RESOLUTION + 1)),
+      // then release. The Normal requests cannot be promoted first. On four
+      // RPs the late High burst comes `margin` + 40 after the Normal backlog,
+      // before the release: a promoted Low request sent after one of its
+      // requests (the role draw makes that the first grant after release)
+      // shows the Normal ones were at the arbiter at its grant, so the
+      // checker can count it (cg_qos_judge timer_promoted).
+      issue(rp_hi, r, n, seqs);
+      wait_cycles(int'(chk.margin) + 8);
+      issue(rp_lo, r, n_lo, seqs);
+      wait_cycles(int'(pmax) + int'(chk.margin) + 8 + int'($urandom_range(16)));
+      issue(rp_fill, r, n, seqs);
+      if (rp_late >= 0) begin
+        wait_cycles(int'(chk.margin) + 40);
+        issue(rp_late, r, n_late, seqs);
+      end
+      wait_cycles(int'(chk.margin) + 16);
+      t_rel = $time;
+      release_tx();
+    end
+    wait fork;
+    collect(seqs, tr, req);
+    `uvm_info(get_type_name(), $sformatf(
+        "timer round %0d (%s): High RP%0d, Low RP%0d%s, threshold %0d resolution %0d%s", r,
+        kind, rp_hi, rp_lo, after ? $sformatf(", Normal RP%0d", rp_fill) :
+        "", jc.thr, jc.res, (!after && rp_late >= 0) ? $sformatf(
+        "; RP%0d sent %0d cycles after release, after a late High request",
+        rp_hi, late_meet(t_rel, rp_hi)) : ""), UVM_LOW)
+    chk.judge(t_from, req, jc, $sformatf("timer round %0d (%s)", r, kind));
+  endtask
+
+  // +qos_bounds=edge: round 0 at the reset thresholds, then odd rounds at a
+  // drawn pair and even ones back at reset.
+  task edge_round(int unsigned r);
+    if (r == 0) return;
+    if (r % 2 == 1) begin
+      int hp, np;
+      do begin
+        hp = $urandom_range(15, 2);
+        np = $urandom_range(hp - 1, 1);
+      end while (hp == aou_t1_feature_cfg::RST_QOS_TO_HP &&
+                 np == aou_t1_feature_cfg::RST_QOS_TO_NP);
+      jc.hp = hp;
+      jc.np = np;
+    end else begin
+      jc.hp = aou_t1_feature_cfg::RST_QOS_TO_HP;
+      jc.np = aou_t1_feature_cfg::RST_QOS_TO_NP;
+    end
+    jc.hp_reset = r % 2 == 0;
+    program_qos(-1, -1, jc.hp, jc.np);
   endtask
 
   task run_round(int unsigned r);
@@ -158,30 +597,39 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     bit           inq_w[bit [63:0]];
     time          t_from;
     time          t_rel;
+    aou_qos_order_chk::req_t req[bit [63:0]];
+    int           tr[4] = tier;
     foreach (tier[p]) if (tier[p] != 0) order.push_back(p);
-    // Lowest tier first; among equals the lowest RP first, since the checker
-    // takes the last RP issued as the one that must win the round-robin turns.
-    if (exp == aou_qos_order_chk::QOS_RR) order.sort();
-    else order.sort() with (tier[item]);
+    if (qedge) edge_round(r);
+    // Round-robin: the lowest RP first, since check_rr takes the last RP
+    // issued as the one that must win the round-robin turns. Promotion: the
+    // lowest tier first, so it waits behind the higher ones. Tier order: a
+    // random order of the tiers, but High, Normal, Low on the AxQOS
+    // boundaries.
+    // On merged ports round-robin goes highest RP first instead (check_rr is
+    // not run there): a round-robin turn is shown only when a later-presented
+    // port is granted while earlier ones wait (header), and after the first
+    // port the turn passes to the next index, here the last one presented.
+    if (exp == aou_qos_order_chk::QOS_RR && merged) order.rsort();
+    else if (exp == aou_qos_order_chk::QOS_RR) order.sort();
+    else if (exp == aou_qos_order_chk::QOS_PROMOTE) order.sort() with (tier[item]);
+    else if (qedge) order.rsort() with (tier[item]);
+    else order.shuffle();
     hold_tx();
     t_from = $time;
     foreach (order[i]) begin
-      for (int d = 0; d < 2; d++) begin
-        aou_burst_seq s;
-        s = aou_burst_seq::type_id::create($sformatf("q%0d_rp%0d_%0d", r, order[i], d));
-        s.n = n;
-        s.dir = d == 0 ? AOU_AXI_RD : AOU_AXI_WR;
-        s.base = chk.base + 64'(order[i]) * chk.stride + 64'(r) * 64'h10_0000 + 64'(d) * 64'h8_0000;
-        s.qos = qos_of[order[i]];
-        s.id = 10'(16 * d);
-        seqs.push_back(s);
-        fork
-          automatic aou_burst_seq ss = s;
-          automatic int unsigned rp = order[i];
-          ss.start(p_sequencer.s_mgr_sqr[rp]);
-        join_none
-      end
+      issue(order[i], r, n, seqs);
       wait_cycles(gap);
+    end
+    // The late High burst, after every tier, then `margin` + 16 cycles for it
+    // to reach the arbiter. check_round() leaves it out (tier 0 there): it
+    // arrives after the other tiers' requests, some of which the held TX may
+    // already have granted, so its place relative to them is not a tier-order
+    // outcome. judge() takes it as High.
+    if (rp_late >= 0) begin
+      tr[rp_late] = 3;
+      issue(rp_late, r, n_late, seqs);
+      wait_cycles(int'(chk.margin) + 16);
     end
     t_rel = $time;
     release_tx();
@@ -194,8 +642,16 @@ class aou_qos_order_vseq extends aou_dp_vseq;
       end
     `uvm_info(get_type_name(), $sformatf(
         "round %0d: tiers %p, %0d of %0d requests (%0d writes with data) accepted before release",
-                                         r, tier, inq.num(), n * 2 * order.size(), inq_w.num()),
+                                         r, tr, inq.num(), n * 2 * order.size() +
+                                         ((rp_late >= 0) ? 2 * n_late : 0), inq_w.num()),
               UVM_LOW)
-    chk.check_round(t_from, tier, inq, inq_w, exp, $sformatf("round %0d", r));
+    // Each RP carries one tier (FEAT-R11..R14), unless +qos_mix=1. Not on
+    // merged ports: these span checks take every request accepted before
+    // release to be waiting at the arbiter, while a merge group commits one
+    // request to the full lane before release, and each port has only its
+    // presented head waiting (header); judge() needs neither assumption.
+    if (!mix && !merged) chk.check_round(t_from, tier, inq, inq_w, exp, $sformatf("round %0d", r));
+    collect(seqs, tr, req);
+    chk.judge(t_from, req, jc, $sformatf("round %0d", r));
   endtask
 endclass

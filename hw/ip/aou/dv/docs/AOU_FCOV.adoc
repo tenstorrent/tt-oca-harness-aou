@@ -14,7 +14,7 @@ attribute at every port, and every RP width pairing. It doesn't judge the
 DUT; the always-on checkers do. A hit bin means the situation occurred in a
 passing run, so the checkers looked at it.
 
-The model has 69 testbench covergroups and a generic AXI4 monitor (eight more)
+The model has 71 testbench covergroups and a generic AXI4 monitor (eight more)
 bound to every S and M port. The full regression of the model as it stood at PR #142
 (11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
 headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
@@ -25,8 +25,10 @@ headline once the DUT started sending that ActivateReq (PR #147); and groups for
 partial-credit waits and credit-class independence, the active PHY, the time-out
 values, the low-power threshold, a reset inside the activation handshake,
 completion status, AXI outstanding depth and response order, the order of
-mixed-bufferability early responses, walking-1/0 reach and the DEST_RP
-permutation were added. The figures below stay those of the PR #142 snapshot:
+mixed-bufferability early responses, walking-1/0 reach, the DEST_RP
+permutation, and QoS arbitration decisions and the starvation-timer settings
+they were judged under were added. The figures below stay those of the PR #142
+snapshot:
 
 [cols="3,1,1",options="header"]
 |===
@@ -45,8 +47,8 @@ Where the real holes are (details in <<aou-fcov-gaps>>):
 * *The v0.8 behaviour the RTL doesn't implement yet:* the ERROR activation
   state.
 
-Several behaviours have no bins at all: registers, the arbitration inside a merge
-group of the asymmetric RP mapping, and performance (<<aou-fcov-not-covered>>).
+Two behaviours have no bins at all: registers and performance
+(<<aou-fcov-not-covered>>).
 
 [[aou-fcov-reading]]
 === How to Read the Coverage
@@ -397,9 +399,8 @@ Code: `uvm/env/aou_t1_stim_ctl.svh`.
 
 These are verified by checks and directed tests and measured by code coverage,
 with no functional group: register fields and access (the register bench has
-no covergroups); the arbitration inside a merge group of the asymmetric RP
-mapping (the QoS arbitration between RPs has `env.cg_qos_order`, below); and
-performance, which the performance tests check against their own targets.
+no covergroups); and performance, which the performance tests check against
+their own targets.
 Groups for them are open work in the verification plan's road-map.
 
 Interrupts are counted by `env.cg_irq` and `env.cg_irq_w1c`
@@ -420,6 +421,50 @@ alternation, tier order held, the lowest tier promoted past the starvation
 timer}. Round-robin and the reserved mode 3 show alternation only, Port QoS
 all three, AXI QoS tier order and promotion (plan 13.1, 13.4, 13.11, 13.19).
 AXI QoS among equal AxQOS classes has no bin: no scenario runs it.
+
+The same checker's `env.cg_qos_judge` counts the arbitration decisions its
+black-box order checks (FEAT-R35, FEAT-R36) judged in a class that passed. A
+rank decision counts only when the two requests provably met at the arbiter: a
+request sent no later than the higher one was accepted at least the margin
+after the lower one could compete, the lower one was the oldest unsent request
+of its RP and could not yet be promoted, and the check would have fired had the
+lower one gone first. The test's late High burst, accepted after every tier,
+makes that provable. Per tier pair, in Port QoS and AXI QoS (plan 13.6, 13.14;
+`axi_rank_mixed_rp` with several tiers on one RP); the same pair with AxQOS
+equal to AXI_QOS_TO_HP or AXI_QOS_TO_NP against one below it, programmed or at
+reset (13.12, 13.13); in round-robin the number of RPs waiting at a grant (2 to
+4) and a grant decided between RP0 and RP1 (13.2, 13.3). `timer_promoted`
+counts a FEAT-R37 decision the same way: a Normal or Low request, High for sure
+through the starvation timer, was granted while a request of another RP of the
+same or a higher tier, not yet promotable, was at the arbiter, so the check
+would have fired had that one gone first (13.9, 13.10). The timer rounds that
+release after the promotion reach it on four RPs, where the late High burst
+follows the Normal backlog and the roles are drawn so that the round-robin, as
+the RTL implements it, grants a late request before the promoted one (only
+this bin's reach relies on that). With every port merged onto one lane
+(`+qos_merge=1`) these checks judge the merge group's arbiter (MAS 3.10.4; the
+tier-span checks behind `env.cg_qos_order` do not run there); that arbiter
+sits at the ports, so a waiting request is not yet accepted, and the checks
+take the cycle each request was presented (AWVALID or ARVALID) in place of its
+handshake. Its decisions go to four bins of their own instead: a rank decision
+in Port QoS and in AXI QoS, a round-robin grant, and, with the timer in play,
+a request judged not promoted early or a `timer_promoted` decision (`merged_*`,
+plan 12.22). Only groups of
+three or four ports show a decision: in a group of two each port presents one
+request and the group decides at the handshake. The arbitration between a
+merged lane and the other lanes is not judged. Where a request
+promoted by the starvation timer joins the High round-robin is not recorded:
+MAS 3.2.1 treats it as High but gives no grant bound after promotion.
+`env.cg_qos_timer` records the threshold and resolution buckets in effect when
+the rank check judged that a request was not promoted before its count could
+reach TIMER_THRESHOLD (13.9, 13.10; promotion itself is FEAT-R12). The test
+walks six (TIMER_THRESHOLD, TIMER_RESOLUTION) pairs inside each run, each
+keeping the wait before the earliest promotion, (TIMER_THRESHOLD - 1) x
+(TIMER_RESOLUTION + 1), at 160 cycles or more, so the late burst and the
+release fit before it; the edge scenario likewise alternates its rounds between
+the reset and programmed thresholds. The checks take at most 32 cycles from an
+S-port handshake to the arbiter, the bench's interim choice, sized from the RTL
+(no document gives this latency).
 
 [[aou-fcov-gaps]]
 === Gaps Against the Specification
@@ -468,7 +513,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_part`, `cg_crd_cls`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `depth_cg`, `order_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, strobe patterns, outstanding, back-pressure); `walk_cg` shows a manager's walking 1 and walking 0 reached every bit of its port's beat, and the scoreboard checks every transfer these count
-| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `cg_rp_map_dest` (DEST_RP permutations), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes)
+| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `cg_rp_map_dest` (DEST_RP permutations), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes), `cg_qos_judge` and `cg_qos_timer` (judged arbitration decisions)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_early_order`, `cg_wdt`
 | Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`, `cg_tmo`

@@ -24,8 +24,9 @@
 //      waited cred_usable_quiet cycles for the class by T1-C43's count
 //      (aou_t1_crd_flow_chk::rp_wait_of(): work at the AXI input, credit for
 //      it, and for a WriteReq WriteData credit too, next in the class's order,
-//      the link open, the Adapter taking beats and no AXI port holding the DUT
-//      back; restarted by any message of the class on that RP) without
+//      the link open, the Adapter taking beats, no AXI port holding the DUT
+//      back and, for a request, no higher QoS tier legally served first;
+//      restarted by any message of the class on that RP) without
 //      sending (stuck). So the bench's own delays, backpressure and slow
 //      returns of another class never read as a DUT that stopped. An RP that
 //      is neither once the offered traffic has completed, or after

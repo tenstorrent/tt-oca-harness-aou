@@ -43,6 +43,10 @@ class aou_axi_txn extends uvm_sequence_item;
   bit [1:0]          rresp[];
   bit [1:0]          bresp;
   time               t_addr, t_done;
+  // AWVALID/ARVALID first driven for this request (set by aou_axi_mgr_driver;
+  // the port sees it from the next clock edge, and AXI keeps it asserted to
+  // the handshake at t_addr).
+  time               t_valid;
   // Write: WLAST handshake (set by aou_axi_mgr_driver; 0 until then).
   time               t_wlast;
   // Write: handshake of each W beat (set by aou_axi_monitor; empty otherwise).
@@ -282,6 +286,7 @@ class aou_axi_txn extends uvm_sequence_item;
     rresp      = t.rresp;
     bresp      = t.bresp;
     t_addr     = t.t_addr;
+    t_valid    = t.t_valid;
     t_done     = t.t_done;
     t_wlast    = t.t_wlast;
     t_w        = t.t_w;
