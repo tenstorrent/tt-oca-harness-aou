@@ -457,7 +457,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `fcov_en` | 1 | the model's own covergroups (`ucie_fdi_fcov`); `+ucie_fcov` overrides it |
 | `check_tx_adapter_bytes` | 1 | check the Adapter-owned bytes and the Protocol ID of every TX flit (FDI-R45, see "Flit format and protocol") |
 | `irdy_reset_grace` | 4 | cycles `lp_irdy` may stay high after LinkError -> Reset (FDI-R44); r3.0 Table 10-3 allows "a few clocks" there and gives no number, so this is a liveness bound. On any other entry to Reset `lp_irdy` must already be low |
-| `gate` | | `ucie_fdi_gate`, shared with L2: `open`, `rx_early`, `rx_busy` (the PL driver is inside a flit), `rx_idx` (the beat of that flit it gives next or is giving, 0 between flits), `rx_held` (stopped by `rx_hold`), `abort`, `n_abandoned` (the RX flits, NOPs not counted, the PL driver abandoned on a mid-flit LinkError), `epoch`, `retrain_req` (a framing error asks L2 to retrain), `quiet()` (true from the edge after a TX flit's last transfer, so the state never changes on that edge) |
+| `gate` | | `ucie_fdi_gate`, shared with L2: `open`, `rx_early`, `rx_busy` (the PL driver is inside a flit), `rx_idx` (the beat of that flit it gives next or is giving, 0 between flits; the driver's own count, which is not where the receiver stands while a cancel plan gives the halves out of order), `rx_held` (stopped by `rx_hold`), `abort`, `n_abandoned` (the RX flits, NOPs not counted, the PL driver abandoned on a mid-flit LinkError), `epoch`, `retrain_req` (a framing error asks L2 to retrain), `quiet()` (true from the edge after a TX flit's last transfer, so the state never changes on that edge) |
 
 ### L1: classes
 

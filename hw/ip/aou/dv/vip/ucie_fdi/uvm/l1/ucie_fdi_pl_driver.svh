@@ -301,11 +301,13 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
       bit cancelled = seg_cancel[s] != UCIE_CANCEL_NONE;
       for (int unsigned b = 0; b < bph; b++) begin
         int unsigned idx = seg_half[s] * bph + b;
+        // Set before the gap, so that in a gap, as in a stop, it names the
+        // beat given next.
+        cfg.gate.rx_idx = idx;
         // A VALID cancel rides on this half's first beat: no gap before it.
         if (!(b == 0 && cancel_next) && !(s == 0 && b == 0) &&
             $urandom_range(99) < it.beat_gap_pct)
           repeat ($urandom_range(it.max_beat_gap, 1)) idle_cycle(1'b0);
-        cfg.gate.rx_idx = idx;
         // No stop between a half's last beat and a cancel on the next beat.
         if (!(b == 0 && cancel_next)) rx_hold_wait(idx);
         if (vif.drv_cb.rst_n !== 1'b1 || cfg.gate.abort) begin
@@ -327,7 +329,12 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
         vif.drv_cb.pl_error <= 1'b0;
       end
       case (seg_cancel[s])
-        UCIE_CANCEL_IDLE:  idle_cycle(1'b1);
+        UCIE_CANCEL_IDLE: begin
+          // The half is taken back: in the clock of its cancel, and while
+          // waiting for a Retrain, name the beat given next.
+          cfg.gate.rx_idx = s + 1 < seg_half.size() ? seg_half[s + 1] * bph : 0;
+          idle_cycle(1'b1);
+        end
         UCIE_CANCEL_VALID: cancel_next = 1'b1;
         default: ;
       endcase

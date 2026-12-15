@@ -28,8 +28,16 @@
 // request, with the Adapter still Active and part-way through a flit, is the
 // case the FDI RX flush exists for (integration guide). The position comes
 // from the Adapter model, since it is a property of the stimulus: the beat
-// the model gives next, plus the one on the wires in that clock. Not sampled
-// without the model's handle. Cost: one sample per software reset.
+// the model gives next, plus the one on the wires in that clock. Two limits.
+// A cancel plan that gives the halves out of order (both halves cancelled,
+// or a good first half sent again after a cancelled second half: only with
+// +l1_cancel_mix=1 or the model's own cancelled NOPs, +ucie_nop_pct) makes
+// the model's beat differ from where the DUT stands, until that flit ends.
+// And for the few clocks in which the model drops a flit that the Adapter's
+// LinkError cut, it still names a beat of that flit; the link is
+// adapter_linkerror then, so the cross ignores the position and only cp_pos
+// counts it. Not sampled without the model's handle. Cost: one sample per
+// software reset.
 class aou_t1_sw_reset_chk extends uvm_component;
   `uvm_component_utils(aou_t1_sw_reset_chk)
 
