@@ -332,6 +332,29 @@ write comes from the test itself, a random number of cycles after
 `O_FDI_FSM_STATE` reports LinkError; `+sw_reset_delay_max=N` bounds the delay
 (default 300). The lifecycle tests reset through `recover()` as before.
 
+Software may write that reset before the D2D Adapter has reported the LinkError
+the DUT asked for: UCIe r3.0 Table 10-3 (`lp_linkerror`) has the Adapter pass the
+request on and report LinkError afterwards, with no time given, and it keeps
+delivering flits meanwhile. `aou_linkerror_reset_test` covers it under traffic:
+the Adapter model stays Active for `+le_react=N` clocks after `lp_linkerror`
+(drawn per loop otherwise; the model's `le_react_min`/`le_react_max`, which
+`+ucie_le_react_min=N +ucie_le_react_max=N` set in any test), and the reset takes
+effect where `+reset_at` puts it: `inside` a 128 B half of a flit the Adapter is
+delivering (the RX stream is stopped there with a bubble until the core is in
+reset; on a 128 B FDI this is `half`), between the two halves (`half`; on a
+256 B FDI, `start`), at the `start` of a flit, `late` (after the Adapter's
+report: in LinkError or in Reset), at `any` drawn time, or `rand` (default: one
+of them per loop). `+cause=inject|linkreset|adapter|rand` picks who takes the
+link down: software's `I_SW_LINKERROR_INJECT`, the DUT's own
+`O_AOU_REQ_LINKRESET` (the remote die sends an ActivateReq in ENABLED), or the
+Adapter itself inside a flit, where the reset always follows its report.
+`+loops=N` repeats it. Each loop ends with the link restarted, the DUT
+reprogrammed and activated, and checked traffic both ways; the RX flit framing
+check (T1-C42) judges the first flit of the new link, and leaves out the flits
+the Adapter delivers while `O_FDI_FSM_STATE` reports LinkError, which the DUT
+drops (integration guide, FDI RX flush). `env.cg_sw_reset_link` shows where
+each reset landed.
+
 `+pclk_ps=<period in ps>` sets the APB clock of the T1 and register benches
 (default 10000, 100 MHz; the core clock stays 1 GHz). The APB bridge is
 asynchronous (integration guide 8.5.3), so the testlists try slow (40000),
@@ -537,6 +560,10 @@ inside a DUT TX flit, `+fdi_stall_trdy_free=1` lets `pl_trdy` drop between
 1..8; 0 drops it as soon as the ack is seen), `+l1_cancel_pct=N` and
 `+l1_cancel_mix=1` (second-half, both-halves and repeated flit cancels),
 `+le_mid_flit_pct=N` (Adapter LinkErrors entered mid-flit, UCIe r3.0 §10.3.3.7),
+`+ucie_le_react_min=N +ucie_le_react_max=N` (the Adapter stays Active, still passing
+flits, for a drawn number of clocks in that range after the DUT's `lp_linkerror` before
+it reports LinkError, UCIe r3.0 Table 10-3; 0, the default, reports it at the next flit
+boundary),
 `+early_down_pct=N` (`aou_link_event_test`: N% of its L1 cycles, default 25, are an early
 link-down instead, the remote die taking the link down in the first clock of L1 or as the link
 trains again; 0 turns it off),

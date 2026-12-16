@@ -106,6 +106,20 @@ class ucie_lsm_cfg extends uvm_object;
   // boundary, while a flit is in flight in either direction (UCIe r3.0
   // §10.3.3.7 needs neither a stall nor a boundary). +ucie_le_mid_flit_pct.
   int unsigned  le_mid_flit_pct = 0;
+  // Clocks the Adapter takes to enter LinkError on an lp_linkerror that finds
+  // the link Active, drawn in [le_react_min:le_react_max] for each answer.
+  // UCIe has the Adapter pass the request on to RDI and move its own state
+  // to LinkError after that (r3.0 Table 10-3 lp_linkerror; r1.1 Table 8-2),
+  // and gives no time for it short of the sideband handshake's time-out
+  // (8 ms, §10.3.3.8), millions of clocks. Until then nothing changes on the
+  // FDI: pl_state_sts stays Active and the mainband runs on, whole flits in
+  // both directions with their bubbles and cancels, so a Protocol Layer that
+  // gave the link up at its request still receives flits. 0 and 0 (default)
+  // enter LinkError at the next flit boundary. Requests in other states are
+  // answered at once either way: no flit moves there.
+  // +ucie_le_react_min=N, +ucie_le_react_max=N.
+  int unsigned  le_react_min = 0;
+  int unsigned  le_react_max = 0;
   // Cycles the Adapter forwards RX flits in Reset before Active. UCIe r3.0
   // §10.2.7 rule 3: with pl_rx_active_req and lp_rx_active_sts both 1 the
   // Receiver is in Active state if pl_state_sts is Reset, Retrain or Active,
@@ -195,11 +209,13 @@ class ucie_lsm_cfg extends uvm_object;
                       "clk_hold=%0b restart_on=%s sw_restart_delay=%0d ",
                       "remote_active_first_pct=%0d down_exit_on=%s linkerror_min_res=%0d ",
                       "remote_rsp_max=%0d linkdown_via_active_pct=%0d inband_drop_clk_lag=%0d ",
+                      "le_react=[%0d:%0d] ",
                       "protocol=%04b speedmode=%03b max_speedmode=%0b lnk_cfg=%03b recenter=%0b"},
                      n_phy, active_phy, lat_min, lat_max, auto_bringup,
                      clk_req_hold_bringup, restart_on.name(), sw_restart_delay,
                      remote_active_first_pct, down_exit_on.name(), linkerror_min_res,
-                     remote_rsp_max, linkdown_via_active_pct, inband_drop_clk_lag, protocol,
+                     remote_rsp_max, linkdown_via_active_pct, inband_drop_clk_lag,
+                     le_react_min, le_react_max, protocol,
                      speedmode, max_speedmode, lnk_cfg, recenter_en);
   endfunction
 endclass

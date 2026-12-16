@@ -230,6 +230,121 @@ reseed = 3
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 
+# AOU_SW_RESET around a LinkError under traffic. On the DUT's own LinkError
+# request the Adapter model stays Active and keeps delivering flits for a while
+# (le_react_min/le_react_max; UCIe r3.0 Table 10-3 lp_linkerror gives no time for
+# its answer), and the reset is written before its report, inside a 128 B half of
+# an RX flit (+reset_at=inside), between the halves (half) or at the start of a
+# flit (start), or after it (late), or at a drawn time (any); then the link is
+# restarted and traffic runs both ways. +cause: software's I_SW_LINKERROR_INJECT
+# (inject), the DUT's O_AOU_REQ_LINKRESET on an invalid ActivateReq (linkreset),
+# or an Adapter LinkError inside a flit (adapter). env.cg_sw_reset_link shows
+# where each reset landed. Without the FDI RX flush the scenarios that reset
+# before the Adapter's report fail on most seeds: the next link starts misframed,
+# or the reset core decodes the flits the Adapter still delivers. reset_at-inside
+# on software's request is the one in the ci group; it fails there on each of its
+# list seeds.
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 3
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=inside"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-half"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=half"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-start"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=start"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-linkreset.reset_at-inside"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=linkreset", "+reset_at=inside"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.reset_at-late"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset_at=late"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-adapter"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=adapter"]
+
+[[tests]]
+name = "aou_linkerror_reset_test"
+module = { uvm = "aou_linkerror_reset_test" }
+seed = 1
+reseed = 4
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+
+# The same on each PHY of the two-PHY builds, the other PHY parked in Reset: the
+# narrow PHY's beats pass the PHY mux, and the flush must follow the selected
+# PHY's pl_state_sts.
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2x512-tp32_64"
+module = { uvm = "aou_linkerror_reset_test" }
+target = "2x512-tp32_64"
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=0", "+park_idle_phy=1"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+module = { uvm = "aou_linkerror_reset_test" }
+target = "2x512-tp32_64"
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=1", "+park_idle_phy=1"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128"
+module = { uvm = "aou_linkerror_reset_test" }
+target = "2xmix-tp64_128"
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=0", "+park_idle_phy=1"]
+
+[[tests]]
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+module = { uvm = "aou_linkerror_reset_test" }
+target = "2xmix-tp64_128"
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=1", "+park_idle_phy=1"]
+
 # PCLK:CLK ratios through the asynchronous APB bridge (plan 11.17), as in
 # registers.toml: +pclk_ps=40000 (slow), 600 (fast) and 1013 (near-equal); the
 # software paths that use APB most (interrupt W1C, activation by APB, AOU_SW_RESET,
@@ -365,7 +480,7 @@ run_modes = ["lifecycle"]
 
 [[groups]]
 name = "lifecycle"
-expected_count = 40
+expected_count = 51
 tests = [
   "aou_link_event_test.event-retrain",
   "aou_link_event_test.event-clk_wake",
@@ -391,6 +506,17 @@ tests = [
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside",
+  "aou_linkerror_reset_test.cause-inject.reset_at-half",
+  "aou_linkerror_reset_test.cause-inject.reset_at-start",
+  "aou_linkerror_reset_test.cause-linkreset.reset_at-inside",
+  "aou_linkerror_reset_test.reset_at-late",
+  "aou_linkerror_reset_test.cause-adapter",
+  "aou_linkerror_reset_test",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",

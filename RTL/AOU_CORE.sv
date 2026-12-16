@@ -434,6 +434,9 @@ import packet_def_pkg::*;
 
     //Interface for UCIE_CORE
     input                                                   I_INT_FSM_IN_ACTIVE,
+    // FDI link down or given up (AOU_CORE_TOP): the RX path drops the FDI
+    // beats and returns its flit position to the start of a flit
+    input                                                   I_FDI_RX_FLUSH,
     output                                                  O_AOU_ACTIVATE_ST_DISABLED,
     output                                                  O_AOU_ACTIVATE_ST_ENABLED,
     output                                                  O_AOU_REQ_LINKRESET,
@@ -1662,7 +1665,9 @@ import packet_def_pkg::*;
     // RX PHY->decode width adapter: with TWO_PHY the two PHY streams are
     // muxed onto one FDI_DEC_WD-wide beat stream; a single PHY feeds the RX
     // decode directly at its own width (AOU_RX_FDI_IF collects the beats of a
-    // half flit whatever the beat width).
+    // half flit whatever the beat width). I_FDI_RX_FLUSH returns the beat
+    // pairing, the beat and half-flit position and the message carries to the
+    // start of a flit.
     logic                           w_fdi_pl_valid;
     logic   [FDI_DEC_WD-1:0]        w_fdi_pl_data;
     logic                           w_fdi_pl_flit_cancel;
@@ -1675,6 +1680,7 @@ import packet_def_pkg::*;
         .I_CLK                      ( I_CLK                     ),
         .I_RESETN                   ( I_RESETN                  ),
         .I_PHY_TYPE                 ( I_PHY_TYPE                ),
+        .I_FDI_RX_FLUSH             ( I_FDI_RX_FLUSH            ),
         .I_FDI_PL_1_VALID           ( I_FDI_PL_1_VALID          ),
         .I_FDI_PL_1_DATA            ( I_FDI_PL_1_DATA           ),
         .I_FDI_PL_1_FLIT_CANCEL     ( I_FDI_PL_1_FLIT_CANCEL    ),
@@ -1709,6 +1715,8 @@ import packet_def_pkg::*;
     (
         .I_CLK                              ( I_CLK                             ),
         .I_RESETN                           ( I_RESETN                          ),
+
+        .I_FDI_RX_FLUSH                     ( I_FDI_RX_FLUSH                    ),
 
         .I_FDI_PL_VALID                     ( w_fdi_pl_valid                    ),
         .I_FDI_PL_DATA                      ( w_fdi_pl_data                     ),

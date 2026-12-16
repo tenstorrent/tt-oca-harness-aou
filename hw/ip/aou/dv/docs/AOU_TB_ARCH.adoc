@@ -159,7 +159,7 @@ packages, and calls `run_test()`. `tb/aou_waves.sv` is bound for `WAVES=1`.
 | `aou_t1_l4a_adapter` | Implements L3's `aou_l4a_if_c` responder over `aou_remote_axi_model.execute()`
 | `aou_t1_remote_mgr` | Remote managers: AXI transactions that originate on the remote die and travel through L3 to the DUT's M ports
 | `aou_fdi_chk_adapter` | Turns `AOU_FDI_CHECKER`'s status ports into `AOU-R*` rule reports
-| T1 checkers | `aou_t1_attr_chk` (attributes, exclusives, FLEX across the link), `aou_t1_crd_flow_chk` (T1-C01/C02/C43), `aou_t1_crd_rr_chk` (T1-C03), `aou_t1_dbg_fifo_chk` (debug FIFO prediction), `aou_t1_early_tbl_chk` (FEAT-R15/R16), `aou_t1_wdt_chk` (write watchdog, FEAT-R23 to R28), `aou_t1_mo_chk`, `aou_t1_rx_align_chk` (T1-C42, RX flit framing; also in the FDI-only env), `aou_t1_rx_fifo_chk`, `aou_t1_sw_reset_chk`, `aou_t1_lp_cfg_chk` (T1-LP03, TX low-power mode is programmed only while DISABLED), `aou_t1_axi4pc_ctl` (holds and releases the Axi4PC checkers on link events, expects the rules an injected orphan response trips); test-owned checkers in `uvm/env/chk/` (`aou_split_chk`, `aou_early_bresp_chk`, `aou_qos_order_chk`, `aou_mrp_chk`, `aou_flit_counter`)
+| T1 checkers | `aou_t1_attr_chk` (attributes, exclusives, FLEX across the link), `aou_t1_crd_flow_chk` (T1-C01/C02/C43), `aou_t1_crd_rr_chk` (T1-C03), `aou_t1_dbg_fifo_chk` (debug FIFO prediction), `aou_t1_early_tbl_chk` (FEAT-R15/R16), `aou_t1_wdt_chk` (write watchdog, FEAT-R23 to R28), `aou_t1_mo_chk`, `aou_t1_rx_align_chk` (T1-C42, RX flit framing; also in the FDI-only env; flits the Adapter delivers while the DUT's bring-up controller reports LinkError are not judged), `aou_t1_rx_fifo_chk`, `aou_t1_sw_reset_chk`, `aou_t1_lp_cfg_chk` (T1-LP03, TX low-power mode is programmed only while DISABLED), `aou_t1_axi4pc_ctl` (holds and releases the Axi4PC checkers on link events, expects the rules an injected orphan response trips); test-owned checkers in `uvm/env/chk/` (`aou_split_chk`, `aou_early_bresp_chk`, `aou_qos_order_chk`, `aou_mrp_chk`, `aou_flit_counter`)
 | `perf/` | `aou_perf_mon`, `aou_perf_chk`, `aou_perf_targets.svh`: throughput and latency windows for `aou_perf_test`, judged against targets from the d2d model (`scripts/perf_model.py`)
 | `aou_t1_xfer_cov` and the layer coverage classes | The covergroups and their copies in the coverage service (`AOU_FCOV.adoc`)
 |===
@@ -172,6 +172,7 @@ scenario primitives: `link_up()`, `activate(who, order)`,
 `traffic(dir, n, profile)` / `traffic_nb()` / `wait_traffic()`,
 `pause_traffic()` / `resume_traffic()`, `drain(timeout)`, `link_event(kind)`,
 `lp_mode(en, threshold)`, `hold_tx()` / `release_tx()`,
+`hold_rx(where)` / `release_rx()`,
 `hold_remote_tx()` / `release_remote_tx()`, `inject(kind, args)`, `sw_reset()`,
 `hard_reset(which)`, `expect_event(id, min, max)`, `inject_mem_error()`,
 `wait_link()`, `wait_l3()`, `write_field()`. `aou_sanity_test_seq` is the
@@ -658,7 +659,11 @@ count only absorbs a response nothing else matches. The subordinate agents'
 monitors use no window (the responder is the bench's own driver, reset with the
 port). The remote die (L3
 `reset_flush()`: queues, credits, responder; L1 pump and
-PL driver: flits built before the reset) always drops everything. `traffic()` and
+PL driver: flits built before the reset) always drops everything. Its AXI
+subordinate (`aou_remote_axi_model`) is not reset with the DUT: it finishes the
+requests it has accepted, in same-ID order, L3 sends no response for them, and it
+publishes them marked `aborted`, so `aou_t1_attr_chk` and `aou_early_bresp_chk` never
+pair an execution from before a reset with a transaction issued after it. `traffic()` and
 `wait_traffic()` end with T1-V08 and `stop_traffic()` once `cfg.drain_timeout` cycles
 pass with no progress: no AXI handshake on any port, no message across the FDI, and
 the bench holding nothing back (`aou_t1_env::watch_progress()`). Backpressure is a
@@ -739,7 +744,11 @@ in call order within an ID, with reads and writes ordered independently. A
 write lands on the memory, and is judged by the exclusive monitor, when the
 call is made (arrival order, as at a subordinate that has accepted AW and
 W); only its B waits. A read's data is taken when the call returns.
-* *Publishing:* the model writes every response to its `ap`.
+* *Publishing:* the model writes every response to its `ap`, with `t_addr` the
+time it accepted the request.
+* *Reset:* `reset_flush()` marks the requests in hand `aborted` (the DUT that
+sent them was reset). They still complete in their turn and are published
+with the mark; a consumer of `ap` drops them.
 
 `aou_scoreboard` (`aou_env_pkg`) has three analysis imps:
 
@@ -943,6 +952,7 @@ Every test's virtual sequence extends this and composes these tasks:
 | `link_event(kind)` | PL-initiated Retrain, LinkError, L1 entry/exit, Reset, inband_pres drop, clk_req wake
 | `lp_mode(en, threshold)` | TX low-power mode; static configuration, only while the DUT is DISABLED (T1-LP03)
 | `hold_tx()` / `release_tx()` | back-pressure on the DUT's TX: L1 holds pl_trdy low from the next flit boundary (`ucie_fdi_cfg.tx_hold`), so requests back up behind the DUT's ring buffer and arbiters
+| `hold_rx(where)` / `release_rx()` | stops the Adapter's flits toward the DUT at a known place: before the first beat of a flit, between its two halves or inside a half (`ucie_fdi_cfg.rx_hold`; the last two are bubbles, which UCIe r3.0 10.2.4 allows the Adapter), for a test that times an event against the RX flit position; `rx_hold_ok` says whether the stream got there
 | `hold_remote_tx()` / `release_remote_tx()` | the remote die's counterpart: L3 holds back credited messages (`pol.hold_credited`), then packs the backlog densely
 | `inject(kind, args)` | L3 error injection (bad type, reserved bits, credit violations, out-of-state Activate/Deactivate, MsgStart, placement, over-grant, ...) and AXI error responses from memories
 | `sw_reset()` | `AOU_SW_RESET` (every SFR, the activation state and the RX FIFOs reset, MAS 7.3.6), then reprogram and re-activate

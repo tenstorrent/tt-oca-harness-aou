@@ -116,6 +116,16 @@ package ucie_fdi_pkg;
     UCIE_CANCEL_VALID
   } ucie_fdi_cancel_e;
 
+  // Where the PL driver stops the RX stream (ucie_fdi_cfg::rx_hold): nowhere,
+  // before the first beat of a flit, between its two 128B halves, or inside
+  // a half.
+  typedef enum bit [1:0] {
+    UCIE_RX_HOLD_OFF,
+    UCIE_RX_HOLD_START,
+    UCIE_RX_HOLD_HALF,
+    UCIE_RX_HOLD_IN_HALF
+  } ucie_fdi_rx_hold_e;
+
   typedef enum bit [1:0] {
     UCIE_TRDY_ALWAYS,  // pl_trdy high whenever the link is Active
     UCIE_TRDY_RANDOM,  // each cycle high with trdy_pct

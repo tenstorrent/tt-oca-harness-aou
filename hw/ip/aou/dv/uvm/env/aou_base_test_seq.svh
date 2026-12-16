@@ -33,6 +33,7 @@ class aou_base_test_seq extends ocah_sequence;
   // every simulator).
   bit                    link_ok;
   bit                    l3_ok;
+  bit                    rx_hold_ok;
   int unsigned           n_sysrst;    // system resets on an FDI link-down (sys_reset())
   bit                    sysrst_done; // the last relink() reset both dies
   protected aou_t1_feature_cfg last_prog; // the last program_cfg(), reapplied after a reset
@@ -577,6 +578,31 @@ class aou_base_test_seq extends ocah_sequence;
   task release_tx();
     foreach (cfg.fdi_cfg[p]) cfg.fdi_cfg[p].tx_hold = 1'b0;
   endtask
+
+  // Stops the Adapter's flits toward the DUT at a known place until
+  // release_rx(): before the first beat of the next flit (UCIE_RX_HOLD_START),
+  // between the two 128 B halves of a flit (UCIE_RX_HOLD_HALF) or between two
+  // beats of a half (UCIE_RX_HOLD_IN_HALF); the last two are bubbles (the
+  // Adapter may insert bubbles within a flit, UCIe r3.0 10.2.4). On the PHY
+  // the DUT follows. Returns with rx_hold_ok set once the stream stands
+  // there, which for START includes having no flit to deliver; rx_hold_ok is
+  // 0 when it has not got there after `timeout` cycles (no flit left to stop
+  // in, or an FDI width whose flits have no such place: ucie_fdi_cfg::rx_hold).
+  task hold_rx(ucie_fdi_rx_hold_e where, int unsigned timeout = 5000);
+    ucie_fdi_cfg fc = cfg.fdi_cfg[cfg.lsm_cfg.active_phy];
+    int unsigned n = 0;
+    fc.rx_hold = where;
+    while (!rx_stands(fc) && n++ < timeout) @(env.lsm_vif.mon_cb);
+    rx_hold_ok = rx_stands(fc);
+  endtask
+
+  protected function bit rx_stands(ucie_fdi_cfg fc);
+    return fc.gate.rx_held || (fc.rx_hold == UCIE_RX_HOLD_START && !fc.gate.rx_busy);
+  endfunction
+
+  function void release_rx();
+    cfg.fdi_cfg[cfg.lsm_cfg.active_phy].rx_hold = UCIE_RX_HOLD_OFF;
+  endfunction
 
   // The remote die's counterpart: L3 holds back every credited message (Misc
   // still goes) until release_remote_tx(), then packs the backlog densely.

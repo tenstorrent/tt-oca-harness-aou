@@ -21,6 +21,16 @@
 //  Date       : 26-02-26
 //  Author     : Soyoung Min, Jaeyun Lee, Hojun Lee, Kwanho Kim
 //
+//  Selects the PHY the RX decode listens to. The wider PHY (I_PHY_TYPE = 1)
+//  passes straight through. Beats of the narrower PHY are paired into one
+//  beat of the wider width; r_phase is 1 when the second beat of a pair is
+//  next.
+//
+//  I_FDI_RX_FLUSH (the FDI link is down or has been given up, see
+//  AOU_CORE_TOP) returns r_phase to 0, so the first narrow beat after the
+//  flush is taken as the first of a pair. The output is not gated here:
+//  AOU_RX_FDI_IF drops what arrives during the flush.
+//
 // *****************************************************************************
 
 `timescale 1ns/1ps
@@ -33,6 +43,8 @@ module AOU_RX_CORE_IN_MUX #(
     input                                   I_RESETN,
 
     input                                   I_PHY_TYPE,
+    // 1: return to the first beat of a pair
+    input                                   I_FDI_RX_FLUSH,
 
     input                                   I_FDI_PL_1_VALID,
     input    [FDI_IF_WD - 1: 0]             I_FDI_PL_1_DATA,
@@ -62,7 +74,9 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
         r_phase <= 1'b0;
     end else begin
         if(~I_PHY_TYPE) begin
-            if(I_FDI_PL_0_VALID)
+            if(I_FDI_RX_FLUSH)
+                r_phase <= 1'b0;
+            else if(I_FDI_PL_0_VALID)
                 r_phase <= ~r_phase;
             if(I_FDI_PL_0_VALID & ~r_phase) begin
                 r_fdi_pl_0_data <= I_FDI_PL_0_DATA;

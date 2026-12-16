@@ -13,6 +13,16 @@ class ucie_fdi_gate extends uvm_object;
   // after the rx_active handshake, UCIe r3.0 §10.2.7 rule 3; +ucie_rx_early).
   bit rx_early = 1'b0;
   bit rx_busy = 1'b0;  // PL driver is inside a flit (including its replays)
+  // PL driver: the beat of the flit it gives next or is giving, counted from
+  // the flit's first (a replay of a cancelled half starts again at that
+  // half's first beat); 0 between flits. It is the driver's own count: with
+  // a cancel plan that gives the halves out of order (both halves cancelled,
+  // or ucie_flit_item::h1_replay_resend_h0) it is not where the receiver
+  // stands, and after a LinkError inside a flit it stays until the driver
+  // has dropped the flit. rx_held: it is stopped before that beat by
+  // ucie_fdi_cfg::rx_hold.
+  int unsigned rx_idx = 0;
+  bit rx_held = 1'b0;
   bit tx_busy = 1'b0;  // TX responder has seen part of a Protocol Layer flit (set_tx_busy)
   // TX responder: a stall handshake is under way, from pl_stallreq rising
   // until lp_stallack has fallen again (all four phases, UCIe r3.0 §10.3.2

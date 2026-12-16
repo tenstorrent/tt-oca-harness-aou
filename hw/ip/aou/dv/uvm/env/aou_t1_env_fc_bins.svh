@@ -59,6 +59,29 @@
 // deactivation keeps early write response off for its write classes, so its
 // stuck cases count as outstanding.)
 `define AOU_T1_FORCE_FC_X_IDLE(B) `B``_XIGN("deactivate,none")
+// aou_t1_sw_reset_chk: each AOU_SW_RESET as it takes effect, by where the FDI
+// link stood. own_request: the DUT's bring-up controller reports LinkError and
+// the D2D Adapter has not reported the link down (the LinkError was the DUT's
+// or software's request, and the Adapter may stay Active for a long time,
+// UCIe r3.0 Table 10-3 lp_linkerror). adapter_linkerror, adapter_reset: the
+// controller reports LinkError and the Adapter is in LinkError, or already
+// back in Reset (the order the MAS describes, 7.3.6). not_linkerror: any other
+// state of the controller, as after a LinkReset or Disabled.
+`define AOU_T1_SWRST_FC_LINK(B) \
+  `B``_BIN(own_request, 0, 0) `B``_BIN(adapter_linkerror, 1, 1) \
+  `B``_BIN(adapter_reset, 2, 2) `B``_BIN(not_linkerror, 3, 3)
+// Where the Adapter's RX stream stood in the flit it was delivering: before
+// its first beat (flit_start, also with no flit under way), inside its first
+// 128 B half, between the halves, inside the second half. A 128 B FDI has
+// only the first and third, a 256 B FDI only the first.
+`define AOU_T1_SWRST_FC_POS(B) \
+  `B``_BIN(flit_start, 0, 0) `B``_BIN(first_half, 1, 1) `B``_BIN(between_halves, 2, 2) \
+  `B``_BIN(second_half, 3, 3)
+// The Adapter delivers nothing once it has reported the link down, so only a
+// reset under own_request can find a flit part-way; a reset outside LinkError
+// on a link still up is not something software does (MAS 7.3.6).
+`define AOU_T1_SWRST_FC_X_POS(B) \
+  `B``_XIGN("adapter_linkerror|adapter_reset|not_linkerror,first_half|between_halves|second_half")
 // aou_t1_irq_chk: the interrupt outputs (aou_t1_status::sample() order), and at
 // every read of a register holding one of an interrupt's status bits, the
 // combination read: status (any of its bits in that register set), mask, pin

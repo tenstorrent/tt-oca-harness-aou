@@ -55,6 +55,8 @@ class ucie_lsm_agent extends uvm_agent;
       endcase
     if (plusarg_int("ucie_remote_active_first_pct", me, n)) cfg.remote_active_first_pct = n;
     if (plusarg_int("ucie_le_mid_flit_pct", me, n, "le_mid_flit_pct")) cfg.le_mid_flit_pct = n;
+    if (plusarg_int("ucie_le_react_min", me, n)) cfg.le_react_min = n;
+    if (plusarg_int("ucie_le_react_max", me, n)) cfg.le_react_max = n;
     if (plusarg_int("ucie_rx_early", me, n, "fdi_rx_early")) cfg.rx_early = n;
     if (plusarg_int("ucie_park_idle_phy", me, n, "park_idle_phy")) cfg.park_idle_phy = n != 0;
     if (plusarg_int("ucie_inband_drop_clk_lag", me, n)) cfg.inband_drop_clk_lag = n;

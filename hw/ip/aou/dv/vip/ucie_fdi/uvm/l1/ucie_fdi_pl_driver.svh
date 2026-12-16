@@ -12,7 +12,9 @@
 // sequence as they are ready, on the low lanes with zeros (NOP flits) on the
 // rest; the first flit's cancel plan is the transfer's, and a cancel covers
 // every flit in it (UCIe r3.0 10.3.1). A LinkError mid-flit (gate abort)
-// abandons the flit at once.
+// abandons the flit at once. With cfg.rx_hold the driver stops before the
+// first beat of a flit, between its halves or inside a half while the hold
+// lasts (rx_hold_wait).
 //
 // With cfg.error_pct a flit meets a framing error instead of its cancel plan
 // (UCIe r3.0 Table 10-3 pl_error): pl_error rides with pl_valid on one
@@ -88,6 +90,7 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
         fill_lanes();
       end
       drive_flit();
+      cfg.gate.rx_idx = 0;
       cfg.gate.rx_busy = 1'b0;
       if (cfg.fpb() == 1) seq_item_port.item_done();
     end
@@ -118,6 +121,7 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
     lanes.push_back(n);
     cfg.gate.rx_busy = 1'b1;
     drive_flit();
+    cfg.gate.rx_idx = 0;
     cfg.gate.rx_busy = 1'b0;
     nop_drop = 1'b0;
   endtask
@@ -152,6 +156,26 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
       b |= src.get_beat(cfg.beat_bytes, idx, l);
     end
     return b;
+  endfunction
+
+  // cfg.rx_hold: idle cycles before beat idx of the flit while the hold asks
+  // for a stop there. A reset or a LinkError entered mid-flit ends the wait;
+  // the caller then drops the flit.
+  local task rx_hold_wait(int unsigned idx);
+    while (rx_hold_here(idx) && vif.drv_cb.rst_n === 1'b1 && !cfg.gate.abort) begin
+      cfg.gate.rx_held = 1'b1;
+      idle_cycle(1'b0);
+    end
+    cfg.gate.rx_held = 1'b0;
+  endtask
+
+  local function bit rx_hold_here(int unsigned idx);
+    case (cfg.rx_hold)
+      UCIE_RX_HOLD_START:   return idx == 0;
+      UCIE_RX_HOLD_HALF:    return idx != 0 && idx == cfg.bph();
+      UCIE_RX_HOLD_IN_HALF: return idx % cfg.bph() != 0;
+      default:              return 1'b0;
+    endcase
   endfunction
 
   local task idle_cycle(bit cancel);
@@ -277,10 +301,15 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
       bit cancelled = seg_cancel[s] != UCIE_CANCEL_NONE;
       for (int unsigned b = 0; b < bph; b++) begin
         int unsigned idx = seg_half[s] * bph + b;
+        // Set before the gap, so that in a gap, as in a stop, it names the
+        // beat given next.
+        cfg.gate.rx_idx = idx;
         // A VALID cancel rides on this half's first beat: no gap before it.
         if (!(b == 0 && cancel_next) && !(s == 0 && b == 0) &&
             $urandom_range(99) < it.beat_gap_pct)
           repeat ($urandom_range(it.max_beat_gap, 1)) idle_cycle(1'b0);
+        // No stop between a half's last beat and a cancel on the next beat.
+        if (!(b == 0 && cancel_next)) rx_hold_wait(idx);
         if (vif.drv_cb.rst_n !== 1'b1 || cfg.gate.abort) begin
           if (cfg.gate.abort) cfg.gate.n_abandoned += n_lane_flits();
           `uvm_info(get_type_name(), cfg.gate.abort ? "LinkError during a flit; flit abandoned" :
@@ -300,7 +329,12 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
         vif.drv_cb.pl_error <= 1'b0;
       end
       case (seg_cancel[s])
-        UCIE_CANCEL_IDLE:  idle_cycle(1'b1);
+        UCIE_CANCEL_IDLE: begin
+          // The half is taken back: in the clock of its cancel, and while
+          // waiting for a Retrain, name the beat given next.
+          cfg.gate.rx_idx = s + 1 < seg_half.size() ? seg_half[s + 1] * bph : 0;
+          idle_cycle(1'b1);
+        end
         UCIE_CANCEL_VALID: cancel_next = 1'b1;
         default: ;
       endcase

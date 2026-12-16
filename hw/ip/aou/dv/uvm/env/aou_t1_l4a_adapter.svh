@@ -177,6 +177,7 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
     int unsigned nb;
     int unsigned k;
     int unsigned mb = enter();
+    bit ended = 1'b0;
     t = mk(req, AOU_AXI_WR, bus);
     t.data = new[data.size()];
     t.strb = new[data.size()];
@@ -210,11 +211,16 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
       remote.complete(rs[i], tk[i]);
       if (rs[i].bresp > bresp) bresp = rs[i].bresp;
       if (i == 0) bflex = rs[i].buser;  // the first sub-burst's B (q is in address order)
+      if (rs[i].aborted) ended = 1'b1;
     end
     // The whole WriteReq has now landed in the remote memory; its response
-    // (the worst of its sub-bursts) is what the WriteResp carries.
+    // (the worst of its sub-bursts) is what the WriteResp carries. If the DUT
+    // was reset meanwhile (aou_remote_axi_model::reset_flush()), the S-port
+    // write it came from is gone and L3 sends no WriteResp: the early-response
+    // checker is not told, or it could pair this completion with a write the
+    // S port issues after the reset with the same ID and address.
     t.bresp = bresp;
-    if (early != null) early.executed(t);
+    if (early != null && !ended) early.executed(t);
     leave(mb);
     n_wr++;
   endtask

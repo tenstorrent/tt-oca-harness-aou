@@ -58,6 +58,20 @@ class ucie_fdi_cfg extends uvm_object;
   int unsigned   stall_timeout = 2000;
   // Back-pressure hold: pl_trdy low from the next flit boundary while set.
   bit            tx_hold = 1'b0;
+  // RX hold: the PL driver gives no RX beat where this asks it to stop, for
+  // as long as it is set. UCIE_RX_HOLD_START stops before the first beat of
+  // the next flit (or of the replay of a cancelled first half), every
+  // earlier flit complete. The other two stop inside a flit, as a bubble
+  // (UCIe r3.0 §10.2.4: the Adapter may insert bubbles within a flit, and no
+  // length is given): UCIE_RX_HOLD_HALF between the two 128B halves, before
+  // the first beat of the second; UCIE_RX_HOLD_IN_HALF before the next beat
+  // that is not the first of its half. A cancel that rides on a replay's
+  // first beat is never delayed. gate.rx_held is 1 while the driver is
+  // stopped and gate.rx_idx says before which beat. A flit has no beat
+  // inside a half from 128 B up, and one beat only from 256 B up: a hold with
+  // no such place in the flit never stops. For a test that needs the stream
+  // at a known place.
+  ucie_fdi_rx_hold_e rx_hold = UCIE_RX_HOLD_OFF;
 
   // PL driver
   // Fill FH/CRC with random bytes; the Protocol Layer must ignore them. The

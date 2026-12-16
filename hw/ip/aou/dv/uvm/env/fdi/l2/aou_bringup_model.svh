@@ -30,7 +30,8 @@
 //  - LinkError holds the link down until software has applied
 //    AOU_CON0.AOU_SW_RESET (guide §6.6.3, MAS §7.3.6): a LinkError can
 //    interrupt a flit in either direction and only that reset clears the
-//    DUT's data-path position. So BRG_LINKERROR leaves for BRG_RESET only
+//    DUT's TX flit position and a message received in part. So BRG_LINKERROR
+//    leaves for BRG_RESET only
 //    once the Adapter reports Reset and a software reset has been seen since
 //    the LinkError began (either order), and requests nothing meanwhile (NOP;
 //    the Adapter leaves LinkError on its own, §8.3.3.7);

@@ -8,7 +8,14 @@
 // out of order across IDs and in call order within an ID, separately for reads
 // and writes. accept() and complete() are execute()'s two steps, for a caller
 // that hands over several requests before any of them responds. Every
-// response is also published on ap with local_side = 0.
+// response is also published on ap with local_side = 0 and t_addr set to the
+// time the request was accepted.
+// A reset of the DUT does not reset this subordinate: it is on the other die,
+// so it finishes what it has accepted, same-ID order included, and only the
+// remote die's link layer drops the responses. reset_flush() marks the
+// requests in hand as ended by the reset (aborted), so a consumer of ap can
+// tell an execution the DUT asked for before the reset from one it asks for
+// afterwards.
 // Like a local subordinate it gives each response a BUSER or one RUSER per
 // beat from cfg.user_mode; aou_t1_l4a_adapter sends them as the FLEX of the
 // WriteResp/ReadData and aou_t1_attr_chk checks the DUT's S port presents them.
@@ -28,7 +35,7 @@ class aou_remote_axi_model extends uvm_component;
   protected int unsigned wr_serve[bit [9:0]];
   protected int unsigned rd_next[bit [9:0]];
   protected int unsigned rd_serve[bit [9:0]];
-  protected int unsigned n_active;
+  protected aou_axi_txn  in_hand[$];   // accepted, not yet completed
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -48,7 +55,17 @@ class aou_remote_axi_model extends uvm_component;
   endfunction
 
   function int unsigned outstanding();
-    return n_active;
+    return in_hand.size();
+  endfunction
+
+  // Reset contract: the DUT was reset, so the requests in hand have lost their
+  // requester. They still complete, in their turn: the same-ID order counters
+  // and the requests in hand carry on, because each request in hand holds a
+  // ticket and takes its turn when its latency ends, so a later request with
+  // the same ID is served after it, as a subordinate that was not reset does.
+  // Their responses are published marked aborted.
+  function void reset_flush();
+    foreach (in_hand[i]) in_hand[i].aborted = 1'b1;
   endfunction
 
   // req: a request without response fields; a write carries data[] and strb[]
@@ -70,9 +87,10 @@ class aou_remote_axi_model extends uvm_component;
   function int unsigned accept(aou_axi_txn req, output aou_axi_txn rsp);
     int unsigned ticket;
     bit [9:0] id = req.id;
-    n_active++;
     if (!$cast(rsp, req.clone())) `uvm_fatal(get_type_name(), "clone failed")
     rsp.local_side = 1'b0;
+    rsp.t_addr = $time;
+    in_hand.push_back(rsp);
     if (req.dir == AOU_AXI_WR) begin
       if (!wr_next.exists(id)) begin
         wr_next[id]  = 0;
@@ -117,7 +135,12 @@ class aou_remote_axi_model extends uvm_component;
       n_rd++;
     end
     rsp.t_done = $time;
-    n_active--;
+    foreach (in_hand[i]) begin
+      if (in_hand[i] == rsp) begin
+        in_hand.delete(i);
+        break;
+      end
+    end
     ap.write(rsp);
   endtask
 
@@ -128,8 +151,8 @@ class aou_remote_axi_model extends uvm_component;
   endtask
 
   function void check_phase(uvm_phase phase);
-    if (n_active != 0)
+    if (in_hand.size() != 0)
       `uvm_error(get_type_name(), $sformatf("%0d requests still executing at end of test",
-                                            n_active))
+                                            in_hand.size()))
   endfunction
 endclass
