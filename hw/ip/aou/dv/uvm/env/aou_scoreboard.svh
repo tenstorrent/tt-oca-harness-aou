@@ -23,6 +23,13 @@
 // every active lane against golden. At the end the real and golden memories
 // must agree on every written byte (AXI-S05).
 //
+// Given-up path (aou_t1_env::give_up(), aou_unjudged). A byte a local
+// subordinate writes on a given-up M port before the next core reset
+// (unjudged_write()), or a local manager writes through a given-up S port, may
+// hold any value at the end, and in a read, until a checked write defines it
+// again. A transaction of a given-up path (an S port's own, or a remote
+// manager's towards a given-up M port) that breaks a rule here is only logged.
+//
 // Reset rule. A transaction a reset aborted (abort()) counts as aborted, and
 // so does a write on the bus when AOU_SW_RESET was requested (reset_outstanding),
 // whatever its response: the reset loses every write queued in AOU_CORE
@@ -69,7 +76,7 @@
 // the early response checker predicts and checks. `early` names those writes
 // (null: none is answered early). Their bytes in the error region are not
 // written, as for any write the region refuses.
-class aou_scoreboard extends uvm_scoreboard;
+class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
   `uvm_component_utils(aou_scoreboard)
 
   uvm_analysis_imp_local_mgr #(aou_axi_txn, aou_scoreboard) local_mgr_imp;
@@ -163,6 +170,7 @@ class aou_scoreboard extends uvm_scoreboard;
     end
     if (remote_mem == null) `uvm_fatal(get_type_name(), "remote_mem is not set")
     check_txn(t, golden_remote, remote_mem, "local->remote");
+    if (t.dir == AOU_AXI_WR && aou_unjudged::off(AOU_UJ_S, t.rp)) any_value(golden_remote, t);
     if (t.dir == AOU_AXI_WR) n_l2r_wr++;
     else n_l2r_rd++;
   endfunction
@@ -174,6 +182,7 @@ class aou_scoreboard extends uvm_scoreboard;
     end
     if (local_mem == null) `uvm_fatal(get_type_name(), "local_mem is not set")
     check_txn(t, golden_local, local_mem, "remote->local");
+    if (t.dir == AOU_AXI_WR && aou_unjudged::off(AOU_UJ_M_PEER, t.rp)) any_value(golden_local, t);
     if (t.dir == AOU_AXI_WR) n_r2l_wr++;
     else n_r2l_rd++;
   endfunction
@@ -190,6 +199,25 @@ class aou_scoreboard extends uvm_scoreboard;
     n_aborted++;
     if (t.dir != AOU_AXI_WR) return;
     make_unknown(t.local_side ? golden_remote : golden_local, t);
+  endfunction
+
+  // Test intent: a local subordinate executed write t on an M port a test has
+  // given up on until the next core reset (aou_t1_env::give_up()). What
+  // the DUT sends there is undefined, so each byte t wrote may hold any value
+  // until a checked write defines it again.
+  virtual function void unjudged_write(aou_axi_txn t);
+    any_value(golden_local, t);
+  endfunction
+
+  // Each byte write t addresses may hold any value until a checked write
+  // defines it again.
+  protected function void any_value(aou_mem gold, aou_axi_txn t);
+    bit [7:0] b[bit [63:0]];
+    t.to_bytes(b);
+    foreach (b[a]) begin
+      if (gold == golden_remote) unknown_remote[a] = '1;
+      else unknown_local[a] = '1;
+    end
   endfunction
 
   // The local write t completed at the remote die: the remote memory must now
@@ -311,9 +339,12 @@ class aou_scoreboard extends uvm_scoreboard;
     end
   endfunction
 
+  // A local manager's transaction belongs to its S port, a remote manager's to
+  // the plane of the M port it targets; either may be given up (aou_unjudged).
   protected function void fail(string rule, string msg, aou_axi_txn t, string path);
-    n_mismatch++;
-    `uvm_error(get_type_name(), $sformatf("%s: %s %s: %s", rule, path, msg, t.convert2string()))
+    aou_uj_path_e p = path == "local->remote" ? AOU_UJ_S : AOU_UJ_M_PEER;
+    if (!aou_unjudged::off(p, t.rp)) n_mismatch++;
+    `AOU_UJ_ERROR(p, t.rp, $sformatf("%s: %s %s: %s", rule, path, msg, t.convert2string()))
   endfunction
 
   protected function void check_txn(aou_axi_txn t, aou_mem gold, aou_mem actual, string path);

@@ -73,11 +73,11 @@ class aou_dw_chk extends uvm_component;
       n_narrow_rd[t.rp]++;
       for (int unsigned b = dlb; b < t.data_bytes; b++) begin
         if (t.data[i][8*b +: 8] != t.data[i][8*(b % dlb) +: 8]) begin
-          `uvm_error(get_type_name(), $sformatf(
-                     {"DP-R02: RP%0d read beat %0d (ARSIZE %0d, ReadData%0d on a %0d-bit bus): ",
-                      "byte lane %0d is %02h, its ReadData lane %0d is %02h: %s"}, t.rp, i, t.size,
-                     8 * dlb, 8 * t.data_bytes, b, t.data[i][8*b +: 8], b % dlb,
-                     t.data[i][8*(b % dlb) +: 8], t.convert2string()))
+          `AOU_UJ_ERROR(AOU_UJ_S, t.rp, $sformatf(
+              {"DP-R02: RP%0d read beat %0d (ARSIZE %0d, ReadData%0d on a %0d-bit bus): ",
+               "byte lane %0d is %02h, its ReadData lane %0d is %02h: %s"}, t.rp, i, t.size,
+              8 * dlb, 8 * t.data_bytes, b, t.data[i][8*b +: 8], b % dlb,
+              t.data[i][8*(b % dlb) +: 8], t.convert2string()))
           break;
         end
       end

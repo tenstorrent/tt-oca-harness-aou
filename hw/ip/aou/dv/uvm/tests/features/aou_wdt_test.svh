@@ -4,9 +4,12 @@
 // Write-transaction watchdog (plan 16.17-16.23; MAS software-operation 7.2.6):
 // aou_wdt_vseq hangs writes until the watchdog expires, clears it, resets the
 // device and hangs them again; the env's aou_t1_wdt_chk judges every step.
-// The case is +wdt_case=expiry|near_miss|masked|multi_rp (default expiry).
-// near_miss: AW handshakes restart the count just before the threshold
-// (needs a threshold of at least 8); masked: INT_EARLY_WDT_MASK set, then
+// The case is +wdt_case=expiry|near_miss|near_miss_b|masked|multi_rp (default
+// expiry). near_miss: AW handshakes restart the count just before the
+// threshold (needs a threshold of at least 8); near_miss_b: B handshakes of
+// writes answered by the remote die do, with BREADY held to place them, then
+// one comes just after it (needs a threshold above the round trip, at least
+// 400); masked: INT_EARLY_WDT_MASK set, then
 // cleared with the status set; multi_rp: every RP hangs (several RPs).
 // The threshold is +wdt_thr=T core cycles (default 300; 0 is legal). The
 // device reset (+wdt_reset=sw|hard: AOU_SW_RESET or I_RESETN), the RP that
@@ -39,7 +42,7 @@ class aou_wdt_test extends aou_dp_base_test;
     void'($value$plusargs("wdt_reset=%s", reset_kind));
     void'($value$plusargs("wdt_rp=%d", rp));
     void'($value$plusargs("early_en=%d", early_en));
-    if (!(wdt_case inside {"expiry", "near_miss", "masked", "multi_rp"}))
+    if (!(wdt_case inside {"expiry", "near_miss", "near_miss_b", "masked", "multi_rp"}))
       `uvm_fatal(get_type_name(), {"unknown +wdt_case=", wdt_case})
     if (!(reset_kind inside {"sw", "hard"}))
       `uvm_fatal(get_type_name(), {"unknown +wdt_reset=", reset_kind})
@@ -52,7 +55,9 @@ class aou_wdt_test extends aou_dp_base_test;
     end else begin
       rps = 1 << rp;
     end
-    if (wdt_case == "near_miss") n_wr = 1;
+    if (wdt_case == "near_miss_b" && thr < 400)
+      `uvm_fatal(get_type_name(), "+wdt_case=near_miss_b needs +wdt_thr of at least 400")
+    if (wdt_case inside {"near_miss", "near_miss_b"}) n_wr = 1;
     k.feat = aou_t1_feature_cfg::type_id::create("feat");
     for (int unsigned r = 0; r < n; r++) begin
       k.feat.early_resp[r] = int'(early_en != 0);

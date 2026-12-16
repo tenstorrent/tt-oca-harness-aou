@@ -4,8 +4,8 @@
 // Link-event control of the Axi4PC checkers on the DUT's AXI ports (config_db key
 // "axi4pc_ctl"; driven by aou_t1_axi4pc_ctl, applied by tb/aou_axi4pc_gate.sv).
 // present: Axi4PC is compiled in. off_set: a one-cycle request to hold every port's
-// checker in reset. m_hold[r]: the same for RP r's M checker only. s_hold is never
-// driven (always 0): it exists so the per-port gate in tb_top names both alike.
+// checker in reset. m_hold[r]/s_hold[r]: the same for RP r's M/S checker only (a port
+// a test has given up on until its reset).
 // s_resync/m_resync[r]: a one-cycle request to reset RP r's S/M checker once, then hold
 // it until the port is quiet (its tracking is no longer valid, aou_t1_axi4pc_ctl).
 // s_off/m_off[r]: RP r's S/M checker is held in reset beyond its port's reset.

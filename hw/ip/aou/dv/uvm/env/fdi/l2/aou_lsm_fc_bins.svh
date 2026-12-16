@@ -5,10 +5,11 @@
 // covergroups and the service. A transition is prev * 16 + cur.
 `define AOU_LSM_FC_TR(B, n, a, b) `B``_BIN(n, int'(a) * 16 + int'(b), int'(a) * 16 + int'(b))
 // A transition that is no target. Active straight to Reset is one: the UCIe
-// r1.1 Adapter state diagram (8.3.3, Figure 8-17) reaches Reset from
-// LinkReset, Disabled or LinkError, never directly from Active. Only a hard
-// reset without warning while Active gets there; that is no normal scenario to
-// cover, and resets in traffic stay covered through LinkReset and Disabled.
+// r3.0 FDI state machine (§10.2.6, Figure 10-19) reaches Reset from
+// LinkReset, Disabled, LinkError or L2 (§10.3.3.1), never directly from
+// Active. Only a hard reset without warning while Active gets there; that is
+// no normal scenario to cover, and resets in traffic stay covered through
+// LinkReset and Disabled.
 `define AOU_LSM_FC_TR_IGN(B, n, a, b) `B``_IGN(n, int'(a) * 16 + int'(b), int'(a) * 16 + int'(b))
 `define AOU_LSM_FC_LINK_TR(B) \
   `AOU_LSM_FC_TR(B, reset_active, LSM_RESET, LSM_ACTIVE) \
@@ -31,7 +32,7 @@
   `B``_BIN(linkerror, LSM_LINKERROR, LSM_LINKERROR) `B``_BIN(disabled, LSM_DISABLED, LSM_DISABLED) \
   `B``_BIN(retrain, LSM_RETRAIN, LSM_RETRAIN)
 // The DUT requests NOP, Active and L1 only. Retrain is no request of a
-// Protocol Layer outside Raw Format (UCIe r1.1 8.3.3.4, FDI-R47; the
+// Protocol Layer outside Raw Format (UCIe r3.0 10.3.3.4, FDI-R47; the
 // I_SW_RETRAIN_REQ pin is gone), LinkReset and Disabled are software's on the
 // UCIe controller (FDI-M01): the three are ignored, a reserved request is
 // FDI-R46's.
@@ -42,7 +43,7 @@
   `B``_IGN(retrain, LSM_REQ_RETRAIN, LSM_REQ_RETRAIN) \
   `B``_IGN(linkreset, LSM_REQ_LINKRESET, LSM_REQ_LINKRESET) \
   `B``_IGN(disabled, LSM_REQ_DISABLED, LSM_REQ_DISABLED)
-// Status x request pairs UCIe r1.1 Table 8-3 gives a meaning to and the bringup
+// Status x request pairs UCIe r3.0 Table 10-4 gives a meaning to and the bringup
 // model expects (FDI-M01): Reset NOP/Active; Active Active; L1 L1/Active;
 // Retrain NOP then Active (the Retrain exit, FDI-R48); LinkError, LinkReset and
 // Disabled NOP (the DUT never takes the link down or restarts it: software
@@ -61,8 +62,8 @@
 // Every transition the bring-up model can make has a bin. Besides the
 // bring-up sequence, its link-loss exits and L1: the Adapter abandoning a
 // bring-up or an L1 exit part-way (LinkError from any other state; LinkReset
-// or Disabled from any state but LinkError and link-down itself; UCIe r1.1
-// 8.3.3), and pl_inband_pres dropping again while the DUT waits for
+// or Disabled from any state but LinkError and link-down itself; UCIe r3.0
+// §10.3.3), and pl_inband_pres dropping again while the DUT waits for
 // pl_wake_ack or has requested Active (back to Reset, UCIe r3.0 10.2.3). L1
 // straight to Reset is ignored: the model would take it on pl_state_sts =
 // Reset in L1, but UCIe has no such arc (r3.0 §10.2.9 and §10.3.3.1: L1 exits

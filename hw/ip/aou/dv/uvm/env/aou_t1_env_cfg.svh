@@ -40,9 +40,9 @@ class aou_t1_env_cfg extends uvm_object;
   // unchanged but for PropertyReq, which v0.8 reserves.
   aou_spec_rev_e spec_rev = AOU_SPEC_V08;
   // v0.8 8.3.3 ERROR state in the remote model on an out-of-sequence Req/Ack.
-  // Off: the DUT does not implement ERROR (it answers a late ActivateReq, MAS
-  // 7.2.3), so the model keeps the v0.7 reaction and the tests their
-  // expectations.
+  // Off: the model keeps the v0.7 reaction (it still answers a late
+  // ActivateReq) and the tests their expectations. The DUT answers neither a
+  // late ActivateReq nor a late ActivateAck and requests LinkReset (MAS 7.2.3).
   bit            error_state_en = 1'b0;
   // Asymmetric RP mapping (ASYMMETRIC_RP_PROC_CON, MAS 3.10.4): the register
   // value the base sequence programs while the DUT is DISABLED, before the
@@ -189,10 +189,11 @@ class aou_t1_env_cfg extends uvm_object;
   bit            sw_hold_on_deact = 1'b1;
   // +v0p9draft: hold the DUT to expectations added after v0.7.1, which the
   // DUT implements; the peg is the v0.9 draft until that revision is
-  // accepted. Today: the 4.4 Misc placement, AOU-R6 (an Activation message
-  // shares its flit only with one CrdtGrant after an ActivateReq/Ack or with
-  // responses after a DeactivateReq) and AOU-R7 (at most 2 other Misc per
-  // half-flit). Further post-v0.7.1 DUT checks belong behind the same switch.
+  // accepted. Today: AOU-R6, an Activation message shares its flit only with
+  // one CrdtGrant after an ActivateReq/Ack or with responses after a
+  // DeactivateReq (4.4). The v0.8 limit of 2 other Misc per half-flit (AOU-R7)
+  // is checked either way. Further DUT checks from the v0.9 draft belong
+  // behind the same switch.
   bit            v0p9draft;
   bit            sw_drain_before_deact = 1'b0;
   // aou_t1_rx_fifo_chk (T1-C41, T1-L40, T1-L46) and the messages per RP and
@@ -444,14 +445,17 @@ class aou_t1_env_cfg extends uvm_object;
       s_mgr_cfg[r] = aou_axi_cfg::type_id::create($sformatf("s_mgr_cfg%0d", r));
       s_mgr_cfg[r].vif_key = $sformatf("s_axi%0d", r);
       s_mgr_cfg[r].rp = r;
+      s_mgr_cfg[r].uj_path = AOU_UJ_S;
       s_mgr_cfg[r].incr_only = 1'b1;
       m_sub_cfg[r] = aou_axi_cfg::type_id::create($sformatf("m_sub_cfg%0d", r));
       m_sub_cfg[r].vif_key = $sformatf("m_axi%0d", r);
       m_sub_cfg[r].rp = r;
+      m_sub_cfg[r].uj_path = AOU_UJ_M;
       m_sub_cfg[r].mem = local_mem;
       r_mgr_cfg[r] = aou_axi_cfg::type_id::create($sformatf("r_mgr_cfg%0d", r));
       r_mgr_cfg[r].vif_key = "";
       r_mgr_cfg[r].rp = r;
+      r_mgr_cfg[r].uj_path = AOU_UJ_M_PEER;
       r_mgr_cfg[r].local_side = 1'b0;
     end
   endfunction
@@ -501,10 +505,12 @@ class aou_t1_env_cfg extends uvm_object;
 
   // Every per-seed draw below comes from a stream of its own (aou_t1_draw):
   // one per knob group (fdi, axi, resp, remote, rp_map, phase, sw_restart) and
-  // one per DUT feature (feat.split, feat.agg, ...), each seeded from the run's
-  // seed, the test's name and the stream's name. An override of one group or
-  // feature (+<group>_wts, +feat, a test's own setting) changes only what it
-  // names: every other stream, and the traffic, draw as without it.
+  // one per DUT feature (feat.split, feat.agg, ...), each keyed on the run's
+  // seed, the test's name, the build (+aou_config) and the stream's name. The
+  // test draws a two-PHY build's active PHY from a stream of the same kind
+  // (active_phy). An override of one group or feature (+<group>_wts, +feat, a
+  // test's own setting) changes only what it names: every other stream, and
+  // the traffic, draw as without it.
 
   // A seed for a process of this test that should vary with the test as well
   // as the seed (aou_t1_stim_ctl's phases).

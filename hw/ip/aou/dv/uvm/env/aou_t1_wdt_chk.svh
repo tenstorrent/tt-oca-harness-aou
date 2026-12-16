@@ -57,6 +57,10 @@ class aou_t1_wdt_chk extends uvm_component;
   protected bit          fired[4];
   protected bit          lost[4];         // missed expiry reported: stop judging
   protected bit          stray[4];        // a B with nothing outstanding since the reset
+  // An expiry seen up to 4 cycles ago with no AW or B handshake since, and the
+  // cycles since it (b_after_expiry: at most one sample per expiry).
+  protected bit          exp_open[4];
+  protected int unsigned exp_age[4];
   protected bit          may_p[4];
   protected bit          must_p[4];
   protected bit          st_p[4];
@@ -78,6 +82,8 @@ class aou_t1_wdt_chk extends uvm_component;
   int unsigned n_expiry[4];               // expiries since the start of the test
   int unsigned n_aw_restart[4];           // AW handshakes that restarted a running count
   longint unsigned last_restart_idle[4];  // the count an AW restart cut short
+  int unsigned n_b_restart[4];            // B handshakes with writes still outstanding after
+  longint unsigned last_b_idle[4];        // the count such a B cut short
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -89,7 +95,8 @@ class aou_t1_wdt_chk extends uvm_component;
     fc_wdt = db.group("env.cg_wdt", fresh);
     if (fresh) begin
       p = fc_wdt.cp("cp_ev"); `AOU_T1_WDT_FC_EV(AOU_FC_REG)
-      fc_wdt.plan("16.18", "cp_ev", "expiry_early_*|expiry_thr_small|expiry_thr_large|expiry_rp*");
+      fc_wdt.plan("16.18", "cp_ev", {"expiry_early_*|expiry_thr_small|expiry_thr_large|",
+                                     "expiry_rp*|b_restart_*|b_after_expiry"});
       fc_wdt.plan("16.20", "cp_ev", "expiry_thr_zero");
       fc_wdt.plan("16.21", "cp_ev", "expiry_masked|unmask_while_set");
       fc_wdt.plan("16.19", "cp_ev", "aw_restart_near|aw_restart_edge");
@@ -145,6 +152,8 @@ class aou_t1_wdt_chk extends uvm_component;
       fired[r] = 1'b0;
       lost[r] = 1'b0;
       stray[r] = 1'b0;
+      exp_open[r] = 1'b0;
+      exp_age[r] = 0;
       may_p[r] = 1'b0;
       must_p[r] = 1'b0;
       st_p[r] = 1'b0;
@@ -159,6 +168,8 @@ class aou_t1_wdt_chk extends uvm_component;
   protected function void expiry(int unsigned r, longint unsigned thr, bit mask);
     fired[r] = 1'b1;
     n_expiry[r]++;
+    exp_open[r] = 1'b1;
+    exp_age[r] = 0;
     sample(early_en(r) ? 1 : 0);
     sample(thr == 0 ? 2 : (thr < 256 ? 3 : 4));
     if (mask) sample(5);
@@ -218,11 +229,28 @@ class aou_t1_wdt_chk extends uvm_component;
   protected function void step(int unsigned r, bit aw, bit b, bit en, longint unsigned thr);
     bit q = en && pend[r] != 0 && !aw && !b;
     longint unsigned lo = (thr == 0) ? 1 : thr;
+    // The restart bins skip an S port a test has given up on (aou_unjudged).
+    bit cv = !aou_unjudged::off(AOU_UJ_S, r);
     if (aw && en && pend[r] != 0 && !fired[r]) begin
       n_aw_restart[r]++;
       last_restart_idle[r] = idle[r];
-      if (thr >= 3 && idle[r] + 3 >= thr && idle[r] < thr) sample(6);
-      if (idle[r] == thr && thr != 0) sample(7);
+      if (cv && thr >= 3 && idle[r] + 3 >= thr && idle[r] < thr) sample(6);
+      if (cv && idle[r] == thr && thr != 0) sample(7);
+    end
+    // A B that leaves writes outstanding restarts the count (MAS 3.7.5): near
+    // the threshold, in the cycle that would have expired, or up to 4 cycles
+    // after an expiry with no handshake between (FEAT-R23 required the expiry).
+    if (b && !aw && en && pend[r] > 1) begin
+      n_b_restart[r]++;
+      last_b_idle[r] = idle[r];
+      if (cv && !fired[r] && thr >= 3 && idle[r] + 3 >= thr && idle[r] < thr) sample(17);
+      if (cv && !fired[r] && idle[r] == thr && thr != 0) sample(18);
+      if (cv && exp_open[r]) sample(19);
+    end
+    // The window after an expiry closes at the first handshake or after 4 cycles.
+    if (exp_open[r]) begin
+      exp_age[r]++;
+      if (aw || b || exp_age[r] > 4) exp_open[r] = 1'b0;
     end
     idle[r] = q ? idle[r] + 1 : 0;
     may_p[r] = q && idle[r] >= lo;
@@ -332,9 +360,10 @@ class aou_t1_wdt_chk extends uvm_component;
   function void report_phase(uvm_phase phase);
     super.report_phase(phase);
     foreach (n_expiry[r])
-      if (n_expiry[r] != 0 || n_aw_restart[r] != 0)
+      if (n_expiry[r] != 0 || n_aw_restart[r] != 0 || n_b_restart[r] != 0)
         `uvm_info(get_type_name(), $sformatf(
-            "RP%0d write watchdog: %0d expiries, %0d AW restarts of a running count", r,
-            n_expiry[r], n_aw_restart[r]), UVM_LOW)
+            {"RP%0d write watchdog: %0d expiries, %0d AW restarts of a running count, ",
+             "%0d B handshakes that left writes outstanding"},
+            r, n_expiry[r], n_aw_restart[r], n_b_restart[r]), UVM_LOW)
   endfunction
 endclass

@@ -12,7 +12,11 @@
 //  2. hang: writes on each RP in `rps` whose requests reach the remote die
 //     (multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
 //     AW lands T-3..T idle cycles after the last handshake, the last ones in
-//     the cycle that would have expired;
+//     the cycle that would have expired; near_miss_b instead keeps one write
+//     hung and sends single writes on another ID whose B handshake the
+//     S-port manager places T-3..T idle cycles after their AW (the count
+//     restarts, no expiry), then one 2 cycles after the threshold (the
+//     watchdog expires first);
 //  3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
 //     clear the mask, so the pin rises with the status set;
 //  4. W1C of WDT_TRANS_TIMEOUT_ERR on each RP, read-modify-write (the read
@@ -29,7 +33,7 @@
 class aou_wdt_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_wdt_vseq)
 
-  string       wdt_case = "expiry";   // expiry | near_miss | masked | multi_rp
+  string       wdt_case = "expiry";   // expiry | near_miss | near_miss_b | masked | multi_rp
   int unsigned thr = 300;
   string       reset_kind = "hard";   // hard | sw
   int unsigned rps = 1;               // RPs that hang (bit r: RP r)
@@ -55,7 +59,7 @@ class aou_wdt_vseq extends aou_dp_vseq;
     void'(uvm_config_db#(int unsigned)::get(null, "*", "wdt_n_wr", n_wr));
     chk = env.wdt_chk;
     lat = 6 * thr + 8000;
-    if (wdt_case == "near_miss") lat += 12 * thr;
+    if (wdt_case inside {"near_miss", "near_miss_b"}) lat += 12 * thr;
     if (wdt_case == "multi_rp") lat += cfg.n_rp * (thr / 2 + 50);
     `uvm_info(get_type_name(), $sformatf("case %s T=%0d reset %s rps=%4b writes %0d latency %0d",
                                          wdt_case, thr, reset_kind, rps[3:0], n_wr, lat), UVM_LOW)
@@ -74,7 +78,7 @@ class aou_wdt_vseq extends aou_dp_vseq;
             "stimulus failure: RP%0d has no route to the remote die (%0d RPs), so it cannot hang",
             r, cfg.l3_cfg.rp_count))
     wait_cycles(3 * thr + 100);
-    hang(wdt_case == "near_miss");
+    hang(wdt_case == "near_miss" ? 1 : wdt_case == "near_miss_b" ? 2 : 0);
     read_status();
     if (wdt_case == "masked")
       write_field(p_sequencer.regs.aou_interrupt_mask.int_early_wdt_mask, 0);
@@ -82,7 +86,7 @@ class aou_wdt_vseq extends aou_dp_vseq;
     wait_cycles(3 * thr + 200);
     read_status();
     device_reset();
-    hang(1'b0);
+    hang(0);
     read_status();
     cfg.remote_cfg.timing.b_lat.set_range(0, cfg.remote_lat_max);
     env.stim.release_remote();
@@ -91,23 +95,25 @@ class aou_wdt_vseq extends aou_dp_vseq;
   endtask
 
   // n writes on RP r, in an address window no other call of this test uses.
-  protected task writes(int unsigned r, int unsigned n);
+  protected task writes(int unsigned r, int unsigned n, bit [9:0] id_off = 0);
     aou_t1_traffic_cfg p = make_profile();
     p.rp_mask = 4'(1 << r);
     p.wr_pct = 100;
     p.base = p.base + 64'(n_calls++) * p.span;
     k.ids = aou_dp_knobs::DP_ID_SAME;
-    k.id_value = hang_id + 10'(r);
+    k.id_value = hang_id + 10'(r) + id_off;
     traffic_nb(AOU_T1_L2R, n, p);
   endtask
 
-  // Waits up to `bound` cycles for cond to hold (outstanding writes, an expiry
-  // or a new AW restart on RP r, by `what`).
+  // Waits up to `bound` cycles for cond to hold on RP r, by `what`: outstanding
+  // writes ("pending"), an expiry ("expiry"), a new B restart ("b"), or otherwise
+  // a new AW restart or an expiry.
   protected task wait_for(int unsigned r, string what, int unsigned bound, int unsigned n0 = 0);
     for (int unsigned i = 0; i < bound; i++) begin
       case (what)
         "pending": if (chk.outstanding(r) != 0) return;
         "expiry":  if (chk.expired(r)) return;
+        "b":       if (chk.n_b_restart[r] != n0) return;
         default:   if (chk.n_aw_restart[r] != n0 || chk.expired(r)) return;
       endcase
       wait_cycles(1);
@@ -120,7 +126,8 @@ class aou_wdt_vseq extends aou_dp_vseq;
     return rps[r] && l2r_reach(r);
   endfunction
 
-  protected task hang(bit restarts);
+  // restarts: 1 AW restarts first (near_miss), 2 response restarts (near_miss_b).
+  protected task hang(int unsigned restarts);
     bit first = 1'b1;
     hang_id = (hang_id == 10'h150) ? 10'h2A0 : 10'h150;
     env.stim.own_remote();
@@ -129,7 +136,8 @@ class aou_wdt_vseq extends aou_dp_vseq;
       if (!hangs(r)) continue;
       if (!first) wait_cycles(thr / 2 + 50);
       first = 1'b0;
-      if (restarts) near_miss(r);
+      if (restarts == 1) near_miss(r);
+      else if (restarts == 2) near_miss_b(r);
       else writes(r, n_wr);
     end
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
@@ -166,6 +174,78 @@ class aou_wdt_vseq extends aou_dp_vseq;
                                              r, chk.last_restart_idle[r], want), UVM_MEDIUM)
       end
     end
+  endtask
+
+  // One write stays hung (the remote latency `lat`); then single
+  // non-bufferable writes on another ID, which the remote die answers at
+  // once. The S-port manager holds BREADY low and raises it so that the B
+  // handshake (forwarded, so the watchdog's own B) lands T-3, T-2, T-1, T
+  // (the cycle that would have expired), T-1 and T idle cycles after the
+  // write's AW, and last T+2, after the expiry, which ends the hang. The
+  // hung write keeps the count running after each B. The delay from the
+  // release to the handshake is learnt from each one the checker saw. Only
+  // hold_b decides when a B lands: every write of the case is one full-width
+  // beat, and the S-port manager runs with no delays and no response hold
+  // (the seed's timing comes back after it). An expiry before the last
+  // probe is a stimulus failure: the case missed its targets.
+  protected task near_miss_b(int unsigned r);
+    aou_axi_mgr_driver drv = env.s_mgr[r].drv;
+    int unsigned buf_pct = k.bufferable_pct;
+    int unsigned lens[$] = k.lens;
+    bit full_size = k.full_size;
+    aou_axi_timing seed_t;
+    aou_axi_timing zero_t = aou_axi_timing::type_id::create("near_miss_b");
+    longint d = 3;
+    env.stim.own_rp(r);
+    seed_t = cfg.s_mgr_cfg[r].timing;
+    zero_t.apply(AOU_AXI_TIMING_ZERO);
+    cfg.s_mgr_cfg[r].timing = zero_t;
+    k.lens = '{0};
+    k.full_size = 1'b1;
+    writes(r, 1);
+    wait_for(r, "pending", 5000);
+    // The remote die draws a write's latency when the request reaches it,
+    // some cycles after the AW: the hung write must have drawn `lat` before
+    // the probes' latency is set (the round trip is far below T/2).
+    wait_cycles(thr / 2);
+    cfg.remote_cfg.timing.b_lat.set_zero();
+    k.bufferable_pct = 0;
+    for (longint i = 0; i < 7; i++) begin
+      longint want = (i < 4) ? longint'(thr) - 3 + i : (i == 6) ? longint'(thr) + 2 :
+                     longint'(thr) - 5 + i;
+      int unsigned n0 = chk.n_b_restart[r];
+      int unsigned a0 = chk.n_aw_restart[r];
+      int unsigned guard = 0;
+      if (chk.expired(r)) begin
+        `uvm_error(get_type_name(), $sformatf(
+            "stimulus failure: RP%0d: expiry before response restart %0d of 7 (aim %0d)", r,
+            i + 1, want))
+        break;
+      end
+      drv.hold_b = 1'b1;
+      writes(r, 1, 10'h8);
+      wait_for(r, "restart", 2000, a0);
+      while (longint'(chk.idle_count(r)) + d < want && guard++ < 2 * thr + 1000) wait_cycles(1);
+      drv.hold_b = 1'b0;
+      wait_for(r, "b", 2 * thr + 5000, n0);
+      if (chk.n_b_restart[r] == n0) begin
+        `uvm_error(get_type_name(), $sformatf(
+            "stimulus failure: RP%0d: no write response restarted the count (aim %0d)", r, want))
+        break;
+      end
+      d += longint'(chk.last_b_idle[r]) - want;
+      if (d < 0) d = 0;
+      if (d > 50) d = 50;
+      `uvm_info(get_type_name(), $sformatf("RP%0d response restart after %0d idle cycles (aim %0d)",
+                                           r, chk.last_b_idle[r], want), UVM_MEDIUM)
+    end
+    drv.hold_b = 1'b0;
+    k.bufferable_pct = buf_pct;
+    k.lens = lens;
+    k.full_size = full_size;
+    cfg.s_mgr_cfg[r].timing = seed_t;
+    env.stim.release_rp(r);
+    cfg.remote_cfg.timing.b_lat.set_fixed(lat);
   endtask
 
   protected task read_status();

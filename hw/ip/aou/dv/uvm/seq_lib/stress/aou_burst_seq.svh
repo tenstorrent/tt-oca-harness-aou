@@ -12,6 +12,7 @@ class aou_burst_seq extends aou_axi_base_seq;
   bit [63:0]    base = 64'h0;
   bit [7:0]     len = 8'd0;
   bit [3:0]     qos = 4'd0;
+  bit [3:0]     qos_q[$];        // per-transaction AxQOS, if set (else qos)
   bit [9:0]     id = 10'd0;
   bit           same_id = 1'b0;
   aou_axi_txn   done_q[$];
@@ -29,7 +30,7 @@ class aou_burst_seq extends aou_axi_base_seq;
       t.len   = len;
       t.size  = 3'($clog2(t.data_bytes));
       t.burst = AOU_AXI_INCR;
-      t.qos   = qos;
+      t.qos   = (i < qos_q.size()) ? qos_q[i] : qos;
       if (dir == AOU_AXI_WR) t.fill_wdata(AOU_AXI_STRB_FULL);
       send(t);
     end

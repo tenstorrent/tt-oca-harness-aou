@@ -250,8 +250,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       if (vif[r].mon_cb.awready === 1'b1) begin
         aou_rule_log::check("FEAT-R15", get_type_name());
         if (occ >= wr_mo_cnt) begin
-          aou_rule_log::fire("FEAT-R15", get_type_name());
-          `uvm_error(get_type_name(), $sformatf(
+          `AOU_UJ_RULE_ERROR("FEAT-R15", AOU_UJ_S, r, $sformatf(
               "FEAT-R15: RP%0d accepted an AW with %0d writes pending (early table holds %0d)",
               r, occ, wr_mo_cnt))
         end
@@ -273,8 +272,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       end else if (stalled && freed_since && !b_refused(r)) begin
         since_free++;
         if (since_free == free_bound) begin
-          aou_rule_log::fire("FEAT-R16", get_type_name());
-          `uvm_error(get_type_name(), $sformatf(
+          `AOU_UJ_RULE_ERROR("FEAT-R16", AOU_UJ_S, r, $sformatf(
               "FEAT-R16: RP%0d AW held %0d cycles after a WriteResp freed an entry (%0d left)", r,
               free_bound, occ))
         end

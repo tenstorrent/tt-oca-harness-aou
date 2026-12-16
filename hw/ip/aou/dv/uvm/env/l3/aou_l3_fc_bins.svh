@@ -67,6 +67,10 @@
 `define AOU_L3_FC_NMSGS(B) \
   `B``_BIN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(few, 2, 4) `B``_BIN(many, 5, 15) \
   `B``_BIN(dense, 16, 48)
+// A flit in which a WriteReq, a ReadReq and a WriteResp all start
+// (aou_l3_cov::mixed_layout()): packed back to back, or with an empty granule
+// between two messages (AoU 4.4 lets a sender leave granules empty).
+`define AOU_L3_FC_MIXED(B) `B``_IGN(other, 0, 0) `B``_BIN(tight, 1, 1) `B``_BIN(gap, 2, 2)
 // WriteResp starting in one flit (cg_wresp_flit; flits with none aren't
 // sampled). A WriteResp is one granule, so a flit holds at most 48.
 `define AOU_L3_FC_NWRESP(B) \
@@ -79,10 +83,18 @@
 // than ignored, so they stay recorded and reported apart; if the packer
 // changes and they are hit, drop this line.
 `define AOU_L3_FC_X_NWRESP(B) `B``_TAG("dense|full,rx", "rtl-limit")
-// Misc messages other than Activation in one half-flit. AoU v0.8 4.4 allows at
-// most two, so three or more is a violation, not a target: the unpacker's
-// half-flit Misc check (AOU-R7) reports it.
+// Misc messages other than Activation in one half-flit: AOU-R7's own count,
+// taken from the unpacker (one that crosses G23/G24 counts in both halves,
+// and one continuing from G47 into the next flit's G0 counts in both flits).
+// AoU v0.8 4.4 allows at most two, so three or more is a violation, not a
+// target: the unpacker's half-flit Misc check (AOU-R7) reports it.
 `define AOU_L3_FC_MISC(B) `B``_VALS(n, 0, 2) `B``_ILL(over, 3, 24, "")
+// The DUT sends one CrdtGrant per activation (beside its ActivateAck) and
+// returns all later credit in the flit header's MsgCredit (MAS 3.9), so its
+// flits (rx) never hold two non-Activation Misc in a half-flit, which AoU v0.8
+// 4.4 allows. Tagged rtl-limit on both halves; if the TX credit path changes
+// and they are hit, drop this line.
+`define AOU_L3_FC_X_MISC_DIR(B) `B``_TAG("n[2],rx", "rtl-limit")
 // A flit that starts an Activation message, by what shares it (cg_act_flit;
 // aou_l3_cov::act_layout()). AoU v0.8 4.4 puts an Activation message alone in
 // its flit. The v0.9 draft of 4.4 permits one CrdtGrant beside an
@@ -106,7 +118,9 @@
 `define AOU_L3_FC_CREDIT_ONLY(B) `B``_BIN(no, 0, 0) `B``_BIN(yes, 1, 1)
 // The model's own counter saturating is no target. Sending without credit
 // (inj_overflow, an injection) is none either: AoU v0.8 6.1 defines no
-// receiver reaction to it, so it is undefined stimulus.
+// receiver reaction to it, so it is undefined stimulus. A DUT message beyond
+// its credit (overflow) is illegal; it is not sampled when the test expects
+// AOU-R16, as with a duplicate DEST_RP (MAS 3.10.3).
 `define AOU_L3_FC_CREDIT_EV(B) \
   `B``_BIN(hdr_grant, EV_HDR_GRANT, EV_HDR_GRANT) \
   `B``_BIN(crdt_grant, EV_CRDT_GRANT, EV_CRDT_GRANT) \
@@ -174,13 +188,15 @@
   `B``_XIGN("rp[0],*,*,*,absent") \
   `B``_XIGN("*,basic,nonzero,*,present") `B``_XIGN("*,basic,zero,nonzero,present")
 // A CrdtGrant with credit that the model sent (cg_grant_slot), by the Misc
-// slot it took: AoU v0.8 4.4 allows two Misc messages other than Activation
-// per half-flit, so a flit has four (s0, s1 in G0-23; s2, s3 in G24-47), and
-// a receiver must take the credit of a CrdtGrant in any of them. Crossed with
-// the FDI: a 256-byte FDI moves the whole flit in one beat, and its receiver
-// decodes the Misc slots of both halves at once (#165). The model fills the
-// later slots with credit on the seeds that draw
-// aou_packer_policy::grant_spread_pct.
+// slot it took: its position among the Misc messages other than Activation
+// that start in its half (a message carried in from G47 or crossing from G23
+// is not counted here). AoU v0.8 4.4 allows two Misc messages other than
+// Activation per half-flit, so a flit has four (s0, s1 starting in G0-23;
+// s2, s3 starting in G24-47), and a receiver must take the credit of a
+// CrdtGrant in any of them. Crossed with the FDI: a 256-byte FDI moves the
+// whole flit in one beat, and its receiver decodes the Misc slots of both
+// halves at once (#165). The model fills the later slots with credit on the
+// seeds that draw aou_packer_policy::grant_spread_pct.
 `define AOU_L3_FC_GRANT_SLOT(B) `B``_VALS(s, 0, 3)
 // The same grant by its place among every Misc message that starts in the
 // flit, Activation messages included: first to fourth (v0.8 4.4 allows at most
@@ -221,9 +237,12 @@
 // still send requests, AoU v0.8 8.4), or its own (after_own: responses, and
 // WriteData of writes already requested). On rx, after_peer means after the
 // model sent its DeactivateReq: when the DUT received it is not visible.
+// crdt_rsp is not a message but a ReadData or WriteResp credit the remote
+// die grants (in the header or a CrdtGrant): after the DUT's DeactivateReq
+// the DUT still sends responses, which need that credit (MAS 7.3.1).
 `define AOU_L3_FC_DEACT_CLS(B) \
   `B``_BIN(wreq, 0, 0) `B``_BIN(rreq, 1, 1) `B``_BIN(wdata, 2, 2) `B``_BIN(rdata, 3, 3) \
-  `B``_BIN(wresp, 4, 4)
+  `B``_BIN(wresp, 4, 4) `B``_BIN(crdt_rsp, 5, 5)
 `define AOU_L3_FC_DEACT_WHEN(B) `B``_BIN(after_peer, 0, 0) `B``_BIN(after_own, 1, 1)
 // No request after a die's own DeactivateReq (AoU v0.8 8.4): the DUT's is
 // AOU-R34's report, and the model never sends one (aou_link_ctrl::can_send).
@@ -244,12 +263,20 @@
 // it no ReadData or WriteResp before its own DeactivateReq. The model follows
 // that rule (aou_l3_model::maybe_release_deact()); the RX-drain test's loop
 // that breaks it is an out-of-protocol peer test.
+// Response credits the remote die grants are sampled after either
+// DeactivateReq; the target is the one after the DUT's alone (crdt_rsp,
+// after_peer, tx, plan 2.9). Response credits the DUT grants after its own
+// DeactivateReq are a deactivation credit-window error the model reports
+// (T1-C45), and the model's after its own DeactivateReq serve no open request
+// of its, so those cells are ignored.
 `define AOU_L3_FC_X_DEACT(B) \
   `B``_XILL("wreq|rreq,after_own,rx", "AOU-R34") \
   `B``_XIGN("wreq|rreq,after_own,tx") \
   `B``_XILL("wdata,after_own,rx", "T1-C45") \
   `B``_XIGN("wdata,after_own,tx") \
-  `B``_XIGN("rdata|wresp,after_peer,rx")
+  `B``_XIGN("rdata|wresp,after_peer,rx") \
+  `B``_XIGN("crdt_rsp,*,rx") \
+  `B``_XIGN("crdt_rsp,after_own,tx")
 // Who started an activation or a deactivation (cg_act_order), seen from the
 // model when the DUT's ActivateReq or DeactivateReq arrives: the DUT (the
 // model had not decided to send its own), the model (its own was already on

@@ -161,11 +161,8 @@ class aou_base_test_seq extends ocah_sequence;
     if (who == AOU_T1_BY_PIN) begin
       env.fdi_layer.pulse_sw(LSM_SW_ACTIVATE, 2);
     end else begin
-      aou_reg_activation_seq s = aou_reg_activation_seq::type_id::create("act");
-      prep_reg(s);
-      s.op = AOU_REG_ACTIVATE;
-      s.wait_done = 1'b0;
-      s.start(null);
+      // Through the software model, so its later AOU_INIT writes keep the bit.
+      env.sw_isr.write_start(1'b1);
     end
   endtask
 
@@ -316,6 +313,16 @@ class aou_base_test_seq extends ocah_sequence;
   // or both; waits for DISABLED on both sides. New local requests are held
   // from before DEACTIVATE_START until DISABLED.
   task deactivate(aou_t1_who_e who = AOU_T1_BY_APB, bit forced = 1'b0);
+    int unsigned g, n0;
+    // Wait for a running service of the software model (an activation the
+    // remote die started, say), as activate() does. DEACTIVATE_START below
+    // is written through the software model, so every later AOU_INIT write
+    // of its own, an interrupt clear included, keeps the bit.
+    env.sw_isr.wait_idle();
+    // Software's poll below belongs to this deactivation: a reset from here
+    // on (cancel()) or a DISABLED entry from here on ends it.
+    g = env.sw_isr.generation();
+    n0 = env.status.n_disabled;
     who = pick_who(who);
     `uvm_info(get_type_name(), $sformatf("deactivate: %s forced=%0b", who.name(), forced),
               UVM_LOW)
@@ -333,20 +340,29 @@ class aou_base_test_seq extends ocah_sequence;
     // same when the remote die starts). A forced deactivation is not the
     // DEACTIVATE_START flow and leaves traffic alone.
     if (who != AOU_T1_BY_REMOTE && !forced) env.sw_isr.quiesce();
-    if (who != AOU_T1_BY_REMOTE) begin
+    // Deactivation has no pin (only I_SW_ACTIVATE_START exists), so BY_PIN
+    // deactivates through the register like BY_APB.
+    if (who != AOU_T1_BY_REMOTE && !forced) begin
+      env.sw_isr.write_start(1'b0);
+    end else if (who != AOU_T1_BY_REMOTE) begin
       aou_reg_activation_seq s = aou_reg_activation_seq::type_id::create("deact");
       prep_reg(s);
       s.wait_done = 1'b0;
-      // Deactivation has no pin (only I_SW_ACTIVATE_START exists), so BY_PIN
-      // deactivates through the register like BY_APB.
-      s.op = forced ? AOU_REG_FORCE_DEACTIVATE : AOU_REG_DEACTIVATE;
+      s.op = AOU_REG_FORCE_DEACTIVATE;
       s.start(null);
     end
     env.l3.model.maybe_release_deact();
     env.l3.model.kick();
+    // In a local, non-forced deactivation software polls AOU_INIT meanwhile
+    // (MAS 7.3.6 PM entry sequence; env.sw_isr does the same for a deactivation
+    // the remote die starts). The join waits for every branch it starts, so a
+    // deactivation that never completes is reported once act_timeout has
+    // passed, or the poll's bound (state_timeout cycles of gaps) if the poll
+    // runs and that is longer.
     fork
       wait_l3(AOU_LS_DISABLED, cfg.act_timeout);
       env.status.wait_act_state(1'b0, cfg.act_timeout);
+      if (who != AOU_T1_BY_REMOTE && !forced) env.sw_isr.poll_deact_status(g, n0);
     join
     if (!l3_ok)
       `uvm_error(get_type_name(), $sformatf("T1-V04: remote (L3) not DISABLED: %s",
@@ -1033,7 +1049,7 @@ class aou_base_test_seq extends ocah_sequence;
                      {"T1-L31: AOU_SW_RESET did not put the DUT core in reset within %0d ",
                       "cycles; flushing anyway"}, SW_RESET_WAIT_CYCLES))
         env.sw_reset_window(1'b0);
-        env.reset_flush(AOU_T1_RST_BOTH, 1'b1);
+        env.reset_flush(AOU_T1_RST_BOTH, 1'b1, 1'b1);
       end
     join
     wait_cycles(20);
@@ -1128,8 +1144,9 @@ class aou_base_test_seq extends ocah_sequence;
     // (MAS 7.3.2), before software has reprogrammed it. A service already under
     // way skips a start write it has not yet issued and stops waiting, so
     // wait_idle() waits only for its remaining APB transfers, all on the old
-    // core (the start write and the interrupt clear at most, and the link-down
-    // service's AOU_INIT read or clear), and a few clocks. The reset is delayed
+    // core (the start write, the service's deactivation-poll AOU_INIT read and the
+    // interrupt clear at most, and the link-down service's AOU_INIT read or
+    // clear), and a few clocks. The reset is delayed
     // by that much and can still come from any state. An I_PRESETN-only reset
     // leaves the core running and an interrupt that rose meanwhile would not
     // rise again, so it is left alone.

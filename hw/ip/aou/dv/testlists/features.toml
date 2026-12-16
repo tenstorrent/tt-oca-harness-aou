@@ -211,24 +211,39 @@ reseed = 2
 tags = ["features"]
 run_modes = ["features"]
 
-# Pinned: these permute DEST_RP over four and three RPs (the entry above runs everywhere).
+# Pinned: every DEST_RP permutation on 4-, 3- and 2-RP builds (plan 12.11). The
+# test programs permutation number <seed> modulo RP_COUNT!, so reseed = RP_COUNT!
+# walks all of them; with the asymmetric mapping off every lane carries traffic
+# and env.cg_rp_map_dest counts each one (the entry above runs everywhere).
 [[tests]]
-name = "aou_dest_rp_test.4x512-sp64"
+name = "aou_dest_rp_test.rp_map_pct-0.4x512-sp64"
 module = { uvm = "aou_dest_rp_test" }
 target = "4x512-sp64"
 seed = 1
-reseed = 4
+reseed = 24
 tags = ["features"]
 run_modes = ["features"]
+args = ["+rp_map_pct=0"]
 
 [[tests]]
-name = "aou_dest_rp_test.3x512-sp64"
+name = "aou_dest_rp_test.rp_map_pct-0.3x512-sp64"
 module = { uvm = "aou_dest_rp_test" }
 target = "3x512-sp64"
 seed = 1
-reseed = 3
+reseed = 6
 tags = ["features"]
 run_modes = ["features"]
+args = ["+rp_map_pct=0"]
+
+[[tests]]
+name = "aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128"
+module = { uvm = "aou_dest_rp_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["features"]
+run_modes = ["features"]
+args = ["+rp_map_pct=0"]
 
 [[tests]]
 name = "aou_lp_mode_test.lp_mode-0"
@@ -257,6 +272,16 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+lp_mode=1"]
 
+# Plan 21.5: the largest heartbeat threshold (255); the entry above draws it
+# too, and also thresholds shorter than a flit.
+[[tests]]
+name = "aou_lp_mode_test.lp_mode-1.lp_thr-255"
+module = { uvm = "aou_lp_mode_test" }
+seed = 1
+tags = ["features"]
+run_modes = ["features"]
+args = ["+lp_mode=1", "+lp_thr=255"]
+
 # AOU-R31: with threshold 0 the DUT still returns every credit once idle
 # (MAS 7.1); main #49 stranded the last MsgCredit-header credit.
 [[tests]]
@@ -280,21 +305,10 @@ run_modes = ["features"]
 args = ["+lp_reset=1"]
 
 # 16.11/16.12: the early table fills to 32 writes (AWREADY held) and drains as the
-# remote B responses arrive.
+# remote B responses arrive. Every build has early response, so it runs on each.
 [[tests]]
-name = "aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64"
+name = "aou_early_bresp_test.early_en-1.early_full-1"
 module = { uvm = "aou_early_bresp_test" }
-target = "1x512-sp64"
-seed = 1
-reseed = 3
-tags = ["features"]
-run_modes = ["features"]
-args = ["+early_en=1", "+early_full=1"]
-
-[[tests]]
-name = "aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64"
-module = { uvm = "aou_early_bresp_test" }
-target = "4x512-sp64"
 seed = 1
 reseed = 2
 tags = ["features"]
@@ -406,11 +420,11 @@ tags = ["features"]
 run_modes = ["features"]
 
 # 16.14: EARLY_BRESP_EN inverted on every RP between two phases, once every write
-# is done and WRITE_RESP_DONE reads 1 (MAS 3.7.8).
+# is done and WRITE_RESP_DONE reads 1 (MAS 3.7.8), on every build (per_rp: on
+# a 4-RP build).
 [[tests]]
 name = "aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50"
 module = { uvm = "aou_early_bresp_test" }
-target = "1x512-sp64"
 seed = 1
 reseed = 2
 tags = ["features"]
@@ -420,7 +434,6 @@ args = ["+early_en=1", "+early_toggle=1", "+dp_buf_pct=50"]
 [[tests]]
 name = "aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50"
 module = { uvm = "aou_early_bresp_test" }
-target = "1x512-sp64"
 seed = 1
 reseed = 2
 tags = ["features"]
@@ -490,6 +503,20 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+wdt_case=near_miss", "+wdt_thr=64"]
 
+# B handshakes of non-bufferable writes, placed by holding BREADY, restart the
+# count T-3..T idle cycles after their AW, with another write still hung (no
+# expiry: a watchdog that ignored responses would fire), then one comes 2
+# cycles after the threshold, after the expiry. The threshold must exceed the
+# write round trip.
+[[tests]]
+name = "aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400"
+module = { uvm = "aou_wdt_test" }
+seed = 1
+reseed = 2
+tags = ["features"]
+run_modes = ["features"]
+args = ["+wdt_case=near_miss_b", "+wdt_thr=400"]
+
 [[tests]]
 name = "aou_wdt_test.wdt_thr-0.wdt_reset-sw"
 module = { uvm = "aou_wdt_test" }
@@ -536,7 +563,7 @@ args = ["+wdt_case=multi_rp"]
 
 [[groups]]
 name = "features"
-expected_count = 50
+expected_count = 52
 tests = [
   "aou_split_test.split_aw-15.split_ar-15.dp_len-0_1_3_7_15",
   "aou_split_test.split_aw-7.split_ar-7.dp_len-15_31",
@@ -559,15 +586,16 @@ tests = [
   "aou_qos_test.arb_mode-3",
   "aou_qos_test.arb_mode-1.4x512-sp64",
   "aou_dest_rp_test",
-  "aou_dest_rp_test.4x512-sp64",
-  "aou_dest_rp_test.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.4x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.3x512-sp64",
+  "aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128",
   "aou_lp_mode_test.lp_mode-0",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0",
   "aou_lp_mode_test.lp_mode-1",
+  "aou_lp_mode_test.lp_mode-1.lp_thr-255",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.dp_dir-l2r.dp_wr_pct-0.dp_n-64",
   "aou_lp_mode_test.lp_reset-1",
-  "aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64",
-  "aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64",
+  "aou_early_bresp_test.early_en-1.early_full-1",
   "aou_split_test.split_aw-per_rp.split_ar-per_rp.dp_len-15_31_63.4x512-sp64",
   "aou_split_test.split_aw-per_rp.split_ar-per_rp.dp_len-15_31_63.4xmix4211-sp128",
   "aou_split_test.split_aw-per_rp.split_ar-per_rp.dp_len-7_15_31.dp_batch-1",
@@ -583,6 +611,7 @@ tests = [
   "aou_early_bresp_test.early_en-1.early_full-1.early_over-1",
   "aou_wdt_test",
   "aou_wdt_test.wdt_case-near_miss.wdt_thr-64",
+  "aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400",
   "aou_wdt_test.wdt_thr-0.wdt_reset-sw",
   "aou_wdt_test.wdt_case-masked",
   "aou_wdt_test.wdt_case-multi_rp.4x512-sp64",

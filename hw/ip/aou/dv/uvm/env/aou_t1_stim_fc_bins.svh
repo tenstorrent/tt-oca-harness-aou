@@ -81,11 +81,17 @@
 // cg_stray_rsp, once per stray AXI response the ID-mismatch test injects
 // (aou_id_mismatch_vseq): the side (the local subordinate's B or R on an M
 // port, or the remote die's WriteResp or ReadData towards an S port), its kind,
-// and the port's traffic when it arrives: none, requests outstanding, or
-// (M port only) outstanding requests the DUT split into sub-bursts (MAS 3.6).
-// The S side has no splitter, so its split cells are no target.
+// and the port's traffic when it arrives: none, requests outstanding,
+// (M port only) outstanding requests the DUT split into sub-bursts (MAS 3.6),
+// or (S port ReadData only) requests outstanding with the local manager holding
+// RREADY low when the stray arrives (the mismatch is judged after RREADY is
+// released, since the report may wait for the handshake).
+// The S side has no splitter, so its split cells are no target; the bench
+// holds only the S port's RREADY that way, so the other stalled cells are none.
 `define AOU_T1_STRAY_RSP_FC_SIDE(B) `B``_BIN(mgr, 0, 0) `B``_BIN(sub, 1, 1)
 `define AOU_T1_STRAY_RSP_FC_KIND(B) `B``_BIN(b, 0, 0) `B``_BIN(r, 1, 1)
 `define AOU_T1_STRAY_RSP_FC_CTX(B) \
-  `B``_BIN(idle, 0, 0) `B``_BIN(inflight, 1, 1) `B``_BIN(inflight_split, 2, 2)
-`define AOU_T1_STRAY_RSP_FC_X(B) `B``_XIGN("sub,*,inflight_split")
+  `B``_BIN(idle, 0, 0) `B``_BIN(inflight, 1, 1) `B``_BIN(inflight_split, 2, 2) \
+  `B``_BIN(inflight_stalled, 3, 3)
+`define AOU_T1_STRAY_RSP_FC_X(B) `B``_XIGN("sub,*,inflight_split") \
+  `B``_XIGN("mgr,*,inflight_stalled") `B``_XIGN("sub,b,inflight_stalled")

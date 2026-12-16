@@ -183,13 +183,53 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+reset=apb", "+when=traffic"]
 
+# A reset inside the activation handshake (plan 11.10): an ActivateReq has
+# crossed and its ActivateAck has not; +act_side picks whose ActivateReq is held
+# unanswered (rand when absent). Bring-up and traffic must work after it.
 [[tests]]
 name = "aou_reset_test.reset-both.when-activating"
 module = { uvm = "aou_reset_test" }
 seed = 1
+reseed = 2
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+reset=both", "+when=activating"]
+
+[[tests]]
+name = "aou_reset_test.reset-core.when-activating.act_side-remote"
+module = { uvm = "aou_reset_test" }
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=core", "+when=activating", "+act_side=remote"]
+
+[[tests]]
+name = "aou_reset_test.reset-apb.when-activating.act_side-dut"
+module = { uvm = "aou_reset_test" }
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=apb", "+when=activating", "+act_side=dut"]
+
+[[tests]]
+name = "aou_reset_test.reset-apb.when-activating.act_side-remote"
+module = { uvm = "aou_reset_test" }
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=apb", "+when=activating", "+act_side=remote"]
+
+# Software's LinkReset sequence started inside the activation handshake (plan
+# 11.10): it takes the link down first, which ends the handshake (MAS 7.3: the
+# activation FSM leaves for DISABLED on the link loss), then AOU_SW_RESET.
+# Bring-up and traffic must work after it.
+[[tests]]
+name = "aou_reset_test.reset-sw.when-activating"
+module = { uvm = "aou_reset_test" }
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=sw", "+when=activating"]
 
 [[tests]]
 name = "aou_reset_test.when-queued"
@@ -480,7 +520,7 @@ run_modes = ["lifecycle"]
 
 [[groups]]
 name = "lifecycle"
-expected_count = 51
+expected_count = 55
 tests = [
   "aou_link_event_test.event-retrain",
   "aou_link_event_test.event-clk_wake",
@@ -502,6 +542,10 @@ tests = [
   "aou_reset_test.reset-core.when-traffic",
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
+  "aou_reset_test.reset-core.when-activating.act_side-remote",
+  "aou_reset_test.reset-apb.when-activating.act_side-dut",
+  "aou_reset_test.reset-apb.when-activating.act_side-remote",
+  "aou_reset_test.reset-sw.when-activating",
   "aou_reset_test.when-queued",
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",

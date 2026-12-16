@@ -17,6 +17,14 @@
 // early_lat cycles late, so every read-back overlaps a write answered early
 // that has not landed: the scoreboard leaves its data unchecked and counts it
 // (env.cg_early_tbl rd_data_unchecked).
+// Without early_full, the remote die answers +early_slow_pct of the writes
+// (default 30 with one ID for every write, +dp_ids=same, and 0 otherwise) 300
+// to 600 cycles late, the rest promptly: with one ID, a bufferable write held
+// behind an older non-bufferable one then often completes remotely well after
+// the older write's B, which is when FEAT-R34 can judge that its early B did
+// not wait for that completion.
+// A +dp_profile that sets its own timing (stall, b_zero) cancels the slow
+// responses, as it does early_full's late ones.
 class aou_early_bresp_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_early_bresp_vseq)
 
@@ -62,6 +70,13 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
   endtask
 
   task scenario();
+    int unsigned slow_pct = (k.ids == aou_dp_knobs::DP_ID_SAME) ? 30 : 0;
+    void'($value$plusargs("early_slow_pct=%d", slow_pct));
+    if (early_full != 0) slow_pct = 0;
+    if (slow_pct != 0) begin
+      env.stim.own_remote();
+      cfg.remote_cfg.timing.b_lat.set_bursty(0, cfg.remote_lat_max, slow_pct, 300, 600);
+    end
     if (early_full != 0) begin
       int unsigned lat = 2000;
       void'($value$plusargs("early_lat=%d", lat));
@@ -74,6 +89,10 @@ class aou_early_bresp_vseq extends aou_dp_vseq;
       traffic(k.dir, num_txns, make_profile());
     end else begin
       super.scenario();
+    end
+    if (slow_pct != 0) begin
+      cfg.remote_cfg.timing.b_lat.set_range(0, cfg.remote_lat_max);
+      env.stim.release_remote();
     end
     if (early_full != 0) begin
       cfg.remote_cfg.timing.b_lat.set_range(0, cfg.remote_lat_max);

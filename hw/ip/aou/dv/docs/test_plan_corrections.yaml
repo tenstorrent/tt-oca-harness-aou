@@ -34,13 +34,14 @@
   dropped: Read side of 4.17; the DUT supports INCR bursts only.
   note: Was merged into 4.17, which is dropped (INCR bursts only).
 
-# No FDID in this RTL.
+# FDId: AoU v0.8 4.3.1 defines it (protocol header byte 0, bits 1:0); the DUT
+# sends it and ignores it on receive.
 - id: '6.16'
-  dropped: No FDID field exists in this RTL; the UCIe D2D adapter owns it.
-  note: Obsolete for this design.
+  title: 'Every DUT flit carries the FDId of the bridge pair under test in its protocol header (AoU v0.8 4.3.1)'
+  note: 'Was "FDID correctly set in protocol header bytes 62-65", which is not the AoU layout, and was dropped as "no FDID field in this RTL". AoU v0.8 4.3.1 defines a 2-bit FDId field in protocol header byte 0; AOU-R9 checks it on every DUT flit, and the message-error test shows that the check fires.'
 - id: '9.7'
-  dropped: No FDID field exists in this RTL, so there is no FDID check to trigger.
-  note: Obsolete for this design.
+  dropped: 'AOU_CORE does not use the FDId bits (protocol header byte 0, bits 1:0) of the flits it receives, and AoU v0.8 defines no receiver reaction to a wrong FDId, so there is nothing to trigger.'
+  note: 'Was dropped as "no FDID field in this RTL"; AoU v0.8 4.3.1 does define the field.'
 
 # Register corrections.
 - id: '20.16'
@@ -62,6 +63,46 @@
 - id: '13.13'
   title: axi_qos_to_np boundary; a QoS value equal to the threshold is normal priority (>=, reset 0x5)
   note: 'Main #77, as for 13.12.'
+- id: '13.2'
+  title: Round-robin between RP0 and RP1 with equal traffic; neither is granted twice while the other waits
+  note: >-
+    MAS 3.2.1 and the RDL ARB_MODE text name round-robin but give no fairness
+    bound; the check is the weak one (no RP granted twice while another RP of
+    the same tier had a request waiting), the rest is coverage.
+- id: '13.3'
+  title: Round-robin among all 4 RPs with equal traffic; no RP is granted twice while another waits
+  note: 'As for 13.2, with every RP of a four-RP build in the round.'
+- id: '13.6'
+  title: 'Verify normal priority behavior: a Normal request is not sent while another RP''s High one waits, nor a Low one while a Normal one waits'
+  note: >-
+    MAS 3.2.1: High, then Normal, then Low among the RPs' buffer heads, relaxed
+    only by the starvation timer. Order within one RP's buffer is not judged:
+    the arbiter sees each RP's head only, and no document says more.
+- id: '13.9'
+  title: 'Various `timer_threshold` values: no promotion before (THRESHOLD - 1) x (RESOLUTION + 1) + 1 cycles after acceptance, and one that must be High by THRESHOLD x (RESOLUTION + 1) cycles is not held behind Normal or Low traffic'
+  note: >-
+    MAS 3.2.1 and RDL PRIOR_TIMER give the window. No document gives the
+    latency from a handshake to the arbiter or from a promotion to a grant, so
+    the bench allows a fixed interim margin and judges the window to within
+    the time from a grant to the FDI; the test walks the threshold and
+    resolution inside each run, keeping the wait before the earliest promotion
+    at 160 cycles or more. Coverage (env.cg_qos_timer) records the first half:
+    decisions where a request was not promoted early. The second half, a
+    request that must be High not held behind Normal or Low traffic, is
+    checked in the timer rounds that release after the promotion;
+    env.cg_qos_judge timer_promoted records that the check was armed (a
+    Normal or Low request High for sure through the timer was granted while
+    another RP's request of the same or a higher tier, not yet promotable, was
+    at the arbiter; on four RPs).
+- id: '13.10'
+  title: 'Various `timer_resolution` values: the same window as 13.9'
+  note: 'As for 13.9.'
+- id: '13.14'
+  title: Mix of high/normal/low AxQOS transactions, across RPs and within one RP
+  note: >-
+    In AXI QoS mode the tier is per transaction (MAS 3.2.1, RDL PRIOR_RP_AXI).
+    Tier order is judged among the RPs' buffer heads, with RPs that carry
+    several tiers recorded; order within one RP's buffer is not judged.
 - id: '15.6'
   title: Configure 16-beat max write (MAX_AWBURSTLEN=15); split 32-beat burst
   note: 'Main #75 - only 2^n-1 MAX_AxBURSTLEN values are legal; any other write stores 0xF.'
@@ -94,14 +135,16 @@
 - id: '21.7'
   title: Switch between LP mode enabled/disabled across activation sessions (programmed only while DISABLED)
   note: 'Main #105 - TX_LP_MODE is static configuration, written only while DISABLED.'
+- id: '21.5'
+  note: 'The heartbeat-window bound that judges this (FEAT-R08) is interim until tenstorrent/tt-oca-harness-aou#205 settles the heartbeat text.'
 
 # AOU_CON0.CREDIT_MANAGE removed: one deactivation behaviour, AoU v0.8 8.4.
 - id: '2.8'
   dropped: 'AOU_CON0.CREDIT_MANAGE is removed; AOU_CORE always manages request and response credits separately (AoU v0.8 8.4, MAS 7.3.1), so there is no combined mode to test.'
   note: 'The old 2.8 tested CREDIT_MANAGE = 0.'
 - id: '2.9'
-  title: 'Request and response credits managed separately during deactivation (AoU v0.8 8.4); responses and response credits continue after DeactivateReq'
-  note: 'The old 2.9 tested CREDIT_MANAGE = 1, now the only behaviour.'
+  title: 'Request and response credits are managed separately during deactivation (AoU v0.8 8.4): responses continue in both directions after a DeactivateReq, the DUT uses the remote die''s response credits after its own DeactivateReq, and grants no response credit after it (MAS 7.3.1)'
+  note: 'The old 2.9 tested CREDIT_MANAGE = 1, now the only behaviour. The previous title had the DUT keep granting response credits after its DeactivateReq, which MAS 7.3.1 rules out; T1-C45 checks that it does not.'
 
 # Duplicates: the second ID reports through the first.
 - id: '2.4'
@@ -220,10 +263,10 @@
 
 # Coverage-closure review (2026-10-14; DECISIONS D10): drops and a retitle.
 - id: '9.8'
-  dropped: The RTL has no RX incomplete-flit time-out, and on FDI the Adapter completes or cancels every flit (UCIe r1.1 8.2.4).
+  dropped: The RTL has no RX incomplete-flit time-out, and on FDI the Adapter completes or cancels every flit (UCIe r3.0 10.2.4-10.2.5).
   note: Dropped by the coverage-closure review (2026-10-14). The run-list entry was blocked on the L1 driver's gap cap.
 - id: '22.5'
-  dropped: The bench integrates only AOU_TOP; AOU_CORE_TOP shares the same core, and 22.1-22.4 cover the bringup controller.
+  dropped: 'AOU_TOP is AOU_CORE_TOP plus the bring-up controller. The T1 bench integrates AOU_TOP and the register bench AOU_CORE_TOP, and 22.1-22.4 cover the controller, so there is no second data path to compare.'
   note: Dropped by the coverage-closure review (2026-10-14).
 - id: '1.4'
   dropped: PropertyReq on ActivateReq has no defined effect in v0.7 and is replaced by ProfileID/Rev/Opt in v0.8.
@@ -371,7 +414,7 @@
   title: 'Numeric performance bounds: latency and efficiency per FDI width from the PPA tables'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '10.15'
-  added: 'AXI4 A3.2.1; UCIe r1.1 8.2.4'
+  added: 'AXI4 A3.2.1; UCIe r3.0 10.2.4-10.2.5'
   priority: P2
   title: 'Back-pressure on every AXI channel and on FDI trdy: correctness and progress under stall'
   note: >-
@@ -411,8 +454,8 @@
 - id: '12.22'
   added: 'MAS 3.10.1, 3.10.4, 3.10.5; RDL ASYMMETRIC_RP_PROC_CON; PR #124'
   priority: P1
-  title: 'Asymmetric RP mapping: with ASYMMETRIC_RP_PROC_CON programmed before activation to a random legal mapping (disabled, identity, moved ports, merge groups of 2, 3 or 4, two pairs; lanes below the remote die''s RP count), every request leaves on its lane''s DEST_RP with the source tag and ID rules of 3.10.5, and every response returns to the port that issued it'
-  note: 'Added with the bench support for PR #124: the base sequence programs a random mapping per seed (about half enabled), aou_t1_rp_map_chk checks FEAT-R29/R30 in every test and cg_rp_map_req/cg_rp_map_cfg measure it. The arbitration inside a merge group (3.10.4) is exercised by the QoS tests but not checked: aou_qos_order_test keeps the mapping disabled.'
+  title: 'Asymmetric RP mapping: with ASYMMETRIC_RP_PROC_CON programmed before activation to a random legal mapping (disabled, identity, moved ports, merge groups of 2, 3 or 4, two pairs; lanes below the remote die''s RP count), every request leaves on its lane''s DEST_RP with the source tag and ID rules of 3.10.5, and every response returns to the port that issued it; arbitration inside a merge group (3.10.4) is judged with only that group''s lane carrying traffic'
+  note: 'Added with the bench support for PR #124: the base sequence programs a random mapping per seed (about half enabled), aou_t1_rp_map_chk checks FEAT-R29/R30 in every test and cg_rp_map_req/cg_rp_map_cfg measure it. aou_qos_order_test +qos_merge=1 merges every port onto one lane, so the black-box QoS order checks (FEAT-R35..R37) judge the group''s arbiter, from the cycle each request was presented at its port (the group''s arbiter sits at the ports, so a waiting request is not yet accepted); the merged_* bins of cg_qos_judge record its rank, round-robin and timer decisions, in groups of 3 or 4 ports (in a group of 2 each port presents one request and the group decides at the handshake, so no decision is shown). The arbitration between a merged lane and the other lanes (the second stage) is not judged: MAS 3.10.4 does not say whether a request promoted in its group is still High there.'
 - id: '12.23'
   added: 'MAS 3.10.5, overview 2.2; integration guide RPn_S_RD_MO_CNT, RPn_S_WR_MO_CNT'
   priority: P2
@@ -485,62 +528,62 @@
   title: 'Write watchdog on several RPs: each expires on its own, and the pin stays high while any RP is set'
   note: 'Added with the write-watchdog checker.'
 - id: '18.13'
-  added: 'UCIe r1.1 8.3.3.4; MAS software-operation 7.3.7'
+  added: 'UCIe r3.0 10.3.3.4; MAS software-operation 7.3.7'
   priority: P2
   title: 'Retrain while ENABLED with traffic is transparent to AoU'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.14'
-  added: 'UCIe r1.1 8.3.3.7, Table 8-2'
+  added: 'UCIe r3.0 10.3.3.7, Table 10-3'
   priority: P2
   title: 'LinkError, Adapter- and DUT-initiated: lp_linkerror raise, hold and recovery'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.15'
-  added: 'UCIe r1.1 8.2.9; MAS 7.3.6'
+  added: 'UCIe r3.0 10.2.9; MAS 7.3.6'
   priority: P2
   title: 'L1 entry and exit with the MAS power-management sequence, including the clk_req wake'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.16'
-  added: 'UCIe r1.1 8.2.9; integration guide bringup gaps'
+  added: 'UCIe r3.0 10.2.9; integration guide bringup gaps'
   priority: P2
-  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r1.1 §8.2.9), so DUT behaviour in L2 cannot be tested'
+  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r3.0 §10.2.9), so DUT behaviour in L2 cannot be tested'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "L2 is not supported (documented bringup gap)" when the FDI corner runs showed the DUT never requests L2.
 - id: '18.17'
-  added: 'UCIe r1.1 8.3.3.5'
+  added: 'UCIe r3.0 10.3.3.5'
   priority: P2
   title: 'LinkReset: Adapter state and the DUT''s request, O_AOU_REQ_LINKRESET and its mask'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.18'
-  added: 'UCIe r1.1 8.3.3.6; integration guide bringup gaps'
+  added: 'UCIe r3.0 10.3.3.6; integration guide bringup gaps'
   priority: P2
   title: 'Disabled: Adapter-initiated entry and exit'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.19'
-  added: 'UCIe r1.1 8.2.7'
+  added: 'UCIe r3.0 10.2.7'
   priority: P2
   title: 'rx_active request/status handshake: raise and fall rules'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.20'
-  added: 'UCIe r1.1 8.2.3.1'
+  added: 'UCIe r3.0 10.2.3.1'
   priority: P2
   title: 'wake_req/wake_ack handshake'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.21'
-  added: 'UCIe r1.1 8.2.8, Table 8-2'
+  added: 'UCIe r3.0 10.2.8, Table 10-3'
   priority: P2
   title: 'pl_inband_pres drop'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.22'
-  added: 'UCIe r1.1 8.3.2'
+  added: 'UCIe r3.0 10.3.2'
   priority: P2
   title: 'Stall corners: stallreq mid-flit (ack at the boundary), stallreq while trdy=0, stallreq with LP mode'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.23'
-  added: 'UCIe r1.1 8.2.4/8.3.3'
+  added: 'UCIe r3.0 10.2.4/10.3.3'
   priority: P2
   title: 'pl_state_sts leaves Active mid-flit'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.24'
-  added: 'UCIe r1.1 Table 8-2; MAS 3.11'
+  added: 'UCIe r3.0 Table 10-3; MAS 3.11'
   priority: P2
   title: 'Flit-cancel corners: during a multi-flit message, repeated cancel, cancel of the second half, cancel with stall'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
@@ -550,7 +593,7 @@
   title: 'Two-PHY I_PHY_TYPE selection with PHY1 active: state and stall muxing for the second PHY'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '18.26'
-  added: 'UCIe r1.1 2.4.4/3.3.4'
+  added: 'UCIe r3.0 2.4.4/3.3.4'
   priority: P2
   title: 'Flit header fields: protocol ID, other header bits and CRC bytes are zero'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
@@ -560,7 +603,7 @@
   title: 'Every AOU_FDI_BRINGUP_CTRL transition, with the documented gaps as expected failures or waivers'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 - id: '22.7'
-  added: 'UCIe r1.1 8.3.3.8 (owner decision 7)'
+  added: 'UCIe r3.0 10.3.3.8 (owner decision 7)'
   priority: P2
   title: 'Restart after link-down is software''s on the UCIe controller: the DUT requests nothing in LinkError, LinkReset, Disabled or Reset'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "Restart after link-down needs NOP to Active on lp_state_req" (not a bug) when the owner assigned the restart to software.
@@ -697,6 +740,8 @@
 - id: '6.4'
   title: 'Every data message crosses a flit boundary, each way: WriteData and WriteDataFull at 256, 512 and 1024 bits, ReadData at 256, 512 and 1024 bits'
   note: 'Merges 6.5-6.8 (one item per message type). Evidence: l3.cg_span (message type x tx/rx) and l3.cg_flit_layout (size x spans a flit). Reassembly on receive is 6.9, a check, so it stays apart.'
+- id: '6.3'
+  note: 'Evidence: l3.cg_flit_occ cp_mixed x tx/rx, a flit in which a WriteReq, a ReadReq and a WriteResp all start, packed back to back (tight) or with an empty granule between two messages (gap). The scoreboard judges the DUT''s decoding of the flits it receives; AOU-R3 and AOU-R4 judge the flits it sends.'
 - id: '6.5'
   merged_into: '6.4'
   note: One message type of 6.4's family.
@@ -720,28 +765,34 @@
   note: One quarter of 6.10's family.
 - id: '8.1'
   title: 'Writes and reads outstanding from one up to the limit at every S and M port'
-  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2-15, up to half, up to the limit less one, at the limit) per port and env.cg_mo. Every limit is reached: the S-port limits in random traffic with held responses, the M-port limits by the M-port-full scenarios.'
+  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2, 3, 4, 5-15, up to half, up to the limit less one, at the limit or above) per port, which show the depth at S and M ports (in bursts at an M port), and env.cg_mo. Every limit is reached: the S-port limits in the monitors'' top bins, in random traffic with held responses; the M-port limits, on remote requests in service, in env.cg_mo''s full bins, by the M-port-full scenarios.'
 - id: '8.2'
   merged_into: '8.1'
-  note: One depth of 8.1's family.
+  note: 'One depth of 8.1''s family. Evidence: the AXI4 port monitors'' cg_os cp_wr_outstanding os_4 (exactly 4 writes outstanding).'
 - id: '8.3'
   merged_into: '8.1'
-  note: The write limit of 8.1's family.
+  note: 'The write limit of 8.1''s family, set by WriteReq credit. Evidence: aou_zero_credit_test +credit=wreq +limit=4 and +limit=12, which hold each RP at a known number of WriteReqs sent on credit the remote die does not return, with more queued; and l3.cg_credit dut_zero_stall for WriteReq, the DUT spending every WriteReq credit granted in random traffic and sending again soon after the next grant. Credit returns when the remote die frees an entry, so neither counts writes outstanding at the AXI ports. AOU-R16 bounds it, T1-C02 judges that held credit is used.'
 - id: '8.4'
   merged_into: '8.1'
-  note: One depth of 8.1's family.
+  note: 'One depth of 8.1''s family. Evidence: cg_os cp_rd_outstanding os_2.'
 - id: '8.5'
   merged_into: '8.1'
-  note: One depth of 8.1's family.
+  note: 'One depth of 8.1''s family. Evidence: cg_os cp_rd_outstanding os_4.'
 - id: '8.6'
   merged_into: '8.1'
-  note: The read limit of 8.1's family.
+  note: 'The read limit of 8.1''s family, set by ReadReq credit. Evidence: l3.cg_credit dut_zero_stall for ReadReq, as for 8.3.'
 - id: '8.7'
   title: 'Writes and reads outstanding at the same time'
-  note: 'Merges 8.8 (4 + 4 beside 2 + 2). Kept apart from 8.1: no bin crosses write with read outstanding, so the evidence is the scenarios that list it.'
+  note: 'Merges 8.8 (4 + 4 beside 2 + 2). Evidence: the AXI monitors'' axi.depth_cg x_os cells, writes x reads outstanding at one port when a request is accepted, at S and M ports; the cells of two or more of each serve 8.7, four or more of each also 8.8.'
 - id: '8.8'
   merged_into: '8.7'
   note: A deeper case of 8.7.
+- id: '8.11'
+  note: 'Evidence: axi.order_cg, a B for a write accepted after an older write with another ID that is still outstanding, at S and M ports. The local subordinates and the remote die''s model answer out of order across IDs. Each B is matched to the oldest outstanding write of its ID (AXI-R07; the remote manager, T1-RM01), and its BRESP and BUSER are checked against that write (AXI-S01; DP-R12 at the S port, DP-R08 at the M port).'
+- id: '8.12'
+  note: 'Evidence: axi.order_cg, a read''s last R beat ahead of an older read with another ID that is still outstanding, at S and M ports. Each R beat is matched to the oldest outstanding read of its ID (AXI-R08; the remote manager, T1-RM02) and judged by data (AXI-S04), RRESP (AXI-S03), RLAST (AXI-R09, T1-RM04) and RUSER (DP-R12 at the S port, DP-R08 at the M port).'
+- id: '8.13'
+  note: 'Evidence: axi.depth_cg x_same, a request accepted while one or more requests of the same direction and ID are outstanding, at S and M ports. Responses are matched to the oldest request of their ID, so a same-ID response out of order fails the checks of 8.11 and 8.12: from the remote die, BUSER and RUSER (DP-R12) and read data (AXI-S04); from an M-port subordinate, read data (AXI-S04) and RLAST (AXI-R09, T1-RM04). A B carries only its ID, so two same-ID Bs swapped at an M port look the same on the wire.'
 
 # Latency and drain: measurements, reported but not judged. A bound comes later
 # from a performance model or a product target, never from today's RTL.
@@ -788,10 +839,10 @@
 # (review of the plan against the MAS and the bench, 2026-11-06).
 - id: '2.2'
   title: 'Deactivation with remote requests outstanding: the DUT answers them in DEACTIVATE, and MST_TR_COMPLETE reads 0 until every one is answered (MAS 7.3.4)'
-  note: 'Was "write transactions pending; mst_tr_complete gating". The MAS assigns the two bits by direction, not by read and write: MST_TR_COMPLETE covers the remote die''s requests, which gate nothing. The bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
+  note: 'Was "write transactions pending; mst_tr_complete gating". The MAS assigns the two bits by direction, not by read and write: MST_TR_COMPLETE covers the remote die''s requests, which gate nothing. Software polls AOU_INIT through the deactivation: the always-on completion-status checker judges every read (REG-R18 to REG-R20), and env.cg_tr_complete records the reads of 0 with remote work pending during a deactivation.'
 - id: '2.3'
   title: 'Deactivation with the local die''s own requests outstanding: the DeactivateReq waits for every response, and SLV_TR_COMPLETE reads 0 until then (MAS 7.1, 7.3.4)'
-  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); the bit is read only once DISABLED so far, where it must be 1; a read while work is pending is not yet checked.'
+  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); software polls AOU_INIT through the deactivation, the always-on completion-status checker judges every read (REG-R16, REG-R17), and env.cg_tr_complete records the reads of 0 with the DUT''s own requests unanswered during a deactivation.'
 - id: '2.10'
   title: 'INT_DEACTIVATE_PROPERTY reads 0 through a deactivation with a peer that follows AoU v0.8 (MAS 7.1)'
   note: 'Was "verify int_deactivate_property status bit during deactivation". AoU v0.8 makes the PropertyReq bit of a DeactivateReq RsvdZero, so a v0.8 peer never sets the bit; only a peer of the same design using DEACTIVATE_FORCE can, and that case is not run.'
@@ -807,9 +858,24 @@
 - id: '12.19'
   title: 'Per-RP message accounting: one request message per AXI transaction on its RP, and an idle RP sends nothing'
   note: 'Was "verify per-RP counters and statistics". The DUT has no counter or statistics registers; the evidence is the bench''s per-RP message accounting (T1-M01).'
+- id: '12.11'
+  title: 'DEST_RP: every valid permutation of the remote RPs over the TX lanes (all 2, 6 and 24 on the 2-, 3- and 4-RP builds) carries traffic on every lane, and each request goes out on the remote RP its lane''s DEST_RP entry names'
+  note: 'MAS 3.10.1 requires the DEST_RP values of the lanes in use to be unique and the two dies to agree, so with every lane in use the valid mappings are the permutations of the RPs; duplicate values are the negative case 12.12, and a DEST_RP naming a remote RP the build lacks (valid only against a wider remote die) is not a permutation and not a target. aou_dest_rp_test programs permutation number k modulo RP_COUNT!, k from +dest_perm or else the run''s seed, so RP_COUNT! consecutive seeds program each one (run_list.py --fresh-seeds or --reseed replace or cap the seeds and break that walk); FEAT-R29 judges every request''s route and FEAT-R09 every message''s RP field. env.cg_rp_map_dest cp_perm records each permutation once every lane has carried a request under it.'
+- id: '20.13'
+  title: 'Subordinate ID-mismatch status: a stray response from the remote die sets AXI_SLV_BID/RID_MISMATCH_ERR, read back with the ID and INT_SI0_ID_MISMATCH; a write of 1 clears the bit and its ID; AOU_SW_RESET clears both'
+  note: 'Was "read/W1C slave ID errors". A stray response is illegal input, after which the S port is not judged until the reset (the after-error decision in DECISIONS.md), but the write-1 clear MAS 7.2.2 defines is part of the documented report: the interrupt test (modes multi and all) judges it while that S port presents no response that could set the bit again (env.cg_irq_w1c x_w1c si0_id,clear_set). A write of 1 while the bits are clear is checked by the register tests and the interrupt test. Align with the owners'' answer on the stray-response handling, which 9.11, 9.12 and 19.3 also wait on.'
 - id: '13.17'
   title: 'WriteData follows the QoS order of the granted WriteReqs; the W channel is not arbitrated by QoS (MAS 3.2, RDL ARB_MODE)'
   note: 'Was "verify QoS arbitration on W channel". MAS 3.2 sends W data in the order of the granted AWs; the QoS order checker judges WriteData that way.'
 - id: '17.14'
   merged_into: '17.2'
   note: 'Was "rp*_axi_aggregator_en=1; narrow to full width", the same behaviour as 17.2 (its read side is 17.7).'
+
+# Item counts that came from old test names: the behaviour is the class, not
+# the number.
+- id: '15.3'
+  title: 'Long write split into 3 or 4 sub-bursts, so at least one sub-burst is neither the first nor the last'
+  note: 'Was "split into 4 sub-bursts", after the old test aou_wr_split_4_test. The splitter makes every sub-burst but the last as long as the RP''s limit (MAS 3.6; FEAT-R02 checks it), so 3 and 4 differ in nothing it does; the case beyond 2 (15.2) is a middle sub-burst. Evidence: env.cg_split x_split wr,*,few (3 or 4); 5-16 is the many bin.'
+- id: '15.5'
+  title: 'Long read split into 3 or 4 sub-bursts, so at least one sub-burst is neither the first nor the last'
+  note: 'Was "split into 4 sub-bursts", after the old test aou_rd_split_4_test. As 15.3, for reads (env.cg_split x_split rd,*,few).'

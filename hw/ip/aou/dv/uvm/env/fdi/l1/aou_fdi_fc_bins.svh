@@ -23,7 +23,7 @@
 `define AOU_FDI_FC_WHERE(B) `B``_BIN(boundary, 0, 0) `B``_BIN(mid_flit, 1, 1)
 `define AOU_FDI_FC_TRDY_AT_REQ(B) `B``_BIN(trdy_high, 0, 0) `B``_BIN(trdy_low, 1, 1)
 // Stall-handshake crosses that are no target. The monitor records pl_trdy low
-// at the request only for a request inside a flit (the UCIe r1.1 8.3.2 corner
+// at the request only for a request inside a flit (the UCIe r3.0 §10.3.2 corner
 // it is there for), so a flit-boundary request is always trdy_high. The
 // acknowledge latency is the DUT's choice: it answers a request at a flit
 // boundary in 2 cycles and one inside a flit in 3 or more (it can't

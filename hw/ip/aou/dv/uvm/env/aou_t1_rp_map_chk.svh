@@ -45,7 +45,8 @@
 // response possible (a request the DUT answered itself), or on a reset.
 //
 // Coverage: cg_rp_map_req per request, cg_rp_map_cfg per mapping that carried
-// traffic (aou_t1_rp_map_fc_bins.svh).
+// traffic, cg_rp_map_dest per DEST_RP permutation that carried traffic on every
+// lane (aou_t1_rp_map_fc_bins.svh).
 `uvm_analysis_imp_decl(_rpm_dut)
 
 class aou_t1_rp_map_chk extends uvm_component;
@@ -109,6 +110,9 @@ class aou_t1_rp_map_chk extends uvm_component;
   protected int cv_width;
   protected int cv_wide;
   protected int cv_remote;
+  protected int cv_perm;
+  protected bit [AOU_RP_MAX-1:0] perm_lanes;   // lanes that carried a request since cov_*
+  protected bit                  perm_done;
   protected uvm_reg_data_t cov_map = '1;
   protected uvm_reg_data_t cov_dest = '1;
   protected int unsigned   cov_epoch = '1;
@@ -154,6 +158,13 @@ class aou_t1_rp_map_chk extends uvm_component;
   endgroup
   aou_fc_group fc_cfg;
 
+  covergroup cg_rp_map_dest;
+    cp_perm: coverpoint cv_perm {
+      `AOU_T1_RPMAP_FC_PERM(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_dest;
+
   function new(string name, uvm_component parent);
     aou_fc_db db;
     aou_fc_point p;
@@ -163,6 +174,7 @@ class aou_t1_rp_map_chk extends uvm_component;
     rem_msg_imp = new("rem_msg_imp", this);
     cg_rp_map_req = new();
     cg_rp_map_cfg = new();
+    cg_rp_map_dest = new();
     db = aou_fc_db::get();
     fc_req = db.group("env.cg_rp_map_req", fresh);
     if (fresh) begin
@@ -182,6 +194,11 @@ class aou_t1_rp_map_chk extends uvm_component;
       p = fc_cfg.cp("cp_wide"); `AOU_T1_RPMAP_FC_WIDE(AOU_FC_REG)
       p = fc_cfg.cp("cp_remote"); `AOU_T1_RPMAP_FC_REMOTE(AOU_FC_REG)
       void'(fc_cfg.add_cross("x_pair_merge", "cp_pair cp_merge"));
+    end
+    fc_dest = db.group("env.cg_rp_map_dest", fresh);
+    if (fresh) begin
+      p = fc_dest.cp("cp_perm"); `AOU_T1_RPMAP_FC_PERM(AOU_FC_REG)
+      fc_dest.plan("12.11", "cp_perm", "*");
     end
   endfunction
 
@@ -510,12 +527,35 @@ class aou_t1_rp_map_chk extends uvm_component;
     cv_route = !en ? 0 : merged(x) ? 3 : (lane_q[x] == x) ? 1 : 2;
     cg_rp_map_req.sample();
     fc_req.sample(cv_dir, cv_port, cv_lane, cv_route);
-    if (map_raw == cov_map && dest_raw == cov_dest && (model == null ||
-        model.lnk.epoch == cov_epoch)) return;
-    cov_map = map_raw;
-    cov_dest = dest_raw;
-    if (model != null) cov_epoch = model.lnk.epoch;
-    sample_cfg();
+    if (map_raw != cov_map || dest_raw != cov_dest || (model != null &&
+        model.lnk.epoch != cov_epoch)) begin
+      cov_map = map_raw;
+      cov_dest = dest_raw;
+      if (model != null) cov_epoch = model.lnk.epoch;
+      perm_lanes = '0;
+      perm_done = 1'b0;
+      sample_cfg();
+    end
+    sample_perm(x);
+  endfunction
+
+  // The DEST_RP permutation, once every lane of the build has carried one of
+  // the DUT's requests under it (FEAT-R29 has judged each of them).
+  protected function void sample_perm(int unsigned x);
+    bit [AOU_RP_MAX-1:0] seen = '0;
+    int unsigned v = 0;
+    if (perm_done || n_rp < 2 || lane_q[x] >= AOU_RP_MAX) return;
+    perm_lanes[lane_q[x]] = 1'b1;
+    for (int unsigned l = 0; l < n_rp; l++) if (!perm_lanes[l]) return;
+    perm_done = 1'b1;
+    for (int unsigned l = 0; l < n_rp; l++) begin
+      if (dest_q[l] >= n_rp || seen[dest_q[l]]) return;
+      seen[dest_q[l]] = 1'b1;
+      v += dest_q[l] << (2 * l);
+    end
+    cv_perm = int'(256 * n_rp + v);
+    cg_rp_map_dest.sample();
+    fc_dest.sample(cv_perm);
   endfunction
 
   protected function void sample_cfg();

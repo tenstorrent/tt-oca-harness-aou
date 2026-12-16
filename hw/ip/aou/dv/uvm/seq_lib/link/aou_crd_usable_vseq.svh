@@ -24,8 +24,9 @@
 //      waited cred_usable_quiet cycles for the class by T1-C43's count
 //      (aou_t1_crd_flow_chk::rp_wait_of(): work at the AXI input, credit for
 //      it, and for a WriteReq WriteData credit too, next in the class's order,
-//      the link open, the Adapter taking beats and no AXI port holding the DUT
-//      back; restarted by any message of the class on that RP) without
+//      the link open, the Adapter taking beats, no AXI port holding the DUT
+//      back and, for a request, no higher QoS tier legally served first;
+//      restarted by any message of the class on that RP) without
 //      sending (stuck). So the bench's own delays, backpressure and slow
 //      returns of another class never read as a DUT that stopped. An RP that
 //      is neither once the offered traffic has completed, or after
@@ -65,18 +66,6 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
     run_class(AOU_CC_WRESP, -1);
     drain();
   endtask
-
-  // Granules of the smallest message of class c (WriteDataFull256 and
-  // ReadData256 for the data classes): sizes the offered work so it covers
-  // the credit whatever size the DUT's messages take.
-  static function int unsigned min_msg(aou_cred_class_e c);
-    case (c)
-      AOU_CC_WREQ, AOU_CC_RREQ: return 3;
-      AOU_CC_WDATA:             return 7;
-      AOU_CC_RDATA:             return 8;
-      default:                  return 1;
-    endcase
-  endfunction
 
   // Why the step can't judge the DUT now; "" when it can.
   function string skip_reason();
@@ -134,7 +123,7 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
     for (int unsigned w = 0; w < AOU_RP_MAX; w++) begin
       int unsigned k;
       if (!rps[w]) continue;
-      k = m.crd.rx_outstanding[w][c] / min_msg(c) + 2;
+      k = m.crd.rx_outstanding[w][c] / aou_t1_crd_flow_chk::min_msg(c) + 2;
       if (c inside {AOU_CC_WDATA, AOU_CC_RDATA}) k = (k + BURST - 1) / BURST + 1;
       if (k > n) n = k;
     end

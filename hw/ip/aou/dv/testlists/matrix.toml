@@ -234,6 +234,36 @@ reseed = 3
 tags = ["matrix"]
 run_modes = ["matrix"]
 
+# 12.12 on the other RP-count and width classes: two RPs of mixed widths, three
+# RPs, four RPs of mixed widths.
+
+[[tests]]
+name = "aou_dest_rp_dup_test.2xmix41-sp128"
+module = { uvm = "aou_dest_rp_dup_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["matrix"]
+run_modes = ["matrix"]
+
+[[tests]]
+name = "aou_dest_rp_dup_test.3x512-sp64"
+module = { uvm = "aou_dest_rp_dup_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["matrix"]
+run_modes = ["matrix"]
+
+[[tests]]
+name = "aou_dest_rp_dup_test.4xmix4211-sp128"
+module = { uvm = "aou_dest_rp_dup_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["matrix"]
+run_modes = ["matrix"]
+
 # The per-RP remote widths put every RP of the 4xmix pair through each of its
 # converters. aou_dw_down1024_test sends 1024-bit remote traffic to the 256-bit
 # RPs, unaligned. The remote model's WriteReq keeps AWSIZE by default and its
@@ -1277,12 +1307,12 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+remote_bytes=128", "+split_aw=255", "+split_ar=255"]
 
+# 15.17 on every build: 1024-bit remote bursts reach each RP narrower than 1024
+# bits lengthened by the downsizer, then split at 16 beats (env.cg_split x_down).
 [[tests]]
-name = "aou_split_test.remote_bytes-128.split-15.4xmix2144-sp64"
+name = "aou_split_test.remote_bytes-128.split-15"
 module = { uvm = "aou_split_test" }
-target = "4xmix2144-sp64"
 seed = 1
-reseed = 2
 tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+remote_bytes=128", "+split_aw=15", "+split_ar=15"]
@@ -1463,7 +1493,7 @@ args = ["+attr_excl=1", "+remote_max_burst=1", "+remote_bytes=32"]
 
 [[groups]]
 name = "matrix"
-expected_count = 143
+expected_count = 146
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_dp_random_test.small_size_pct-5.remote_bytes-32_128_64_32",
@@ -1492,6 +1522,9 @@ tests = [
   "aou_mrp_test.mrp_scn-indep.4xmix2144-sp64",
   "aou_mrp_test.mrp_scn-indep.2xmix-tp64_128",
   "aou_dest_rp_dup_test",
+  "aou_dest_rp_dup_test.2xmix41-sp128",
+  "aou_dest_rp_dup_test.3x512-sp64",
+  "aou_dest_rp_dup_test.4xmix4211-sp128",
   "aou_dw_test.remote_bytes-32.4xmix4211-sp128",
   "aou_dw_test.remote_bytes-64.4xmix4211-sp128",
   "aou_dw_test.remote_bytes-128_128_64_64",
@@ -1577,7 +1610,7 @@ tests = [
   "aou_split_test.remote_bytes-64.split-15.4xmix4211-sp128",
   "aou_split_test.remote_bytes-32.split-3.4xmix4211-sp128",
   "aou_split_test.remote_bytes-128.split-255.4xmix2144-sp64",
-  "aou_split_test.remote_bytes-128.split-15.4xmix2144-sp64",
+  "aou_split_test.remote_bytes-128.split-15",
   "aou_dw_test.remote_bytes-128.remote_max_burst-4.4xmix4211-sp128",
   "aou_split_test.remote_bytes-64.split-3.4xmix4211-sp128",
   "aou_split_test.remote_bytes-64.split-255.4xmix4211-sp128",
@@ -1635,7 +1668,7 @@ tests = [
   "aou_split_test.remote_bytes-64.split-15.4xmix4211-sp128",
   "aou_split_test.remote_bytes-32.split-3.4xmix4211-sp128",
   "aou_split_test.remote_bytes-128.split-255.4xmix2144-sp64",
-  "aou_split_test.remote_bytes-128.split-15.4xmix2144-sp64",
+  "aou_split_test.remote_bytes-128.split-15",
   "aou_dw_test.remote_bytes-128.remote_max_burst-4.4xmix4211-sp128",
   "aou_split_test.remote_bytes-64.split-3.4xmix4211-sp128",
   "aou_split_test.remote_bytes-64.split-255.4xmix4211-sp128",

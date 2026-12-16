@@ -31,10 +31,9 @@ class aou_link_ctrl extends uvm_object;
   int unsigned epoch;           // activation epochs, bumped on every return to DISABLED
   int unsigned illegal_rcvd;
   bit          link_lost;       // set_state() is returning to DISABLED after a link loss
-  // We sent an injected DeactivateAck in ENABLED. No compliant peer sends one
-  // and the spec does not say what the DUT does with it, so the check that
-  // the DUT waits for our real DeactivateAck (AOU-R37) stands down for the
-  // next deactivation: cleared when we next reach DISABLED, or on a reset.
+  // We sent an injected DeactivateAck in ENABLED, which no compliant peer
+  // sends; aou_t1_status records what the DUT did with it (cg_stray_dack).
+  // Cleared when we next reach DISABLED, or on a reset.
   bit          stray_dack_enabled;
   // We reached DISABLED by sending the final DeactivateAck. The DUT is
   // DISABLED only once that Ack reaches it (8.2) and may advertise until then,
@@ -191,7 +190,9 @@ class aou_link_ctrl extends uvm_object;
       if (cfg.spec_rev == AOU_SPEC_V08 && cfg.error_state_en) begin
         enter_error();
       end else if (m.op == AOU_ACT_REQ && cfg.auto_ack) begin
-        // MAS 7.2.3: a late ActivateReq is still acknowledged.
+        // With the v0.8 error state off, the remote model still answers a late
+        // ActivateReq; the DUT answers neither a late ActivateReq nor a late
+        // ActivateAck (MAS 7.2.3).
         out_q.push_back(mk(AOU_ACT_ACK));
       end
       return 1'b0;

@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
+// Told of each write a subordinate executes while a test has given up on its
+// port until its reset (aou_unjudged): the bytes it wrote may hold any value.
+interface class aou_axi_unjudged_wr;
+  pure virtual function void unjudged_write(aou_axi_txn t);
+endclass
+
 // AXI4 subordinate: answers from cfg.mem. One cycle loop samples every channel at
 // a clock edge and then drives the next cycle's outputs, so a response that
 // becomes due at an edge (latency 0) is driven straight after that edge.
@@ -29,6 +35,11 @@ class aou_axi_sub_driver extends uvm_component;
   // next beat boundary. Orphans still go. Keeps requests outstanding on the
   // port while an orphan is injected. A reset clears it.
   bit hold_rsp = 1'b0;
+  // While a test has given up on this port until its reset (aou_unjudged, path
+  // cfg.uj_path), a write whose W beats don't match its AWLEN is only logged. Every
+  // write the port executes then is still paired, executed and answered, and is
+  // handed to unjudged_sink when one is set.
+  aou_axi_unjudged_wr unjudged_sink;
 
   protected aou_axi_vif_t vif;
   protected longint unsigned cyc;
@@ -290,11 +301,16 @@ class aou_axi_sub_driver extends uvm_component;
   endfunction
 
   protected function bit [1:0] execute_write(aou_axi_txn t);
+    bit [1:0] r;
     if (t.data.size() != t.beats())
-      `uvm_error(get_type_name(), $sformatf("write has %0d W beats, AWLEN says %0d: %s",
-                                            t.data.size(), t.beats(), t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "write has %0d W beats, AWLEN says %0d: %s", t.data.size(), t.beats(),
+          t.convert2string()))
     if (fault_wdrop_pct > 0 && $urandom_range(99) < fault_wdrop_pct) return cfg.mem.txn_resp(t);
-    return cfg.mem.axi_write(t, cfg.exclusive_en);
+    r = cfg.mem.axi_write(t, cfg.exclusive_en);
+    if (unjudged_sink != null && aou_unjudged::off(cfg.uj_path, cfg.rp))
+      unjudged_sink.unjudged_write(t);
+    return r;
   endfunction
 
   // Index of the next response to send from q, or -1. Only the oldest entry of

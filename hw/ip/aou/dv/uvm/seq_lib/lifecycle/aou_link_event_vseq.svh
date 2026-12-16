@@ -48,8 +48,8 @@
 //   l1_traffic         software deactivates (ACTIVATE_START clear), the
 //                      adapter enters L1, and local AXI traffic arrives: its
 //                      INT_ACTIVATE_START is an activation request in L1, so
-//                      the DUT wakes the link itself (lp_wake_req; UCIe r1.1
-//                      8.2.9, integrator guide 6.6), the Adapter answers with
+//                      the DUT wakes the link itself (lp_wake_req; UCIe r3.0
+//                      10.2.9, integrator guide 6.6), the Adapter answers with
 //                      Retrain and Active, and the activation runs on the
 //                      interrupt; the traffic then completes.
 // A link loss with AoU in use (linkerror, link_reset, inband_drop, disabled)
@@ -315,10 +315,11 @@ class aou_link_event_vseq extends aou_link_base_vseq;
     if (s == AOU_LS_DEACTIVATE) sw_activate();
   endtask
 
-  // Starts the handshake into s, as activate() and deactivate() do, without
-  // waiting for its end: from the DUT (ACTIVATE_START or DEACTIVATE_START by
-  // APB, a deactivation after software has stopped its managers), the remote
-  // die, or both, the DUT first. The DUT's register write is then done before
+  // Starts the handshake into s without waiting for its end: from the DUT
+  // (ACTIVATE_START or DEACTIVATE_START by APB, a deactivation after software
+  // has stopped its managers, with DEACTIVATE_START written directly after
+  // quiesce(), not through write_start()), the remote die, or both, the DUT
+  // first. The DUT's register write is then done before
   // the remote die can reach s, so it never races the recovery's core reset.
   task start_handshake(aou_link_state_e s);
     aou_t1_who_e who = pick_who(AOU_T1_BY_RANDOM);

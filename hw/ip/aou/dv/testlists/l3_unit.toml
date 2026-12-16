@@ -63,6 +63,16 @@ tags = ["l3_unit"]
 run_modes = ["l3_unit"]
 args = ["+L3_INJECT=crd_in_disabled"]
 
+# Credit granted beyond any buffer (AOU-R21): the receiving model saturates
+# its counter and AOU_FDI_CHECKER reports it.
+[[tests]]
+name = "aou_l3_inject_test.L3_INJECT-overgrant"
+module = { uvm = "aou_l3_inject_test" }
+seed = 1
+tags = ["l3_unit"]
+run_modes = ["l3_unit"]
+args = ["+L3_INJECT=overgrant"]
+
 # Credits that cross the final DeactivateAck in both directions: each model
 # advertises request credit until it is DISABLED and holds some back to send
 # behind its own DeactivateReq. Neither AOU_FDI_CHECKER nor the receiving model
@@ -139,7 +149,7 @@ run_modes = ["l3_unit"]
 
 [[groups]]
 name = "l3_unit"
-expected_count = 15
+expected_count = 16
 tests = [
   "aou_l3_codec_test",
   "aou_l3_credit_test",
@@ -148,6 +158,7 @@ tests = [
   "aou_l3_inject_test",
   "aou_l3_inject_test.L3_INJECT-req_after_dreq",
   "aou_l3_inject_test.L3_INJECT-crd_in_disabled",
+  "aou_l3_inject_test.L3_INJECT-overgrant",
   "aou_l3_late_adv_test",
   "aou_l3_spend_test",
   "aou_l3_spend_test.L3_SPEND_OVER-1",
@@ -177,7 +188,7 @@ tests = [
 
 [[groups]]
 name = "all"
-expected_count = 15
+expected_count = 16
 tests = [
   "aou_l3_codec_test",
   "aou_l3_credit_test",
@@ -186,6 +197,7 @@ tests = [
   "aou_l3_inject_test",
   "aou_l3_inject_test.L3_INJECT-req_after_dreq",
   "aou_l3_inject_test.L3_INJECT-crd_in_disabled",
+  "aou_l3_inject_test.L3_INJECT-overgrant",
   "aou_l3_late_adv_test",
   "aou_l3_spend_test",
   "aou_l3_spend_test.L3_SPEND_OVER-1",

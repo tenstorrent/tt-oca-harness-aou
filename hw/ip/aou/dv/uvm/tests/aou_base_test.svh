@@ -36,7 +36,7 @@
 // none; aou_t1_env_cfg::add_remote_err_pages()).
 // +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
-// the PHY the remote die uses in two-PHY builds (default: random per seed);
+// the PHY the remote die uses in two-PHY builds (default: drawn per seed and test);
 // +trdy=always|random|bursty|holes, +trdy_pct=N, +hole_pct=N, +burst_max=N the
 // Adapter's pl_trdy policy on every PHY (ucie_fdi_cfg), over what the test sets;
 // the L1 stall and cancel knobs of aou_t1_env_cfg::l1_plusargs().
@@ -73,8 +73,8 @@
 // DeactivateReq, where they can cross the DUT's final DeactivateAck and reach
 // a DUT already DISABLED (keep N below the remote die's RX depth);
 // +v0p9draft holds the DUT to the expectations added after AoU v0.7.1, pegged
-// to the v0.9 draft (aou_t1_env_cfg::v0p9draft; today AOU-R6/AOU-R7, the 4.4
-// Misc placement);
+// to the v0.9 draft (aou_t1_env_cfg::v0p9draft; today AOU-R6, what may share an
+// Activation message's flit in 4.4);
 // +crd_usable=0 skips the end-of-test step of T1-C47 (aou_crd_usable_vseq):
 // every credit granted to the DUT is credit it can use; +crd_usable_quiet=N
 // its bound (aou_l3_cfg::cred_usable_quiet, default 400 counted cycles);
@@ -163,7 +163,7 @@ class aou_base_test extends ocah_test;
     if ($value$plusargs("v0p9draft%s", v0p9draft)) cfg.v0p9draft = (v0p9draft != "=0");
     cfg.l3_cfg.v0p9draft = cfg.v0p9draft;
     `uvm_info(get_type_name(), cfg.v0p9draft ? "DUT rules: AoU v0.9 draft (+v0p9draft)" :
-              "DUT rules: AoU v0.7.1 Misc placement", UVM_LOW)
+              "DUT rules: AoU v0.7.1 Activation placement", UVM_LOW)
     void'($value$plusargs("l3_deact_ack_hold=%d", cfg.l3_cfg.deact_ack_hold));
     void'($value$plusargs("l3_ack_first=%d", cfg.l3_cfg.ack_first));
     void'($value$plusargs("l3_late_adv=%d", cfg.l3_cfg.late_adv));
@@ -189,7 +189,11 @@ class aou_base_test extends ocah_test;
                                             cfg.remote_max_burst))
     cfg.l1_plusargs();
     if (AOU_T1_N_PHY > 1) begin
-      cfg.lsm_cfg.active_phy = $urandom_range(AOU_T1_N_PHY - 1);
+      // Drawn from a stream of its own, which hashes in the test's name and the
+      // build: the simulator's first draw here gives the same PHY for every test
+      // at a given seed, and PHY 0 for the small seeds a regression runs.
+      aou_t1_draw d = new("active_phy");
+      cfg.lsm_cfg.active_phy = d.below(AOU_T1_N_PHY);
       void'($value$plusargs("active_phy=%d", cfg.lsm_cfg.active_phy));
     end
     configure();

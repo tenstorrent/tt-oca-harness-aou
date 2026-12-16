@@ -4,7 +4,8 @@
 // Rebuilds complete transactions from the pins and publishes them on ap: a
 // write after its B handshake, a read after its last R beat. W bursts pair with
 // AWs in order whichever comes first. With cfg.checks_en it also checks the
-// protocol rules AXI-R01..R18 (checkers/rules.csv), all from mon_cb samples.
+// protocol rules AXI-R01..R19 (checkers/rules.csv), all from mon_cb samples.
+// With cfg.cov_en it samples txn_cg, zero_cg, depth_cg and order_cg.
 class aou_axi_monitor extends uvm_monitor;
   `uvm_component_utils(aou_axi_monitor)
 
@@ -15,6 +16,9 @@ class aou_axi_monitor extends uvm_monitor;
   int unsigned n_rd;
   int unsigned n_b_zero;  // B valid in the cycle after the write's last AW/W handshake
   int unsigned n_r_zero;  // first R valid in the cycle after the AR handshake
+  // The port's side, for coverage, set by the agent: 0 the bench is the
+  // manager (a DUT S port), 1 the bench is the subordinate (a DUT M port).
+  bit          sub_side = 1'b0;
 
   protected aou_axi_vif_t vif;
   protected longint unsigned cyc;
@@ -61,6 +65,11 @@ class aou_axi_monitor extends uvm_monitor;
   protected bit [1:0] cv_len_bkt;
   protected bit       cv_unaligned;
   protected bit       cv_zero;
+  protected bit       cv_port;
+  protected int       cv_wr_os;
+  protected int       cv_rd_os;
+  protected int       cv_same;
+  protected bit       cv_passed;
 
   covergroup txn_cg;
     cp_dir: coverpoint cv_is_rd {
@@ -92,15 +101,57 @@ class aou_axi_monitor extends uvm_monitor;
     x_zero: cross cp_dir, cp_zero;
   endgroup
 
+  // Outstanding depth at each accepted request (AW or AR): writes and reads
+  // in flight at the port together, and how many earlier requests of the same
+  // direction and ID are still in flight.
+  covergroup depth_cg;
+    cp_port: coverpoint cv_port {
+      `AOU_AXI_FC_PORT(AOU_FC_CG)
+    }
+    cp_dir: coverpoint cv_is_rd {
+      `AOU_AXI_FC_DIR(AOU_FC_CG)
+    }
+    cp_wr_os: coverpoint cv_wr_os {
+      `AOU_AXI_FC_OS(AOU_FC_CG)
+    }
+    cp_rd_os: coverpoint cv_rd_os {
+      `AOU_AXI_FC_OS(AOU_FC_CG)
+    }
+    cp_same: coverpoint cv_same {
+      `AOU_AXI_FC_SAME(AOU_FC_CG)
+    }
+    x_os: cross cp_port, cp_wr_os, cp_rd_os;
+    x_same: cross cp_port, cp_dir, cp_same;
+  endgroup
+
+  // Completion order at each B and each read's last R beat: for the oldest
+  // request of its direction, or ahead of an older one with another ID.
+  covergroup order_cg;
+    cp_port: coverpoint cv_port {
+      `AOU_AXI_FC_PORT(AOU_FC_CG)
+    }
+    cp_dir: coverpoint cv_is_rd {
+      `AOU_AXI_FC_DIR(AOU_FC_CG)
+    }
+    cp_order: coverpoint cv_passed {
+      `AOU_AXI_FC_ORDER(AOU_FC_CG)
+    }
+    x_order: cross cp_port, cp_dir, cp_order;
+  endgroup
+
   // The service's copies of the covergroups above, shared by every monitor.
   protected aou_fc_group fc_txn;
   protected aou_fc_group fc_zero;
+  protected aou_fc_group fc_depth;
+  protected aou_fc_group fc_order;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
     ap      = new("ap", this);
     txn_cg  = new();
     zero_cg = new();
+    depth_cg = new();
+    order_cg = new();
     fc_declare();
   endfunction
 
@@ -135,6 +186,30 @@ class aou_axi_monitor extends uvm_monitor;
       p = fc_zero.cp("cp_zero"); `AOU_AXI_FC_ZERO(AOU_FC_REG)
       void'(fc_zero.add_cross("x_zero", "cp_dir cp_zero"));
       fc_zero.plan("16.16", "x_zero", "wr,zero_cycle");
+    end
+    fc_depth = db.group("axi.depth_cg", fresh);
+    if (fresh) begin
+      p = fc_depth.cp("cp_port"); `AOU_AXI_FC_PORT(AOU_FC_REG)
+      p = fc_depth.cp("cp_dir"); `AOU_AXI_FC_DIR(AOU_FC_REG)
+      p = fc_depth.cp("cp_wr_os"); `AOU_AXI_FC_OS(AOU_FC_REG)
+      p = fc_depth.cp("cp_rd_os"); `AOU_AXI_FC_OS(AOU_FC_REG)
+      p = fc_depth.cp("cp_same"); `AOU_AXI_FC_SAME(AOU_FC_REG)
+      void'(fc_depth.add_cross("x_os", "cp_port cp_wr_os cp_rd_os"));
+      void'(fc_depth.add_cross("x_same", "cp_port cp_dir cp_same"));
+      // Writes and reads outstanding together: 2 + 2 and more (8.7), 4 + 4
+      // and more (8.8, merged into 8.7).
+      fc_depth.plan("8.7", "x_os", "*,os_2_3|os_4_up,os_2_3|os_4_up");
+      fc_depth.plan("8.7 8.8", "x_os", "*,os_4_up,os_4_up");
+      fc_depth.plan("8.13", "x_same", "*,*,one|two_up");
+    end
+    fc_order = db.group("axi.order_cg", fresh);
+    if (fresh) begin
+      p = fc_order.cp("cp_port"); `AOU_AXI_FC_PORT(AOU_FC_REG)
+      p = fc_order.cp("cp_dir"); `AOU_AXI_FC_DIR(AOU_FC_REG)
+      p = fc_order.cp("cp_order"); `AOU_AXI_FC_ORDER(AOU_FC_REG)
+      void'(fc_order.add_cross("x_order", "cp_port cp_dir cp_order"));
+      fc_order.plan("8.11", "x_order", "*,wr,passed");
+      fc_order.plan("8.12", "x_order", "*,rd,passed");
     end
   endfunction
 
@@ -172,8 +247,9 @@ class aou_axi_monitor extends uvm_monitor;
 
   function void check_phase(uvm_phase phase);
     if (cfg.checks_en && live_outstanding() > 0)
-      `uvm_error(get_type_name(), $sformatf({"AXI-R17: at end of test %0d AW without W, ",
-          "%0d W without AW, %0d W beats, %0d writes without B, %0d reads without RLAST"},
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          {"AXI-R17: at end of test %0d AW without W, ",
+           "%0d W without AW, %0d W beats, %0d writes without B, %0d reads without RLAST"},
           aw_q.size(), wb_q.size(), wd_q.size(), b_q.size(), r_q.size()))
   endfunction
 
@@ -308,33 +384,45 @@ class aou_axi_monitor extends uvm_monitor;
   protected function void check_stable();
     if ($isunknown({vif.mon_cb.awvalid, vif.mon_cb.wvalid, vif.mon_cb.bvalid,
                     vif.mon_cb.arvalid, vif.mon_cb.rvalid}))
-      `uvm_error(get_type_name(), "AXI-R18: a VALID signal is X or Z out of reset")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, "AXI-R18: a VALID signal is X or Z out of reset")
     if (p_awvalid === 1'b1 && p_awready !== 1'b1 &&
         (vif.mon_cb.awvalid !== 1'b1 || aw_payload() !== p_aw))
-      `uvm_error(get_type_name(), "AXI-R01: AWVALID dropped or AW payload changed before AWREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R01: AWVALID dropped or AW payload changed before AWREADY")
     if (p_wvalid === 1'b1 && p_wready !== 1'b1 &&
         (vif.mon_cb.wvalid !== 1'b1 || w_payload() !== p_w))
-      `uvm_error(get_type_name(), "AXI-R02: WVALID dropped or W payload changed before WREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R02: WVALID dropped or W payload changed before WREADY")
     if (p_bvalid === 1'b1 && p_bready !== 1'b1 &&
         (vif.mon_cb.bvalid !== 1'b1 || b_payload() !== p_b))
-      `uvm_error(get_type_name(), "AXI-R03: BVALID dropped or B payload changed before BREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R03: BVALID dropped or B payload changed before BREADY")
     if (p_arvalid === 1'b1 && p_arready !== 1'b1 &&
         (vif.mon_cb.arvalid !== 1'b1 || ar_payload() !== p_ar))
-      `uvm_error(get_type_name(), "AXI-R04: ARVALID dropped or AR payload changed before ARREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R04: ARVALID dropped or AR payload changed before ARREADY")
     if (p_rvalid === 1'b1 && p_rready !== 1'b1 &&
         (vif.mon_cb.rvalid !== 1'b1 || r_payload() !== p_r))
-      `uvm_error(get_type_name(), "AXI-R05: RVALID dropped or R payload changed before RREADY")
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+          "AXI-R05: RVALID dropped or R payload changed before RREADY")
   endfunction
 
   protected function void sample_cycle();
+    bit aw_hs = vif.mon_cb.awvalid === 1'b1 && vif.mon_cb.awready === 1'b1;
+    bit ar_hs = vif.mon_cb.arvalid === 1'b1 && vif.mon_cb.arready === 1'b1;
     if (vif.mon_cb.bvalid === 1'b1 && !(p_bvalid === 1'b1 && p_bready !== 1'b1)) b_start = cyc;
     if (vif.mon_cb.rvalid === 1'b1 && !(p_rvalid === 1'b1 && p_rready !== 1'b1)) r_start = cyc;
-    if (vif.mon_cb.awvalid === 1'b1 && vif.mon_cb.awready === 1'b1) on_aw();
+    if (aw_hs) on_aw();
     if (vif.mon_cb.wvalid === 1'b1 && vif.mon_cb.wready === 1'b1) on_w();
     pair_writes();
     if (vif.mon_cb.bvalid === 1'b1 && vif.mon_cb.bready === 1'b1) on_b();
-    if (vif.mon_cb.arvalid === 1'b1 && vif.mon_cb.arready === 1'b1) on_ar();
+    if (ar_hs) on_ar();
     if (vif.mon_cb.rvalid === 1'b1 && vif.mon_cb.rready === 1'b1) on_r();
+    // The depth a new request sees counts what is still outstanding once the
+    // cycle's completions are done: a request accepted in the cycle an older
+    // one completes never overlaps it.
+    if (cfg.cov_en && aw_hs) sample_depth(1'b0, vif.mon_cb.awid);
+    if (cfg.cov_en && ar_hs) sample_depth(1'b1, vif.mon_cb.arid);
   endfunction
 
   protected function aou_axi_mon_item new_item(aou_axi_dir_e dir);
@@ -395,30 +483,30 @@ class aou_axi_monitor extends uvm_monitor;
     int unsigned total;
     if (!cfg.checks_en) return;
     if (t.burst == 2'b11)
-      `uvm_error(get_type_name(), $sformatf("AXI-R12: %s burst type is reserved: %s", ch,
-                                            t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R12: %s burst type is reserved: %s", ch, t.convert2string()))
     else if (cfg.incr_only && t.burst != AOU_AXI_INCR)
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R19: %s burst type %0d on an INCR-only port (test stimulus error): %s", ch,
           t.burst, t.convert2string()))
     if ((32'd1 << t.size) > cfg.data_bytes)
-      `uvm_error(get_type_name(), $sformatf("AXI-R13: %s size %0d is wider than the %0d-byte bus",
-                                            ch, t.size, cfg.data_bytes))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R13: %s size %0d is wider than the %0d-byte bus", ch, t.size, cfg.data_bytes))
     if (t.crosses_4k())
-      `uvm_error(get_type_name(), $sformatf("AXI-R10: %s INCR burst crosses 4KB: %s", ch,
-                                            t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R10: %s INCR burst crosses 4KB: %s", ch, t.convert2string()))
     if (t.burst == AOU_AXI_WRAP &&
         (!(t.len inside {8'd1, 8'd3, 8'd7, 8'd15}) || (t.addr & (64'(t.beat_bytes()) - 1)) != 0))
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R11: %s WRAP needs len 2/4/8/16 and an aligned start: %s", ch, t.convert2string()))
     if (t.burst == AOU_AXI_FIXED && t.len > 15)
-      `uvm_error(get_type_name(), $sformatf("AXI-R14: %s FIXED burst longer than 16 beats: %s", ch,
-                                            t.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R14: %s FIXED burst longer than 16 beats: %s", ch, t.convert2string()))
     if (t.lock) begin
       total = t.beats() * t.beat_bytes();
       if (total > 128 || (total & (total - 1)) != 0 || t.len > 15 ||
           (t.addr & (64'(total) - 1)) != 0)
-        `uvm_error(get_type_name(), $sformatf(
+        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
             "AXI-R15: %s exclusive access must be 2^n bytes up to 128, aligned, 16 beats max: %s",
             ch, t.convert2string()))
     end
@@ -434,8 +522,8 @@ class aou_axi_monitor extends uvm_monitor;
     // The burst in progress belongs to the first AW still without W data.
     if (cfg.checks_en && aw_q.size() > wb_q.size() && wb_q.size() == 0 &&
         wd_q.size() == aw_q[0].txn.beats() + 1)
-      `uvm_error(get_type_name(), $sformatf("AXI-R06: W burst runs past AWLEN without WLAST: %s",
-                                            aw_q[0].txn.convert2string()))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R06: W burst runs past AWLEN without WLAST: %s", aw_q[0].txn.convert2string()))
     if (vif.mon_cb.wlast === 1'b1) begin
       it = aou_axi_mon_item::type_id::create("it");
       it.txn = aou_axi_txn::type_id::create("txn");
@@ -471,12 +559,12 @@ class aou_axi_monitor extends uvm_monitor;
       it.w_cyc     = w.w_cyc;
       if (cfg.checks_en) begin
         if (it.txn.data.size() != it.txn.beats())
-          `uvm_error(get_type_name(), $sformatf(
+          `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
               "AXI-R06: WLAST after %0d beats, AWLEN says %0d: %s", it.txn.data.size(),
               it.txn.beats(), it.txn.convert2string()))
         foreach (it.txn.strb[i]) begin
           if ((it.txn.strb[i] & ~(it.txn.lane_mask(i) & strb_mask)) != '0)
-            `uvm_error(get_type_name(), $sformatf(
+            `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
                 "AXI-R16: WSTRB %0h on inactive lanes in beat %0d (active %0d..%0d): %s",
                 it.txn.strb[i], i, it.txn.lane_lo(i), it.txn.lane_hi(i), it.txn.convert2string()))
         end
@@ -502,7 +590,10 @@ class aou_axi_monitor extends uvm_monitor;
         it.txn.t_done = $time;
         last_hs = it.addr_cyc > it.w_cyc ? it.addr_cyc : it.w_cyc;
         if (b_start == last_hs + 1) n_b_zero++;
-        if (cfg.cov_en) sample_zero(1'b0, b_start == last_hs + 1);
+        if (cfg.cov_en) begin
+          sample_zero(1'b0, b_start == last_hs + 1);
+          sample_order(1'b0, k > 0);
+        end
         publish(it.txn);
         n_wr++;
         return;
@@ -513,7 +604,7 @@ class aou_axi_monitor extends uvm_monitor;
       return;
     end
     if (cfg.checks_en)
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R07: B ID %0h matches no write whose AW and last W handshakes are done", id))
   endfunction
 
@@ -538,14 +629,17 @@ class aou_axi_monitor extends uvm_monitor;
         it.beats++;
         last = (it.beats >= it.txn.beats());
         if (cfg.checks_en && (vif.mon_cb.rlast === 1'b1) != last)
-          `uvm_error(get_type_name(), $sformatf("AXI-R09: RLAST=%0b on beat %0d of %0d: %s",
-                                                vif.mon_cb.rlast, it.beats, it.txn.beats(),
-                                                it.txn.convert2string()))
+          `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+              "AXI-R09: RLAST=%0b on beat %0d of %0d: %s", vif.mon_cb.rlast, it.beats,
+              it.txn.beats(), it.txn.convert2string()))
         if (last || vif.mon_cb.rlast === 1'b1) begin
           r_q.delete(k);
           it.txn.t_done = $time;
           if (it.first_cyc == it.addr_cyc + 1) n_r_zero++;
-          if (cfg.cov_en) sample_zero(1'b1, it.first_cyc == it.addr_cyc + 1);
+          if (cfg.cov_en) begin
+            sample_zero(1'b1, it.first_cyc == it.addr_cyc + 1);
+            sample_order(1'b1, k > 0);
+          end
           publish(it.txn);
           n_rd++;
         end
@@ -557,7 +651,8 @@ class aou_axi_monitor extends uvm_monitor;
       return;
     end
     if (cfg.checks_en)
-      `uvm_error(get_type_name(), $sformatf("AXI-R08: R ID %0h matches no outstanding read", id))
+      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R08: R ID %0h matches no outstanding read", id))
   endfunction
 
   protected function void sample_zero(bit is_rd, bit zero);
@@ -565,6 +660,41 @@ class aou_axi_monitor extends uvm_monitor;
     cv_zero  = zero;
     zero_cg.sample();
     fc_zero.sample(int'(cv_is_rd), int'(cv_zero));
+  endfunction
+
+  // At the end of the cycle of an AW or AR handshake: the request has joined
+  // aw_q or r_q, and the cycle's B and last R have left them (sample_cycle()).
+  // Writes outstanding are those accepted without their B (aw_q, then b_q
+  // once their W is complete); a W burst whose AW has not come is no request yet.
+  // Neither group samples while a test has given up on the port (aou_unjudged).
+  protected function void sample_depth(bit is_rd, bit [9:0] id);
+    int same = -1;  // the new request itself matches
+    if (aou_unjudged::off(cfg.uj_path, cfg.rp)) return;
+    if (is_rd) begin
+      foreach (r_q[k]) if (r_q[k].txn.id == id) same++;
+    end else begin
+      foreach (aw_q[k]) if (aw_q[k].txn.id == id) same++;
+      foreach (b_q[k]) if (b_q[k].txn.id == id) same++;
+    end
+    cv_port  = sub_side;
+    cv_is_rd = is_rd;
+    cv_wr_os = aw_q.size() + b_q.size();
+    cv_rd_os = r_q.size();
+    cv_same  = same;
+    depth_cg.sample();
+    fc_depth.sample(int'(cv_port), int'(cv_is_rd), cv_wr_os, cv_rd_os, cv_same);
+  endfunction
+
+  // At a write's B or a read's last R beat. b_q and r_q are in request order
+  // and a response matches the oldest entry of its ID, so an entry after the
+  // first means an older request with another ID is still outstanding.
+  protected function void sample_order(bit is_rd, bit passed);
+    if (aou_unjudged::off(cfg.uj_path, cfg.rp)) return;
+    cv_port   = sub_side;
+    cv_is_rd  = is_rd;
+    cv_passed = passed;
+    order_cg.sample();
+    fc_order.sample(int'(cv_port), int'(cv_is_rd), int'(cv_passed));
   endfunction
 
   protected function void publish(aou_axi_txn t);

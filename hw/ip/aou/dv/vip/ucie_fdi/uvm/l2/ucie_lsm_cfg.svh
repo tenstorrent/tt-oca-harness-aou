@@ -109,7 +109,7 @@ class ucie_lsm_cfg extends uvm_object;
   // Clocks the Adapter takes to enter LinkError on an lp_linkerror that finds
   // the link Active, drawn in [le_react_min:le_react_max] for each answer.
   // UCIe has the Adapter pass the request on to RDI and move its own state
-  // to LinkError after that (r3.0 Table 10-3 lp_linkerror; r1.1 Table 8-2),
+  // to LinkError after that (r3.0 Table 10-3 lp_linkerror),
   // and gives no time for it short of the sideband handshake's time-out
   // (8 ms, §10.3.3.8), millions of clocks. Until then nothing changes on the
   // FDI: pl_state_sts stays Active and the mainband runs on, whole flits in

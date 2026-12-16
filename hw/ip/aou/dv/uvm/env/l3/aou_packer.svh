@@ -267,6 +267,29 @@ class aou_packer extends uvm_object;
     return 1'b1;
   endfunction
 
+  // Misc messages other than Activation already in the half-flits that a
+  // message of len granules starting at sg would occupy: the larger count of
+  // the two when it crosses G23/G24, since AOU-R7 counts a crossing message in
+  // both halves (the bench's strict reading of AoU v0.8 4.4). One continuing
+  // from G47 into the next flit's G0 counts there too: build() starts that
+  // flit's first-half count at 1.
+  function int unsigned misc_at(int unsigned mh[2], int unsigned sg, int unsigned len);
+    int unsigned h = sg / AOU_HALF_G;
+    if (h == 0 && sg + len > AOU_HALF_G && mh[1] > mh[0]) return mh[1];
+    return mh[h];
+  endfunction
+
+  // Counts a Misc message of len granules at sg in every half it occupies.
+  function void add_misc(ref int unsigned mh[2], input int unsigned sg, int unsigned len);
+    mh[sg / AOU_HALF_G]++;
+    if (sg < AOU_HALF_G && sg + len > AOU_HALF_G) mh[1]++;
+  endfunction
+
+  // The length of the Misc queue's head (a CrdtGrant's when it is empty).
+  function int unsigned misc_len();
+    return (misc_q.size() > 0) ? misc_q[0].num_granules() : 2;
+  endfunction
+
   // A spread CrdtGrant goes at sg, in a half that still wants one (left) and
   // has a Misc slot free (misc), before the next message of len granules: on a
   // coin flip, or when that message would leave it no room in this half. It
@@ -311,9 +334,13 @@ class aou_packer extends uvm_object;
     end
 
     if (carry_g.size() > 0) begin
+      aou_msg_act ca;
       foreach (carry_g[i]) f.g[i] = carry_g[i];
       f.carry_in = carry_g.size();
       gp = carry_g.size();
+      // A Misc message other than Activation continuing from G47 (a spanning
+      // CrdtGrant) occupies G0, so AOU-R7 counts it in this half too.
+      if (carry_msg != null && carry_msg.is_misc() && !$cast(ca, carry_msg)) misc_half[0] = 1;
       carry_g.delete();
       carry_msg = null;
     end
@@ -348,8 +375,10 @@ class aou_packer extends uvm_object;
       int unsigned room0 = cfg.pol.misc_per_half_max;
       spread = 1'b1;
       span_grant = 1'b0;
-      // A carry from the previous flit may fill most of the first half.
-      if (gp + 2 > AOU_HALF_G) room0 = 0;
+      // A carry from the previous flit may fill most of the first half, or
+      // take one of its Misc slots.
+      if (gp + 2 > AOU_HALF_G || misc_half[0] >= room0) room0 = 0;
+      else room0 -= misc_half[0];
       spread_left[0] = $urandom_range(0, 2);
       spread_left[1] = $urandom_range(1, 2);
       if (spread_left[0] > room0) spread_left[0] = room0;
@@ -362,7 +391,7 @@ class aou_packer extends uvm_object;
         place(f, g, gp);
         gp += 2;
         nmsgs++;
-        misc_half[(gp - 2) / AOU_HALF_G]++;
+        add_misc(misc_half, gp - 2, 2);
       end
     end
     if (adv_any() && !lnk.grant_due && !spread) begin
@@ -373,10 +402,10 @@ class aou_packer extends uvm_object;
       if ((meth == AOU_CRM_GRANT || (cfg.pol.cred_method == AOU_CRM_MIXED &&
                                      $urandom_range(0, 3) == 0)) &&
           !alone && !span_grant && carry_g.size() == 0 && gp < AOU_GRANULES &&
-          misc_half[gp / AOU_HALF_G] < cfg.pol.misc_per_half_max) begin
+          misc_at(misc_half, gp, 2) < cfg.pol.misc_per_half_max) begin
         aou_msg_crdtgrant g = mk_grant();
         if (g != null) begin
-          misc_half[gp / AOU_HALF_G]++;
+          add_misc(misc_half, gp, 2);
           place(f, g, gp);
           gp += 2;
           nmsgs++;
@@ -398,7 +427,7 @@ class aou_packer extends uvm_object;
       if (first_new && cfg.pol.start_granule >= 0 && sg <= cfg.pol.start_granule)
         sg = cfg.pol.start_granule;
       if (sg >= AOU_GRANULES) break;
-      idx = pick(misc_half[sg / AOU_HALF_G]);
+      idx = pick(misc_at(misc_half, sg, misc_len()));
       if (idx < 0) break;
       m = (idx == NQ) ? misc_q[0] : q[idx][0];
       // Its RP's next WriteData (the model sends an RP's write data in order).
@@ -416,7 +445,7 @@ class aou_packer extends uvm_object;
         spread = 1'b0;   // nothing left to carry
       end
       if (cfg.pol.best_fit && sg + len > AOU_GRANULES) begin
-        int alt = pick_fit(misc_half[sg / AOU_HALF_G], AOU_GRANULES - sg);
+        int alt = pick_fit(misc_at(misc_half, sg, misc_len()), AOU_GRANULES - sg);
         if (alt >= 0) begin
           idx = alt;
           m = (idx == NQ) ? misc_q[0] : q[idx][0];
@@ -430,7 +459,7 @@ class aou_packer extends uvm_object;
       if (idx == NQ) begin
         void'(misc_q.pop_front());
         void'(misc_s.pop_front());
-        misc_half[sg / AOU_HALF_G]++;
+        add_misc(misc_half, sg, len);
       end else begin
         void'(q[idx].pop_front());
         void'(qs[idx].pop_front());
@@ -472,9 +501,9 @@ class aou_packer extends uvm_object;
       aou_msg_crdtgrant zg;
       // A CrdtGrant, even an empty one, only once we may advertise (AOU-R29).
       if (alone || !adv_any() || lnk.grant_due || carry_g.size() > 0 || gp + 2 > AOU_GRANULES ||
-          misc_half[gp / AOU_HALF_G] >= cfg.pol.misc_per_half_max) break;
+          misc_at(misc_half, gp, 2) >= cfg.pol.misc_per_half_max) break;
       zg = aou_msg_crdtgrant::type_id::create("zg");
-      misc_half[gp / AOU_HALF_G]++;
+      add_misc(misc_half, gp, 2);
       place(f, zg, gp);
       gp += 2;
     end

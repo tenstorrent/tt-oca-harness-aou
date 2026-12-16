@@ -362,13 +362,16 @@ fast (600) and near-equal (1013) PCLK:CLK ratios (plan 11.17).
 
 `+v0p9draft` holds the DUT to expectations that AoU adds after v0.7.1, as the v0.9
 draft words them (a placeholder until v0.9 is accepted); the DUT implements v0.7.1.
-Today that is the 4.4 Misc placement on the DUT's flits: AOU-R6 (an Activation message
-shares its flit only with one CrdtGrant after an ActivateReq/Ack or with responses after
-a DeactivateReq; nothing follows a DeactivateAck) and AOU-R7 (at most 2 other Misc per
-half-flit). Without it the DUT is held to v0.7.1's rule (at most one Activation message
-per flit, at G0). The remote die's own flits follow the draft either way; the share of
-its Activation flits that carry the permitted company is `act_share_pct` (default 50).
-Further post-v0.7.1 DUT checks belong behind the same switch.
+Today that is what may share an Activation message's flit (4.4) on the DUT's flits,
+AOU-R6: one CrdtGrant after an ActivateReq/Ack, or responses after a DeactivateReq;
+nothing follows a DeactivateAck. Without it the DUT is held to v0.7.1's rule (at most one
+Activation message per flit, at G0). The v0.8 limit of 2 other Misc messages per
+half-flit (AOU-R7; one that crosses G23/G24 counts in both halves, and one that continues
+from G47 into the next flit's G0 counts in that flit's first half too: the bench's strict
+reading, as v0.8 does not say where it counts) is checked on the DUT's flits either way.
+The remote die's own flits follow the draft either way; the share of its Activation
+flits that carry the permitted company is `act_share_pct` (default 50).
+Further DUT checks from the v0.9 draft belong behind the same switch.
 
 Stimulus profiles (run time, any T1 test; `uvm/env/aou_t1_profile.svh`, docs/AOU_TB_ARCH.adoc
 "Stimulus profiles"): every random choice a test makes per seed belongs to a knob group (FDI
@@ -497,6 +500,13 @@ Traffic and remote-die knobs (run time, any T1 test):
   credited messages held back, a long backlog ahead of the WriteResp) are counted, so a sequence
   that reads or clears `WRITE_EARLY_RESPONSE_RPn` while the remote die holds its responses
   drains first or raises the slack.
+- `+early_held_margin=N` (default 64): S-port cycles the remote completion of a bufferable write
+  held behind an older same-ID non-bufferable write must come after the older write's B, the
+  younger write's WLAST and the B handshake just before the held write's own, for FEAT-R34 to
+  judge that its early B rose before that completion (`aou_early_bresp_chk`).
+- `+early_slow_pct=N` (`aou_early_bresp_test`): the share of writes the remote die answers 300 to
+  600 cycles late, so held early Bs get judged; default 30 with one ID for every write
+  (`+dp_ids=same`), else 0; 0 with `+early_full`.
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
   (AxSIZE below 5), both from the S ports and from the remote die. The default
   is 0: ordinary random requests are 32 bytes up to the bus (AxSIZE 5 or more),
@@ -808,8 +818,11 @@ from the local subordinate trips (`inject_orphan`, the ID-mismatch tests) on tha
 port while it is presented (`uvm/env/axi4pc/aou_axi4pc_pkg.sv`). Once the DUT takes
 such an orphan, Axi4PC's own transaction tracking is wrong (an unmatched B or RLAST
 corrupts its CAMs until reset), so that checker is reset once, in the port's next quiet
-cycle and only for that cycle; it is never held while the port is active, and a reset still
-waiting at the end of the test is an error.
+cycle and only for that cycle, and a reset still waiting at the end of the test is an
+error. A port a test has given up on until its reset (illegal input such as an orphan:
+the ID-mismatch tests give the port up before they inject) has its checker held as after
+a link loss, from the give-up to the port's next reset, so in those tests the hold, not
+the one-cycle reset, covers the orphan.
 
 ## Coverage
 
@@ -1032,10 +1045,11 @@ Every checker counts its evaluations and violations in a rule ledger
 (`uvm/env/checkers/aou_rule_log.svh`), and each T1 run prints it at the end as
 `RULE-LEDGER <rule> <checker> checks=<n> fires=<n>` lines. `make rule_inventory`
 collects them from the runs under `out/` and writes `docs/checker_inventory.md`.
-For the AoU specification's 45 checkable rules and UCIe r1.1's 41 FDI handshake
-rules, it gives the primary checker, the test that exercises it most, and the
-evidence: fires in a negative test, and checks in passing runs. The summary lists the rules with no
-checker, two primaries, a checker that never runs, or one that never fired.
+For the AoU specification's 45 checkable rules and 41 FDI handshake rules from
+UCIe r3.0 chapter 10, it gives the primary checker, the test that exercises it
+most, and the evidence: fires in a negative test, and checks in passing runs.
+The summary lists the rules with no checker, two primaries, a checker that
+never runs, or one that never fired.
 
 ## RTL assertions
 
@@ -1136,6 +1150,6 @@ Apache-2.0); the file and `uvm/env/checkers/rules.csv` say which.
 
 Protocol rules from specifications are cited by document and section only, and
 no specification text is reproduced: AXI4 (Arm IHI 0022, sections such as
-A3.4.1), AMBA APB (Arm IHI 0024), UCIe r1.1 chapter 8 (FDI) and the AoU
+A3.4.1), AMBA APB (Arm IHI 0024), UCIe r3.0 chapter 10 (FDI) and the AoU
 specification. Arm's AXI4 protocol checker (BP063) is optional and never
 committed (see "Optional: Arm AXI4 protocol assertions").

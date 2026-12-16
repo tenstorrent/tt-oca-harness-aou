@@ -45,6 +45,13 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   // issuing, MAS software-operation 7.3.5). A write whose AW or W has started
   // still finishes, and responses are still taken.
   bit                    hold_new = 1'b0;
+  // 1: RREADY stays low whatever the timing says, until a test clears it (a
+  // directed hold; AXI4 A3.2.1 lets a receiver keep READY low while VALID is
+  // high). The R response hold below is frozen meanwhile.
+  bit                    hold_rready = 1'b0;
+  // 1: BREADY stays low, so a test can place a B handshake in a chosen cycle
+  // (BREADY is driven a cycle after a change).
+  bit                    hold_b = 1'b0;
   // Response hold (timing.b_fill_hold, r_fill_hold), per channel: 0 B, 1 R.
   protected bit          fh_on[2];
   protected int unsigned fh_cyc[2];
@@ -351,6 +358,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       vif.mgr_cb.awqos   <= it.txn.qos;
       vif.mgr_cb.awuser  <= it.txn.user;
       vif.mgr_cb.awvalid <= 1'b1;
+      it.txn.t_valid = $time;
       do @(vif.mgr_cb); while (vif.mgr_cb.awready !== 1'b1);
       it.txn.t_addr = $time;
       it.addr_done  = 1'b1;
@@ -410,6 +418,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       vif.mgr_cb.arqos   <= it.txn.qos;
       vif.mgr_cb.aruser  <= it.txn.user;
       vif.mgr_cb.arvalid <= 1'b1;
+      it.txn.t_valid = $time;
       do @(vif.mgr_cb); while (vif.mgr_cb.arready !== 1'b1);
       it.txn.t_addr = $time;
       it.addr_done  = 1'b1;
@@ -449,7 +458,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     bit rdy;
     int unsigned cnt = 0;
     forever begin
-      rdy = (cnt == 0) && !fill_hold(1'b0);
+      rdy = (cnt == 0) && !fill_hold(1'b0) && !hold_b;
       vif.mgr_cb.bready <= rdy;
       @(vif.mgr_cb);
       if (stale_held != 0 && $time > stale_until) release_expired();
@@ -467,7 +476,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     bit rdy;
     int unsigned cnt = 0;
     forever begin
-      rdy = (cnt == 0) && !fill_hold(1'b1);
+      rdy = (cnt == 0) && !hold_rready && !fill_hold(1'b1);
       vif.mgr_cb.rready <= rdy;
       @(vif.mgr_cb);
       if (rdy && vif.mgr_cb.rvalid === 1'b1) begin
@@ -539,7 +548,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       drop_stale(1'b0, id);
       return;
     end
-    `uvm_error(get_type_name(), $sformatf("B ID %0h matches no outstanding write", id))
+    `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf("B ID %0h matches no outstanding write", id))
   endfunction
 
   protected function void complete_r(bit [9:0] id, bit [1023:0] d, bit [1:0] resp, bit last,
@@ -571,6 +580,6 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       if (last) drop_stale(1'b1, id);
       return;
     end
-    `uvm_error(get_type_name(), $sformatf("R ID %0h matches no outstanding read", id))
+    `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf("R ID %0h matches no outstanding read", id))
   endfunction
 endclass

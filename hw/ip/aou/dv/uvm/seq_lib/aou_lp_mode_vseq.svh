@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// TX low-power mode (FEAT-R08; BUGS/017 interim expectation). After traffic
+// TX low-power mode (FEAT-R08; interim expectation, tenstorrent/tt-oca-harness-aou#205). After traffic
 // drains and credits settle, counts the flits the DUT starts in an idle window
 // of WINDOW cycles:
 // - TX_LP_MODE=0: flits keep flowing, at least a quarter of the flit slots
@@ -15,6 +15,8 @@
 // The expectation comes from the setting in effect (the register mirror), so a
 // value the seed's feature draw programmed is judged as programmed; a reset-
 // configuration run that finds anything but the reset values fails as such.
+// The setting judged feeds env.cg_lp_thr (plan 21.1, 21.3-21.5), by threshold
+// against the flit time.
 // Then traffic runs again, so leaving the idle state is covered too.
 class aou_lp_mode_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_lp_mode_vseq)
@@ -73,6 +75,7 @@ class aou_lp_mode_vseq extends aou_dp_vseq;
       if (lo == 0) lo = 1;
       hi = (WINDOW + per - 1) / per + 1;
     end
+    env.lp_cfg_chk.judged(lp, thr, flit_cyc);
     if (n < lo || n > hi)
       `uvm_error(get_type_name(), $sformatf(
           "%s: %0d flits in %0d idle cycles, expected %0d..%0d", what, n, WINDOW, lo, hi))

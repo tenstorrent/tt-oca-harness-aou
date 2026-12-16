@@ -33,10 +33,6 @@ class aou_l3_model extends uvm_object;
   int unsigned    our_rd_out[AOU_RP_MAX];
   // ARSIZE of our ReadReqs per (RP, ID), for AOU-R13.
   bit [2:0]       our_rd_size[int][$];
-  // Planes whose DUT responses AOU-R13 no longer judges until recover()
-  // (rsp_unjudged()): after a stray response on the DUT's M port they need
-  // not answer our requests in order.
-  bit             rsp_off[AOU_RP_MAX];
   // ARSIZE of the DUT's ReadReqs per (RP, ID), for coverage of the ReadData
   // we answer with (cg_rd_size); kept only with coverage on.
   bit [2:0]       dut_rd_size[int][$];
@@ -166,7 +162,6 @@ class aou_l3_model extends uvm_object;
     rx_q.delete();
     our_rd_size.delete();
     dut_rd_size.delete();
-    rsp_off = '{default: 1'b0};
     foreach (our_wr_out[r]) begin
       our_wr_out[r] = 0;
       our_rd_out[r] = 0;
@@ -245,7 +240,7 @@ class aou_l3_model extends uvm_object;
       end
     end
     if (cov != null) begin
-      cov.sample_flit(f, misc_in_half(f, 0), misc_in_half(f, 1));
+      cov.sample_flit(f, tx_unp);
       cov.sample_grant_slots(f, cfg.fdi_bytes);
       sample_grants(f, AOU_L3_TX);
       sample_overgrant();
@@ -255,6 +250,8 @@ class aou_l3_model extends uvm_object;
         foreach (f.msgs[i])
           if (f.msgs[i].cred_class() != AOU_CC_NONE)
             cov.sample_deact_traffic(f.msgs[i].cred_class(), lnk.dreq_sent, AOU_L3_TX);
+        if (grants_rsp_credit(f))
+          cov.sample_deact_traffic(AOU_CC_NONE, lnk.dreq_sent, AOU_L3_TX, 1'b1);
       end
       if (pk.credit_stalls != 0) begin
         foreach (pk.q[i]) begin
@@ -304,15 +301,6 @@ class aou_l3_model extends uvm_object;
     endcase
   endfunction
 
-  static function int unsigned misc_in_half(aou_flit f, int unsigned h);
-    int unsigned n = 0;
-    foreach (f.msgs[i]) begin
-      if (f.msgs[i].is_misc() && f.msgs[i].start_flit == int'(f.seq) &&
-          f.msgs[i].start_granule / AOU_HALF_G == int'(h)) n++;
-    end
-    return n;
-  endfunction
-
   // Credit we advertised beyond our buffer: an over-grant the DUT must absorb.
   bit overgrant_seen[AOU_RP_MAX][AOU_CC_NUM];
   function void sample_overgrant();
@@ -324,6 +312,20 @@ class aou_l3_model extends uvm_object;
         overgrant_seen[r][c] = over;
       end
     end
+  endfunction
+
+  // The flit grants ReadData or WriteResp credit, in its header or a CrdtGrant.
+  function bit grants_rsp_credit(aou_flit f);
+    int unsigned hr;
+    int unsigned hn[AOU_CC_NUM];
+    aou_msg_crdtgrant cg;
+    aou_credit_mgr::hdr_decode(f.msg_credit, hr, hn);
+    if (hr < cfg.eff_rp_count() && (hn[AOU_CC_RDATA] != 0 || hn[AOU_CC_WRESP] != 0)) return 1'b1;
+    foreach (f.msgs[i])
+      if ($cast(cg, f.msgs[i]))
+        for (int unsigned r = 0; r < cfg.eff_rp_count(); r++)
+          if (cg.enc[r][AOU_CC_RDATA] != 0 || cg.enc[r][AOU_CC_WRESP] != 0) return 1'b1;
+    return 1'b0;
   endfunction
 
   function void sample_grants(aou_flit f, aou_l3_dir_e dir);
@@ -410,7 +412,7 @@ class aou_l3_model extends uvm_object;
     // 4. Deliver complete messages.
     foreach (rx_unp.done[i]) rx_deliver(rx_unp.done[i]);
     if (cov != null) begin
-      cov.sample_flit(f, misc_in_half(f, 0), misc_in_half(f, 1));
+      cov.sample_flit(f, rx_unp);
       sample_grants(f, AOU_L3_RX);
     end
     dut_dreq_done |= dut_dreq_flit;
@@ -641,7 +643,12 @@ class aou_l3_model extends uvm_object;
     if (!crd.rx_receive(int'(r), c, len)) begin
       viol("AOU-R16", $sformatf("DUT %s on RP%0d at flit#%0d G%0d needs %0d credits, has %0d",
                                 aou_cc_name(c), r, f.seq, pos, len, have));
-      if (cov != null) cov.sample_credit(aou_l3_cov::EV_OVERFLOW, c, AOU_L3_RX);
+      // An overflow the test expects is no coverage event. A test that
+      // programs a duplicate DEST_RP on purpose gets silent credit
+      // accounting errors (MAS 3.10.3), so the DUT may send beyond its
+      // credit there; the illegal bin stays for every other test.
+      if (cov != null && !chk.is_expected("AOU-R16"))
+        cov.sample_credit(aou_l3_cov::EV_OVERFLOW, c, AOU_L3_RX);
     end else if (cov != null) begin
       cov.sample_credit(aou_l3_cov::EV_CONSUME, c, AOU_L3_RX);
     end
@@ -680,17 +687,13 @@ class aou_l3_model extends uvm_object;
     rx_ev.trigger();
   endfunction
 
-  // Test intent: the DUT's responses on our plane p no longer answer our
-  // requests in a known order (aou_t1_env::give_up_m_port()), so AOU-R13 and
-  // its coverage skip them until recover(). Counting is unchanged.
-  function void rsp_unjudged(int unsigned p);
-    rsp_off[p] = 1'b1;
-  endfunction
-
-  // ReadData DLENGTH matches the ARSIZE of the ReadReq it answers (5.7).
+  // ReadData DLENGTH matches the ARSIZE of the ReadReq it answers (5.7). While
+  // a test has given up on the M port our plane's requests land on (aou_unjudged,
+  // until the next core reset) the DUT's responses there need not answer our
+  // requests in order, so AOU-R13 and its coverage skip them; counting goes on.
   function void rx_rdata(aou_msg_rdata rd);
     int key = int'(rd.rp) * 1024 + int'(rd.id);
-    if (rsp_off[rd.rp]) begin
+    if (aou_unjudged::off(AOU_UJ_M_PEER, 32'(rd.rp))) begin
       if (rd.last && our_rd_size.exists(key) && our_rd_size[key].size() > 0)
         void'(our_rd_size[key].pop_front());
     end else if (our_rd_size.exists(key) && our_rd_size[key].size() > 0) begin

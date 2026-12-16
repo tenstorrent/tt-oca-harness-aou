@@ -11,3 +11,10 @@
 `define AOU_T1_LP_FC_SWITCH(B) \
   `B``_BIN(same, 0, 0) `B``_BIN(on_to_off, 1, 1) `B``_BIN(off_to_on, 2, 2) \
   `B``_BIN(thr_changed, 3, 3)
+// cg_lp_thr, at each idle-flit judgement of the low-power test (FEAT-R08): the
+// setting judged. Low-power mode off; threshold 0 (no heartbeat); a threshold
+// T shorter than one flit time (1 <= T < the flit's FDI cycles, which needs an
+// FDI narrower than a flit); T from one flit time to 254; the largest, 255.
+`define AOU_T1_LP_FC_THR(B) \
+  `B``_BIN(off, 0, 0) `B``_BIN(gated, 1, 1) `B``_BIN(below_flit, 2, 2) \
+  `B``_BIN(mid, 3, 3) `B``_BIN(max, 4, 4)

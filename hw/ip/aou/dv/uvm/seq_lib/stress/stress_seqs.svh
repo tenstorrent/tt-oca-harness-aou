@@ -5,6 +5,7 @@
 `include "stress/aou_burst_seq.svh"
 `include "stress/aou_qos_order_vseq.svh"
 `include "stress/aou_pack_vseq.svh"
+`include "stress/aou_pattern_fc_bins.svh"
 `include "stress/aou_pattern_seq.svh"
 `include "stress/aou_addr_seq.svh"
 `include "stress/aou_addr_vseq.svh"

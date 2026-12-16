@@ -24,12 +24,13 @@
 // the stale entry), and so is a checker still held with no link event behind it (the
 // bench side of the port never went idle after a port reset, so Axi4PC was off). Holds
 // a link event caused are logged as before.
-// Test intent: a test that gives up on an M port's in-flight traffic after a deliberate
-// error whose outcome no document defines (hold_m()) holds that port's checker as a link
-// event would, until the port's next reset. The bench's response-tracking counters
-// (tb/aou_axi4pc_gate.sv) cannot tell an injected response from a real one while real
-// transactions are outstanding, so they would resync the checker before the last of them
-// completed.
+// A port a test has given up on until its reset (aou_unjudged, an M or S port) has its
+// checker held as a link event would, from two clocks after the test gives up (the
+// request crosses a clocking block and the gate's register) to the port's next reset:
+// the DUT owes nothing on that port until then. Tests give up before they inject. The
+// bench's response-tracking counters (tb/aou_axi4pc_gate.sv) could not tell an injected
+// response from a real one while real transactions are outstanding anyway, so they
+// would resync the checker before the last of them completed.
 // It follows the link state as an observer of the UCIe model's link-state
 // monitor (the env registers it).
 class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
@@ -41,7 +42,8 @@ class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
   int unsigned n_events;
 
   protected bit             pending;
-  protected bit [7:0]       hold_req;
+  protected bit [7:0]       held_m;      // given up on (aou_unjudged), hold requested
+  protected bit [7:0]       held_s;
   protected bit             off_s[8];
   protected bit             off_m[8];
   protected time            since_s[8];
@@ -78,13 +80,19 @@ class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
               "reset (MAS 7.3.6)"}, cur.sts.name()), UVM_LOW)
   endfunction
 
-  // Holds m_axi<r>'s checker in reset until the port's next reset (header).
-  function void hold_m(int unsigned r);
-    if (vif == null || vif.present !== 1'b1 || r >= 8) return;
-    hold_req[r] = 1'b1;
-    `uvm_info(get_type_name(), $sformatf(
-              "m_axi%0d: Axi4PC held until the port's next reset (the test gave up on it)", r),
-              UVM_LOW)
+  // One-cycle hold requests for the ports a test has given up on since the last
+  // call (header); a port's bit clears when the test's window does.
+  protected function bit [7:0] new_holds(aou_uj_path_e p, ref bit [7:0] held);
+    bit [7:0] now;
+    if (held == '0 && !aou_unjudged::any(p)) return '0;
+    for (int unsigned r = 0; r < 8; r++) now[r] = aou_unjudged::off(p, r);
+    new_holds = now & ~held;
+    held = now;
+    for (int unsigned r = 0; r < 8; r++)
+      if (new_holds[r])
+        `uvm_info(get_type_name(), $sformatf(
+                  "%s_axi%0d: Axi4PC held until the port's next reset (the test gave up on it)",
+                  p == AOU_UJ_M ? "m" : "s", r), UVM_LOW)
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -102,9 +110,9 @@ class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
     forever begin
       @(vif.cb);
       vif.cb.off_set <= pending;
-      vif.cb.m_hold <= hold_req;
+      vif.cb.m_hold <= vif.present === 1'b1 ? new_holds(AOU_UJ_M, held_m) : '0;
+      vif.cb.s_hold <= vif.present === 1'b1 ? new_holds(AOU_UJ_S, held_s) : '0;
       pending = 1'b0;
-      hold_req = '0;
       for (int unsigned r = 0; r < 8; r++) begin
         track("s_axi", r, vif.cb.s_off[r] === 1'b1, off_s[r], since_s[r]);
         track("m_axi", r, vif.cb.m_off[r] === 1'b1, off_m[r], since_m[r]);

@@ -40,9 +40,13 @@
 //            every register holding its bits have shown none set and
 //            unmasked, with the pin high throughout, the pin was high with no
 //            cause.
-// Cost: a few comparisons per cycle; per read, a scan of at most 18 entries.
+// Cost: a few comparisons per cycle; per read, a scan of at most 20 entries.
 // cg_irq (plan 19.x) records status x mask x pin at every read, and the
-// write-1-to-clear cases.
+// write-1-to-clear cases. cg_tmo (plan 1.3, 2.6, 3.18, 19.10) records each Ack
+// or MsgCredit time-out a read of LP_LINKRESET first shows set: its source,
+// the time-out value read with it and its mask bit. When it fired is judged
+// by the time-out sequence (T1-L17); this group shows which values and masks
+// were run.
 class aou_t1_irq_chk extends uvm_component;
   `uvm_component_utils(aou_t1_irq_chk)
 
@@ -74,8 +78,25 @@ class aou_t1_irq_chk extends uvm_component;
     }
     x_w1c: cross cp_src, cp_w1c;
   endgroup
+  int unsigned t_src;
+  int unsigned t_val;
+  int unsigned t_mask;
+  covergroup cg_tmo;
+    cp_src: coverpoint t_src {
+      `AOU_T1_TMO_FC_SRC(AOU_FC_CG)
+    }
+    cp_val: coverpoint t_val {
+      `AOU_T1_TMO_FC_VAL(AOU_FC_CG)
+    }
+    cp_mask: coverpoint t_mask {
+      `AOU_T1_TMO_FC_MASK(AOU_FC_CG)
+    }
+    x_val: cross cp_src, cp_val;
+    x_mask: cross cp_src, cp_mask;
+  endgroup
   aou_fc_group fc_irq;
   aou_fc_group fc_w1c;
+  aou_fc_group fc_tmo;
 
   protected virtual aou_wdt_if vif;
 
@@ -89,6 +110,12 @@ class aou_t1_irq_chk extends uvm_component;
   protected bit [31:0]   irq_slots[N_IRQ];     // the entries of each interrupt the build has
   protected bit [31:0]   irq_masks[N_IRQ];     // its mask bits
   protected bit [15:0]   mask_addr;
+  // LP_LINKRESET: the address and, per time-out source (cg_tmo order), the
+  // status bit, the LSB of its 3-bit value field and its mask bit.
+  protected bit [15:0]   lr_addr;
+  protected int unsigned tmo_bit[3];
+  protected int unsigned tmo_val[3];
+  protected int unsigned tmo_msk[3];
 
   protected bit          in_rst = 1'b1;
   protected bit [31:0]   mask;                 // AOU_INTERRUPT_MASK as the SFR holds it
@@ -120,6 +147,7 @@ class aou_t1_irq_chk extends uvm_component;
     super.new(name, parent);
     cg_irq = new();
     cg_irq_w1c = new();
+    cg_tmo = new();
     db = aou_fc_db::get();
     fc_irq = db.group("env.cg_irq", fresh);
     if (fresh) begin
@@ -148,14 +176,36 @@ class aou_t1_irq_chk extends uvm_component;
       p = fc_w1c.cp("cp_w1c"); `AOU_T1_IRQ_FC_W1C(AOU_FC_REG)
       p = fc_w1c.add_cross("x_w1c", "cp_src cp_w1c");
       // A race needs a new error on demand in the cycle of the clear, which the
-      // bench provokes for the early-response and subordinate ID-mismatch
-      // errors (aou_int_vseq race mode). The others are no target: an M-port
-      // ID mismatch needs illegal AXI, the watchdog expires once per reset, the
-      // LinkReset causes and the activation interrupts need a time-out or a
-      // link recovery per trial.
-      `AOU_FC_REG_XIGN("linkreset|mi0_id|act_start|deact_start|link_down|early_wdt,clear_race")
+      // bench provokes for the early-response error (aou_int_vseq race mode).
+      // The others are no target: an ID mismatch needs a response nobody asked
+      // for, after which the port is undefined until a reset, so a race needs
+      // one reset per trial (in a sweep every later trial would be judged
+      // inside that window), and which of a same-cycle set and clear wins is
+      // in no document; the watchdog expires
+      // once per reset, the LinkReset causes and the activation interrupts
+      // need a time-out or a link recovery per trial.
+      // A write of 1 to a set subordinate-side ID-mismatch bit is a target
+      // although the S port is given up after the stray that sets it
+      // (DECISIONS.md D22): the clear is part of the documented report (MAS
+      // 7.2.2), and the interrupt test judges it (modes multi and all) while
+      // that S port presents no response that could set the bit again.
+      `AOU_FC_REG_XIGN({"linkreset|si0_id|mi0_id|act_start|deact_start|link_down|early_wdt,",
+                        "clear_race"})
       fc_w1c.plan("19.11");
+      fc_w1c.plan("20.13", "x_w1c", "si0_id,clear_set");
       fc_w1c.plan("9.9 19.4", "x_w1c", "mi0_id,clear_none|clear_set");
+    end
+    fc_tmo = db.group("env.cg_tmo", fresh);
+    if (fresh) begin
+      p = fc_tmo.cp("cp_src"); `AOU_T1_TMO_FC_SRC(AOU_FC_REG)
+      p = fc_tmo.cp("cp_val"); `AOU_T1_TMO_FC_VAL(AOU_FC_REG)
+      p = fc_tmo.cp("cp_mask"); `AOU_T1_TMO_FC_MASK(AOU_FC_REG)
+      p = fc_tmo.add_cross("x_val", "cp_src cp_val");
+      p = fc_tmo.add_cross("x_mask", "cp_src cp_mask");
+      fc_tmo.plan("1.3", "x_val", "act_ack,*");
+      fc_tmo.plan("2.6", "x_val", "deact_ack,*");
+      fc_tmo.plan("3.18", "x_val", "msgcredit,*");
+      fc_tmo.plan("19.10", "x_mask", "*,masked");
     end
   endfunction
 
@@ -207,6 +257,20 @@ class aou_t1_irq_chk extends uvm_component;
     super.end_of_elaboration_phase(phase);
     if (rm == null) `uvm_fatal(get_type_name(), "rm (register model) not set")
     mask_addr = 16'(rm.get_reg_by_name("aou_interrupt_mask").get_offset());
+    begin
+      uvm_reg lr = rm.get_reg_by_name("lp_linkreset");
+      uvm_reg mr = rm.get_reg_by_name("aou_interrupt_mask");
+      lr_addr = 16'(lr.get_offset());
+      tmo_bit[0] = field_pos(lr, "act_ack_err");
+      tmo_bit[1] = field_pos(lr, "deact_ack_err");
+      tmo_bit[2] = field_pos(lr, "msgcredit_err");
+      tmo_val[0] = field_pos(lr, "ack_time_out_value");
+      tmo_val[1] = tmo_val[0];
+      tmo_val[2] = field_pos(lr, "msgcredit_time_out_value");
+      tmo_msk[0] = field_pos(mr, "int_req_linkreset_act_ack_mask");
+      tmo_msk[1] = field_pos(mr, "int_req_linkreset_deact_ack_mask");
+      tmo_msk[2] = field_pos(mr, "int_req_linkreset_msgcredit_timeout_mask");
+    end
     add_slot(0, "lp_linkreset", -1, "act_ack_err", "int_req_linkreset_act_ack_mask",
              "deact_ack_err", "int_req_linkreset_deact_ack_mask",
              "invalid_actmsg_err", "int_req_linkreset_invalid_actmsg_mask",
@@ -279,6 +343,21 @@ class aou_t1_irq_chk extends uvm_component;
     fc_w1c.sample(int'(i), int'(k));
   endfunction
 
+  // An LP_LINKRESET read: each time-out bit set now and not at the previous
+  // read (known: the bits that read showed, cleared by writes of 1 since).
+  // Not while a test has given up on the activation handshake (aou_unjudged).
+  protected function void sample_tmo(bit [31:0] d, bit [31:0] known);
+    if (aou_unjudged::off(AOU_UJ_LINK)) return;
+    for (int unsigned k = 0; k < 3; k++) begin
+      if (!d[tmo_bit[k]] || known[tmo_bit[k]]) continue;
+      t_src = k;
+      t_val = (d >> tmo_val[k]) & 32'h7;
+      t_mask = 32'(rd_mask[tmo_msk[k]]);
+      cg_tmo.sample();
+      fc_tmo.sample(int'(t_src), int'(t_val), int'(t_mask));
+    end
+  endfunction
+
   // A read of register a returned d; rd_* hold its setup cycle.
   protected function void judge_read(bit [15:0] a, bit [31:0] d);
     for (int unsigned s = 0; s < n_slot; s++) begin
@@ -292,6 +371,7 @@ class aou_t1_irq_chk extends uvm_component;
       if (st != 0) m = um == 0 && irq_masks[i] != 0;
       else m = (irq_masks[i] & rd_mask) != 0;
       sample_state(i, 32'({st != 0, m, rd_pins[i]}));
+      if (a == lr_addr && i == 0) sample_tmo(d, known_set[s]);
       known_set[s] = st;
       if (i == WDT) continue;
       aou_rule_log::check("REG-R12", get_type_name());

@@ -80,7 +80,7 @@ class aou_t1_mshape_chk extends uvm_component;
   protected int unsigned n_req;
   protected int unsigned n_m;
   protected int unsigned n_bad;
-  protected int unsigned n_stray;   // M-port bursts no remote request predicts
+  protected int unsigned n_stray;   // M-port bursts no remote request predicts (judged ports)
   protected int unsigned n_promoted[string];
 
   protected int cv_dir;
@@ -88,6 +88,7 @@ class aou_t1_mshape_chk extends uvm_component;
   protected int cv_subs;
   protected int cv_start;
   protected int cv_agg;
+  protected int cv_down;
   covergroup cg_split;
     cp_dir: coverpoint cv_dir {
       `AOU_T1_MSHAPE_FC_DIR(AOU_FC_CG)
@@ -104,10 +105,14 @@ class aou_t1_mshape_chk extends uvm_component;
     cp_agg: coverpoint cv_agg {
       `AOU_T1_MSHAPE_FC_AGG(AOU_FC_CG)
     }
+    cp_down: coverpoint cv_down {
+      `AOU_T1_MSHAPE_FC_DOWN(AOU_FC_CG)
+    }
     x_split: cross cp_dir, cp_limit, cp_subs;
     x_start: cross cp_dir, cp_start, cp_subs;
     x_agg: cross cp_dir, cp_agg;
     x_agg_subs: cross cp_dir, cp_agg, cp_subs;
+    x_down: cross cp_dir, cp_down, cp_subs;
   endgroup
   aou_fc_group fc_split;
 
@@ -127,6 +132,7 @@ class aou_t1_mshape_chk extends uvm_component;
       p = fc_split.cp("cp_subs"); `AOU_T1_MSHAPE_FC_SUBS(AOU_FC_REG)
       p = fc_split.cp("cp_start"); `AOU_T1_MSHAPE_FC_START(AOU_FC_REG)
       p = fc_split.cp("cp_agg"); `AOU_T1_MSHAPE_FC_AGG(AOU_FC_REG)
+      p = fc_split.cp("cp_down"); `AOU_T1_MSHAPE_FC_DOWN(AOU_FC_REG)
       p = fc_split.add_cross("x_split", "cp_dir cp_limit cp_subs");
       `AOU_T1_MSHAPE_FC_X_SPLIT(AOU_FC_REG)
       void'(fc_split.add_cross("x_start", "cp_dir cp_start cp_subs"));
@@ -134,6 +140,8 @@ class aou_t1_mshape_chk extends uvm_component;
       `AOU_T1_MSHAPE_FC_X_AGG(AOU_FC_REG)
       p = fc_split.add_cross("x_agg_subs", "cp_dir cp_agg cp_subs");
       `AOU_T1_MSHAPE_FC_X_AGG_SUBS(AOU_FC_REG)
+      p = fc_split.add_cross("x_down", "cp_dir cp_down cp_subs");
+      `AOU_T1_MSHAPE_FC_X_DOWN(AOU_FC_REG)
       fc_split.plan("15.1", "cp_subs", "one");
       fc_split.plan("15.2", "x_split", "wr,*,two");
       fc_split.plan("15.3", "x_split", "wr,*,few");
@@ -143,6 +151,7 @@ class aou_t1_mshape_chk extends uvm_component;
       fc_split.plan("15.7", "x_split", "rd,b16,two");
       fc_split.plan("15.8", "x_split", "wr,b8,two");
       fc_split.plan("15.9", "x_split", "rd,b8,two");
+      fc_split.plan("15.17", "x_down", "*,down,two|few");
       fc_split.plan("17.1", "cp_agg", "off");
       fc_split.plan("17.2 17.4", "x_agg", "wr,promoted");
       fc_split.plan("17.7 17.8", "x_agg", "rd,promoted");
@@ -191,6 +200,7 @@ class aou_t1_mshape_chk extends uvm_component;
     bit          on;
     bit          elig;
     bit          en;
+    bit          down;
     bit [63:0]   start;
     if (!(m.msg_type inside {AOU_MT_WREQ, AOU_MT_RREQ}) || !$cast(q, m) || x >= n_rp) return;
     if (dbg != null && align(q.addr, 7) == dbg.window_of(x, en) && en) return;
@@ -199,7 +209,8 @@ class aou_t1_mshape_chk extends uvm_component;
     s = 32'(q.size);
     n = int'(q.len) + 1;
     start = q.addr;
-    if (s > wsz) begin
+    down = s > wsz;
+    if (down) begin
       // The downsizer cuts every remote beat into RP-wide beats, from the
       // start of the remote beat that holds the first byte (taken from the
       // runs: the MAS gives no address for a cut burst; the bytes before the
@@ -239,24 +250,30 @@ class aou_t1_mshape_chk extends uvm_component;
           x, rd ? "read" : "write", q.id, q.addr, q.size, q.len, e.addr, e.size, e.len),
           UVM_HIGH)
     end
-    sample(rd, per, subs, align(q.addr, int'(q.size)) != q.addr, !on ? 0 : !elig ? 4 :
-           (s >= wsz) ? 3 : (n == 1) ? 2 : 1);
+    // No coverage on an M port a test has given up on until its reset (aou_unjudged).
+    if (!aou_unjudged::off(AOU_UJ_M, x))
+      sample(rd, per, subs, align(q.addr, int'(q.size)) != q.addr, !on ? 0 : !elig ? 4 :
+             (s >= wsz) ? 3 : (n == 1) ? 2 : 1,
+             !down ? 0 : (int'(q.len) + 1 <= per) ? 1 : 2);
   endfunction
 
-  protected function void sample(bit rd, int unsigned per, int unsigned subs, bit unal, int agg);
+  protected function void sample(bit rd, int unsigned per, int unsigned subs, bit unal, int agg,
+                                 int down);
     cv_dir = int'(rd);
     cv_limit = int'(per);
     cv_subs = int'(subs);
     cv_start = int'(unal);
     cv_agg = agg;
+    cv_down = down;
     cg_split.sample();
-    fc_split.sample(cv_dir, cv_limit, cv_subs, cv_start, cv_agg);
+    fc_split.sample(cv_dir, cv_limit, cv_subs, cv_start, cv_agg, cv_down);
   endfunction
 
-  protected function void bad(string rule, string msg);
-    n_bad++;
-    aou_rule_log::fire(rule, get_type_name());
-    `uvm_error(get_type_name(), {rule, ": ", msg})
+  // A broken rule on RP x's M port (logged only, and not counted, while a test
+  // has given up on it, aou_unjudged).
+  protected function void bad(int unsigned x, string rule, string msg);
+    if (!aou_unjudged::off(AOU_UJ_M, x)) n_bad++;
+    `AOU_UJ_RULE_ERROR(rule, AOU_UJ_M, x, ({rule, ": ", msg}))
   endfunction
 
   // An M-port burst completed: it is the head of its request's queue.
@@ -275,7 +292,7 @@ class aou_t1_mshape_chk extends uvm_component;
     if (t.beats() > per) begin
       bit en;
       if (!(dbg != null && align(t.addr, 7) == dbg.window_of(x, en) && en))
-        bad("FEAT-R01", $sformatf("RP%0d M-port burst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
+        bad(x, "FEAT-R01", $sformatf("RP%0d M-port burst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
                                   t.beats(), rd ? "AR" : "AW", per - 1, t.convert2string()));
     end
     if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) begin
@@ -284,9 +301,11 @@ class aou_t1_mshape_chk extends uvm_component;
       // reset flushed is dropped by the M-port monitor with the bus.
       bit en;
       if (dbg != null && align(t.addr, 7) == dbg.window_of(x, en)) return;
+      // The first 8 are reported one by one and the total at the end of the
+      // test; one on a given-up port is only logged and not counted.
       aou_rule_log::check("FEAT-R33", get_type_name());
-      if (++n_stray <= 8)
-        bad("FEAT-R33", $sformatf("RP%0d M-port %s burst no remote request predicts: %s", x,
+      if (aou_unjudged::off(AOU_UJ_M, x) || ++n_stray <= 8)
+        bad(x, "FEAT-R33", $sformatf("RP%0d M-port %s burst no remote request predicts: %s", x,
                                   rd ? "read" : "write", t.convert2string()));
       else n_bad++;
       return;
@@ -300,7 +319,7 @@ class aou_t1_mshape_chk extends uvm_component;
         (e.exact ? t.addr != e.addr :
                    align(t.addr, 32'(e.size)) != align(e.addr, 32'(e.size)))) begin
       string rule = e.agg == 1 ? "FEAT-R03" : (t.size != e.size) ? "FEAT-R04" : "FEAT-R02";
-      bad(rule, $sformatf({"RP%0d %s ID %0h: M-port burst addr %0h size %0d len %0d, expected ",
+      bad(x, rule, $sformatf({"RP%0d %s ID %0h: M-port burst addr %0h size %0d len %0d, expected ",
                            "addr %0h size %0d len %0d (split length %0d, aggregator %s)"}, x,
                           rd ? "read" : "write", t.id, t.addr, t.size, t.len, e.addr, e.size,
                           e.len, per, e.agg == 0 ? "off" : e.agg == 1 ? "promotes it" :

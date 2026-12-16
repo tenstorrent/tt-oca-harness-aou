@@ -14,13 +14,17 @@ class aou_l3_cov extends uvm_object;
   localparam int EV_ZERO_STALL = 4;
   localparam int EV_SATURATE   = 5;
   localparam int EV_OVERFLOW   = 6;
-  // DUT-side events: the DUT sent a message as soon as our grant ended its
-  // zero credit; we advertised more than our buffer holds; we sent without
+  // DUT-side events: the DUT sent a message within a few credit ticks of the
+  // grant that ended its zero credit, a zero it reached by spending every credit
+  // we had granted (it filled the buffer space we advertised for the class;
+  // credit comes back when we free an entry, not when the transaction
+  // completes); we advertised more than our buffer holds; we sent without
   // credit (injection).
   localparam int EV_DUT_ZERO_STALL = 7;
   // cg_grant_slot cp_ord: a grant that starts in G47, apart from any place in
   // the flit (AOU_L3_FC_GRANT_ORD ignores it).
   localparam int GRANT_AT_G47 = 15;
+  localparam int DEACT_CRDT_RSP = 5;  // cg_deact_traffic cp_cls crdt_rsp
   localparam int EV_DUT_SATURATE   = 8;
   localparam int EV_INJ_OVERFLOW   = 9;
   // x_start_size bins of a message that ends exactly at granule 47 (start 48 - size;
@@ -40,6 +44,7 @@ class aou_l3_cov extends uvm_object;
   int unsigned s_slot, s_ord, s_fdi, s_enc, s_arsize, s_dlen, s_when, s_hs, s_who;
   bit s_prev_nz, s_popt_nz, s_present;
   bit          s_legal, s_span, s_credit_only, s_wf_whole;
+  int unsigned s_mixed;
   // cg_wr_order, from the messages the model sends: per RP, the WriteData
   // messages sent and the ones the sent WriteReqs account for.
   int unsigned wf_sent[AOU_RP_MAX];
@@ -127,7 +132,13 @@ class aou_l3_cov extends uvm_object;
     cp_dir: coverpoint s_dir {
       `AOU_FC_DIR_BINS(AOU_FC_CG)
     }
+    cp_mixed: coverpoint s_mixed {
+      `AOU_L3_FC_MIXED(AOU_FC_CG)
+    }
     x_nmsgs_dir: cross cp_nmsgs, cp_dir;
+    x_misc_half0_dir: cross cp_misc_half0, cp_dir;
+    x_misc_half1_dir: cross cp_misc_half1, cp_dir;
+    x_mixed_dir: cross cp_mixed, cp_dir;
   endgroup
 
   // WriteResp starting in one flit, by direction: how densely each side's
@@ -473,14 +484,27 @@ class aou_l3_cov extends uvm_object;
       p = fc_flit_occ.cp("cp_carry"); `AOU_L3_FC_CARRY(AOU_FC_REG)
       p = fc_flit_occ.cp("cp_credit_only"); `AOU_L3_FC_CREDIT_ONLY(AOU_FC_REG)
       p = fc_flit_occ.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
+      p = fc_flit_occ.cp("cp_mixed"); `AOU_L3_FC_MIXED(AOU_FC_REG)
       void'(fc_flit_occ.add_cross("x_nmsgs_dir", "cp_nmsgs cp_dir"));
+      // By direction: rx n[1] shows the unpacker's half-flit Misc check
+      // (AOU-R7) reaches the DUT's own flits; rx n[2] is beyond this RTL
+      // (rtl-limit), so the remote die's flits (tx) carry the limit itself.
+      p = fc_flit_occ.add_cross("x_misc_half0_dir", "cp_misc_half0 cp_dir");
+      `AOU_L3_FC_X_MISC_DIR(AOU_FC_REG)
+      p = fc_flit_occ.add_cross("x_misc_half1_dir", "cp_misc_half1 cp_dir");
+      `AOU_L3_FC_X_MISC_DIR(AOU_FC_REG)
+      void'(fc_flit_occ.add_cross("x_mixed_dir", "cp_mixed cp_dir"));
       fc_flit_occ.plan("6.1 6.14", "cp_nmsgs", "one");
       fc_flit_occ.plan("6.15", "cp_nmsgs", "few|many|dense");
       fc_flit_occ.plan("6.1 6.14", "x_nmsgs_dir", "one,*");
       fc_flit_occ.plan("6.15", "x_nmsgs_dir", "few|many|dense,*");
       fc_flit_occ.plan("6.21", "cp_misc_half0", "n[1]|n[2]");
       fc_flit_occ.plan("6.21", "cp_misc_half1", "n[1]|n[2]");
+      fc_flit_occ.plan("6.21", "x_misc_half0_dir", "n[1]|n[2],*");
+      fc_flit_occ.plan("6.21", "x_misc_half1_dir", "n[1]|n[2],*");
       fc_flit_occ.plan("6.4", "cp_carry", "short_carry|long_carry");
+      fc_flit_occ.plan("6.3", "cp_mixed");
+      fc_flit_occ.plan("6.3", "x_mixed_dir");
     end
     fc_wresp_flit = db.group("l3.cg_wresp_flit", fresh);
     if (fresh) begin
@@ -500,8 +524,6 @@ class aou_l3_cov extends uvm_object;
       p = fc_act_flit.add_cross("x_layout_dir", "cp_layout cp_dir");
       `AOU_L3_FC_X_ACT_FLIT(AOU_FC_REG)
       fc_act_flit.plan("6.20");
-      fc_act_flit.plan("2.9", "cp_layout", "dreq_rsp");
-      fc_act_flit.plan("2.9", "x_layout_dir", "dreq_rsp,*");
     end
     fc_credit = db.group("l3.cg_credit", fresh);
     if (fresh) begin
@@ -529,6 +551,11 @@ class aou_l3_cov extends uvm_object;
       fc_credit.plan("3.8 3.10", "x_ev_cls_dir", "dut_zero_stall,c[2],*");
       fc_credit.plan("3.8 3.11", "x_ev_cls_dir", "dut_zero_stall,c[3],*");
       fc_credit.plan("3.8 3.12", "x_ev_cls_dir", "dut_zero_stall,c[4],*");
+      // The DUT spent all the WriteReq or ReadReq credit we granted and sent again
+      // soon after the next grant: it reached the credit limit of 8.1's family (8.3,
+      // 8.6). This is not a count of transactions outstanding.
+      fc_credit.plan("8.1 8.3", "x_ev_cls_dir", "dut_zero_stall,c[0],rx");
+      fc_credit.plan("8.1 8.6", "x_ev_cls_dir", "dut_zero_stall,c[1],rx");
     end
     fc_wr_order = db.group("l3.cg_wr_order", fresh);
     if (fresh) begin
@@ -609,6 +636,7 @@ class aou_l3_cov extends uvm_object;
       `AOU_L3_FC_X_DEACT(AOU_FC_REG)
       fc_deact_traffic.plan("2.9", "cp_cls", "rdata|wresp");
       fc_deact_traffic.plan("2.9", "x_cls_when_dir", "rdata|wresp,after_own,*");
+      fc_deact_traffic.plan("2.9", "x_cls_when_dir", "crdt_rsp,after_peer,tx");
       fc_deact_traffic.plan("2.14", "x_cls_when_dir", "wreq|rreq|wdata,after_peer,*");
     end
     fc_act_order = db.group("l3.cg_act_order", fresh);
@@ -723,16 +751,48 @@ class aou_l3_cov extends uvm_object;
     end
   endfunction
 
-  function void sample_flit(aou_flit f, int unsigned misc0, int unsigned misc1);
+  // A flit in which a WriteReq, a ReadReq and a WriteResp all start (cg_flit_occ
+  // cp_mixed): 1 with its messages packed back to back, 2 with an empty granule
+  // between two messages; 0 for any other flit. Granules carried in from the
+  // previous flit come before the first message starting here, so they never
+  // count as a gap. The messages are those the unpacker found starting in the
+  // flit, so a message that continues into the next flit counts in this one on
+  // both sides.
+  function int unsigned mixed_layout(aou_unpacker u);
+    bit [AOU_GRANULES-1:0] occ = '0;
+    bit has_wreq, has_rreq, has_wresp;
+    int lo = AOU_GRANULES;
+    int hi = -1;
+    foreach (u.st_g0[i]) begin
+      bit [3:0] mt = u.st_g0[i][39:36];
+      int unsigned p = u.st_pos[i];
+      has_wreq |= mt == AOU_MT_WREQ;
+      has_rreq |= mt == AOU_MT_RREQ;
+      has_wresp |= mt == AOU_MT_WRESP;
+      if (int'(p) < lo) lo = p;
+      for (int unsigned g = p; g < p + u.st_len[i] && g < AOU_GRANULES; g++) begin
+        occ[g] = 1'b1;
+        if (int'(g) > hi) hi = g;
+      end
+    end
+    if (!(has_wreq && has_rreq && has_wresp)) return 0;
+    for (int g = lo; g <= hi; g++) if (!occ[g]) return 2;
+    return 1;
+  endfunction
+
+  // u is the unpacker that has just unpacked f: its half-flit Misc counts are
+  // AOU-R7's own, and it lists every message starting in f.
+  function void sample_flit(aou_flit f, aou_unpacker u);
     s_credit_only = f.msg_credit != 0 && f.msg_start == 0 && f.carry_in == 0;
     s_nmsgs = f.num_starts();
-    s_misc0 = misc0;
-    s_misc1 = misc1;
+    s_misc0 = u.misc_n[0];
+    s_misc1 = u.misc_n[1];
     s_carry = f.carry_in;
     s_dir = int'(f.dir);
+    s_mixed = mixed_layout(u);
     cg_flit_occ.sample();
     fc_flit_occ.sample(int'(s_nmsgs), int'(s_misc0), int'(s_misc1), int'(s_carry),
-                       int'(s_credit_only), int'(s_dir));
+                       int'(s_credit_only), int'(s_dir), int'(s_mixed));
     s_nwresp = 0;
     foreach (f.msgs[i])
       if (f.msgs[i].msg_type == AOU_MT_WRESP && f.msgs[i].start_flit == int'(f.seq)) s_nwresp++;
@@ -781,8 +841,8 @@ class aou_l3_cov extends uvm_object;
   endfunction
 
   // Every CrdtGrant with credit that flit f of ours carries, by its Misc slot
-  // (half * 2 + the Misc messages other than Activation before it in that
-  // half) and by its place among every Misc message starting in the flit
+  // (half * 2 + the Misc messages other than Activation starting before it
+  // in that half) and by its place among every Misc message starting in the flit
   // (0-3; GRANT_AT_G47 when it starts in the last granule, where a receiver
   // takes it with the next flit). fdi_bytes: the FDI's beat width (0: unknown).
   function void sample_grant_slots(aou_flit f, int unsigned fdi_bytes);
@@ -827,8 +887,10 @@ class aou_l3_cov extends uvm_object;
   endfunction
 
   // after_own: the sender's own DeactivateReq went before the message.
-  function void sample_deact_traffic(aou_cred_class_e cls, bit after_own, aou_l3_dir_e dir);
-    s_cls = int'(cls);
+  // crdt_rsp: a ReadData or WriteResp credit grant instead of a message.
+  function void sample_deact_traffic(aou_cred_class_e cls, bit after_own, aou_l3_dir_e dir,
+                                     bit crdt_rsp = 1'b0);
+    s_cls = crdt_rsp ? DEACT_CRDT_RSP : int'(cls);
     s_when = int'(after_own);
     s_dir = int'(dir);
     cg_deact_traffic.sample();

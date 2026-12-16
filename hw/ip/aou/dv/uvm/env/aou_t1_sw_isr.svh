@@ -22,9 +22,44 @@
 // until DISABLED; requests already issued complete normally. It sets
 // DEACTIVATE_START once the managers have stopped (7.3.4), so it also waits
 // until no request is part-way onto the bus.
+// After DEACTIVATE_START software polls AOU_INIT until DISABLED, as the MAS PM
+// entry sequence has it (7.3.6: ACTIVATE_STATE_DISABLED, SLV_TR_COMPLETE and
+// MST_TR_COMPLETE), waiting 8-64 core cycles after each read
+// (poll_deact_status(), also used when the test itself starts a deactivation);
+// state_timeout bounds the waits, not counting the reads. The poll ends with
+// the deactivation it belongs to: on DISABLED reached since that deactivation
+// began, on its cancel (a reset) or on a link loss, without waiting out the
+// gap. The value decides nothing here: the wait for the state output does, and
+// aou_t1_tr_done_chk judges every value read.
 // drain_before_deact also waits for every response first (7.3.3: software
 // that guarantees this may shorten DEACTIVATE_TIME_OUT_VALUE; AoU 8.3.2
 // option 1). hold_on_deact = 0 breaks the rule on purpose (negative tests).
+// Every AOU_INIT write from the services keeps ACTIVATE_START and
+// DEACTIVATE_START at 1 while a service has set one and the DUT has not yet
+// cleared it (on ENABLED or DISABLED, or a core reset; I_PRESETN alone keeps
+// AOU_INIT): the register loads both bits on every write (RDL), so writing 0
+// there withdraws a pending request. Without this, the activation service's
+// interrupt clear could cancel a DEACTIVATE_START the deactivation service had
+// just written, and the deactivation never ends.
+// The test's own start writes go through write_start() and are kept the same
+// way: activate() and deactivate() (aou_base_test_seq), after wait_idle(), and
+// dut_activate(), which several sequences also call directly. Sequences that
+// write a start bit through their own register sequence are not recorded: a
+// service write landing after theirs, before the DUT leaves the state, would
+// withdraw it. They write in these conditions: aou_int_vseq, and
+// aou_deact_ctrl_vseq's PropertyReq part, with the services off;
+// aou_act_after_deact_vseq, aou_act_rx_drain_vseq and aou_link_event_vseq
+// after quiesce(), which stops the local managers, not after wait_idle();
+// aou_invalid_actmsg_vseq and aou_linkreset_timeout_vseq after their own
+// traffic has completed; and, by design, aou_deact_decision_vseq with one of
+// its writes still open and aou_deact_ctrl_vseq's stuck-credit part with the
+// services on and its traffic stalled in flight. The tests' other AOU_INIT
+// writes (the time-out value, interrupt bits) also load both start bits, with
+// 0, so one landing while a start bit is pending would withdraw it the same
+// way. A write whose value was built just before the DUT cleared a start bit,
+// and that lands after the DUT has already left that state, sets the bit
+// again. That needs a whole handshake to finish within one AOU_INIT write; the
+// model accepts it.
 // The wait for the new state is bounded (state_timeout cycles) and ends early
 // when INT_REQ_LINKRESET rises or the env cancels it (cancel(), on every
 // reset); the interrupt is then left for whoever recovers the link. After a
@@ -74,6 +109,11 @@ class aou_t1_sw_isr extends uvm_component;
   protected int unsigned gen;   // bumped by cancel()
   protected bit          ok_r[2]; // wait_state() result per service kind
   protected bit          tmo_r[2]; // wait_state() ended on state_timeout alone
+  // Per kind (1 = ACTIVATE_START, 0 = DEACTIVATE_START): a service set the bit
+  // at state entry count start_n0 and the DUT may not have cleared it yet.
+  protected bit          start_on[2];
+  protected int unsigned start_n0[2];
+  protected semaphore    init_lock = new(1); // one AOU_INIT write at a time
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -91,6 +131,18 @@ class aou_t1_sw_isr extends uvm_component;
   // LinkReset the state it waits for may never come).
   function void cancel();
     gen++;
+  endfunction
+
+  // The core reset (I_RESETN or AOU_SW_RESET) cleared AOU_INIT, start bits
+  // included; I_PRESETN alone keeps them (the SFRs are on the core reset).
+  function void core_reset();
+    start_on = '{default: 1'b0};
+  endfunction
+
+  // The current cancel generation: a wait that took it ends once cancel() runs
+  // (poll_deact_status()).
+  function int unsigned generation();
+    return gen;
   endfunction
 
   // Software has decided to reset the core: from here until the env's flush
@@ -160,6 +212,37 @@ class aou_t1_sw_isr extends uvm_component;
     s.start(null);
   endtask
 
+  // ACTIVATE_START (act = 1) or DEACTIVATE_START set by a service and not yet
+  // cleared by the DUT, which clears it on reaching ENABLED or DISABLED.
+  protected function bit start_pending(bit act);
+    if (start_on[act] && reached(act, start_n0[act])) start_on[act] = 1'b0;
+    return start_on[act];
+  endfunction
+
+  // Writes 1 to field f of AOU_INIT (a start bit or a W1C interrupt bit), with
+  // every start bit still pending kept at 1 (header). The value is computed
+  // under the lock, so two services cannot each write the other's bit as 0.
+  protected task write_init(uvm_reg_field f);
+    aou_reg_base_seq s = aou_reg_base_seq::type_id::create("s");
+    s.rm = rm;
+    s.apb_sqr = apb_sqr;
+    init_lock.get();
+    s.want_value(f, 1);
+    if (start_pending(1'b1)) s.want_value(rm.aou_init.activate_start, 1);
+    if (start_pending(1'b0)) s.want_value(rm.aou_init.deactivate_start, 1);
+    s.commit();
+    init_lock.put();
+  endtask
+
+  // A start bit the test sets itself (aou_base_test_seq activate() and
+  // deactivate()): recorded as if a service had set it, so every later
+  // AOU_INIT write of a service keeps it until the DUT clears it.
+  task write_start(bit act);
+    start_n0[act] = act ? status.n_enabled : status.n_disabled;
+    start_on[act] = 1'b1;
+    write_init(act ? rm.aou_init.activate_start : rm.aou_init.deactivate_start);
+  endtask
+
   task read_reg(uvm_reg rg, output uvm_reg_data_t v);
     aou_reg_base_seq s = aou_reg_base_seq::type_id::create("s");
     s.rm = rm;
@@ -199,8 +282,34 @@ class aou_t1_sw_isr extends uvm_component;
     end
   endtask
 
+  // The deactivation a poll belongs to is over: DISABLED reached since entry
+  // count n0, cancelled since generation g, or the link lost.
+  protected function bit deact_over(int unsigned g, int unsigned n0);
+    return reached(1'b0, n0) || g != gen || link_lost();
+  endfunction
+
+  // Polls AOU_INIT until the deactivation that began at generation g and
+  // DISABLED entry count n0 (both taken by the caller before it quiesced
+  // and wrote DEACTIVATE_START) is over, or state_timeout cycles of gaps
+  // (header).
+  task poll_deact_status(int unsigned g, int unsigned n0);
+    int unsigned n = 0;
+    while (!deact_over(g, n0) && n < state_timeout) begin
+      uvm_reg_data_t v;
+      int unsigned gap = $urandom_range(64, 8);
+      read_reg(rm.aou_init, v);
+      for (int unsigned i = 0; i < gap && !deact_over(g, n0); i++) begin
+        @(status.vif.mon_cb);
+        n++;
+      end
+    end
+  endtask
+
   // Clears the interrupt a timed-out service left pending once its state
-  // arrives; a reset or LinkReset recovery (cancel()) ends the wait.
+  // arrives; a reset or LinkReset recovery (cancel()) ends the wait. Its
+  // write counts as busy; the wait does not, since it has no bound but the
+  // state or a cancel. A start bit set through write_start() is kept by the
+  // write in any order.
   protected task late_clear(bit act, int unsigned g, int unsigned n0);
     while (!reached(act, n0)) begin
       @(status.vif.mon_cb);
@@ -208,7 +317,9 @@ class aou_t1_sw_isr extends uvm_component;
     end
     `uvm_info(get_type_name(), $sformatf("%s: state reached late, clearing the interrupt",
               act ? "INT_ACTIVATE_START" : "INT_DEACTIVATE_START"), UVM_LOW)
-    write_field(act ? rm.aou_init.int_activate_start : rm.aou_init.int_deactivate_start, 1);
+    busy++;
+    write_init(act ? rm.aou_init.int_activate_start : rm.aou_init.int_deactivate_start);
+    done();
   endtask
 
   protected task service(bit act);
@@ -222,14 +333,19 @@ class aou_t1_sw_isr extends uvm_component;
       `uvm_info(get_type_name(), $sformatf("%s: setting %s",
                 act ? "INT_ACTIVATE_START" : "INT_DEACTIVATE_START",
                 act ? "ACTIVATE_START" : "DEACTIVATE_START"), UVM_LOW)
-      write_field(act ? rm.aou_init.activate_start : rm.aou_init.deactivate_start, 1);
+      start_n0[act] = act ? status.n_enabled : status.n_disabled;
+      start_on[act] = 1'b1;
+      write_init(act ? rm.aou_init.activate_start : rm.aou_init.deactivate_start);
     end
-    wait_state(act, g, n0);
+    fork
+      wait_state(act, g, n0);
+      if (!act) poll_deact_status(g, n0);
+    join
     // Requests issued from here on wake the link again (7.3.5 INT_ACTIVATE_START
     // condition 2, 7.3.6).
     if (!act) hold_requests(1'b0);
     if (ok_r[act]) begin
-      write_field(act ? rm.aou_init.int_activate_start : rm.aou_init.int_deactivate_start, 1);
+      write_init(act ? rm.aou_init.int_activate_start : rm.aou_init.int_deactivate_start);
     end else begin
       n_cancelled++;
       `uvm_info(get_type_name(), $sformatf("%s service abandoned (reset, LinkReset or time-out)",
@@ -288,7 +404,7 @@ class aou_t1_sw_isr extends uvm_component;
                 UVM_LOW)
       read_reg(rm.aou_init, v);
       if (g != gen) break;
-      write_field(rm.aou_init.int_fdi_link_down, 1);
+      write_init(rm.aou_init.int_fdi_link_down);
       repeat (4) @(status.vif.mon_cb);
     end
     done();

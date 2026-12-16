@@ -24,9 +24,9 @@ the #64 zero-cycle-B sequence both ways, and drain.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_t1_slice_test` |  | 1-6 |  | 1.1,1.2,1.7,3.1,3.2,4.1,4.3,4.4,4.5,4.6,4.7,4.9,4.10,4.11,4.12,4.13,4.14,4.18,4.20,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.9,5.10,5.11,5.12,5.13,5.14,5.18,5.19,5.20,6.1,6.9,7.2,7.10,7.11,7.16,8.1,8.4,8.7,8.9,8.10,8.11,8.12,8.13,18.2,18.6,18.7,18.8,18.10,22.2,22.3,18.11,18.12,3.24,18.19,18.20,18.26
-| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2xmix-tp64_128` | 18.25
-| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2x512-tp32_64` | 18.25
+| `aou_t1_slice_test` |  | 1-6 |  | 1.1,1.2,1.7,3.1,3.2,4.1,4.3,4.4,4.5,4.6,4.7,4.9,4.10,4.11,4.12,4.13,4.14,4.18,4.20,4.22,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.9,5.10,5.11,5.12,5.13,5.14,5.18,5.19,5.20,6.1,6.9,6.16,7.2,7.10,7.11,7.16,8.1,8.4,8.7,8.9,8.10,8.11,8.12,8.13,18.2,18.6,18.7,18.8,18.10,22.2,22.3,18.11,18.12,3.24,18.19,18.20,18.26
+| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
+| `aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+active_phy=1 +park_idle_phy=1` | 1-2 | `2x512-tp32_64` | 18.25,18.4
 | `aou_t1_slice_test.rtl_asserts-1.1x512-sp64-assert` | `+rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
 | `aou_t1_slice_test.rtl_asserts-1.4x512-sp64-assert` | `+rtl_asserts=1` | 1 | `4x512-sp64-assert` | 11.18
 | `aou_t1_slice_test.rtl_asserts-1.4xmix4211-sp128-assert` | `+rtl_asserts=1` | 1 | `4xmix4211-sp128-assert` | 11.18
@@ -148,7 +148,7 @@ Active and ends Retrain with a NOP->Active request (FDI-R48).
 Class `aou_fdi_t1_linkerror_spec_test` extends `aou_fdi_t1_bringup_test` (`uvm/tests/fdi/aou_fdi_t1_linkerror_spec_test.svh`).
 
 *Purpose.* The bringup test with UCIe state encodings and a LinkError the protocol
-layer raises itself (I_SW_LINKERROR_INJECT). UCIe r1.1 Table 8-2: the
+layer raises itself (I_SW_LINKERROR_INJECT). UCIe r3.0 Table 10-3: the
 protocol layer signals it on lp_linkerror, and the Adapter takes the link
 to LinkError, then Reset, once it sees it. The bringup model checks the
 raise and hold on the DUT's O_LP_LINKERROR (FDI-M07); the Adapter then
@@ -181,9 +181,9 @@ restarts it: software does both on the UCIe controller (integrator guide
 §6.6.2 "After a link-down"), which the Adapter model plays after
 sw_restart_delay cycles in Reset. So:
 1. a software Link Disable with the AoU core still deactivated: the
-Adapter reports Disabled (Link Status Down, Table 8-2: O_FDI_LINK_UP
-drops, O_FDI_FSM_STATE follows), the DUT requests nothing (NOP,
-lp_wake_req low), then Reset and the Adapter's bringup;
+Adapter reports Disabled (Link Status Down, UCIe r3.0 Table 10-3:
+O_FDI_LINK_UP drops, O_FDI_FSM_STATE follows), the DUT requests
+nothing (NOP, lp_wake_req low), then Reset and the Adapter's bringup;
 2. Adapter-initiated LinkReset, then Disabled, with AoU activated: the
 same, with flits around them;
 3. a Retrain that ends in LinkReset, and one that ends in Disabled, instead
@@ -309,9 +309,10 @@ Class `aou_t1_lp_mode_test` extends `aou_base_test` (`uvm/tests/aou_t1_lp_mode_t
 
 TX low-power mode (plan 21.x). With TX_LP_MODE=0 the DUT keeps sending
 flits on an idle ENABLED link; with TX_LP_MODE=1 and threshold 0 it sends
-none without work (BUGS/017 interim: threshold 0 = no heartbeat). Traffic
-must pass in both modes. TX_LP_MODE is static configuration (T1-LP03), so
-each mode is its own activation session: deactivate, program, activate.
+none without work (MAS 7.1, Low Power mode: threshold 0 selects the
+fully-gated mode, with the heartbeat disabled). Traffic must pass in both
+modes. TX_LP_MODE is static configuration (T1-LP03), so each mode is its
+own activation session: deactivate, program, activate.
 The idle count is judged against the cycles the Adapter could take a beat
 (pl_trdy high, no stall), so the pl_trdy policy a seed draws doesn't
 decide it: with TX_LP_MODE=0 the DUT must send at least one flit per 16 such
@@ -397,7 +398,7 @@ activation come back, and traffic passes again.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_t1_hard_reset_test` |  | 1-3 |  | 1.6,2.4,20.14
+| `aou_t1_hard_reset_test` |  | 1-3 |  | 1.6,2.4
 |===
 
 [[aou-proc-aou_dp_random_test]]
@@ -422,11 +423,11 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2` | `+dp_dir=both +fdi_stall_pct=10 +fdi_stall_hold_min=0 +fdi_stall_hold_max=2` | 1 |  | 18.22
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-3 |  | 18.24
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1 +fdi_trdy=holes +fdi_stall_pct=8 +fdi_stall_mid_pct=50 +fdi_stall_trdy_free=1` | 1-2 |  | 18.22,18.24
-| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2xmix-tp64_128` | 18.25
-| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25
+| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
+| `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25,18.4
 | `aou_dp_random_test.dp_dir-r2l` | `+dp_dir=r2l` | 1-5 |  | 6.10,6.11,6.12,6.13,6.15,7.16,8.9,8.10,12.1,12.16,18.2
 | `aou_dp_random_test.dp_dir-r2l.wdata_first_pct-100` | `+dp_dir=r2l +wdata_first_pct=100` | 1-3 |  | 4.32
-| `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.8
+| `aou_dp_random_test.dp_dir-both` | `+dp_dir=both` | 1-5 |  | 7.16,8.9,8.10,4.19,4.21,4.29,8.2,8.5,8.7,8.8,8.11,8.12,8.13
 | `aou_dp_random_test.dp_dir-both.dp_profile-stall` | `+dp_dir=both +dp_profile=stall` | 1-3 |  | 7.16
 | `aou_dp_random_test.dp_dir-both.small_size_pct-5` | `+dp_dir=both +small_size_pct=5` | 1-3 |  | 4.1,5.1,14.10,14.11
 | `aou_dp_random_test.dp_dir-both.feat-early_on.remote_err_pct-10` | `+dp_dir=both +feat=early:on +remote_err_pct=10` | 1-3 |  | 16.4,16.5
@@ -522,7 +523,10 @@ than the DUT's own pipelines ever wait
 Class `aou_lp_mode_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_lp_mode_test.svh`).
 
 *Purpose.* TX low-power mode (plan 21.1-21.6; old F7). +lp_mode=0|1 and +lp_thr=T
-(default: random 1..255 when +lp_mode=1) are programmed before activation;
+are programmed before activation. Without +lp_thr, +lp_mode=1 draws the
+threshold: a quarter of the seeds one shorter than a flit on the active FDI
+(1 to the flit's cycles minus one; 1 where a flit takes one cycle), a
+quarter 255, the rest 1..254 (plan 21.5);
 
 ----
 +lp_reset=1 leaves both at their reset values (FEAT-R31) and takes no other LP plusarg;
@@ -534,7 +538,7 @@ before and after the idle window, so credits are returned in LP mode (21.6).
 
 *Procedure.* Virtual sequence `aou_lp_mode_vseq` (`uvm/seq_lib/aou_lp_mode_vseq.svh`):
 
-TX low-power mode (FEAT-R08; BUGS/017 interim expectation). After traffic
+TX low-power mode (FEAT-R08; interim expectation, tenstorrent/tt-oca-harness-aou#205). After traffic
 drains and credits settle, counts the flits the DUT starts in an idle window
 of WINDOW cycles:
 - TX_LP_MODE=0: flits keep flowing, at least a quarter of the flit slots
@@ -548,6 +552,8 @@ shares the FDI.
 The expectation comes from the setting in effect (the register mirror), so a
 value the seed's feature draw programmed is judged as programmed; a reset-
 configuration run that finds anything but the reset values fails as such.
+The setting judged feeds env.cg_lp_thr (plan 21.1, 21.3-21.5), by threshold
+against the flit time.
 Then traffic runs again, so leaving the idle state is covered too.
 
 *Rules named.* `FEAT-R08`, `FEAT-R31`
@@ -564,6 +570,7 @@ Then traffic runs again, so leaving the idle state is covered too.
 | `aou_lp_mode_test.lp_mode-0` | `+lp_mode=0` | 1-2 |  | 21.1
 | `aou_lp_mode_test.lp_mode-1.lp_thr-0` | `+lp_mode=1 +lp_thr=0` | 1-2 |  | 21.2,21.4,21.6
 | `aou_lp_mode_test.lp_mode-1` | `+lp_mode=1` | 1-3 |  | 21.3,21.5
+| `aou_lp_mode_test.lp_mode-1.lp_thr-255` | `+lp_mode=1 +lp_thr=255` | 1 |  | 21.3,21.5
 | `aou_lp_mode_test.lp_mode-1.lp_thr-0.dp_dir-l2r.dp_wr_pct-0.dp_n-64` | `+lp_mode=1 +lp_thr=0 +dp_dir=l2r +dp_wr_pct=0 +dp_n=64` | 1-2 |  | 21.6
 | `aou_lp_mode_test.lp_reset-1` | `+lp_reset=1` | 1-2 |  | 21.4
 | `aou_lp_mode_test.lp_mode-1.rtl_asserts-1` | `+lp_mode=1 +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
@@ -685,8 +692,8 @@ completes once the link is Active again (T1-L50).
 l1_traffic         software deactivates (ACTIVATE_START clear), the
 adapter enters L1, and local AXI traffic arrives: its
 INT_ACTIVATE_START is an activation request in L1, so
-the DUT wakes the link itself (lp_wake_req; UCIe r1.1
-8.2.9, integrator guide 6.6), the Adapter answers with
+the DUT wakes the link itself (lp_wake_req; UCIe r3.0
+10.2.9, integrator guide 6.6), the Adapter answers with
 Retrain and Active, and the activation runs on the
 interrupt; the traffic then completes.
 A link loss with AoU in use (linkerror, link_reset, inband_drop, disabled)
@@ -818,6 +825,7 @@ OKAY). Single beats and short bursts, read back, both directions.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
+| `aou_dp_wstrb_test` |  | 1-2 |  | 4.20,4.21
 | `aou_dp_wstrb_test.dp_strb-sparse` | `+dp_strb=sparse` | 1-2 |  | 4.20
 |===
 
@@ -934,24 +942,24 @@ move (connect_phase).
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_dp_outstanding_test.dp_batch-16.dp_ids-high` | `+dp_batch=16 +dp_ids=high` | 1-2 |  | 8.15
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `1x512-sp64` | 9.20,8.1,8.6
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1,8.3
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1,8.6
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1,8.3
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.6
-| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4xmix4211-sp128` | 9.20,8.1,8.3
+| `aou_dp_outstanding_test.dp_batch-16.dp_ids-high` | `+dp_batch=16 +dp_ids=high` | 1-2 |  | 8.15,8.7,8.8,8.11,8.12
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `1x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `1x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=0` | 1-2 | `4x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4x512-sp64` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +remote_bytes=128 +dp_full_size=1` | 1-2 | `4xmix4211-sp128` | 9.20,8.1
+| `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100` | 1-2 | `4xmix4211-sp128` | 9.20,8.1
 | `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100` | `+dp_sfull=1 +dp_wr_pct=100 +feat=idchk:on` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0` | `+dp_sfull=1 +dp_wr_pct=0 +feat=idchk:on` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off` | `+dp_sfull=2 +dp_wr_pct=100 +feat=idchk:off,early:off` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.feat-idchk_off` | `+dp_sfull=2 +dp_wr_pct=0 +feat=idchk:off` | 1-2 |  | 8.1
-| `aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off` | `+dp_sfull=2 +dp_ids=same +feat=idchk:off,early:off` | 1-2 |  | 8.1
+| `aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off` | `+dp_sfull=2 +dp_ids=same +feat=idchk:off,early:off` | 1-2 |  | 8.1,8.13
 | `aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off` | `+dp_sfull=2 +feat=idchk:on,early:off` | 1-2 |  | 8.1
 | `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-a1.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128` | `+dp_sfull=2 +dp_wr_pct=0 +rp_map=a1 +remote_rp_count=2 +feat=idchk:off` | 1 | `4xmix4211-sp128` | 8.1,12.23
 | `aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-83.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128` | `+dp_sfull=2 +dp_wr_pct=0 +rp_map=83 +remote_rp_count=2 +feat=idchk:off` | 1 | `4xmix4211-sp128` | 8.1,12.23
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.dp_err-1.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=100 +dp_err=1` | 1-2 | `4xmix4211-sp128` | 9.20,9.1
 | `aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.dp_err-1.4xmix4211-sp128` | `+dp_mfull=600 +dp_wr_pct=0 +dp_err=1` | 1-2 | `4xmix4211-sp128` | 9.20,9.2
-| `aou_dp_outstanding_test.dp_batch-16.dp_ids-same.rtl_asserts-1` | `+dp_batch=16 +dp_ids=same +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
+| `aou_dp_outstanding_test.dp_batch-16.dp_ids-same.rtl_asserts-1` | `+dp_batch=16 +dp_ids=same +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18,8.13
 |===
 
 [[aou-proc-aou_attr_test]]
@@ -1168,7 +1176,7 @@ bursts the DUT splits on its M port (aou_split_chk).
 | `aou_split_test.remote_bytes-64.split-15.4xmix4211-sp128` | `+remote_bytes=64 +split_aw=15 +split_ar=15` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.remote_bytes-32.split-3.4xmix4211-sp128` | `+remote_bytes=32 +split_aw=3 +split_ar=3` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.remote_bytes-128.split-255.4xmix2144-sp64` | `+remote_bytes=128 +split_aw=255 +split_ar=255` | 1-2 | `4xmix2144-sp64` | 15.17
-| `aou_split_test.remote_bytes-128.split-15.4xmix2144-sp64` | `+remote_bytes=128 +split_aw=15 +split_ar=15` | 1-2 | `4xmix2144-sp64` | 15.17
+| `aou_split_test.remote_bytes-128.split-15` | `+remote_bytes=128 +split_aw=15 +split_ar=15` | 1 |  | 15.17
 | `aou_split_test.remote_bytes-64.split-3.4xmix4211-sp128` | `+remote_bytes=64 +split_aw=3 +split_ar=3` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.remote_bytes-64.split-255.4xmix4211-sp128` | `+remote_bytes=64 +split_aw=255 +split_ar=255` | 1-2 | `4xmix4211-sp128` | 15.17
 | `aou_split_test.split_aw-sweep.split_ar-sweep.dp_len-0_15_63_255.rtl_asserts-1` | `+split_aw=sweep +split_ar=sweep +dp_len=0,15,63,255 +rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
@@ -1286,8 +1294,16 @@ reads back the same bytes, without waiting for the write to land
 early_lat cycles late, so every read-back overlaps a write answered early
 that has not landed: the scoreboard leaves its data unchecked and counts it
 (env.cg_early_tbl rd_data_unchecked).
+Without early_full, the remote die answers +early_slow_pct of the writes
+(default 30 with one ID for every write, +dp_ids=same, and 0 otherwise) 300
+to 600 cycles late, the rest promptly: with one ID, a bufferable write held
+behind an older non-bufferable one then often completes remotely well after
+the older write's B, which is when FEAT-R34 can judge that its early B did
+not wait for that completion.
+A +dp_profile that sets its own timing (stall, b_zero) cancels the slow
+responses, as it does early_full's late ones.
 
-*Rules named.* `FEAT-R07`, `FEAT-R15`, `FEAT-R16`, `FEAT-R21`
+*Rules named.* `FEAT-R07`, `FEAT-R15`, `FEAT-R16`, `FEAT-R21`, `FEAT-R34`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -1298,13 +1314,12 @@ that has not landed: the scoreboard leaves its data unchecked and counts it
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_early_bresp_test.early_en-0.dp_buf_pct-50` | `+early_en=0 +dp_buf_pct=50` | 1-2 |  | 16.1
 | `aou_early_bresp_test.early_en-1.dp_buf_pct-50` | `+early_en=1 +dp_buf_pct=50` | 1-3 |  | 16.2,16.3
-| `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same` | `+early_en=1 +dp_buf_pct=50 +dp_ids=same` | 1-2 |  | 16.8,16.9,16.10
+| `aou_early_bresp_test.early_en-1.dp_buf_pct-50.dp_ids-same` | `+early_en=1 +dp_buf_pct=50 +dp_ids=same` | 1-2 |  | 16.8,16.9,16.10,8.13
 | `aou_early_bresp_test.early_en-1.early_err-1` | `+early_en=1 +early_err=1` | 1-2 |  | 16.4,16.5,16.6,16.7,16.13
 | `aou_early_bresp_test.early_en-1.early_overlap-1` | `+early_en=1 +early_overlap=1` | 1-2 |  | 16.2
-| `aou_early_bresp_test.early_en-1.early_full-1.1x512-sp64` | `+early_en=1 +early_full=1` | 1-3 | `1x512-sp64` | 16.11,16.12,16.13
-| `aou_early_bresp_test.early_en-1.early_full-1.4x512-sp64` | `+early_en=1 +early_full=1` | 1-2 | `4x512-sp64` | 16.11,16.12,16.13
-| `aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50` | `+early_en=1 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14,16.13
-| `aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50` | `+early_en=0 +early_toggle=1 +dp_buf_pct=50` | 1-2 | `1x512-sp64` | 16.14,16.13
+| `aou_early_bresp_test.early_en-1.early_full-1` | `+early_en=1 +early_full=1` | 1-2 |  | 16.11,16.12,16.13
+| `aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50` | `+early_en=1 +early_toggle=1 +dp_buf_pct=50` | 1-2 |  | 16.14,16.13
+| `aou_early_bresp_test.early_en-0.early_toggle-1.dp_buf_pct-50` | `+early_en=0 +early_toggle=1 +dp_buf_pct=50` | 1-2 |  | 16.14,16.13
 | `aou_early_bresp_test.early_en-per_rp.early_toggle-1.dp_buf_pct-50` | `+early_en=per_rp +early_toggle=1 +dp_buf_pct=50` | 1-2 | `4x512-sp64` | 16.14,16.15,16.13
 | `aou_early_bresp_test.early_en-per_rp.dp_buf_pct-50` | `+early_en=per_rp +dp_buf_pct=50` | 1-3 | `4x512-sp64` | 16.15
 | `aou_early_bresp_test.early_en-1.early_full-1.early_over-1` | `+early_en=1 +early_full=1 +early_over=1` | 1-2 | `1x512-sp64` | 16.17
@@ -1315,7 +1330,7 @@ that has not landed: the scoreboard leaves its data unchecked and counts it
 ===== 32. `aou_qos_test`
 Class `aou_qos_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_qos_test.svh`).
 
-*Purpose.* TX QoS arbitration modes (plan 13.1, 13.4, 13.11-13.14; 4x512-sp64 13.2-13.7).
+*Purpose.* TX QoS arbitration modes.
 
 ----
 +arb_mode=0..3 (3 is reserved and behaves as round-robin per MAS), random
@@ -1325,12 +1340,12 @@ per-RP priorities including 0 (treated as 1), random starvation timer
 including 0 and 0xFFFF, and with +qos_bounds=1 random AXI_QOS_TO_HP >
 AXI_QOS_TO_NP. Local traffic uses AxQOS values at and either side of both
 boundaries. Checks: every transfer intact and in ID order under each mode.
-The arbitration order itself (FEAT-R11..R14) is checked by
+The arbitration order itself (FEAT-R11..R14, FEAT-R35..R37) is checked by
 aou_qos_order_test, which builds a backlog behind hold_tx().
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
 
-*Rules named.* `FEAT-R11`
+*Rules named.* `FEAT-R11`, `FEAT-R35`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -1341,23 +1356,36 @@ aou_qos_order_test, which builds a backlog behind hold_tx().
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_qos_test.arb_mode-0` | `+arb_mode=0` | 1-2 |  | 
 | `aou_qos_test.arb_mode-1` | `+arb_mode=1` | 1-2 |  | 
-| `aou_qos_test.arb_mode-2.qos_bounds-1` | `+arb_mode=2 +qos_bounds=1` | 1-3 |  | 13.12,13.13
+| `aou_qos_test.arb_mode-2.qos_bounds-1` | `+arb_mode=2 +qos_bounds=1` | 1-3 |  | 
 | `aou_qos_test.arb_mode-3` | `+arb_mode=3` | 1-2 |  | 
-| `aou_qos_test.arb_mode-1.4x512-sp64` | `+arb_mode=1` | 1-3 | `4x512-sp64` | 13.2,13.3,13.4,13.5,13.6,13.7
+| `aou_qos_test.arb_mode-1.4x512-sp64` | `+arb_mode=1` | 1-3 | `4x512-sp64` | 
 |===
 
 [[aou-proc-aou_dest_rp_test]]
 ===== 33. `aou_dest_rp_test`
 Class `aou_dest_rp_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_dest_rp_test.svh`).
 
-*Purpose.* RP remapping (plan 12.10, 12.11). DEST_RP is a random permutation of the
-local RPs, programmed before activation, and the remote die's map is its
-inverse (symmetric, MAS 3.10.1). Traffic both ways on every RP; the env's
+*Purpose.* RP remapping (plan 12.10, 12.11). DEST_RP is a permutation of the local RPs,
+programmed before activation, and the remote die's map is its inverse
+(symmetric, MAS 3.10.1). Traffic both ways on every RP; the env's
 aou_dest_rp_chk checks the RP field of every AXI message the DUT sends and
-the CrdtGrant slots, the scoreboard and remote manager that each response
-returns to its own plane. With one RP the permutation is identity.
+the CrdtGrant slots, aou_t1_rp_map_chk each request's route (FEAT-R29), the
+scoreboard and remote manager that each response returns to its own plane.
+With one RP the permutation is identity. Every lane gets a remote RP, so the
+remote die has at least as many RPs as the DUT (MAS 3.10.1: each lane's
+remote RP must exist on both dies); a wider remote die and the drawn
+asymmetric mapping stay in the draw.
+
+The permutation is number k, in lexicographic order, of the RP_COUNT!
+permutations (k modulo RP_COUNT!): +dest_perm=<k>, else the run's seed. So
+any RP_COUNT! consecutive seeds program every valid DEST_RP permutation once
+(24 on a 4-RP build, 6 on 3, 2 on 2), whatever the rest of the draw does.
+With +rp_map_pct=0 no ports are merged and every lane carries traffic, which
+env.cg_rp_map_dest needs to count the permutation.
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
+
+*Rules named.* `FEAT-R29`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -1366,9 +1394,10 @@ returns to its own plane. With one RP the permutation is identity.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_dest_rp_test` |  | 1-2 |  | 12.10
-| `aou_dest_rp_test.4x512-sp64` |  | 1-4 | `4x512-sp64` | 12.10,12.11
-| `aou_dest_rp_test.3x512-sp64` |  | 1-3 | `3x512-sp64` | 12.10,12.11
+| `aou_dest_rp_test` |  | 1-2 |  | 12.10,12.11
+| `aou_dest_rp_test.rp_map_pct-0.4x512-sp64` | `+rp_map_pct=0` | 1-24 | `4x512-sp64` | 12.10,12.11
+| `aou_dest_rp_test.rp_map_pct-0.3x512-sp64` | `+rp_map_pct=0` | 1-6 | `3x512-sp64` | 12.10,12.11
+| `aou_dest_rp_test.rp_map_pct-0.2xmix41-sp128` | `+rp_map_pct=0` | 1-2 | `2xmix41-sp128` | 12.10,12.11
 | `aou_dest_rp_test.rtl_asserts-1` | `+rtl_asserts=1` | 1 | `4x512-sp64-assert` | 11.18
 |===
 
@@ -1424,9 +1453,12 @@ Class `aou_wdt_test` extends `aou_dp_base_test` (`uvm/tests/features/aou_wdt_tes
 *Purpose.* Write-transaction watchdog (plan 16.17-16.23; MAS software-operation 7.2.6):
 aou_wdt_vseq hangs writes until the watchdog expires, clears it, resets the
 device and hangs them again; the env's aou_t1_wdt_chk judges every step.
-The case is +wdt_case=expiry|near_miss|masked|multi_rp (default expiry).
-near_miss: AW handshakes restart the count just before the threshold
-(needs a threshold of at least 8); masked: INT_EARLY_WDT_MASK set, then
+The case is +wdt_case=expiry|near_miss|near_miss_b|masked|multi_rp (default
+expiry). near_miss: AW handshakes restart the count just before the
+threshold (needs a threshold of at least 8); near_miss_b: B handshakes of
+writes answered by the remote die do, with BREADY held to place them, then
+one comes just after it (needs a threshold above the round trip, at least
+400); masked: INT_EARLY_WDT_MASK set, then
 cleared with the status set; multi_rp: every RP hangs (several RPs).
 The threshold is +wdt_thr=T core cycles (default 300; 0 is legal). The
 device reset (+wdt_reset=sw|hard: AOU_SW_RESET or I_RESETN), the RP that
@@ -1448,7 +1480,11 @@ lands and only its B waits. The flow:
 2. hang: writes on each RP in `rps` whose requests reach the remote die
 (multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
 AW lands T-3..T idle cycles after the last handshake, the last ones in
-the cycle that would have expired;
+the cycle that would have expired; near_miss_b instead keeps one write
+hung and sends single writes on another ID whose B handshake the
+S-port manager places T-3..T idle cycles after their AW (the count
+restarts, no expiry), then one 2 cycles after the threshold (the
+watchdog expires first);
 3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
 clear the mask, so the pin rises with the status set;
 4. W1C of WDT_TRANS_TIMEOUT_ERR on each RP, read-modify-write (the read
@@ -1474,6 +1510,7 @@ no rule ID; it polls the checker's model once per cycle for a bounded time.
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_wdt_test` |  | 1-2 |  | 16.18,16.22,16.13
 | `aou_wdt_test.wdt_case-near_miss.wdt_thr-64` | `+wdt_case=near_miss +wdt_thr=64` | 1-8 | `1x512-sp64` | 16.18,16.19,16.22
+| `aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400` | `+wdt_case=near_miss_b +wdt_thr=400` | 1-2 |  | 16.18,16.22
 | `aou_wdt_test.wdt_thr-0.wdt_reset-sw` | `+wdt_thr=0 +wdt_reset=sw` | 1-2 | `1x512-sp64` | 16.18,16.20,16.22
 | `aou_wdt_test.wdt_case-masked` | `+wdt_case=masked` | 1-2 | `1x512-sp64` | 16.18,16.21,16.22
 | `aou_wdt_test.wdt_case-multi_rp.4x512-sp64` | `+wdt_case=multi_rp` | 1-2 | `4x512-sp64` | 16.18,16.22,16.23
@@ -1573,7 +1610,13 @@ Class `aou_pattern_test` extends `aou_dp_base_test` (`uvm/tests/stress/aou_patte
 +dp_pattern=walk1|walk0|ones|zeros|checker|addr (aou_pattern_seq). The
 ----
 
-scoreboard compares every byte against the golden memories.
+scoreboard compares every byte against the golden memories. The walks use
+full-width aligned bursts of 16 and 32 beats (shorter where the manager's
+burst-length limit caps them; 32 beats of the widest, 128-byte beat fill
+exactly one 4 KB page), and each manager issues
+enough of them to move the single 1 or 0 through every bit of its port's
+beat (256, 512 or 1024 bits), each read back on the same path
+(seq.walk_cg).
 
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
 
@@ -1623,11 +1666,16 @@ Runs aou_addr_seq (+dp_addr=) in both directions on RP0 (aou_addr_test).
 ===== 39. `aou_qos_order_test`
 Class `aou_qos_order_test` extends `aou_dp_base_test` (`uvm/tests/stress/aou_qos_order_test.svh`).
 
-*Purpose.* QoS arbitration order with a TX backlog (plan 13.1-13.3, 13.5-13.11,
-13.14-13.18, 13.20-13.22; rules FEAT-R11..R14). Multi-RP builds only. Plusargs:
+*Purpose.* QoS arbitration order with a TX backlog (plan 13.1-13.22; rules
+FEAT-R11..R14, FEAT-R35..R37). Multi-RP builds only. Plusargs:
 
 ----
-+arb_mode=0|1|2      round-robin, Port QoS, AXI QoS
++arb_mode=0|1|2|3    round-robin, Port QoS, AXI QoS, reserved (3 behaves
+----
+
+as round-robin, MAS 3.2.1)
+
+----
 +qos_tiers=3|2|eq|eq01  three RPs on high/normal/low, two RPs on high/low,
 ----
 
@@ -1636,37 +1684,133 @@ two RPs with PRIOR 0 and PRIOR 1 (one tier: 0 reads as 1)
 
 ----
 +qos_prior0=1        every low-tier RP (tier 1) programmed with PRIOR 0
-+qos_timer=off|promote|sweep|thr0|res0|max  starvation timer far beyond
++qos_timer=off|promote|sweep|thr0|res0|max|mid  starvation timer far beyond
 ----
 
 the test, short enough to promote the low tier, a
 random one of the two, or the extremes: THRESHOLD 0
 (promotes at once), RESOLUTION 0 with a short
 threshold (promotes), THRESHOLD 0xFFFF (never within
-the test)
+the test);
+mid: a walk over six TIMER_THRESHOLD and
+TIMER_RESOLUTION pairs inside the run (12 rounds by
+default; +qos_rounds above 12 repeats the last
+pair), each with (THRESHOLD - 1) x
+(RESOLUTION + 1) of 160 cycles or more; rounds
+judging that a Low request is not promoted before
+its count can reach the threshold (plan 13.9,
+13.10), and that once it must have been promoted it
+does not wait behind Normal requests
 
 ----
-+qos_bounds=1|inv    random AXI_QOS_TO_HP > AXI_QOS_TO_NP, or HP at or
++qos_bounds=1|inv|edge  random AXI_QOS_TO_HP > AXI_QOS_TO_NP, HP at or
 ----
 
-below NP (empty Normal tier; arb_mode 2, two tiers)
+below NP (empty Normal tier; arb_mode 2, two tiers),
+or AxQOS on the boundaries: HP on High, HP - 1 and NP
+on Normal, NP - 1 on Low (arb_mode 2, three tiers;
+rounds alternate between the reset thresholds and
+a drawn pair)
+
+----
++qos_mix=1           every request its own AxQOS from all three tiers
+----
+
+(arb_mode 2, three tiers)
+
+----
++qos_rps=all         round-robin rounds on every RP
++qos_n=N             requests per RP and direction in a round (8); timer
+----
+
+rounds put N on the High and Normal RPs, 8 on the
+Low RP and 3 in the late burst; more than the DUT
+buffers keeps requests arriving after release,
+which the round-robin judgement needs
 
 ----
 +qos_rounds=N
++qos_merge=1         every port merged onto one lane (MAS 3.10.4), so the
 ----
+
+round's requests meet at the merge group's arbiter
+and only that lane carries traffic; judged from when
+each request was presented (aou_qos_order_vseq); not
+with +rp_map
 
 *Procedure.* Virtual sequence `aou_qos_order_vseq` (`uvm/seq_lib/stress/aou_qos_order_vseq.svh`):
 
 QoS arbitration order (MAS 3.2.1, Figures 4-7). Each round holds the DUT's
 TX (hold_tx), then issues reads and single-beat writes on each tier's RP,
-lowest tier first with `gap` cycles between tiers so the ring buffer and the
-lower tiers' queues fill before the higher tiers arrive, releases the TX and
-hands the result to aou_qos_order_chk. Tiers: Port QoS (arb_mode 1) maps
-RPn_PRIOR 3/2/1 to high/normal/low (Figure 6); AXI QoS (arb_mode 2) takes
-each RP's AxQOS against AXI_QOS_TO_HP/NP; round-robin (arb_mode 0, or equal
-priorities) puts every RP in one tier.
+one tier at a time with `gap` cycles between tiers so the ring buffer and
+the queues fill, releases the TX and hands the result to aou_qos_order_chk.
+Tiers: Port QoS (arb_mode 1) maps RPn_PRIOR 3/2/1 to high/normal/low
+(Figure 6); AXI QoS (arb_mode 2) takes each RP's AxQOS against
+AXI_QOS_TO_HP/NP; round-robin (arb_mode 0 or 3, or equal priorities) puts every
+RP in one tier. Tier-order rounds issue the tiers in a random order (High,
+Normal, Low on the AxQOS boundaries), then a late High burst on an RP the
+round leaves idle, `margin` + 16 cycles before release. After release the
+High RPs alternate, so requests of every tier are granted after the late
+burst was accepted: that shows black-box that they met the earlier,
+lower-tier requests at the arbiter, which the coverage of the rank decisions
+needs (aou_qos_order_chk::judge). The tier-order check leaves the late RP
+out; the black-box checks take it as High. +qos_mix=1 (AXI QoS) gives each
+request its own AxQOS from all three tiers; +qos_bounds=edge puts AxQOS on
+the threshold boundaries (AXI_QOS_TO_HP on High, HP - 1 and AXI_QOS_TO_NP on
+Normal, NP - 1 on Low) and walks the thresholds: round 0 at reset, odd
+rounds at a drawn pair, even rounds back at reset. +qos_timer=mid walks
+TIMER_THRESHOLD and TIMER_RESOLUTION over six pairs, one per two rounds,
+that together reach every target bucket, and never lowers
+TIMER_RESOLUTION within a run (rounds past the twelfth keep the last
+pair): the RTL's prescaler keeps its count while its buffer is empty, so
+after a decrease its next tick can come up to 65536 cycles late (taken
+from the RTL; reported as tenstorrent/tt-oca-harness-aou#214). It
+alternates two round kinds on
+a High and a Low RP: "before" issues the High backlog, then the Low one,
+then a late High burst on a fourth RP, and releases 40 to 64 cycles before
+the Low requests can first be promoted, so the High requests must still win
+(no early promotion); "after" (three or more RPs) issues the High backlog,
+then the Low one, then, once the first Low request must be High, a Normal
+backlog and, on four RPs, the late High burst, and releases: a promoted Low
+request must not wait behind the Normal ones (on three RPs there is no late
+burst). On four RPs the roles are drawn so that, going up in RP order from
+the High RP, the late RP comes before the Low RP (late_first()). The RTL's
+round-robin moves upward from the RP granted last, which at release is the
+High RP whose backlog filled the held TX, so a late request is granted
+before the promoted Low request, and that proves the Normal requests were
+at the arbiter (cg_qos_judge timer_promoted). This is taken from the RTL:
+MAS 3.2.1 says round-robin within a tier, but not where it starts or which
+way it moves. Only the reach of that bin relies on it; every check holds
+whatever the order. With +qos_merge=1 the same holds at the merge group's
+arbiter, which indexes the ports by their position in the group: with
+every port in one group that is the RP number.
+Every pair keeps (THRESHOLD - 1) x (RESOLUTION + 1) at 160 cycles or more,
+so the late burst and the release fit before the earliest promotion: in
+runs, the High RP sent its first request after a late one 7 to 38 cycles
+after release (logged per "before" round). +qos_merge=1: the test merges
+every port onto one lane (aou_qos_order_test), so the rounds run unchanged
+on the merge group's arbiter (MAS 3.10.4), which uses the same scheme, port
+priorities, thresholds and timer values; only that lane carries traffic, so
+the TX core's arbitration between lanes has nothing to decide. Each port
+keeps one ID per direction, so a round stays within the ID remapper's
+per-entry limit (RPn_S_*_MO_CNT, MAS 3.10.5), which would otherwise hold a
+request between its handshake and the group's arbiter. The group's arbiter
+sits at the ports: a merged port's request is accepted only when the group
+grants it (in runs, about four requests per direction fill the lane while
+the TX is held, and no other port's request is accepted), so a waiting
+request is seen by its AWVALID/ARVALID, which AXI keeps asserted until the
+handshake, not by an acceptance. The rounds therefore hand judge() the time
+each request was presented in place of its handshake. The tier-span checks
+(check_round(), FEAT-R11..R14) are not run on merged ports: the group puts
+one request on its stalled output before release and keeps it there (AXI
+holds a presented request), possibly one of the first tier issued, and
+each port has only one request waiting, so their backlog premise fails.
+For the same reason judge() can show a decision met at the arbiter only
+where a request presented well after another one went ahead of it: the
+rank rounds' later tiers and late burst give that, round-robin needs three
+or more ports (+qos_rps=all), and a group of two ports shows none.
 
-*Rules named.* `FEAT-R11`
+*Rules named.* `FEAT-R11`, `FEAT-R35`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -1679,7 +1823,7 @@ priorities) puts every RP in one tier.
 | `aou_qos_order_test.arb_mode-1.qos_tiers-eq` | `+arb_mode=1 +qos_tiers=eq` | 1-2 | `4x512-sp64` | 13.1,13.4
 | `aou_qos_order_test.arb_mode-1.qos_tiers-3` | `+arb_mode=1 +qos_tiers=3` | 1-3 | `4x512-sp64` | 13.4,13.5,13.6,13.7,13.16,13.17,13.18
 | `aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-promote` | `+arb_mode=1 +qos_tiers=2 +qos_timer=promote` | 1-2 | `4x512-sp64` | 13.8
-| `aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep` | `+arb_mode=1 +qos_tiers=2 +qos_timer=sweep` | 1-4 | `4x512-sp64` | 13.9,13.10
+| `aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep` | `+arb_mode=1 +qos_tiers=2 +qos_timer=sweep` | 1-4 | `4x512-sp64` | 13.8
 | `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1` | `+arb_mode=2 +qos_tiers=3 +qos_bounds=1` | 1-3 | `4x512-sp64` | 13.11,13.14,13.16,13.17,13.18
 | `aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote` | `+arb_mode=2 +qos_tiers=2 +qos_timer=promote` | 1-2 | `4x512-sp64` | 13.15
 | `aou_qos_order_test.arb_mode-1.qos_tiers-eq01` | `+arb_mode=1 +qos_tiers=eq01` | 1-3 | `4x512-sp64` | 13.20
@@ -1693,9 +1837,17 @@ priorities) puts every RP in one tier.
 | `aou_qos_order_test.arb_mode-1.qos_tiers-eq.4xmix4211-sp128` | `+arb_mode=1 +qos_tiers=eq` | 1-2 | `4xmix4211-sp128` | 13.1,13.4
 | `aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix4211-sp128` | `+arb_mode=1 +qos_tiers=3` | 1-3 | `4xmix4211-sp128` | 13.4,13.5,13.6,13.7,13.16,13.17,13.18
 | `aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-promote.4xmix4211-sp128` | `+arb_mode=1 +qos_tiers=2 +qos_timer=promote` | 1-2 | `4xmix4211-sp128` | 13.8
-| `aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep.4xmix4211-sp128` | `+arb_mode=1 +qos_tiers=2 +qos_timer=sweep` | 1-4 | `4xmix4211-sp128` | 13.9,13.10
+| `aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep.4xmix4211-sp128` | `+arb_mode=1 +qos_tiers=2 +qos_timer=sweep` | 1-4 | `4xmix4211-sp128` | 13.8
 | `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix4211-sp128` | `+arb_mode=2 +qos_tiers=3 +qos_bounds=1` | 1-3 | `4xmix4211-sp128` | 13.11,13.14,13.16,13.17,13.18
 | `aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote.4xmix4211-sp128` | `+arb_mode=2 +qos_tiers=2 +qos_timer=promote` | 1-2 | `4xmix4211-sp128` | 13.15
+| `aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.4xmix4211-sp128` | `+arb_mode=0 +qos_rps=all +qos_n=24` | 1-2 | `4xmix4211-sp128` | 13.1,13.2,13.3
+| `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_mix-1.4xmix4211-sp128` | `+arb_mode=2 +qos_tiers=3 +qos_mix=1` | 1-2 | `4xmix4211-sp128` | 13.11,13.14
+| `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-edge.4xmix4211-sp128` | `+arb_mode=2 +qos_tiers=3 +qos_bounds=edge` | 1-2 | `4xmix4211-sp128` | 13.11,13.12,13.13
+| `aou_qos_order_test.arb_mode-1.qos_timer-mid.4xmix4211-sp128` | `+arb_mode=1 +qos_timer=mid +qos_n=24` | 1-2 | `4xmix4211-sp128` | 13.9,13.10
+| `aou_qos_order_test.arb_mode-2.qos_timer-mid.4xmix4211-sp128` | `+arb_mode=2 +qos_timer=mid +qos_n=24` | 1-2 | `4xmix4211-sp128` | 13.9,13.10
+| `aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.2xmix-tp64_128` | `+arb_mode=0 +qos_rps=all +qos_n=24` | 1-2 | `2xmix-tp64_128` | 13.1,13.2
+| `aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.3x512-sp64` | `+arb_mode=0 +qos_rps=all +qos_n=24` | 1-2 | `3x512-sp64` | 13.1,13.2
+| `aou_qos_order_test.arb_mode-1.qos_tiers-3.3x512-sp64` | `+arb_mode=1 +qos_tiers=3` | 1-2 | `3x512-sp64` | 13.4,13.5,13.6,13.7
 | `aou_qos_order_test.arb_mode-3.4x512-sp64` | `+arb_mode=3` | 1-2 | `4x512-sp64` | 13.19
 | `aou_qos_order_test.arb_mode-3.4xmix4211-sp128` | `+arb_mode=3` | 1-2 | `4xmix4211-sp128` | 13.19
 | `aou_qos_order_test.arb_mode-0.4xmix2144-sp64` | `+arb_mode=0` | 1-2 | `4xmix2144-sp64` | 13.1,13.2
@@ -1706,6 +1858,11 @@ priorities) puts every RP in one tier.
 | `aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256` | `+arb_mode=1 +qos_tiers=3` | 1-2 | `4xmix-sp256` | 13.4,13.5,13.6,13.7,13.16,13.17,13.18
 | `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256` | `+arb_mode=2 +qos_tiers=3 +qos_bounds=1` | 1-2 | `4xmix-sp256` | 13.11,13.14,13.16,13.17,13.18
 | `aou_qos_order_test.arb_mode-3.4xmix-sp256` | `+arb_mode=3` | 1-2 | `4xmix-sp256` | 13.19
+| `aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.qos_merge-1` | `+arb_mode=0 +qos_rps=all +qos_n=24 +qos_merge=1` | 1-2 | `4x512-sp64` | 12.22
+| `aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1` | `+arb_mode=1 +qos_tiers=3 +qos_merge=1` | 1-2 | `4x512-sp64` | 12.22
+| `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1` | `+arb_mode=2 +qos_tiers=3 +qos_bounds=1 +qos_merge=1` | 1-2 | `4x512-sp64` | 12.22
+| `aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128` | `+arb_mode=1 +qos_timer=mid +qos_n=24 +qos_merge=1` | 1-2 | `4xmix4211-sp128` | 12.22
+| `aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64` | `+arb_mode=1 +qos_tiers=3 +qos_merge=1` | 1-2 | `3x512-sp64` | 12.22
 | `aou_qos_order_test.arb_mode-1.qos_tiers-3.rtl_asserts-1` | `+arb_mode=1 +qos_tiers=3 +rtl_asserts=1` | 1 | `4x512-sp64-assert` | 11.18
 |===
 
@@ -1753,6 +1910,7 @@ keeps the Adapter from bringing the link up after reset.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
+| `aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1` | `+profile=stress +deact_who=apb +busy=1` | 1-3 |  | 2.2,2.3
 | `aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64` | `+profile=stress +remote_kind=more` | 1-2 | `1x512-sp64` | 1.6,2.2,2.3
 | `aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64` | `+profile=stress +remote_kind=more` | 1-2 | `3x512-sp64` | 1.6,2.2,2.3
 | `aou_link_act_deact_test` |  | 1-4 |  | 1.1,1.2,1.6,1.10,1.7,2.1,2.2,2.3,2.4,2.9,3.1,3.2,18.10,19.1,19.2,2.11
@@ -1873,12 +2031,13 @@ keeps granting whenever it has space. Stalls on response credit (ReadData,
 WriteResp) are out of scope. For a write class early write response is
 off (MAS 3.7.1): it answers writes at the S port while they still wait,
 so the stall would not show as requests outstanding. Once the class's
-credit at the DUT is used up on every port with traffic (less than its
-largest message left), software stops issuing new requests and sets
-DEACTIVATE_START without waiting for the ones already on the bus, which
-cannot finish. The DUT's DeactivateReq is held (MAS 7.1: requests are
-unanswered and the TX path is not quiet). +stall_hold cycles later
-(default 2000, past the longest quiet window) the stall must still hold.
+credit at the DUT is used up on every wire RP with traffic (less than
+the largest message of the ports that share it left), software stops
+issuing new requests and sets DEACTIVATE_START without waiting for the
+ones already on the bus, which cannot finish. The DUT's DeactivateReq is
+held (MAS 7.1: requests are unanswered and the TX path is not quiet). The
+stall must still hold +stall_hold cycles later (default 2000, past the
+longest quiet window).
 With +remote_deact=1 the remote die then deactivates too: it has no
 requests of its own outstanding, so it sends its DeactivateReq, the DUT
 acknowledges it and enters DEACTIVATE, and its own DeactivateReq stays
@@ -1996,8 +2155,18 @@ cycles later. Messages waiting for credit remain to be transmitted (MAS
 7.1): requests must still go out before the DUT's DeactivateReq (AOU-R34,
 AOU-R33 in the L3 model), responses to the remote die before DISABLED, and
 every transaction completes (scoreboard).
+With +beside=1, zero credit of the class on every RP as above, and once
+that traffic has waited +beside_wait cycles, +beside_n transactions per
+RP of traffic that needs none of the class (the other kind on the starved
+class's side, both kinds on the other side) run beside it and must complete
+while the class stays at zero credit: a stall is T1-V08 here and T1-C02/T1-C43
+in aou_t1_crd_flow_chk. The starved stream keeps at most 4 transactions in
+flight per manager, below the managers' outstanding limits, so it never holds
+a manager's other requests back. Then the grant comes and everything drains.
+The modes are exclusive, in this order of precedence: +fair, +hold_wreq_rp,
+then +starve_rp, +limit and +beside; +deact applies only when none is set.
 
-*Rules named.* `AOU-R16`, `AOU-R33`, `AOU-R34`, `T1-C01`, `T1-C02`, `T1-C43`
+*Rules named.* `AOU-R16`, `AOU-R33`, `AOU-R34`, `T1-C01`, `T1-C02`, `T1-C43`, `T1-V08`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -2006,15 +2175,15 @@ every transaction completes (scoreboard).
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_zero_credit_test.credit-wreq.feat-always_on_lp_long` | `+credit=wreq +feat=always:on,lp:long` | 1-2 | `1x512-sp64` | 3.8,3.16,16.2,21.3
-| `aou_zero_credit_test.credit-rdata.feat-tmo_on` | `+credit=rdata +feat=tmo:on` | 1-2 | `1x512-sp64` | 3.8,3.16
-| `aou_zero_credit_test.credit-wreq.feat-lp_mode0` | `+credit=wreq +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,3.16,21.1
-| `aou_zero_credit_test.credit-rdata.feat-lp_mode0` | `+credit=rdata +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,3.16,21.1
-| `aou_zero_credit_test.credit-wreq` | `+credit=wreq` | 1-2 |  | 3.8,3.16
-| `aou_zero_credit_test.credit-rreq` | `+credit=rreq` | 1-2 |  | 3.9,3.16
-| `aou_zero_credit_test.credit-wdata` | `+credit=wdata` | 1-2 |  | 3.10,3.13,3.16
-| `aou_zero_credit_test.credit-rdata` | `+credit=rdata` | 1-2 |  | 3.11,3.16
-| `aou_zero_credit_test.credit-wresp` | `+credit=wresp` | 1-2 |  | 3.12,3.16
+| `aou_zero_credit_test.credit-wreq.feat-always_on_lp_long` | `+credit=wreq +feat=always:on,lp:long` | 1-2 | `1x512-sp64` | 3.8,16.2,21.3
+| `aou_zero_credit_test.credit-rdata.feat-tmo_on` | `+credit=rdata +feat=tmo:on` | 1-2 | `1x512-sp64` | 3.8
+| `aou_zero_credit_test.credit-wreq.feat-lp_mode0` | `+credit=wreq +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,21.1
+| `aou_zero_credit_test.credit-rdata.feat-lp_mode0` | `+credit=rdata +feat=lp:mode0` | 1-2 | `1x512-sp64` | 3.8,21.1
+| `aou_zero_credit_test.credit-wreq` | `+credit=wreq` | 1-2 |  | 3.8
+| `aou_zero_credit_test.credit-rreq` | `+credit=rreq` | 1-2 |  | 3.9
+| `aou_zero_credit_test.credit-wdata` | `+credit=wdata` | 1-2 |  | 3.10,3.13
+| `aou_zero_credit_test.credit-rdata` | `+credit=rdata` | 1-2 |  | 3.11
+| `aou_zero_credit_test.credit-wresp` | `+credit=wresp` | 1-2 |  | 3.12
 | `aou_zero_credit_test.credit-wreq.starve_rp-0` | `+credit=wreq +starve_rp=0` | 1-3 | `4x512-sp64` | 3.15,12.14
 | `aou_zero_credit_test.credit-rreq.starve_rp-1` | `+credit=rreq +starve_rp=1` | 1-3 | `4x512-sp64` | 3.15
 | `aou_zero_credit_test.credit-wdata.starve_rp-2` | `+credit=wdata +starve_rp=2` | 1-3 | `4x512-sp64` | 3.15
@@ -2028,6 +2197,11 @@ every transaction completes (scoreboard).
 | `aou_zero_credit_test.credit-rreq.limit-12` | `+credit=rreq +limit=12` | 1-2 |  | 8.6
 | `aou_zero_credit_test.credit-wdata.limit-2` | `+credit=wdata +limit=2` | 1-3 |  | 3.10,3.13
 | `aou_zero_credit_test.credit-wdata.limit-6` | `+credit=wdata +limit=6` | 1-2 |  | 3.10,3.13
+| `aou_zero_credit_test.credit-wreq.beside-1` | `+credit=wreq +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-rreq.beside-1` | `+credit=rreq +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-wdata.beside-1` | `+credit=wdata +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-rdata.beside-1` | `+credit=rdata +beside=1` | 1-2 |  | 3.16
+| `aou_zero_credit_test.credit-wresp.beside-1` | `+credit=wresp +beside=1` | 1-2 |  | 3.16
 | `aou_zero_credit_test.hold_wreq_rp-0` | `+hold_wreq_rp=0` | 1-3 |  | 4.32
 | `aou_zero_credit_test.hold_wreq_rp-2.hold_max_len-31.4x512-sp64` | `+hold_wreq_rp=2 +hold_max_len=31` | 1-2 | `4x512-sp64` | 4.32
 | `aou_zero_credit_test.fair-1.4x512-sp64` | `+fair=1` | 1-3 | `4x512-sp64` | 12.21
@@ -2036,9 +2210,9 @@ every transaction completes (scoreboard).
 | `aou_zero_credit_test.credit-wreq.deact-1` | `+credit=wreq +deact=1` | 1-2 |  | 2.5
 | `aou_zero_credit_test.credit-rreq.deact-1` | `+credit=rreq +deact=1` | 1-2 |  | 2.5
 | `aou_zero_credit_test.credit-wdata.deact-1` | `+credit=wdata +deact=1` | 1-2 |  | 2.5
-| `aou_zero_credit_test.credit-rdata.deact-1` | `+credit=rdata +deact=1` | 1-2 |  | 2.5
-| `aou_zero_credit_test.credit-wresp.deact-1.grant-2` | `+credit=wresp +deact=1 +grant=2` | 1-2 |  | 2.5
-| `aou_zero_credit_test.credit-wresp.deact-1` | `+credit=wresp +deact=1` | 1-2 |  | 2.5
+| `aou_zero_credit_test.credit-rdata.deact-1` | `+credit=rdata +deact=1` | 1-2 |  | 2.5,2.9
+| `aou_zero_credit_test.credit-wresp.deact-1.grant-2` | `+credit=wresp +deact=1 +grant=2` | 1-2 |  | 2.5,2.9
+| `aou_zero_credit_test.credit-wresp.deact-1` | `+credit=wresp +deact=1` | 1-2 |  | 2.5,2.9
 |===
 
 [[aou-proc-aou_link_force_deact_test]]
@@ -2117,11 +2291,11 @@ withheld|rand +depth=<granules, all classes> +overgrant=0|1 +T1_TXN.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_credit_return_test.method-grant` | `+method=grant` | 1-2 |  | 3.1,3.3,3.4,3.5,3.6,3.7,3.17
-| `aou_credit_return_test.method-hdr` | `+method=hdr` | 1-2 |  | 3.2,6.17
-| `aou_credit_return_test.method-mixed.ret-withheld` | `+method=mixed +ret=withheld` | 1-2 |  | 3.2,3.14,3.21
-| `aou_credit_return_test.ret-delayed.overgrant-1` | `+ret=delayed +overgrant=1` | 1-2 |  | 3.17,3.21,10.6,3.22
-| `aou_credit_return_test` |  | 1-4 |  | 3.1,3.2,3.17,3.21
+| `aou_credit_return_test.method-grant` | `+method=grant` | 1-2 |  | 3.1,3.3,3.4,3.5,3.6,3.7,3.13,3.17
+| `aou_credit_return_test.method-hdr` | `+method=hdr` | 1-2 |  | 3.2,3.13,6.17
+| `aou_credit_return_test.method-mixed.ret-withheld` | `+method=mixed +ret=withheld` | 1-2 |  | 3.2,3.13,3.14,3.21
+| `aou_credit_return_test.ret-delayed.overgrant-1` | `+ret=delayed +overgrant=1` | 1-2 |  | 3.13,3.17,3.21,10.6,3.22
+| `aou_credit_return_test` |  | 1-4 |  | 3.1,3.2,3.13,3.17,3.21
 | `aou_credit_return_test.method-grant.rtl_asserts-1` | `+method=grant +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
 |===
 
@@ -2385,42 +2559,41 @@ Activation messages in the wrong state (ports of
 ucie_axi_fdi_invalid_msgs_test and _en2dis_test, extended to every state
 and opcode). The DUT is held in DISABLED, ACTIVATE (its ActivateReq not
 answered), ENABLED or DEACTIVATE (its DeactivateReq not answered), and the
-remote die sends one opcode regardless of state. MAS §7.2.3 says which
-opcodes are invalid in each state; for those the DUT sets
-INVALID_ACTMSG_ERR, captures the opcode in INVALID_ACTMSG_INFO, raises
-INT_REQ_LINKRESET (unless masked, BUGS/014) and answers neither an
-invalid ActivateReq nor an invalid ActivateAck: AoU v0.8 8.3.3 makes the
-out-of-step Req/Ack an error and 8.4 transmits nothing in that state
-Software then recovers (LinkReset, AOU_SW_RESET,
-re-activation) and traffic must work.
+remote die sends one opcode regardless of state. The message is outside the
+protocol, so the bench gives up on the activation handshake from the
+injection until the recovery's core reset (aou_t1_env::give_up()) and judges
+only the detection the MAS documents. MAS §7.2.3 says which opcodes are
+invalid in each state; for those the DUT sets INVALID_ACTMSG_ERR, captures
+the opcode in INVALID_ACTMSG_INFO, raises INT_REQ_LINKRESET (unless masked;
+MAS 7.2.3: masking also withholds the FDI LinkReset request) and answers
+none of them: the MAS's activation flow sends no ActivateAck or
+DeactivateAck after an invalid activation message, and AoU v0.8 8.3.3
+makes the out-of-step Req/Ack an error and 8.4 transmits nothing in that
+state. An invalid ActivateReq raises no
+INT_ACTIVATE_START (MAS 7.2.3/7.3.5).
 The remaining opcodes (an ActivateAck in DISABLED, a DeactivateAck in
 ENABLED) are ones MAS §7.2.3 does not list as invalid but AoU v0.8 8.3.3
-calls out of step: no compliant peer sends them, and what the DUT does
-with one is not defined. Either ending is accepted and neither is
-expected: the stray is absorbed and the link keeps working, or it ends in a
-reported error (LinkReset or interrupt) followed by the documented recovery
-(AOU_SW_RESET, re-activation), after which traffic must complete. What
-still fails (T1-L16) is a hang, silent corruption or misdelivery (the
-scoreboard), an unreported divergence from the peer, or the DUT answering
-the stray. For a DeactivateAck in ENABLED env.status records which ending
-happened (cg_stray_dack).
+calls out of step: no compliant peer sends them, and no detection is
+documented, so nothing is judged before the recovery, whose first step,
+the write-1 clear of the LinkReset cause, is checked. The log records
+whether the DUT requested LinkReset, and env.status records what it did
+with a DeactivateAck in ENABLED (cg_stray_dack) up to the recovery.
+Every case then ends with the documented recovery (the LinkReset sequence:
+the cause cleared, the link down, AOU_SW_RESET, re-activation), after which
+the link must be ENABLED on both sides (T1-L16), carry traffic and
+deactivate.
 
 ----
 +reps and the pl_trdy knobs keep the DUT's TX stage busy when the invalid
 ----
 
 ActivateReq arrives, where an Ack queued by mistake would still go out.
-After a permitted opcode the follow-up deactivation is started by the DUT
-(+followup=dut, the default) or by the remote die (+followup=remote). The
-remote die then sends its DeactivateReq before its DeactivateAck, so a DUT
-that kept a stray DeactivateAck from ENABLED reaches DISABLED before the
-real Ack, which then arrives as an invalid message and requests LinkReset:
-one of the accepted endings.
-Knobs: +state=disabled|activate|enabled|deactivate|all +op=act_req|act_ack|
-deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
+Knobs:
 
 ----
-+followup=dut|remote +T1_TXN.
++state=disabled|activate|enabled|deactivate|all
++op=act_req|act_ack|deact_req|deact_ack|all
++mask=0|1 +reps=N (each case N times, default 1) +T1_TXN.
 ----
 
 *Rules named.* `T1-L16`
@@ -2435,13 +2608,14 @@ deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
 | `aou_invalid_actmsg_test.state-all.op-all` | `+state=all +op=all` | 1-2 |  | 1.5,1.8,1.9,19.6,11.15
 | `aou_invalid_actmsg_test.state-enabled` | `+state=enabled` | 1-2 |  | 1.9,19.6,18.14
 | `aou_invalid_actmsg_test.state-activate` | `+state=activate` | 1 |  | 1.8,19.6
+| `aou_invalid_actmsg_test.state-activate.op-deact_ack` | `+state=activate +op=deact_ack` | 1 |  | 1.8,19.6
 | `aou_invalid_actmsg_test.state-deactivate` | `+state=deactivate` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-disabled` | `+state=disabled` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.mask-1` | `+mask=1` | 1 |  | 19.10
+| `aou_invalid_actmsg_test.state-enabled.mask-1` | `+state=enabled +mask=1` | 1-2 |  | 19.10
 | `aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0` | `+state=deactivate +op=act_req +react_linkerror=0` | 1 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8` | `+state=deactivate +op=act_req +trdy=bursty +burst_max=8 +reps=8` | 1-4 |  | 1.5,19.6
 | `aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8` | `+state=enabled +op=act_req +trdy=random +trdy_pct=40 +reps=8` | 1-4 |  | 1.9,19.6
-| `aou_invalid_actmsg_test.state-enabled.op-deact_ack.followup-remote` | `+state=enabled +op=deact_ack +followup=remote` | 1-2 |  | 2.1,19.6
 |===
 
 [[aou-proc-aou_linkreset_timeout_test]]
@@ -2456,11 +2630,35 @@ The three time-out LinkReset sources (MAS §7.2.3; plan 1.3, 2.6, 3.18):
 act_ack:   the remote die never answers the DUT's ActivateReq;
 deact_ack: it never answers the DUT's DeactivateReq;
 msgcredit: it completes activation but never sends a CrdtGrant.
-The time-out is shortened through its register (+tmo, 2^(tmo+18) cycles).
-The sticky bit must still be clear shortly before the time-out and set
-after it, with INT_REQ_LINKRESET unless the source is masked (BUGS/014).
-Software then recovers and traffic must work.
-Knobs: +src=act_ack|deact_ack|msgcredit|rand +mask=0|1 +tmo=0..7.
+The time-out field (ACK_TIME_OUT_VALUE or MSGCREDIT_TIME_OUT_VALUE) is
+programmed to each value of +tmo in turn, one time-out per value, each
+followed by software's recovery and traffic that must work. A value v means
+2^(v+18) core clock cycles (MAS 7.1 and 7.2.3).
+
+T1-L17 judges when each time-out fires. Its visible effect is the activation
+FSM returning to DISABLED (AOU_INIT.ACTIVATE_STATE_DISABLED), masked or not.
+The DUT starts counting when its activation FSM issues its request
+(ActivateReq, DeactivateReq; for an ActivateReq at the ACTIVATE_START write,
+even while the Adapter holds the flit: MAS 7.3.2) or when it receives the
+remote die's ActivateAck; the bench sees that point a little later: the
+request when the remote die decodes it, the ActivateAck when the DUT reports
+ENABLED. So the time from that reference to DISABLED must lie within 2 % of
+N = 2^(v+18): the documents give no tolerance, and 2 % (over 5000 cycles at
+value 0) covers the APB, Adapter and flit latency around the reference,
+while the documented step between two values is a factor of two, so the
+window tells every value apart. The sticky bit
+must then be set (T1-L01, T1-L02), with INT_REQ_LINKRESET unless the source
+is masked (MAS 7.2.3: masking also withholds the FDI LinkReset request).
+Knobs:
+
+----
++src=act_ack|deact_ack|msgcredit (default: one at random)
++mask=0|1 +tmo=v[,v...] (values 0-7, default 0; the reset value is 4)
+----
+
+A time-out at value 7 alone takes 2^25 cycles.
+
+*Rules named.* `T1-L01`, `T1-L02`, `T1-L17`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -2472,7 +2670,12 @@ Knobs: +src=act_ack|deact_ack|msgcredit|rand +mask=0|1 +tmo=0..7.
 | `aou_linkreset_timeout_test.src-act_ack` | `+src=act_ack` | 1 |  | 1.3,19.6,18.14
 | `aou_linkreset_timeout_test.src-deact_ack` | `+src=deact_ack` | 1 |  | 2.6,19.6,20.10,18.14
 | `aou_linkreset_timeout_test.src-msgcredit` | `+src=msgcredit` | 1 |  | 3.18,19.6,20.10,18.14
-| `aou_linkreset_timeout_test.mask-1` | `+mask=1` | 1-2 |  | 19.10
+| `aou_linkreset_timeout_test.src-act_ack.tmo-0_1_2_4.1x512-sp64` | `+src=act_ack +tmo=0,1,2,4` | 1 | `1x512-sp64` | 1.3,19.6,18.14
+| `aou_linkreset_timeout_test.src-deact_ack.tmo-0_1_2_4.1x512-sp64` | `+src=deact_ack +tmo=0,1,2,4` | 1 | `1x512-sp64` | 2.6,19.6,20.10,18.14
+| `aou_linkreset_timeout_test.src-msgcredit.tmo-0_1_2_4.1x512-sp64` | `+src=msgcredit +tmo=0,1,2,4` | 1 | `1x512-sp64` | 3.18,19.6,20.10,18.14
+| `aou_linkreset_timeout_test.mask-1.src-act_ack` | `+mask=1 +src=act_ack` | 1 |  | 1.3,19.10
+| `aou_linkreset_timeout_test.mask-1.src-deact_ack` | `+mask=1 +src=deact_ack` | 1 |  | 2.6,19.10
+| `aou_linkreset_timeout_test.mask-1.src-msgcredit` | `+mask=1 +src=msgcredit` | 1 |  | 3.18,19.10
 |===
 
 [[aou-proc-aou_msgcredit_shared_grant_test]]
@@ -2562,7 +2765,7 @@ Knobs: +kind=<one of the above>|all +T1_TXN.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_rx_msg_error_test` | `+kind=all` | 1-2 |  | 9.3,9.4,1.13,9.15,9.16
+| `aou_rx_msg_error_test` | `+kind=all` | 1-2 |  | 9.3,9.4,1.13,9.15,9.16,6.16
 |===
 
 [[aou-proc-aou_slv_id_mismatch_test]]
@@ -2579,7 +2782,7 @@ The remote die answers a request the DUT never sent: a WriteResp (BID) or
 a ReadData (RID) whose ID has nothing pending on that RP. Per RP and kind:
 T1-E16  AXI_SLV_ID_MISMATCH_ERR_RPn sets the error bit of that kind with
 the ID in its INFO field; no other RP or kind is set;
-T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2) and falls after the W1C;
+T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2);
 T1-E18  white-box: of AOU_CORE's two aggregates that AOU_CORE_TOP ORs
 into INT_SI0_ID_MISMATCH, only the one of that kind is set. At
 the DUT's ports the two are indistinguishable, so this is the
@@ -2587,6 +2790,18 @@ only place #76 (RP1-RP3 crossed) shows.
 The checker is enabled by AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN
 while the activation FSM is still DISABLED, before any AXI traffic
 (MAS 7.2.2).
+Each stray is outside the protocol, so the bench gives up on that RP's S port
+before sending it (aou_t1_env::give_up(), docs/DECISIONS.md D22): only the
+detection above is judged there. This test does not clear the error; the
+interrupt test judges the write-1 clear (aou_int_vseq, modes multi and
+all). Each stray's window ends
+with AOU_SW_RESET with the local agents' reset, after which no RP may show a
+mismatch or a captured ID and the interrupt must be low; software then
+enables the checker again while DISABLED and activates. MAS 7.2.2 names no
+recovery for this case. MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way
+I_RESETN does, including every configuration register and the AXI port
+logic of every RP; the bench takes that to include the subordinate-side ID
+checker, its status and captured ID.
 Knobs: +kind=b|r|both (default both) +id=<hex>.
 
 *Rules named.* `T1-E16`, `T1-E17`, `T1-E18`
@@ -2598,8 +2813,8 @@ Knobs: +kind=b|r|both (default both) +id=<hex>.
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_slv_id_mismatch_test.4x512-sp64` |  | 1-2 | `4x512-sp64` | 9.11,9.12
-| `aou_slv_id_mismatch_test.1x512-sp64` |  | 1 | `1x512-sp64` | 9.11,9.12
+| `aou_slv_id_mismatch_test.4x512-sp64` |  | 1-2 | `4x512-sp64` | 9.11,9.12,20.13
+| `aou_slv_id_mismatch_test.1x512-sp64` |  | 1 | `1x512-sp64` | 9.11,9.12,20.13
 |===
 
 [[aou-proc-aou_axi_err_resp_test]]
@@ -2867,48 +3082,62 @@ MAS software-operation 7.2.2, interrupts-errors 4).
 The stimulus is illegal on purpose: AXI4 forbids a response with nothing
 outstanding, and the AoU spec defines no reaction to one from the remote
 die. Only what MAS 7.2.2 defines is checked: detection and reporting
-(status, captured ID, interrupt, mask, write-1 clear). How the DUT handles
-the stray response itself (taking or holding it, counting it) is undefined
-and not checked; a scenario it leaves unrecoverable ends with a hard reset.
+(status, captured ID, interrupt, mask) and, on the manager side, the
+write-1 clear and the TX hold. Everything else on the affected port is
+undefined until its reset, so each injection gives up on that
+RP's port (aou_t1_env::give_up(): every check that watches the port only
+logs until the next core reset) and ends with that reset, after which new
+traffic on every RP must complete correctly with no mismatch reported.
+Every other path stays judged throughout.
 mgr: with nothing outstanding, the local subordinate on RP r's M port
 returns a B, then a one-beat R, whose ID matches no request. The DUT must
 set ERROR_INFO_RPr SPLIT_BID/RID_MISMATCH_ERR with the ID in the INFO field
 and raise INT_MI0_ID_MISMATCH. While the error is set the DUT blocks TX
-credited traffic (owners' containment, 937a8a8/#26); software clears it with
-write 1, which releases the block. The orphan stays on the M port until
-taken (AXI4 forbids withdrawing it): when the DUT takes it, the error is
-cleared and traffic goes on; when it doesn't, the error would re-set after
-every clear, so the status is checked without the clear and the scenario
-ends with I_RESETN/I_PRESETN, the only legal way to end it.
+credited traffic (MAS 7.2.2); software clears it with write 1, which releases
+the block. The orphan stays on the M port until taken (AXI4 forbids
+withdrawing it); MAS 7.2.2 says the DUT never takes it, so the error is set
+again after every clear, and the recovery it names is a reset of the
+subordinate and AOU_CORE: the scenario checks the status, clears it once,
+checks that it is set again, and ends with I_RESETN/I_PRESETN. A DUT that
+takes the orphan anyway (within 500 cycles) has the clear checked to clear
+the status, and the scenario ends with AOU_SW_RESET and the local agents'
+reset instead.
 sub: the remote die sends a WriteResp, then a ReadData, for no request of
 RP r. AXI_SLV_ID_MISMATCH_EN is set while the activation FSM is still
-DISABLED (MAS 7.2.2). With the checker enabled the DUT keeps the stray
-response off the S port, sets AXI_SLV_BID/RID_MISMATCH_ERR with the ID and
-raises INT_SI0_ID_MISMATCH. With the checker disabled nothing is detected:
-the stray response goes out on the S port, where the bench's manager
-rejects it as a response with nothing outstanding, and SLV_TR_COMPLETE
-stays low afterwards. The owners have not defined that handling, so there
-is no +slv_en=0 scenario in the lists.
+DISABLED (MAS 7.2.2). The DUT must set AXI_SLV_BID/RID_MISMATCH_ERR with the
+ID and raise INT_SI0_ID_MISMATCH. Software does not clear it before the
+reset here; the interrupt test judges the write-1 clear (aou_int_vseq,
+modes multi and all). What
+becomes of the stray response itself (presented on the S port or dropped,
+counted against SLV_TR_COMPLETE or not) is undefined until the reset: the
+scenario ends with AOU_SW_RESET with the local agents' reset, after which
+the status must read clear. MAS 7.2.2 names no recovery for this case.
+MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way I_RESETN does,
+including every configuration register and the AXI port logic of every RP;
+the bench takes that to include the subordinate-side ID checker, its status
+and captured ID. With the checker disabled the error bits stay 0 and the RP
+raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks; what the
+DUT does with the stray response itself is not defined, and no list runs
+the test with +slv_en=0.
 With +mask=1 the interrupt mask is set first: the status bit is still set
 but the interrupt stays low until the mask is cleared (interrupt = status &
-~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). Write 1
-clears the error, its INFO and the interrupt.
+~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). On the M
+port, if the DUT takes the orphan, write 1 then clears the error, its INFO
+and the interrupt; if it never takes it, the scenario checks only that the
+error is set again after the write 1.
 Before each M-port orphan software reads the RP's ERROR_INFO, which must
-show no mismatch yet. When the DUT does not take the orphan, software still
-clears the error with write 1 before the hard reset: the response stays
-presented and is never accepted, so the bit is set again after the clear
-(MAS software-operation, AXI ID Mismatch Error: "the error bit is set again
-after every W1C").
+show no mismatch yet.
 With +detect_only=1 (M port only), after the orphan it checks the status,
-INFO, interrupt and mask, then always ends the scenario with a hard reset instead
-of the write-1 clear and more traffic.
+INFO, interrupt and mask, then ends the scenario with a hard reset without
+the write-1 clear.
 Before the write-1 clear (or the reset) that ends an M-port mismatch, traffic
 is started and left +blk_hold cycles (default 1000) with the error still set,
 so aou_t1_crd_block_chk (T1-E20) sees credited messages waiting on the block;
 they complete after the clear, or end with the reset. Before a clear the
-orphan has been taken and traffic runs both ways; before a reset the orphan
-may still be presented, so only the local managers issue. +blk_txns (default 8 per RP and direction,
-0: none) sets the amount.
+orphan has been taken and traffic runs both ways, except from the remote
+die's plane that reaches the given-up port; before a hard reset the orphan
+may still be presented, so only the local managers issue. +blk_txns (default
+8 per RP and direction, 0: none) sets the amount.
 With +inflight=1, each stray response arrives while real traffic is outstanding
 on the same port, so detection must come from comparing IDs, not from an idle
 port. Before activation every RP's MAX_AWBURSTLEN and MAX_ARBURSTLEN are set
@@ -2920,54 +3149,45 @@ the 32-beat limit it splits none while the remote die is no wider than the RP
 (the limit counts M-port beats, so a long request from a wider remote die can
 still be split). Each in-flight batch opens with one write and then one read,
 so both directions are always in flight; the rest of its requests draw their
-direction at random. mgr: the remote die issues
-writes and reads to RP r's M port, whose subordinate holds back its responses
-until at least one write and one read wait for theirs; the orphan's ID is one the
-in-flight traffic never uses (stray_id()). A stray response means the subordinate
-no longer tracks its transactions. MAS 7.2.2 defines detection, the captured ID,
-the interrupt and the TX hold; it does not say what becomes of the RP's
-outstanding transactions, and the recovery it names (for a stray with nothing
-outstanding) is a reset of the subordinate and AOU_CORE. So from the stray to
-that reset the bench does not judge RP r's in-flight traffic: just before the
-orphan it stops that traffic and ends it as aborted (stop_traffic(); it is the
-only traffic running then) and gives up on the RP until the reset
-(aou_t1_env::give_up_m_port(): a response for RP r that answers no request is
-dropped and logged, the M port's Axi4PC is held, the remote die's ReadData
-size rule skips the RP's ReadData, the manager-side completion-status rules
-stand down). Every per-RP check stays on for the other
-RPs; the completion-status rules judge one bit (MST_TR_COMPLETE) for all M
-ports, so they stand down for every RP until the reset. Once the orphan is
-taken, the status, INFO and interrupt are checked; traffic on every other path
-(local managers on every RP, the remote die to the other RPs' M ports) is left
-waiting on the TX block and must complete with correct data after the write-1
-clear, which must clear the status. Then the held responses go to the DUT,
-unjudged, and +blk_hold cycles later recovery follows: AOU_SW_RESET, which
-resets the local AXI agents with the DUT's AXI ports (the subordinate
-included), then re-activation, and new traffic on every RP must complete
-correctly with no mismatch reported.
-Three DUT behaviours are seen in that unjudged window: after the held
-responses are released the DUT reports a second ID mismatch on the RP (the
-interrupt rises again, although every released response answers a real
-request); after a ReadData stray it usually sends the remote die one ReadData
-that answers no request (the remote die's manager drops and logs it); and on
-some seeds a ReadData's size fits a different read on its ID than the oldest
-one outstanding. All fall under the policy above: what the DUT does after this
-error is not specified,
-and the recovery is the software reset. The second interrupt also keeps the
-TX-hold window open, which pauses the progress check until the reset; with the
-interrupt masked nothing tells the bench of that hold, so +mask=1 is not
-supported with +inflight=1.
-sub: the local manager on RP r issues writes and reads to the remote die, which
-holds back its responses until at least one of each waits; then the stray
-response arrives, and after its checks and clear the held responses go and the
-traffic must complete with no further mismatch. +inflight_txns (default 16,
-at least 2 for the guaranteed write and read) sets the requests per RP. The
-in-flight scenarios run one side at a time: +inflight=1 is not supported
-with +side=all, nor with +mask=1, +slv_en=0, +detect_only=1 or
-an +inflight_txns below 2, and the test stops at once with a fatal error
-if given one.
+direction at random. mgr: the remote die issues writes and reads to RP r's M
+port, whose subordinate holds back its responses until at least one write and
+one read wait for theirs; the orphan's ID is one the in-flight traffic never
+uses (stray_id()). sub: the local manager on RP r issues writes and reads to
+the remote die, which holds back its responses until at least one of each
+waits. Just before the stray the bench ends that traffic as aborted
+(stop_traffic(); it is the only traffic running then): what becomes of it is
+undefined until the reset. After the detection checks the held responses go
+to the DUT, unjudged. +blk_hold cycles later the scenario ends with
+AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
+not taken the orphan, with I_RESETN and I_PRESETN.
+With +rready_low=1 (+side=sub with +inflight=1) the local manager on RP r keeps
+RREADY low from before each stray ReadData for the usual detection window, so
+the stray reaches the head of the RP's read path while the manager stalls it, a
+case random ready timing reaches only rarely. Nothing is judged while RREADY is
+low: the DUT may report the mismatch then or at the RVALID/RREADY handshake.
+The manager then lets RREADY go, and after the same window the mismatch must be
+reported (status, captured ID, interrupt): a stray stalled behind a low RREADY
+is not lost. What becomes of the stray itself is not checked.
+Four DUT behaviours are seen in the M-port window: after the held responses
+are released the DUT reports a second ID mismatch on the RP (the interrupt
+rises again, although every released response answers a real request);
+after a ReadData stray it usually sends the remote die one ReadData that
+answers no request; on some seeds a ReadData's size fits a different read on
+its ID than the oldest one outstanding; and on rare seeds after a B stray the
+M port sends a write burst with one W beat more than its AWLEN gives, after
+which its later bursts carry other bursts' data. None is judged: what the DUT
+does there after this error is not specified, and the recovery is the reset.
+The second interrupt also keeps the TX-hold window open, which pauses the
+progress check until the reset; with the interrupt masked nothing tells the
+bench of that hold, so +mask=1 is not supported with +inflight=1. The
+number of requests per RP is set by +inflight_txns (default 16, at least 2
+for the guaranteed write and read). The in-flight scenarios run one side at
+a time. The test stops at once with a fatal error if +inflight=1 is
+given with +side=all, with +mask=1, with +slv_en=0, with +detect_only=1 or
+with an +inflight_txns below 2: none of these is supported.
 Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
-and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>.
+and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
+and +rready_low=0|1.
 
 *Rules named.* `T1-E20`
 
@@ -2985,8 +3205,8 @@ and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
 | `aou_id_mismatch_test.side-mgr.kind-r.detect_only-1` | `+side=mgr +kind=r +detect_only=1` | 1-2 |  | 9.10,19.4
 | `aou_id_mismatch_test.side-mgr.kind-b.mask-1.detect_only-1` | `+side=mgr +kind=b +mask=1 +detect_only=1` | 1-2 |  | 19.8
 | `aou_id_mismatch_test.side-sub.kind-b` | `+side=sub +kind=b` | 1-2 |  | 9.11,19.3,20.13
-| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3
-| `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3
+| `aou_id_mismatch_test.side-sub.kind-b.4x512-sp64` | `+side=sub +kind=b` | 1 | `4x512-sp64` | 9.11,19.3,20.13
+| `aou_id_mismatch_test.side-sub.kind-r` | `+side=sub +kind=r` | 1 |  | 9.12,19.3,20.13
 | `aou_id_mismatch_test.side-sub.kind-b.mask-1` | `+side=sub +kind=b +mask=1` | 1-2 |  | 19.7
 | `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1` | `+side=mgr +kind=b +inflight=1 +split=1` | 1-2 |  | 9.9,15.14
 | `aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31` | `+side=mgr +kind=b +inflight=1 +split=31` | 1-2 |  | 9.9
@@ -2996,6 +3216,7 @@ and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
 | `aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128` | `+side=mgr +kind=r +inflight=1 +split=1` | 1 | `4xmix4211-sp128` | 9.10,15.15
 | `aou_id_mismatch_test.side-sub.kind-b.inflight-1` | `+side=sub +kind=b +inflight=1` | 1-2 |  | 9.11
 | `aou_id_mismatch_test.side-sub.kind-r.inflight-1` | `+side=sub +kind=r +inflight=1` | 1-2 |  | 9.12
+| `aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1` | `+side=sub +kind=r +inflight=1 +rready_low=1` | 1-2 |  | 9.12
 |===
 
 [[aou-proc-aou_int_test]]
@@ -3020,27 +3241,46 @@ type, and INT_EARLY_RESP_ERR until the last RP is cleared. +mask=1
 sets INT_EARLY_RESP_MASK: status still set, interrupt low until the
 mask is cleared (the mask gates the pin, not the status: MAS 7.2.2
 and interrupts-errors 4).
-multi on every RP at once an early-response error and a WriteResp
-nobody asked for (AXI_SLV_ID_MISMATCH_EN programmed while the
-activation FSM is DISABLED, MAS 7.2.2), then an
-ActivateAck in ENABLED (LinkReset). All three interrupts and every
-status bit are set; clearing one source leaves the others; the link
-is recovered. (An M-port ID mismatch cannot join: the unrequested
-response it needs is illegal AXI, and a DUT that never takes it ends
-the scenario with a hard reset; aou_id_mismatch_vseq covers it.)
-race  on every RP, a write-1-to-clear swept across the cycle a new error
-sets the bit, for the early-response error and the subordinate BID
-and RID mismatches: the new error must never be lost (interim
-expectation: no document says whether a set or a clear in the same
-cycle wins; the bench requires the set to win). Each trial measures
-where the clear and the set landed, and each sweep reports how many
-trials landed at each clear-minus-set offset.
+multi on every RP an early-response error, checked (status, ID,
+interrupt), then on every RP a WriteResp nobody asked for
+(AXI_SLV_ID_MISMATCH_EN programmed while the activation FSM is
+DISABLED, MAS 7.2.2), then an ActivateAck in ENABLED (LinkReset).
+All three sources are pending at once; the ID mismatch and the
+LinkReset cause are judged set, and clearing any source leaves
+those not yet cleared set; the link is recovered. After the strays the
+early-response status is not judged (that RP's S port is given up
+until the reset). The mismatch's write-1 clear is judged, since it
+is part of the documented report (MAS 7.2.2, RDL): the bit and its
+captured ID clear, the RID bit stays clear, the enable stays set
+and the interrupt falls once every RP is cleared. On an RP it is
+judged only while its S port shows no BVALID or RVALID from the
+write to the last check and no core reset comes between: a response
+still presented there may be taken as a new stray and set the bit
+again. Otherwise the run logs "not judged" with the reason.
+(An M-port ID mismatch cannot join: the unrequested response it
+needs is illegal AXI, and a DUT that never takes it ends the
+scenario with a hard reset; aou_id_mismatch_vseq covers it.)
+race  on every RP, a write-1-to-clear swept across the cycle a new
+early-response error sets the bit: the new error must never be lost
+(interim expectation: no document says whether a set or a clear in
+the same cycle wins; the bench requires the set to win). Each trial
+measures where the clear and the set landed, and each sweep reports
+how many trials landed at each clear-minus-set offset.
 idle  with nothing pending, while ENABLED: every interrupt status
 register read with the masks all clear and again all set (status
 clear, every pin low), and a write of 1 to each clear W1C status
 bit, which leaves it clear and raises nothing (RDL W1C fields and
 AOU_INTERRUPT_MASK; MAS interrupts-errors 4: the mask gates the pin,
-not the status).
+not the status). The subordinate ID-mismatch bits get that write
+in all and multi instead, right after their enable is programmed
+while the activation FSM is DISABLED (slv_idle_w1c()).
+Each WriteResp nobody asked for and each ActivateAck in ENABLED is outside
+the protocol: before sending it the bench gives up on that RP's S port, or
+on the activation handshake (aou_t1_env::give_up(), docs/DECISIONS.md
+D22), so only the documented detection is judged there until the core
+reset of the recovery that ends the part (multi, w1c).
+In multi the early-response errors are raised and checked before the
+strays.
 Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 
 ----
@@ -3058,11 +3298,11 @@ Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 | `aou_int_test.mode-early` | `+mode=early` | 1-2 |  | 19.5,19.11
 | `aou_int_test.mode-early.4x512-sp64` | `+mode=early` | 1 | `4x512-sp64` | 19.5,19.11
 | `aou_int_test.mode-early.mask-1` | `+mode=early +mask=1` | 1-2 |  | 19.9
-| `aou_int_test.mode-multi` | `+mode=multi` | 1-2 |  | 19.12
-| `aou_int_test.mode-multi.4x512-sp64` | `+mode=multi` | 1 | `4x512-sp64` | 19.12
+| `aou_int_test.mode-multi` | `+mode=multi` | 1-2 |  | 19.12,20.13
+| `aou_int_test.mode-multi.4x512-sp64` | `+mode=multi` | 1 | `4x512-sp64` | 19.12,20.13
 | `aou_int_test.mode-race` | `+mode=race` | 1-2 |  | 19.11
-| `aou_int_test.mode-all` | `+mode=all` | 1-2 |  | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21
-| `aou_int_test.mode-all.4xmix4211-sp128` | `+mode=all` | 1-2 | `4xmix4211-sp128` | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21
+| `aou_int_test.mode-all` | `+mode=all` | 1-2 |  | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21,20.13
+| `aou_int_test.mode-all.4xmix4211-sp128` | `+mode=all` | 1-2 | `4xmix4211-sp128` | 19.1,19.2,19.5,19.7,19.8,19.9,19.10,19.11,19.12,16.21,20.13
 | `aou_int_test.mode-idle` | `+mode=idle` | 1-2 |  | 19.7,19.8,19.9,19.10,19.11,16.21
 | `aou_int_test.mode-w1c.pclk_ps-40000` | `+mode=w1c +pclk_ps=40000` | 1 |  | 11.17
 | `aou_int_test.mode-w1c.pclk_ps-600` | `+mode=w1c +pclk_ps=600` | 1 |  | 11.17
@@ -3085,7 +3325,7 @@ holes);
 TX_LP_MODE=1, threshold 0    fully gated: no flit while idle;
 TX_LP_MODE=1, threshold T    a heartbeat: at least one flit and at most
 ceil(W / max(T+1, flit cycles)) + 1
-(BUGS/017 interim).
+(interim, tenstorrent/tt-oca-harness-aou#205).
 Traffic both ways runs in LP mode, so the remote side completes only if the
 DUT still returns credits (21.6). TX_LP_MODE and its threshold are static
 configuration, written only while the DUT is DISABLED (T1-LP03), so every
@@ -3129,11 +3369,12 @@ both  both resets       } their reset values on I_RESETN and keep
 } their values on I_PRESETN alone
 
 ----
-+when   idle, traffic (transactions in flight), activating (in the
++when   idle, traffic (transactions in flight), activating (inside the
 ----
 
-middle of the activation handshake), queued (DUT TX queue held
-non-empty by zero WREQ credit).
+activation handshake: an ActivateReq has crossed and its
+ActivateAck has not, see open_handshake()), queued (DUT TX queue
+held non-empty by zero WREQ credit).
 After the reset software checks the registers, reprograms, brings the
 link up and activates; in-flight transactions count as aborted and all
 later traffic must complete with correct data.
@@ -3150,7 +3391,8 @@ reset until software has reprogrammed it, the DUT must stay DISABLED
 software must then service the real INT_ACTIVATE_START (7.3.5), and traffic
 must pass.
 Knobs: +reset=sw|core|apb|both|rand +when=idle|traffic|activating|queued|
-rand +loops +act_irq_in_reset=0|1 +T1_TXN.
+rand +act_side=dut|remote|rand (whose ActivateReq is unanswered when the
+reset comes while activating) +loops +act_irq_in_reset=0|1 +T1_TXN.
 
 *Rules named.* `T1-L59`
 
@@ -3164,7 +3406,11 @@ rand +loops +act_irq_in_reset=0|1 +T1_TXN.
 | `aou_reset_test.reset-sw` | `+reset=sw` | 1-2 |  | 11.15,11.11
 | `aou_reset_test.reset-core.when-traffic` | `+reset=core +when=traffic` | 1 |  | 11.11,11.16
 | `aou_reset_test.reset-apb.when-traffic` | `+reset=apb +when=traffic` | 1 |  | 11.11,11.16
-| `aou_reset_test.reset-both.when-activating` | `+reset=both +when=activating` | 1 |  | 11.10
+| `aou_reset_test.reset-both.when-activating` | `+reset=both +when=activating` | 1-2 |  | 11.10
+| `aou_reset_test.reset-core.when-activating.act_side-remote` | `+reset=core +when=activating +act_side=remote` | 1 |  | 11.10
+| `aou_reset_test.reset-apb.when-activating.act_side-dut` | `+reset=apb +when=activating +act_side=dut` | 1 |  | 11.10
+| `aou_reset_test.reset-apb.when-activating.act_side-remote` | `+reset=apb +when=activating +act_side=remote` | 1 |  | 11.10
+| `aou_reset_test.reset-sw.when-activating` | `+reset=sw +when=activating` | 1 |  | 11.10
 | `aou_reset_test.when-queued` | `+when=queued` | 1-2 |  | 11.12
 | `aou_reset_test.reset-sw.act_irq_in_reset-1` | `+reset=sw +act_irq_in_reset=1` | 1-2 |  | 11.15
 | `aou_reset_test.reset-core.act_irq_in_reset-1` | `+reset=core +act_irq_in_reset=1` | 1-2 |  | 11.16
@@ -3423,11 +3669,12 @@ Class `aou_dest_rp_dup_test` extends `aou_dest_rp_test` (`uvm/tests/matrix/aou_d
 the same remote plane as RP0, the remote die's map is the identity. The MAS
 says nothing detects it: no interrupt or error is flagged, and credits for a
 remote plane no local RP maps to fall to RP0's view (silent credit
-accounting errors). Traffic both ways on RP0, RP2 and RP3 (RP1 idle: its
+accounting errors). Traffic both ways on every RP but RP1 (idle: its
 responses could not reach it). Checked: AXI messages carry the programmed
 DEST_RP (FEAT-R09, so RP0 and RP1 share a plane), data end to end, no
 interrupt; a DUT message beyond its credit (AOU-R16) is allowed, as the MAS
-describes. Needs 4 RPs.
+describes. Needs 2 or more RPs: RP1 always shares RP0's plane, every other
+RP keeps its own.
 
 *Procedure.* The class's own `run_phase` (see the file).
 
@@ -3441,6 +3688,9 @@ describes. Needs 4 RPs.
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
 | `aou_dest_rp_dup_test` |  | 1-3 | `4x512-sp64` | 12.12
+| `aou_dest_rp_dup_test.2xmix41-sp128` |  | 1-2 | `2xmix41-sp128` | 12.12
+| `aou_dest_rp_dup_test.3x512-sp64` |  | 1-2 | `3x512-sp64` | 12.12
+| `aou_dest_rp_dup_test.4xmix4211-sp128` |  | 1-2 | `4xmix4211-sp128` | 12.12
 |===
 
 [[aou-proc-aou_dw_test]]
@@ -3779,7 +4029,7 @@ Class `aou_reg_access_test` extends `aou_reg_base_test` (`uvm/tests/reg/aou_reg_
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_reg_access_test` |  | 1-2 |  | 20.2,20.3,20.4,20.5,20.6,20.7,20.8,20.9,20.10,20.11,20.12,20.13
+| `aou_reg_access_test` |  | 1-2 |  | 20.2,20.3,20.4,20.5,20.6,20.7,20.8,20.9,20.10,20.11,20.12,20.13,20.14
 | `aou_reg_access_test.pclk_ps-40000` | `+pclk_ps=40000` | 1 |  | 11.17
 | `aou_reg_access_test.pclk_ps-600` | `+pclk_ps=600` | 1 |  | 11.17
 | `aou_reg_access_test.pclk_ps-1013` | `+pclk_ps=1013` | 1 |  | 11.17
@@ -3977,6 +4227,7 @@ can report its credits (aou_l3_late_adv_test).
 | `aou_l3_inject_test` |  | 1 |  | 
 | `aou_l3_inject_test.L3_INJECT-req_after_dreq` | `+L3_INJECT=req_after_dreq` | 1 |  | 
 | `aou_l3_inject_test.L3_INJECT-crd_in_disabled` | `+L3_INJECT=crd_in_disabled` | 1 |  | 
+| `aou_l3_inject_test.L3_INJECT-overgrant` | `+L3_INJECT=overgrant` | 1 |  | 
 |===
 
 [[aou-proc-aou_l3_late_adv_test]]

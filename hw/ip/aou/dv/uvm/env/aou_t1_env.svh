@@ -74,8 +74,45 @@ class aou_t1_env extends uvm_env;
   // reports a test that ends without it.
   bit                     rp_map_bad_done;
 
+  // env.cg_phy, once per test for each PHY that carried flits both ways: the
+  // build's PHY count, which PHY and its FDI beat bytes (aou_t1_env_fc_bins.svh).
+  // On a two-PHY build it shows each PHY's data path was used (plan 18.4, 18.5).
+  protected int cv_nphy;
+  protected int cv_phy;
+  protected int cv_bytes;
+  covergroup cg_phy;
+    cp_nphy: coverpoint cv_nphy {
+      `AOU_T1_PHY_FC_NPHY(AOU_FC_CG)
+    }
+    cp_phy: coverpoint cv_phy {
+      `AOU_T1_PHY_FC_PHY(AOU_FC_CG)
+    }
+    cp_bytes: coverpoint cv_bytes {
+      `AOU_T1_PHY_FC_BYTES(AOU_FC_CG)
+    }
+    x_phy: cross cp_nphy, cp_phy, cp_bytes;
+  endgroup
+  aou_fc_group fc_phy;
+
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
+    cg_phy = new();
+    db = aou_fc_db::get();
+    fc_phy = db.group("env.cg_phy", fresh);
+    if (fresh) begin
+      p = fc_phy.cp("cp_nphy"); `AOU_T1_PHY_FC_NPHY(AOU_FC_REG)
+      p = fc_phy.cp("cp_phy"); `AOU_T1_PHY_FC_PHY(AOU_FC_REG)
+      p = fc_phy.cp("cp_bytes"); `AOU_T1_PHY_FC_BYTES(AOU_FC_REG)
+      p = fc_phy.add_cross("x_phy", "cp_nphy cp_phy cp_bytes");
+      `AOU_T1_PHY_FC_X_PHY(AOU_FC_REG)
+      fc_phy.plan("18.4", "x_phy", "two,phy0,b32");
+      fc_phy.plan("18.4", "x_phy", "two,phy1,b64");
+      fc_phy.plan("18.5", "x_phy", "two,phy0,b64");
+      fc_phy.plan("18.5", "x_phy", "two,phy1,b128");
+    end
   endfunction
 
   function void build_phase(uvm_phase phase);
@@ -90,6 +127,7 @@ class aou_t1_env extends uvm_env;
       `uvm_fatal(get_type_name(), "no aou_bringup in config_db")
 
     expects = aou_t1_expect::type_id::create("expects", this);
+    expects.l3_chk = cfg.l3_cfg.chk;
     rst = aou_t1_reset_agent::type_id::create("rst", this);
     rst.apb_cfg = cfg.apb_cfg;
 
@@ -242,6 +280,7 @@ class aou_t1_env extends uvm_env;
     vseqr.apb_sqr = regs.apb.sqr;
     vseqr.regs = regs.model;
     foreach (m_sub[r]) m_sub[r].ap.connect(dbg_chk.mport_imp);
+    foreach (m_sub[r]) if (m_sub[r].drv != null) m_sub[r].drv.unjudged_sink = sb;
     rmgr.ap.connect(dbg_chk.remote_imp);
     rmgr.req_ap.connect(dbg_chk.remote_req_imp);
     dbg_chk.rm = regs.model;
@@ -526,30 +565,35 @@ class aou_t1_env extends uvm_env;
 
   // Reset contract (docs/AOU_TB_ARCH.adoc): called on every reset the reset
   // agent drives and by the vseq once AOU_SW_RESET has put the core in reset,
-  // both with bus_reset = 1: the local AXI agents are on the DUT's AXI-port
-  // reset (I_RESETN and AOU_SW_RESET), so they drop their transactions and
-  // restart idle with the core, as the SoC's AXI peers must (MAS 7.3.6).
-  // bus_reset = 0 (abort_traffic): no reset at all, the agents keep every
-  // handshake legal and only stop waiting for responses. I_PRESETN alone resets
-  // only the APB side (integration guide 3.1.1): the core, the AoU link and every transaction
-  // keep running, so only the local software's pending interrupt service is
-  // cancelled. Otherwise the remote die (L3, its managers, the L1 pump) drops
-  // everything with the link, its AXI subordinate finishes the requests it has
-  // accepted and publishes them marked aborted, and transactions the AXI
-  // managers (local and remote) had outstanding end as aborted; the scoreboard
-  // counts them.
+  // both with bus_reset = 1 (every caller): the local AXI agents are on the
+  // DUT's AXI-port reset (I_RESETN and AOU_SW_RESET), so they drop their
+  // transactions and restart idle with the core, as the SoC's AXI peers must
+  // (MAS 7.3.6). abort_traffic() calls the agents' own reset_flush() with
+  // bus_reset = 0 instead of this function: no reset at all, the agents keep
+  // every handshake legal and only stop waiting for responses. I_PRESETN
+  // alone resets only the APB side (integration guide 3.1.1): the core, the
+  // AoU link and every transaction keep running, so only the local software's
+  // pending interrupt service is cancelled. Otherwise the remote die (L3, its
+  // managers, the L1 pump) drops everything with the link, its AXI
+  // subordinate finishes the requests it has accepted and publishes them
+  // marked aborted, and transactions the AXI managers (local and remote) had
+  // outstanding end as aborted; the scoreboard counts them.
   // A core reset returns the static configuration (DEST_RP, the RP mapping, the
   // split lengths, ...) to its reset values, and software rewrites it before it
   // lets the DUT activate (MAS 7.3.6, 7.1). So from the flush on, the local
   // managers issue nothing and software leaves INT_ACTIVATE_START alone until
   // the test activates again (aou_base_test_seq::release_after_reset()).
-  virtual function void reset_flush(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit bus_reset = 1'b1);
+  // sw is set for AOU_SW_RESET (aou_base_test_seq::sw_reset_core()).
+  virtual function void reset_flush(aou_t1_rst_e which = AOU_T1_RST_BOTH, bit bus_reset = 1'b1,
+                                    bit sw = 1'b0);
     aou_axi_txn aborted[$];
     `uvm_info(get_type_name(), $sformatf("reset: flushing the environment (%s, bus reset %0b)",
                                          which.name(), bus_reset), UVM_LOW)
+    if (bus_reset || which == AOU_T1_RST_APB) status.sample_reset(which != AOU_T1_RST_APB, sw);
     sw_isr.cancel();
     sw_isr.end_reset();
     if (which == AOU_T1_RST_APB) return;
+    sw_isr.core_reset();
     if (bus_reset) n_core_resets++;
     sw_isr.hold_requests(bus_reset);
     sw_isr.hold_act = bus_reset;
@@ -590,6 +634,10 @@ class aou_t1_env extends uvm_env;
     if (aborted.size() != 0)
       `uvm_info(get_type_name(), $sformatf("reset aborted %0d transactions", aborted.size()),
                 UVM_LOW)
+    // The core reset ends every given-up window, after the flushes above have
+    // judged what they hold, so nothing from inside a window is judged here.
+    if (bus_reset && aou_unjudged::off(AOU_UJ_LINK)) expects.remove("AOU-R40");
+    if (bus_reset) aou_unjudged::clear();
   endfunction
 
   // Brackets the APB write that requests AOU_SW_RESET (sw_reset()), from the
@@ -623,36 +671,54 @@ class aou_t1_env extends uvm_env;
   // The M-port bursts of the remote die's requests that were never issued
   // (aou_t1_mshape_chk FEAT-R33) are judged only once the drain has every
   // request answered; otherwise the hang is reported already (T1-T01).
+  // A path still given up at the end was never ended by its reset (give_up()).
   function void check_phase(uvm_phase phase);
     string why;
+    string uj_name[AOU_UJ_NONE] = '{"an M port", "a remote plane's view of an M port",
+                                    "an S port", "the activation handshake"};
     super.check_phase(phase);
     mshape.check_left(outstanding(why) == 0);
+    // env.cg_phy: each PHY that carried flits both ways in this test.
+    foreach (fdi[p])
+      if (fdi[p].mon.n_tx_flits != 0 && fdi[p].mon.n_rx_flits != 0) begin
+        cv_nphy = AOU_T1_N_PHY;
+        cv_phy = p;
+        cv_bytes = int'(cfg.fdi_cfg[p].beat_bytes);
+        cg_phy.sample();
+        fc_phy.sample(cv_nphy, cv_phy, cv_bytes);
+      end
+    for (int p = 0; p < AOU_UJ_NONE; p++)
+      if (aou_unjudged::any(aou_uj_path_e'(p)))
+        `uvm_error(get_type_name(), {uj_name[p], " was given up and no core reset ended it: ",
+                   "a test that injects illegal input ends the window with its reset ",
+                   "(docs/DECISIONS.md D22)"})
   endfunction
 
-  // Test intent: a test that presents a stray response on DUT RP rp's M port
-  // while bursts are outstanding there (the ID-mismatch test) gives up on that
-  // RP until the next reset, because no document defines what becomes of its
-  // outstanding transactions. Remote plane `plane` (whose requests land on rp)
-  // must have nothing outstanding the test still wants judged; the caller ends
-  // its traffic first (abort_traffic()). Until the reset: a response for rp
-  // that answers no request is dropped by the remote manager and by
-  // aou_dest_rp_chk (drop_unmatched), the M port's Axi4PC is held
-  // (aou_t1_axi4pc_ctl::hold_m()), the remote die's ReadData size rule skips
-  // the plane's responses, which need not answer its reads in order
-  // (aou_l3_model::rsp_unjudged()), and the manager-side completion-status
-  // rules stand down (aou_t1_tr_done_chk::stray_on_m_port()). Every per-RP
-  // check stays on for the other RPs; the completion-status rules judge one
-  // bit (MST_TR_COMPLETE) for all M ports, so they stand down for every RP
-  // until the reset.
-  function void give_up_m_port(int unsigned rp, int unsigned plane);
-    `uvm_info(get_type_name(), $sformatf(
-              "RP%0d M port: in-flight traffic no longer judged until the next reset", rp),
-              UVM_LOW)
-    rmgr.drv[plane].drop_unmatched = 1'b1;
-    dest_chk.drop_unmatched[rp] = 1'b1;
-    l3.model.rsp_unjudged(plane);
-    axi4pc.hold_m(rp);
-    tr_chk.stray_on_m_port();
+  // Test intent: the one way a test stops judging a path, from illegal input it
+  // injects on purpose until the reset that ends it (docs/DECISIONS.md D22):
+  // the DUT then owes only the documented detection and report on that
+  // path, and every other path stays exact. p is DUT RP rp's M port (a stray
+  // response from its local subordinate; the remote plane whose requests land
+  // there is given up with it), its S port (a stray response from the remote
+  // die), or the activation handshake (an out-of-protocol activation message;
+  // rp unused). The checkers and agents that judge such a path ask aou_unjudged
+  // before they judge and log what they would have reported
+  // (docs/AOU_TB_ARCH.adoc, "Giving up on a path"). The next core reset (I_RESETN
+  // or AOU_SW_RESET, with the local AXI agents) clears every path (reset_flush());
+  // the caller ends the window with it. A test that gives up on a port with
+  // traffic of its own in flight ends that traffic first (abort_traffic()).
+  function void give_up(aou_uj_path_e p, int unsigned rp = 0);
+    int x = cfg.remote_rp_to(rp);
+    `uvm_info(get_type_name(), $sformatf("%s: not judged until the next core reset",
+              p == AOU_UJ_LINK ? "activation handshake" :
+              $sformatf("RP%0d %s port", rp, p == AOU_UJ_M ? "M" : "S")), UVM_LOW)
+    aou_unjudged::give_up(p, rp);
+    if (p == AOU_UJ_M && x >= 0) aou_unjudged::give_up(AOU_UJ_M_PEER, x);
+    // An out-of-protocol activation message breaks the out-of-sequence rule
+    // itself (the FDI checker reports the injected message), and the DUT's
+    // answers to it are the test's to count (the model's AOU-R40 count): both
+    // are expected until the reset (reset_flush()).
+    if (p == AOU_UJ_LINK) expects.add("AOU-R40", 0, 0);
   endfunction
 
   // Transactions still in flight anywhere in the env.

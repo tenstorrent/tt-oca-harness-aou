@@ -507,8 +507,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     aou_rule_log::check("T1-E03", get_type_name());
     foreach (t.rresp[k]) begin
       if (t.rresp[k] != AOU_AXI_OKAY) begin
-        aou_rule_log::fire("T1-E03", get_type_name());
-        `uvm_error(get_type_name(), $sformatf(
+        `AOU_UJ_RULE_ERROR("T1-E03", AOU_UJ_M, r, $sformatf(
             "T1-E03: RP%0d debug FIFO read RRESP %0d (beat %0d of %0d)", r, t.rresp[k], k,
             t.rresp.size()))
         break;
@@ -539,8 +538,8 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     n_pop++;
     aou_rule_log::check("T1-E03", get_type_name());
     if (t.bresp != AOU_AXI_OKAY) begin
-      aou_rule_log::fire("T1-E03", get_type_name());
-      `uvm_error(get_type_name(), $sformatf("T1-E03: RP%0d debug FIFO pop BRESP %0d", r, t.bresp))
+      `AOU_UJ_RULE_ERROR("T1-E03", AOU_UJ_M, r,
+                         $sformatf("T1-E03: RP%0d debug FIFO pop BRESP %0d", r, t.bresp))
     end
     pop_seq[r]++;
     if (head_known[r]) begin
@@ -643,8 +642,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     end
     aou_rule_log::check("T1-E19", get_type_name());
     if (bad != 0) begin
-      aou_rule_log::fire("T1-E19", get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
+      `AOU_UJ_RULE_ERROR("T1-E19", AOU_UJ_M, r, $sformatf(
           {"T1-E19: RP%0d debug FIFO read: %0d of %0d RP-wide lanes differ from the head entry ",
            "(first: beat %0d lane %0d; %0d beats of %0d bytes, %0d-byte RP)"},
           r, bad, total, bk, bl, t.data.size(), rw, pw))
@@ -701,8 +699,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
         exp = {exp, exp == "" ? "" : " or ",
                $sformatf("id=%0h addr=%0h resp=%0d (popped)", taken[r][i].e.id, taken[r][i].e.addr,
                          taken[r][i].e.resp)};
-    aou_rule_log::fire("T1-E02", get_type_name());
-    `uvm_error(get_type_name(), $sformatf(
+    `AOU_UJ_RULE_ERROR("T1-E02", AOU_UJ_M, r, $sformatf(
         "T1-E02: RP%0d FIFO head id=%0h addr=%0h resp=%0d, expected %s (%0d entries held)", r, id,
         addr, resp, exp, q[r].size()))
   endfunction

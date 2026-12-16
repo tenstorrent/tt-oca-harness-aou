@@ -10,9 +10,10 @@
 //           apb   I_PRESETN only    } are on the core reset, so they return to
 //           both  both resets       } their reset values on I_RESETN and keep
 //                                   } their values on I_PRESETN alone
-//   +when   idle, traffic (transactions in flight), activating (in the
-//           middle of the activation handshake), queued (DUT TX queue held
-//           non-empty by zero WREQ credit).
+//   +when   idle, traffic (transactions in flight), activating (inside the
+//           activation handshake: an ActivateReq has crossed and its
+//           ActivateAck has not, see open_handshake()), queued (DUT TX queue
+//           held non-empty by zero WREQ credit).
 // After the reset software checks the registers, reprograms, brings the
 // link up and activates; in-flight transactions count as aborted and all
 // later traffic must complete with correct data.
@@ -29,7 +30,8 @@
 // software must then service the real INT_ACTIVATE_START (7.3.5), and traffic
 // must pass.
 // Knobs: +reset=sw|core|apb|both|rand +when=idle|traffic|activating|queued|
-// rand +loops +act_irq_in_reset=0|1 +T1_TXN.
+// rand +act_side=dut|remote|rand (whose ActivateReq is unanswered when the
+// reset comes while activating) +loops +act_irq_in_reset=0|1 +T1_TXN.
 class aou_reset_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_reset_vseq)
 
@@ -38,6 +40,7 @@ class aou_reset_vseq extends aou_link_base_vseq;
   bit                act_irq;    // +act_irq_in_reset
   bit                injected;   // the event of +act_irq_in_reset was raised
   bit                watching;   // T1-L59 window: core reset until software has reprogrammed it
+  string             held;       // the handshake open_handshake() holds open ("": none)
   uvm_reg_field      prog_f[$];
   int                prog_v[$];
 
@@ -120,13 +123,11 @@ class aou_reset_vseq extends aou_link_base_vseq;
         wait_cycles($urandom_range(600, 20));
       end
       "activating": begin
+        string sides[2] = '{"dut", "remote"};
+        string sd = arg_str("act_side", "rand");
         sw_deactivate();
-        // Both sides start; the reset lands inside the handshake.
         ensure_link();
-        dut_activate(AOU_T1_BY_APB);
-        env.l3.model.lnk.request_activate();
-        env.l3.model.kick();
-        wait_cycles($urandom_range(80, 1));
+        open_handshake((sd == "rand") ? sides[$urandom_range(1)] : sd);
       end
       "queued": begin
         aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named("short");
@@ -162,6 +163,7 @@ class aou_reset_vseq extends aou_link_base_vseq;
       if (!injected)
         `uvm_fatal(get_type_name(), "+act_irq_in_reset: the reset window was never reached")
     end
+    close_handshake();
     if (rs == "apb") begin
       // I_PRESETN alone leaves the core and the AoU link running (integration guide 3.1.1);
       // a handshake in progress completes and withheld credit is granted
@@ -184,6 +186,86 @@ class aou_reset_vseq extends aou_link_base_vseq;
       sw_activate();
     end
     queued = 1'b0;
+  endtask
+
+  // Holds the activation handshake open so the reset lands inside it (plan
+  // 11.10): an ActivateReq has crossed and its ActivateAck has not.
+  //   dut:    the DUT's ActivateReq (software's ACTIVATE_START), which the
+  //           remote die does not answer; it still sends its own ActivateReq,
+  //           which the DUT answers.
+  //   remote: the remote die's ActivateReq, received by the DUT (it raises
+  //           INT_ACTIVATE_START), whose ActivateAck the Adapter holds back:
+  //           pl_trdy stays low (back-pressure, legal on FDI) until the reset.
+  //           The DUT answers an ActivateReq at once in DISABLED or ACTIVATE
+  //           (MAS activation flow), so only back-pressure keeps that window
+  //           open long enough for software's reset path to land in it.
+  //           Software services the interrupt as usual meanwhile.
+  // Both unanswered at once is left to chance: the DUT, activating itself,
+  // answers the remote die's ActivateReq within a few cycles, sooner than
+  // software's reset path (it first quiesces APB) can reset it.
+  // A remote die may take as long as it likes to answer; the hold lasts until
+  // the reset asserts (up to 400 cycles plus software's reset path), far below
+  // the DUT's ACK time-out (2^18 cycles at least,
+  // LP_LINKRESET.ACK_TIME_OUT_VALUE), so no LinkReset is requested.
+  task open_handshake(string side);
+    int unsigned n = 0;
+    int unsigned rises0 = irq_rises("INT_ACTIVATE_START");
+    aou_link_ctrl lnk = env.l3.model.lnk;
+    `uvm_info(get_type_name(), {"holding the activation handshake open: ", side,
+                                " ActivateReq unanswered"}, UVM_LOW)
+    held = side;
+    case (side)
+      "dut": begin
+        cfg.l3_cfg.auto_ack = 1'b0;
+        dut_activate(AOU_T1_BY_APB);
+        while (!lnk.req_rcvd && n++ < cfg.act_timeout) wait_cycles(1);
+      end
+      "remote": begin
+        hold_tx();
+        fork
+          release_at_reset();
+        join_none
+        lnk.request_activate();
+        env.l3.model.kick();
+        while (irq_rises("INT_ACTIVATE_START") == rises0 && n++ < cfg.act_timeout) wait_cycles(1);
+      end
+      default: `uvm_fatal(get_type_name(), {"unknown +act_side ", side})
+    endcase
+    if (n > cfg.act_timeout) begin
+      if (side == "dut")
+        `uvm_error(get_type_name(), "T1-L13: the DUT's ActivateReq never reached the remote die")
+      else
+        `uvm_error(get_type_name(), "T1-L05: no INT_ACTIVATE_START after a remote ActivateReq")
+    end
+    wait_cycles($urandom_range(400, 0));
+  endtask
+
+  // The Adapter takes the DUT's flits again once a reset asserts or the link
+  // goes down (the software reset's recovery takes it down first).
+  protected task release_at_reset();
+    do wait_cycles(1);
+    while (env.rst.vif.core_rst_n === 1'b1 && env.rst.vif.prst_n === 1'b1 && link_is_up());
+    release_tx();
+  endtask
+
+  // After the reset: the remote die answers again. A handshake the reset left
+  // running (I_PRESETN alone keeps the core and the link) then completes: the
+  // remote die sends the ActivateAck it held, and software services an
+  // INT_ACTIVATE_START still pending (the reset cancelled its service).
+  task close_handshake();
+    aou_link_ctrl lnk = env.l3.model.lnk;
+    if (held == "") return;
+    if (held == "remote") begin
+      release_tx();
+      if (env.status.vif.mon_cb.int_activate_start === 1'b1) env.status.act_start_ev.trigger();
+    end else begin
+      cfg.l3_cfg.auto_ack = 1'b1;
+      if (lnk.state == AOU_LS_ACTIVATE && lnk.req_rcvd && !lnk.ack_sent) begin
+        lnk.queue_op(AOU_ACT_ACK);
+        env.l3.model.kick();
+      end
+    end
+    held = "";
   endtask
 
   // The reset itself; after a core reset software checks the registers,

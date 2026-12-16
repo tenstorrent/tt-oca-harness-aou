@@ -21,7 +21,7 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
   int unsigned s_lat;           // cycles from pl_stallreq rise to lp_stallack rise
   int unsigned s_hold;          // cycles lp_stallack stayed high
   bit          s_mid;           // pl_stallreq rose inside a TX flit
-  bit          s_trdy0;         // ... in a cycle with pl_trdy low (UCIe r1.1 8.3.2 rule 7)
+  bit          s_trdy0;         // ... in a cycle with pl_trdy low (UCIe r3.0 10.3.2 rule 7)
   // cg_fdi_abandon: a partial flit abandoned when the Adapter left Active mid-flit
   bit          a_rx;
 

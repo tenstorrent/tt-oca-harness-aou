@@ -15,27 +15,46 @@
 //         sets INT_EARLY_RESP_MASK: status still set, interrupt low until the
 //         mask is cleared (the mask gates the pin, not the status: MAS 7.2.2
 //         and interrupts-errors 4).
-//   multi on every RP at once an early-response error and a WriteResp
-//         nobody asked for (AXI_SLV_ID_MISMATCH_EN programmed while the
-//         activation FSM is DISABLED, MAS 7.2.2), then an
-//         ActivateAck in ENABLED (LinkReset). All three interrupts and every
-//         status bit are set; clearing one source leaves the others; the link
-//         is recovered. (An M-port ID mismatch cannot join: the unrequested
-//         response it needs is illegal AXI, and a DUT that never takes it ends
-//         the scenario with a hard reset; aou_id_mismatch_vseq covers it.)
-//   race  on every RP, a write-1-to-clear swept across the cycle a new error
-//         sets the bit, for the early-response error and the subordinate BID
-//         and RID mismatches: the new error must never be lost (interim
-//         expectation: no document says whether a set or a clear in the same
-//         cycle wins; the bench requires the set to win). Each trial measures
-//         where the clear and the set landed, and each sweep reports how many
-//         trials landed at each clear-minus-set offset.
+//   multi on every RP an early-response error, checked (status, ID,
+//         interrupt), then on every RP a WriteResp nobody asked for
+//         (AXI_SLV_ID_MISMATCH_EN programmed while the activation FSM is
+//         DISABLED, MAS 7.2.2), then an ActivateAck in ENABLED (LinkReset).
+//         All three sources are pending at once; the ID mismatch and the
+//         LinkReset cause are judged set, and clearing any source leaves
+//         those not yet cleared set; the link is recovered. After the strays the
+//         early-response status is not judged (that RP's S port is given up
+//         until the reset). The mismatch's write-1 clear is judged, since it
+//         is part of the documented report (MAS 7.2.2, RDL): the bit and its
+//         captured ID clear, the RID bit stays clear, the enable stays set
+//         and the interrupt falls once every RP is cleared. On an RP it is
+//         judged only while its S port shows no BVALID or RVALID from the
+//         write to the last check and no core reset comes between: a response
+//         still presented there may be taken as a new stray and set the bit
+//         again. Otherwise the run logs "not judged" with the reason.
+//         (An M-port ID mismatch cannot join: the unrequested response it
+//         needs is illegal AXI, and a DUT that never takes it ends the
+//         scenario with a hard reset; aou_id_mismatch_vseq covers it.)
+//   race  on every RP, a write-1-to-clear swept across the cycle a new
+//         early-response error sets the bit: the new error must never be lost
+//         (interim expectation: no document says whether a set or a clear in
+//         the same cycle wins; the bench requires the set to win). Each trial
+//         measures where the clear and the set landed, and each sweep reports
+//         how many trials landed at each clear-minus-set offset.
 //   idle  with nothing pending, while ENABLED: every interrupt status
 //         register read with the masks all clear and again all set (status
 //         clear, every pin low), and a write of 1 to each clear W1C status
 //         bit, which leaves it clear and raises nothing (RDL W1C fields and
 //         AOU_INTERRUPT_MASK; MAS interrupts-errors 4: the mask gates the pin,
-//         not the status).
+//         not the status). The subordinate ID-mismatch bits get that write
+//         in all and multi instead, right after their enable is programmed
+//         while the activation FSM is DISABLED (slv_idle_w1c()).
+// Each WriteResp nobody asked for and each ActivateAck in ENABLED is outside
+// the protocol: before sending it the bench gives up on that RP's S port, or
+// on the activation handshake (aou_t1_env::give_up(), docs/DECISIONS.md
+// D22), so only the documented detection is judged there until the core
+// reset of the recovery that ends the part (multi, w1c).
+// In multi the early-response errors are raised and checked before the
+// strays.
 // Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
 //        +race_extra=<trials>.
 class aou_int_vseq extends aou_err_base_vseq;
@@ -74,11 +93,9 @@ class aou_int_vseq extends aou_err_base_vseq;
     masked = arg_int("mask", 0) != 0;
     // The early OKAYs and INT_EARLY_RESP_ERR are predicted by the scoreboard
     // and aou_early_bresp_chk (MAS 3.7.3), which the test builds.
-    if (mode inside {"all", "multi", "race"}) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
-    if (mode inside {"all", "w1c", "multi"}) begin
+    if (mode inside {"all", "multi"}) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
+    if (mode inside {"all", "w1c", "multi"})
       expect_event("INT_REQ_LINKRESET", 1, mode == "all" ? 2 : 1);
-      expect_event("AOU-R40", 0, 0);
-    end
     link_up();
     // w1c ends with a software reset, which clears every SFR, and leaves the
     // activation FSM DISABLED.
@@ -86,10 +103,11 @@ class aou_int_vseq extends aou_err_base_vseq;
     // MAS 7.2.2: AXI_SLV_ID_MISMATCH_EN is programmed while DISABLED, before
     // any AXI traffic. A core reset clears it, so it goes through
     // program_cfg(): the recoveries below write it again before activating.
-    if (mode inside {"all", "multi", "race"}) begin
+    if (mode inside {"all", "multi"}) begin
       aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("idchk");
       for (int unsigned r = 0; r < cfg.n_rp; r++) f.slv_id_chk[r] = 1;
       program_cfg(f);
+      slv_idle_w1c();
     end
     sw_activate();
     check_traffic(num_txns);
@@ -198,6 +216,9 @@ class aou_int_vseq extends aou_err_base_vseq;
     sw_activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
     env.sw_isr.wait_idle();
     env.sw_isr.enable = 1'b0;
+    // Giving the activation handshake up expects AOU-R40, which the injected
+    // ActivateAck breaks, until the recovery's reset.
+    env.give_up(AOU_UJ_LINK);
     inject("act_ack");
     wait_cycles(1000);
     w1c_check(rm.lp_linkreset.invalid_actmsg_err, "", "LP_LINKRESET.INVALID_ACTMSG_ERR",
@@ -244,6 +265,33 @@ class aou_int_vseq extends aou_err_base_vseq;
     end
   endtask
 
+  // With nothing pending, right after AXI_SLV_ID_MISMATCH_EN is programmed
+  // while the activation FSM is DISABLED: a write of 1 to both clear error bits
+  // of AXI_SLV_ID_MISMATCH_ERR_RPn leaves them clear, keeps the enable and
+  // raises nothing (RDL W1C fields). The write carries the enable back
+  // unchanged, so it is a clear, not a change of the enable, which the RDL
+  // and the MAS (software-operation, AXI ID Mismatch Error) allow only while
+  // DISABLED.
+  task slv_idle_w1c();
+    aou_reg_base_seq s = aou_reg_base_seq::type_id::create("s");
+    prep_reg(s);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      s.want_value(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_err"), 1);
+      s.want_value(rpf("axi_slv_id_mismatch_err", r, "axi_slv_rid_mismatch_err"), 1);
+    end
+    s.commit();
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      string what = $sformatf("RP%0d subordinate ID mismatch, write 1 while clear", r);
+      check_field(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_err"), 0, "REG-R04",
+                  what);
+      check_field(rpf("axi_slv_id_mismatch_err", r, "axi_slv_rid_mismatch_err"), 0, "REG-R04",
+                  what);
+      check_field(rpf("axi_slv_id_mismatch_err", r, "axi_slv_id_mismatch_en"), 1, "REG-R02", what);
+    end
+    check_pin("INT_SI0_ID_MISMATCH", 1'b0, "T1-E10",
+              "write 1 to the clear subordinate ID-mismatch bits");
+  endtask
+
   task check_pins_low(string rule, string why);
     for (int unsigned i = 0; i < aou_t1_status::N_INT; i++)
       check_pin(aou_t1_status::int_name(i), 1'b0, rule, why);
@@ -251,8 +299,10 @@ class aou_int_vseq extends aou_err_base_vseq;
 
   // Nothing pending: status reads with the masks clear and all set, and a
   // write-1-to-clear of every clear status bit (see the header, mode idle).
-  // AXI_SLV_ID_MISMATCH_ERR_RPn is read, never written: it also holds
-  // AXI_SLV_ID_MISMATCH_EN, which software writes only while DISABLED (MAS
+  // AXI_SLV_ID_MISMATCH_ERR_RPn is only read here: its write-1-to-clear with
+  // nothing pending is in slv_idle_w1c(), and the clear of a set bit in
+  // multi_part(). Such a write carries AXI_SLV_ID_MISMATCH_EN back unchanged:
+  // a clear, not a change of the enable (RDL register description; MAS
   // software-operation, AXI ID Mismatch Error). A W1C to AOU_INIT also writes
   // its RW fields; the write keeps their values (ACTIVATE_START has
   // self-cleared in ENABLED; MAS software-operation, LinkReset sequence).
@@ -389,11 +439,9 @@ class aou_int_vseq extends aou_err_base_vseq;
       ids[r] = 10'($urandom_range(10'h1FF));
       bogus[r] = 10'($urandom_range(10'h3FF, 10'h200));
     end
+    // The early-response errors first, raised and checked while every S port
+    // is still judged.
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      aou_msg_wresp m = aou_msg_wresp::type_id::create("bogus_b");
-      m.id = bogus[r];
-      m.resp = AOU_AXI_OKAY;
-      send_rsp_to_port(m, r);
       fork
         automatic int unsigned rr = r;
         begin
@@ -402,26 +450,39 @@ class aou_int_vseq extends aou_err_base_vseq;
         end
       join_none
     end
-    env.l3.model.kick();
     wait fork;
+    drain();
+    for (int unsigned r = 0; r < cfg.n_rp; r++)
+      check_field(rpf("write_early_response", r, "write_resp_err_id_info"),
+                  uvm_reg_data_t'(ids[r]), "T1-E11", $sformatf("RP%0d early-response error", r));
+    check_pin("INT_EARLY_RESP_ERR", 1'b1, "T1-E06", "every RP's early-response error pending");
+    // Then the strays: from each one on, that RP's S port, and with it the
+    // early-response status there, is not judged until the reset.
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      aou_msg_wresp m = aou_msg_wresp::type_id::create("bogus_b");
+      m.id = bogus[r];
+      m.resp = AOU_AXI_OKAY;
+      env.give_up(AOU_UJ_S, r);
+      send_rsp_to_port(m, r);
+    end
+    env.l3.model.kick();
     drain();
     env.sw_isr.wait_idle();
     env.sw_isr.enable = 1'b0;
+    env.give_up(AOU_UJ_LINK);   // expects AOU-R40 until the reset, as in w1c_part()
     inject("act_ack");
     wait_cycles(1000);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       string what = $sformatf("RP%0d, all sources", r);
-      check_field(rpf("write_early_response", r, "write_resp_err"), 1, "T1-E12", what);
-      check_field(rpf("write_early_response", r, "write_resp_err_id_info"),
-                  uvm_reg_data_t'(ids[r]), "T1-E12",
-                  what);
       check_field(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_err"), 1, "T1-E12", what);
       check_field(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_info"),
                   uvm_reg_data_t'(bogus[r]),
                   "T1-E12", what);
     end
     check_field(rm.lp_linkreset.invalid_actmsg_err, 1, "T1-E12", "all sources");
-    foreach (srcs[i]) check_pin(srcs[i], 1'b1, "T1-E12", "all sources pending");
+    foreach (srcs[i])
+      if (srcs[i] != "INT_EARLY_RESP_ERR")
+        check_pin(srcs[i], 1'b1, "T1-E12", "all sources pending");
     foreach (srcs[i]) order.push_back(srcs[i]);
     order.shuffle();
     foreach (order[i]) begin
@@ -429,113 +490,139 @@ class aou_int_vseq extends aou_err_base_vseq;
         "INT_EARLY_RESP_ERR":
           for (int unsigned r = 0; r < cfg.n_rp; r++)
             wr(rpf("write_early_response", r, "write_resp_err"), 1);
-        "INT_SI0_ID_MISMATCH":
-          for (int unsigned r = 0; r < cfg.n_rp; r++)
-            wr(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_err"), 1);
+        "INT_SI0_ID_MISMATCH": si0_clear(bogus);
         default: wr(rm.lp_linkreset.invalid_actmsg_err, 1);
       endcase
-      for (int unsigned j = 0; j < order.size(); j++)
-        check_pin(order[j], j > i, "T1-E12", $sformatf("after clearing %s", order[i]));
+      // INT_EARLY_RESP_ERR is not judged after the strays (every S port is
+      // given up), and INT_SI0_ID_MISMATCH once cleared only while the clear
+      // is judged on every RP (si0_clear()). Clearing each source still must
+      // leave the others set.
+      for (int unsigned j = 0; j < order.size(); j++) begin
+        string why = $sformatf("after clearing %s", order[i]);
+        if (order[j] == "INT_EARLY_RESP_ERR") continue;
+        if (j <= i && order[j] == "INT_SI0_ID_MISMATCH") begin
+          bit p;
+          wait_cycles(4);
+          p = pin(order[j]);
+          if (si0_judged() == cfg.n_rp && p)
+            `uvm_error(get_type_name(), $sformatf("T1-E12: %s is 1, expected 0 (%s)", order[j],
+                                                  why))
+        end else check_pin(order[j], j > i, "T1-E12", why);
+      end
     end
-    // The recovery's software reset clears AXI_SLV_ID_MISMATCH_EN (MAS
-    // interrupts-errors 4); the race part that follows in mode all needs it.
+    si0_watch = 1'b0;
+    wait (si0_alive == 0);
     recover(last_prog);
   endtask
 
+  // The write-1 clear of each RP's set BID_MISMATCH_ERR (MAS 7.2.2, RDL): the
+  // bit and its captured ID clear (REG-R04), the RID bit and its ID stay 0 and
+  // the enable 1 (REG-R02). The write's base value carries the RID bit as 0
+  // and the enable from the mirror. The RP's S port is given up (the stray),
+  // so the clear is judged only while nothing can set the bit again: no BVALID
+  // or RVALID on that S port from the write on (a response still presented
+  // there may be taken as a new stray; the remote die sends no other) and no
+  // core reset. The watch runs to the end of multi_part(), so the pin checks
+  // after the clear are guarded too. An RP that fails a guard logs "not
+  // judged" with the reason, once.
+  protected bit          si0_seen[];
+  protected string       si0_why[];
+  protected bit          si0_watch;
+  protected int unsigned si0_alive;
+  protected int unsigned si0_resets;
+
+  task si0_clear(bit [9:0] bogus[]);
+    si0_seen = new[cfg.n_rp];
+    si0_why = new[cfg.n_rp];
+    si0_resets = env.n_core_resets;
+    si0_watch = 1'b1;
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      fork
+        automatic aou_axi_vif_t v = env.s_mgr[r].cfg.vif;
+        automatic int unsigned rr = r;
+        begin
+          si0_alive++;
+          while (si0_watch) begin
+            @(v.mon_cb);
+            if (v.mon_cb.bvalid === 1'b1 || v.mon_cb.rvalid === 1'b1) si0_seen[rr] = 1'b1;
+          end
+          si0_alive--;
+        end
+      join_none
+    end
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (rpf("axi_slv_id_mismatch_err", r, "axi_slv_id_mismatch_en").get_mirrored_value() != 1)
+        si0_not_judged(r, "the enable's mirrored value was not 1 at the write");
+      wr(rpf("axi_slv_id_mismatch_err", r, "axi_slv_bid_mismatch_err"), 1);
+    end
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      string what = $sformatf("RP%0d subordinate ID mismatch 0x%0h, write 1 while set", r,
+                              bogus[r]);
+      string names[5] = '{"axi_slv_bid_mismatch_err", "axi_slv_bid_mismatch_info",
+                           "axi_slv_rid_mismatch_err", "axi_slv_rid_mismatch_info",
+                           "axi_slv_id_mismatch_en"};
+      uvm_reg_field f[5];
+      uvm_reg_data_t v[5];
+      foreach (names[k]) begin
+        f[k] = rpf("axi_slv_id_mismatch_err", r, names[k]);
+        rd(f[k], v[k]);
+      end
+      if (!si0_ok(r)) continue;
+      foreach (f[k])
+        if (v[k] != uvm_reg_data_t'(k == 4))
+          `uvm_error(get_type_name(), $sformatf("%s: %s read 0x%0h, expected %0d (%s)",
+                                                k == 4 ? "REG-R02" : "REG-R04",
+                                                f[k].get_full_name(), v[k], k == 4, what))
+    end
+  endtask
+
+  function void si0_not_judged(int unsigned r, string why);
+    if (si0_why[r] != "") return;
+    si0_why[r] = why;
+    `uvm_info(get_type_name(), $sformatf("RP%0d subordinate ID-mismatch clear not judged: %s", r,
+                                         why), UVM_LOW)
+  endfunction
+
+  // 1 while RP r's clear is still judged.
+  function bit si0_ok(int unsigned r);
+    if (si0_seen[r]) si0_not_judged(r, "a BVALID or RVALID showed on its S port after the write");
+    if (env.n_core_resets != si0_resets) si0_not_judged(r, "a core reset came after the write");
+    return si0_why[r] == "";
+  endfunction
+
+  // RPs whose clear is still judged.
+  function int unsigned si0_judged();
+    si0_judged = 0;
+    for (int unsigned r = 0; r < cfg.n_rp; r++) si0_judged += si0_ok(r);
+  endfunction
+
   // ---------------------------------------------------------------------
-  // Race of a write-1-to-clear with a new error, for every RP the build has
-  // and every W1C source the bench can provoke on demand: the early-response
-  // error (WRITE_RESP_ERR) and the subordinate BID and RID mismatches
-  // (AXI_SLV_ID_MISMATCH_ERR_RPn, a WriteResp or ReadData from the remote die
-  // that answers nothing). Not swept: the M-port ID mismatch (it needs an
-  // unrequested response on the M port, illegal AXI), the write watchdog
-  // (it expires once per core reset; aou_t1_wdt_chk judges a clear in the
-  // cycle of an expiry wherever it happens), and the LinkReset causes and the
-  // activation interrupts (each trial would need a time-out or a link
+  // Race of a write-1-to-clear with a new early-response error
+  // (WRITE_RESP_ERR), on every RP the build has. Not swept: the ID mismatches
+  // (each needs a response nobody asked for, after which that port is
+  // undefined until a reset, so every trial after the first would judge the
+  // clear inside that window; the M-port one is also illegal AXI), the write
+  // watchdog (it expires once per core reset; aou_t1_wdt_chk judges a clear
+  // in the cycle of an expiry wherever it happens), and the LinkReset causes
+  // and the activation interrupts (each trial would need a time-out or a link
   // recovery). Expectation (T1-E08, interim: no document orders a set and a
   // clear in the same cycle; the RDL and MAS interrupts-errors 4 define only
   // the W1C itself): the new error is never lost.
-  localparam int RACE_EARLY = 0;
-  localparam int RACE_SLV_B = 1;
-  localparam int RACE_SLV_R = 2;
+  localparam string RACE_IRQ = "INT_EARLY_RESP_ERR";
 
-  static function string race_name(int kind);
-    case (kind)
-      RACE_EARLY: return "early-response error";
-      RACE_SLV_B: return "subordinate BID mismatch";
-      default:    return "subordinate RID mismatch";
-    endcase
+  function uvm_reg_field race_field(int unsigned rp, bit info);
+    return rpf("write_early_response", rp, info ? "write_resp_err_id_info" : "write_resp_err");
   endfunction
-
-  static function string race_irq(int kind);
-    return kind == RACE_EARLY ? "INT_EARLY_RESP_ERR" : "INT_SI0_ID_MISMATCH";
-  endfunction
-
-  function uvm_reg_field race_field(int kind, int unsigned rp, bit info);
-    case (kind)
-      RACE_EARLY:
-        return rpf("write_early_response", rp, info ? "write_resp_err_id_info" : "write_resp_err");
-      RACE_SLV_B:
-        return rpf("axi_slv_id_mismatch_err", rp,
-                   info ? "axi_slv_bid_mismatch_info" : "axi_slv_bid_mismatch_err");
-      default:
-        return rpf("axi_slv_id_mismatch_err", rp,
-                   info ? "axi_slv_rid_mismatch_info" : "axi_slv_rid_mismatch_err");
-    endcase
-  endfunction
-
-  // Provokes one error of the kind on RP rp with ID id.
-  task provoke(int kind, int unsigned rp, int unsigned k, bit [9:0] id);
-    if (kind == RACE_EARLY) begin
-      early_err(rp, k, id);
-      return;
-    end
-    if (kind == RACE_SLV_B) begin
-      aou_msg_wresp m = aou_msg_wresp::type_id::create("race_b");
-      m.id = id;
-      m.resp = AOU_AXI_OKAY;
-      send_rsp_to_port(m, rp);
-    end else begin
-      aou_msg_rdata m = aou_msg_rdata::type_id::create("race_r");
-      m.id = id;
-      m.last = 1'b1;
-      m.dlength = 2'd0;
-      send_rsp_to_port(m, rp);
-    end
-    env.l3.model.kick();
-  endtask
 
   task race_part();
     aou_core rm = p_sequencer.regs;
-    string off = "";
     drain();
-    // With AXI_SLV_ID_MISMATCH_EN clear an unrequested response sets no error
-    // bit and no interrupt (MAS 7.2.2), so every subordinate trial would fail.
-    // A core reset since the enable was written, not reprogrammed, would do
-    // that: report it once instead.
-    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      uvm_reg_data_t v;
-      rd(rpf("axi_slv_id_mismatch_err", r, "axi_slv_id_mismatch_en"), v);
-      if (v != 1) off = {off, $sformatf(" RP%0d", r)};
-    end
-    if (off != "")
-      `uvm_fatal(get_type_name(), {"race needs the subordinate response-ID check on ",
-                                   "(AXI_SLV_ID_MISMATCH_EN), but it is clear on", off})
     if (masked) wr(rm.aou_interrupt_mask.int_early_resp_mask, 0);
     // Fixed latencies make the sweep land where it aims.
     apply_timing(AOU_AXI_TIMING_ZERO, 0, 1'b1);
-    for (int unsigned r = 0; r < cfg.n_rp; r++) race_one(RACE_EARLY, r);
-    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      race_one(RACE_SLV_B, r);
-      race_one(RACE_SLV_R, r);
-    end
+    for (int unsigned r = 0; r < cfg.n_rp; r++) race_one(r);
     apply_timing(cfg.local_timing, cfg.remote_lat_max, 1'b0);
-    // An unrequested response is outside the protocol: the documents define
-    // its error report (MAS 7.2.2) and nothing after it, so software recovers
-    // as from any undefined state, with AOU_SW_RESET (MAS 7.3.6), and
-    // activates again.
     drain();
-    sw_reset(last_prog);
   endtask
 
   // The sweep aims each trial at a clear-minus-set offset t (core cycles) and
@@ -589,10 +676,10 @@ class aou_int_vseq extends aou_err_base_vseq;
   // One trial aimed at offset t (no aim when calibrating), with the outcome
   // checks: the new error is never lost, its ID reads back while it stays
   // set, and the interrupt is clear at the end.
-  task race_trial(int kind, int unsigned rp, int t, bit calibrate = 1'b0);
-    uvm_reg_field f = race_field(kind, rp, 1'b0);
-    string irq = race_irq(kind);
-    string what = $sformatf("race RP%0d %s", rp, race_name(kind));
+  task race_trial(int unsigned rp, int t, bit calibrate = 1'b0);
+    uvm_reg_field f = race_field(rp, 1'b0);
+    string irq = RACE_IRQ;
+    string what = $sformatf("race RP%0d early-response error", rp);
     int unsigned rises0 = irq_rises(irq);
     bit [9:0] id = 10'(512 + race_n);
     int unsigned region = 41 + race_n % 20;
@@ -613,7 +700,7 @@ class aou_int_vseq extends aou_err_base_vseq;
     fork
       begin
         repeat (e) @(race_vif.mon_cb);
-        provoke(kind, rp, region, id);
+        early_err(rp, region, id);
       end
       begin
         repeat (race_lead) @(race_vif.mon_cb);
@@ -640,7 +727,7 @@ class aou_int_vseq extends aou_err_base_vseq;
                  "raised %s; the W1C cleared it"}, what, t, irq))
     end
     if (pin(irq)) begin
-      check_field(race_field(kind, rp, 1'b1), uvm_reg_data_t'(id), "T1-E11",
+      check_field(race_field(rp, 1'b1), uvm_reg_data_t'(id), "T1-E11",
                   $sformatf("%s aimed at offset %0d: the late error's ID", what, t));
       wr(f, 1);
     end else begin
@@ -649,8 +736,8 @@ class aou_int_vseq extends aou_err_base_vseq;
     check_pin(irq, 1'b0, "T1-E10", $sformatf("%s aimed at offset %0d: cleared", what, t));
   endtask
 
-  task race_one(int kind, int unsigned rp);
-    string what = $sformatf("race RP%0d %s", rp, race_name(kind));
+  task race_one(int unsigned rp);
+    string what = $sformatf("race RP%0d early-response error", rp);
     int span = int'(arg_int("race_span", 24));
     int unsigned extra = arg_int("race_extra", 60);
     string missed = "";
@@ -660,7 +747,7 @@ class aou_int_vseq extends aou_err_base_vseq;
         !uvm_config_db #(virtual aou_wdt_if)::get(null, get_full_name(), "wdt", race_vif))
       `uvm_fatal(get_type_name(), "no aou_wdt_if under config_db key wdt")
     for (int unsigned i = 0; i < aou_t1_status::N_INT; i++)
-      if (aou_t1_status::int_name(i) == race_irq(kind)) race_irq_i = i;
+      if (aou_t1_status::int_name(i) == RACE_IRQ) race_irq_i = i;
     race_n = 0;
     race_lost = 0;
     race_cleared = 0;
@@ -670,14 +757,14 @@ class aou_int_vseq extends aou_err_base_vseq;
     race_gcnt.delete();
     race_g = 0;
     // Calibration: the error and the write start together.
-    race_trial(kind, rp, 0, 1'b1);
-    for (int t = -span; t <= span; t++) race_trial(kind, rp, t);
+    race_trial(rp, 0, 1'b1);
+    for (int t = -span; t <= span; t++) race_trial(rp, t);
     // Top-up, taking the offsets still missing in turn.
     for (int unsigned x = 0; x < extra; x++) begin
       int miss[$];
       for (int o = -2; o <= 2; o++) if (!race_hist.exists(o)) miss.push_back(o);
       if (miss.size() == 0) break;
-      race_trial(kind, rp, miss[x % miss.size()]);
+      race_trial(rp, miss[x % miss.size()]);
     end
     foreach (race_hist[d]) begin
       if (d < -2) below += race_hist[d];

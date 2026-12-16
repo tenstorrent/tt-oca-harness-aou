@@ -25,9 +25,14 @@
   localparam string RESP_BINS[4]  = '{"okay","exokay","slverr","decerr"};
   localparam string LAST_BINS[2]  = '{"not_last","last"};
   localparam string LOCK_BINS[2]  = '{"normal","exclusive"};
-  localparam string WPAT_BINS[3]  = '{"none_set","partial","all_set"};
+  // alternating (every strobe byte 0x55, or every one 0xAA) also counts as partial.
+  localparam string WPAT_BINS[4]  = '{"none_set","partial","all_set","alternating"};
   localparam string LEAD_BINS[3]  = '{"aligned_b0","masked_low","masked_high"};
-  localparam string OS_BINS[5]    = '{"os_1","os_few","os_mid","os_hi","os_max"};
+  // The small depths 2, 3 and 4 each have a bin, so a run shows those exact
+  // depths; a count moves by one per handshake, so a run reaching depth N
+  // passes every depth below it.
+  localparam string OS_BINS[8]    = '{"os_1","os_2","os_3","os_4","os_5_15","os_mid","os_hi",
+                                       "os_max"};
   localparam string STALL_BINS[5] = '{"cyc_1","cyc_2_10","cyc_11_100","cyc_101_1k","cyc_gt_1k"};
   localparam string ADDR_BINS[2]  = '{"low","high"};
   localparam string ATMAX_BINS[2] = '{"below_max","at_max"};
@@ -40,9 +45,9 @@
   // "<cg> <cp> <bins> <IDs>": the bins of <cg>|<cp> matching <bins> serve the plan
   // items <IDs> (docs/test_plan_items.yaml, written as text). <bins> is an
   // aou_fc_point::mark pattern over the names fc_report.py gives them (a cross
-  // bin "A,B"); <cp> "*" is every point of <cg>. Every port has the same items.
-  // check-config checks every ID.
-  localparam int N_PLAN = 74;
+  // bin "A,B"); <cp> "*" is every point of <cg>. Every port has the same items,
+  // except where fc_plan_fits() leaves one out. check-config checks every ID.
+  localparam int N_PLAN = 76;
   localparam string FC_PLAN[N_PLAN] = '{
     "cg_aw cp_aw_size * 4.1",
     "cg_aw cp_aw_len beat_1 11.13",
@@ -77,6 +82,7 @@
     "cg_w cp_w_strb_pattern all_set 4.18",
     "cg_w cp_w_strb_pattern none_set 4.19",
     "cg_w cp_w_strb_pattern partial 4.20",
+    "cg_w cp_w_strb_pattern alternating 4.21",
     "cg_r cp_r_resp okay 5.20",
     "cg_r cp_r_resp slverr 5.21",
     "cg_r cp_r_resp decerr 5.22",
@@ -86,11 +92,17 @@
     "cg_b cp_b_resp decerr 4.24",
     "cg_r cp_r_resp exokay 5.23",
     "cg_b cp_b_resp exokay 4.25",
-    "cg_os * * 8.1",
-    "cg_bp * * 10.15",
+    "cg_os * os_1|os_2|os_3|os_4|os_5_15|os_mid 8.1",
+    // Limit evidence: only where MAX_OUTSTANDING is the port's limit.
+    "cg_os * os_hi|os_max 8.1",
+    "cg_bp * cyc_* 10.15",
+    // Limit evidence too, dropped whole where the top bins are, so below_max
+    // then serves no 10.15 either (the stall lengths above still do).
+    "cg_bp * below_max|at_max 10.15",
     // Merged items, each beside the item it is merged into, for its own case:
     // a single beat of each size, each burst length, and the outstanding
-    // depths (2 and 4 are in 2-15) and limits of 8.1's family.
+    // depths 2 and 4 of 8.1's family. Its credit limits (8.3, 8.6) are not
+    // these ports' limit: l3.cg_credit shows them.
     "cg_aw cx_size_x_len bytes_1,beat_1 4.1 4.2",
     "cg_ar cx_size_x_len bytes_1,beat_1 5.1 5.2",
     "cg_aw cx_size_x_len bytes_2,beat_1 4.1 4.3",
@@ -117,10 +129,9 @@
     "cg_ar cp_ar_len beat_64 5.9 5.14",
     "cg_aw cp_aw_len beat_256 4.9 4.15",
     "cg_ar cp_ar_len beat_256 5.9 5.15",
-    "cg_os cp_wr_outstanding os_few 8.1 8.2",
-    "cg_os cp_wr_outstanding os_max 8.1 8.3",
-    "cg_os cp_rd_outstanding os_few 8.1 8.4 8.5",
-    "cg_os cp_rd_outstanding os_max 8.1 8.6"
+    "cg_os cp_wr_outstanding os_4 8.1 8.2",
+    "cg_os cp_rd_outstanding os_2 8.1 8.4",
+    "cg_os cp_rd_outstanding os_4 8.1 8.5"
   };
 
   // ---- value -> bin-name classifiers ("" => value falls in no counted bin) ----
@@ -176,7 +187,8 @@
   function automatic string fc_os_name(input logic [OS_CNT_W-1:0] c);
     if      (c == 0)                 return "";           // 0 outstanding is not a counted bin
     else if (c == 1)                 return "os_1";
-    else if (c <= 15)                return "os_few";
+    else if (c <= 4)                 return $sformatf("os_%0d", c);
+    else if (c <= 15)                return "os_5_15";
     else if (c <= MAX_OUTSTANDING/2) return "os_mid";
     else if (c <= MAX_OUTSTANDING-1) return "os_hi";
     else                             return "os_max";
@@ -257,9 +269,10 @@
     foreach (STALL_CPS[c]) foreach (STALL_BINS[i])
       fc_reg($sformatf("cg_bp|%s|%s", STALL_CPS[c], STALL_BINS[i]));
     foreach (ATMAX_BINS[i]) fc_reg($sformatf("cg_bp|cp_r_stall_at_max_os|%s", ATMAX_BINS[i]));
+    // At an M port (OS_IS_LIMIT 0) a B stall at the limit is not counted: see
+    // cp_b_stall_at_max_os in aou_axi4_coverage_mod.sv.
     foreach (ATMAX_BINS[i])
-      if (B_AT_MAX_TARGET || ATMAX_BINS[i] != "at_max")
-        fc_reg($sformatf("cg_bp|cp_b_stall_at_max_os|%s", ATMAX_BINS[i]));
+      if (OS_IS_LIMIT || i == 0) fc_reg($sformatf("cg_bp|cp_b_stall_at_max_os|%s", ATMAX_BINS[i]));
   end
 
   // Per-cycle counting (same timing/guards as the covergroups).
@@ -305,6 +318,7 @@
     end
     if (w_vld_r) begin
       fc_bump($sformatf("cg_w|cp_w_strb_pattern|%s", fc_wpat_name(w_strb_r)));
+      if (w_strb_r == STRB_55 || w_strb_r == ~STRB_55) fc_bump("cg_w|cp_w_strb_pattern|alternating");
       fc_bump($sformatf("cg_w|cp_w_last|%s",         fc_last_name(w_last_r)));
       if (w_first_r) fc_bump($sformatf("cg_w|cp_w_first_lead_mask|%s", fc_lead_name(w_strb_lead0_r)));
     end
@@ -321,19 +335,26 @@
       if (stall_done[c]) fc_bump($sformatf("cg_bp|%s|%s", STALL_CPS[c], fc_stall_name(stall_len_r[c])));
     if (stall_done[CH_R])
       fc_bump($sformatf("cg_bp|cp_r_stall_at_max_os|%s", ATMAX_BINS[r_stall_at_max_r]));
-    if (stall_done[CH_B] && (B_AT_MAX_TARGET || !b_stall_at_max_r))
+    if (stall_done[CH_B] && (OS_IS_LIMIT || !b_stall_at_max_r))
       fc_bump($sformatf("cg_bp|cp_b_stall_at_max_os|%s", ATMAX_BINS[b_stall_at_max_r]));
   end
 
-  // 0 when a FC_PLAN entry names a size this port has no bin for (bytes_7 on a
-  // port narrower than 128 bytes): the entry does not apply to the port.
+  // 0 when a FC_PLAN entry does not apply to the port: it names a size the
+  // port has no bin for (bytes_7 on a port narrower than 128 bytes), or it is
+  // limit evidence (the top outstanding bins, or the stall-at-limit entry,
+  // whose below_max goes with it) on a port where MAX_OUTSTANDING is no limit
+  // on the counts (OS_IS_LIMIT 0: bursts at an M port, where env.cg_mo shows
+  // the limit on requests in service).
   function automatic bit fc_plan_fits(input string e);
-    for (int sz = MAX_SIZE_CODE + 1; sz <= 7; sz++) begin
-      string b = $sformatf("bytes_%0d,", sz);
-      for (int i = 0; i + b.len() <= e.len(); i++)
-        if (e.substr(i, i + b.len() - 1) == b) return 1'b0;
-    end
-    return 1'b1;
+    for (int sz = MAX_SIZE_CODE + 1; sz <= 7; sz++)
+      if (fc_has(e, $sformatf("bytes_%0d,", sz))) return 1'b0;
+    return OS_IS_LIMIT || !(fc_has(e, "os_hi") || fc_has(e, "at_max"));
+  endfunction
+
+  function automatic bit fc_has(input string e, input string b);
+    for (int i = 0; i + b.len() <= e.len(); i++)
+      if (e.substr(i, i + b.len() - 1) == b) return 1'b1;
+    return 1'b0;
   endfunction
 
   // Build the machine-readable bin-data section consumed by the union-merge step.

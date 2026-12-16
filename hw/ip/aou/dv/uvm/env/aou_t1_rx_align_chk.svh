@@ -14,7 +14,7 @@
 // - a MsgCredit the DUT takes while pl_state_sts is neither Active nor Reset,
 //   when nothing is pending: the cancel slot of a flit the Adapter abandoned
 //   on entering LinkError, which the monitor drops and the DUT may consume
-//   (UCIe r1.1 Table 8-2);
+//   (UCIe r3.0 Table 10-3);
 // - anything pending at a reset of the link or of the core (AOU_SW_RESET);
 // - a flit the Adapter delivers while the DUT's bring-up controller reports
 //   LinkError on O_FDI_FSM_STATE, and one delivered just before and not yet

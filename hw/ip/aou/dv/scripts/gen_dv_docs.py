@@ -339,7 +339,7 @@ def covergroups():
     A covergroup whose coverage-service group has another name is an error: the plan, the
     code and the reports must name a group alike."""
     texts = {}
-    for path in sv_files("uvm/env", "cov/sv"):
+    for path in sv_files("uvm/env", "uvm/seq_lib", "cov/sv"):
         with open(path, encoding="utf-8", errors="replace") as fh:
             texts[os.path.relpath(path, UVM_ROOT)] = fh.read()
     report = service_groups(texts)

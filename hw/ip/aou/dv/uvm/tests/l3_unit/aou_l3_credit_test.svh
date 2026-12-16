@@ -172,7 +172,7 @@ class aou_l3_credit_test extends aou_l3_unit_base_test;
         t.post_tx(f);
         r.rx_flit(copy_flit(f));
         flits++;
-        if (aou_l3_model::misc_in_half(f, 0) > 2 || aou_l3_model::misc_in_half(f, 1) > 2)
+        if (t.tx_unp.misc_n[0] > 2 || t.tx_unp.misc_n[1] > 2)
           ok = 1'b0;
         if (f.msg_credit != 0) ok = 1'b0;
         foreach (f.msgs[i])

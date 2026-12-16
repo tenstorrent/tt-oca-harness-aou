@@ -7,9 +7,9 @@
 // §6.6.2 "After a link-down"), which the Adapter model plays after
 // sw_restart_delay cycles in Reset. So:
 // 1. a software Link Disable with the AoU core still deactivated: the
-//    Adapter reports Disabled (Link Status Down, Table 8-2: O_FDI_LINK_UP
-//    drops, O_FDI_FSM_STATE follows), the DUT requests nothing (NOP,
-//    lp_wake_req low), then Reset and the Adapter's bringup;
+//    Adapter reports Disabled (Link Status Down, UCIe r3.0 Table 10-3:
+//    O_FDI_LINK_UP drops, O_FDI_FSM_STATE follows), the DUT requests
+//    nothing (NOP, lp_wake_req low), then Reset and the Adapter's bringup;
 // 2. Adapter-initiated LinkReset, then Disabled, with AoU activated: the
 //    same, with flits around them;
 // 3. a Retrain that ends in LinkReset, and one that ends in Disabled, instead

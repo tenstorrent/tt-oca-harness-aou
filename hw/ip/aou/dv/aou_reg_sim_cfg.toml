@@ -3,7 +3,7 @@
 
 schema_version = 1
 
-# The register bench: AOU_TOP as u_dut in tb/aou_reg_top.sv with only its APB
+# The register bench: AOU_CORE_TOP as u_dut in tb/aou_reg_top.sv with only its APB
 # port driven, for the register tests (uvm/tests/reg) against the RAL model
 # generated from csr/aou-core.rdl. It carries the T1 bench's targets so its DUT
 # coverage merges into T1's (cov/config/vcs/cov_reg.hier). Standalone:
