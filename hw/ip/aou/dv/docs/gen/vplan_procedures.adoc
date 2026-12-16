@@ -4227,6 +4227,7 @@ can report its credits (aou_l3_late_adv_test).
 | `aou_l3_inject_test` |  | 1 |  | 
 | `aou_l3_inject_test.L3_INJECT-req_after_dreq` | `+L3_INJECT=req_after_dreq` | 1 |  | 
 | `aou_l3_inject_test.L3_INJECT-crd_in_disabled` | `+L3_INJECT=crd_in_disabled` | 1 |  | 
+| `aou_l3_inject_test.L3_INJECT-overgrant` | `+L3_INJECT=overgrant` | 1 |  | 
 |===
 
 [[aou-proc-aou_l3_late_adv_test]]
