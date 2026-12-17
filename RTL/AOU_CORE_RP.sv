@@ -111,6 +111,7 @@ import packet_def_pkg::*;
     input                                   I_AOU_RX_AXI_S_RVALID,
     input                                   I_AOU_RX_AXI_S_RREADY,
     output                                  O_AOU_RX_AXI_S_RVALID_BLOCKED,
+    output                                  O_AOU_RX_AXI_S_RREADY_POP,
 
     input   [AXI_ID_WD-1:0]                 I_AOU_TX_AXI_S_AWID,
     input   [AXI_ADDR_WD-1:0]               I_AOU_TX_AXI_S_AWADDR,
@@ -773,6 +774,9 @@ import packet_def_pkg::*;
     assign w_aou_rx_axi_s_rvalid_blocked        = I_AOU_RX_AXI_S_RVALID && (!w_slv_axi_r_block);
     
     assign O_AOU_RX_AXI_S_RVALID_BLOCKED = w_aou_rx_axi_s_rvalid_blocked;
+    // Ready for the read data path: the port's RREADY, or a stray beat that the
+    // ID check drops, so the stray is consumed without waiting for the manager.
+    assign O_AOU_RX_AXI_S_RREADY_POP     = I_AOU_RX_AXI_S_RREADY | w_slv_axi_r_block;
     assign w_early_bresp_ctrl_awready    = I_EARLY_BRESP_CTRL_AWREADY && ~w_aou_slv_info_aw_hold_flag;
     assign w_early_bresp_ctrl_wready     = I_EARLY_BRESP_CTRL_WREADY && ~w_aou_slv_info_w_hold_flag;
     assign O_EARLY_BRESP_CTRL_AWVALID    = w_early_bresp_ctrl_awvalid && ~w_aou_slv_info_aw_hold_flag;
@@ -1164,9 +1168,9 @@ assign O_ERROR_INFO_SPLIT_BID_MISMATCH_INFO    =
     always_ff @ (posedge I_CLK or negedge I_RESETN) begin
         if (~I_RESETN) begin
             r_slv_rd_pending_cnt <= 'd0;
-        end else if ((I_AOU_TX_AXI_S_ARVALID & I_AOU_TX_AXI_S_ARREADY) & ~(I_AOU_RX_AXI_S_RVALID & I_AOU_RX_AXI_S_RREADY & I_AOU_RX_AXI_S_RLAST)) begin
+        end else if ((I_AOU_TX_AXI_S_ARVALID & I_AOU_TX_AXI_S_ARREADY) & ~(w_aou_rx_axi_s_rvalid_blocked & I_AOU_RX_AXI_S_RREADY & I_AOU_RX_AXI_S_RLAST)) begin
             r_slv_rd_pending_cnt <= r_slv_rd_pending_cnt + 1;
-        end else if (~(I_AOU_TX_AXI_S_ARVALID & I_AOU_TX_AXI_S_ARREADY) & (I_AOU_RX_AXI_S_RVALID & I_AOU_RX_AXI_S_RREADY & I_AOU_RX_AXI_S_RLAST)) begin
+        end else if (~(I_AOU_TX_AXI_S_ARVALID & I_AOU_TX_AXI_S_ARREADY) & (w_aou_rx_axi_s_rvalid_blocked & I_AOU_RX_AXI_S_RREADY & I_AOU_RX_AXI_S_RLAST)) begin
             r_slv_rd_pending_cnt <= r_slv_rd_pending_cnt - 1;
         end
     end

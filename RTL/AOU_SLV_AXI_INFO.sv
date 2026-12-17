@@ -105,12 +105,22 @@ logic [WR_MO_CNT_WD-1:0]   r_wcnt;
 
 logic [RD_MO_CNT_WD-1:0]   r_arcnt;
 
+// A response completes a request only when its ID matches an outstanding one.
+// A stray response is dropped (see O_SLV_AXI_R_BLOCK / O_SLV_AXI_B_BLOCK) and
+// must not count as a completion, or the counts fall below the real number of
+// outstanding requests and the hold flags let too many through.
+logic                      w_b_done;
+logic                      w_r_last_done;
+
+assign w_b_done      = I_BVALID && I_BREADY && (|w_wid_table_match_flag);
+assign w_r_last_done = I_RVALID && I_RREADY && I_RLAST && (|w_rid_table_match_flag);
+
 always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if(!I_RESETN) begin
         r_awcnt <= '0;
-    end else if ((I_AWVALID && I_AWREADY) & ~(I_BVALID && I_BREADY)) begin
+    end else if ((I_AWVALID && I_AWREADY) & ~w_b_done) begin
         r_awcnt <= r_awcnt + {{(WR_MO_CNT_WD-1){1'b0}}, 1'b1};
-    end else if (~(I_AWVALID && I_AWREADY) & (I_BVALID && I_BREADY)) begin
+    end else if (~(I_AWVALID && I_AWREADY) & w_b_done) begin
         r_awcnt <= r_awcnt - {{(WR_MO_CNT_WD-1){1'b0}}, 1'b1};
     end
 end
@@ -118,9 +128,9 @@ end
 always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if(!I_RESETN) begin
         r_wcnt <= '0;
-    end else if ((I_WLAST && I_WVALID && I_WREADY) & ~(I_BVALID && I_BREADY)) begin
+    end else if ((I_WLAST && I_WVALID && I_WREADY) & ~w_b_done) begin
         r_wcnt <= r_wcnt + {{(WR_MO_CNT_WD-1){1'b0}}, 1'b1};
-    end else if (~(I_WLAST && I_WVALID && I_WREADY) & (I_BVALID && I_BREADY)) begin
+    end else if (~(I_WLAST && I_WVALID && I_WREADY) & w_b_done) begin
         r_wcnt <= r_wcnt - {{(WR_MO_CNT_WD-1){1'b0}}, 1'b1};
     end
 end
@@ -128,9 +138,9 @@ end
 always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if(!I_RESETN) begin
         r_arcnt <= '0;
-    end else if ((I_ARVALID && I_ARREADY) & ~(I_RVALID && I_RREADY && I_RLAST)) begin
+    end else if ((I_ARVALID && I_ARREADY) & ~w_r_last_done) begin
         r_arcnt <= r_arcnt + {{(RD_MO_CNT_WD-1){1'b0}}, 1'b1};
-    end else if (~(I_ARVALID && I_ARREADY) & (I_RVALID && I_RREADY && I_RLAST)) begin
+    end else if (~(I_ARVALID && I_ARREADY) & w_r_last_done) begin
         r_arcnt <= r_arcnt - {{(RD_MO_CNT_WD-1){1'b0}}, 1'b1};
     end
 end
@@ -150,7 +160,7 @@ always_ff @ (posedge I_CLK or negedge I_RESETN) begin
             r_pending_rid_table[r_rid_table_wr_ptr].valid  <= 1'b1;
         end 
 
-        if (I_RVALID && I_RREADY && (|w_rid_table_match_flag) && I_RLAST) begin
+        if (w_r_last_done) begin
             r_pending_rid_table[r_rid_table_rd_ptr].axi_id <= {AXI_ID_WD{1'b0}};
             r_pending_rid_table[r_rid_table_rd_ptr].valid  <= 1'b0;
         end
@@ -181,6 +191,16 @@ always_comb begin
    end
 end
 
+// A read data beat whose ID matches no outstanding read is dropped as soon as it
+// is presented, whatever RREADY does: the caller keeps it off the port (RVALID
+// masked) and pops it inside the DUT. RREADY must not take part, or the beat is
+// shown on the port while RREADY is low and withdrawn when RREADY rises, and the
+// port's RVALID would depend on its RREADY. Every beat of a stray burst is
+// dropped and reported the same way.
+logic w_slv_axi_mismatch_r_err;
+
+assign w_slv_axi_mismatch_r_err = I_RVALID && !(|w_rid_table_match_flag);
+
 logic r_slv_axi_mismatch_r_err;
 logic [AXI_ID_WD-1:0] r_slv_axi_mismatch_r_id;
 
@@ -188,27 +208,12 @@ always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if (!I_RESETN) begin
         r_slv_axi_mismatch_r_err <= 1'b0;
         r_slv_axi_mismatch_r_id <= 'b0;
-    end else if (I_RVALID && I_RREADY) begin
-        if (|w_rid_table_match_flag) begin
-            r_slv_axi_mismatch_r_err <= 1'b0;
-            r_slv_axi_mismatch_r_id <= 'b0;
-        end else begin
-            r_slv_axi_mismatch_r_err <= 1'b1;
-            r_slv_axi_mismatch_r_id <= I_RID;
-        end
+    end else if (w_slv_axi_mismatch_r_err) begin
+        r_slv_axi_mismatch_r_err <= 1'b1;
+        r_slv_axi_mismatch_r_id <= I_RID;
     end else if (r_slv_axi_mismatch_r_err) begin
         r_slv_axi_mismatch_r_err <= 1'b0;
         r_slv_axi_mismatch_r_id <= 'b0;
-    end
-end
-
-logic w_slv_axi_mismatch_r_err;
-
-always_comb begin
-    if (I_RVALID && I_RREADY && (!(|w_rid_table_match_flag))) begin
-        w_slv_axi_mismatch_r_err = 1'b1;
-    end else begin
-        w_slv_axi_mismatch_r_err = 1'b0;
     end
 end
 

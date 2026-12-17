@@ -501,7 +501,9 @@ flit already in progress are abandoned. Software reprograms the
 configuration registers, brings the link up, and runs activation again.
 [.monospaced]#++AOU_SW_RESET++# is the software reset used in the LinkReset
 sequence (PM entry / LinkReset / LinkDisabled sequence in
-[.monospaced]#++DOC/MAS/software-operation.adoc++#).
+[.monospaced]#++DOC/MAS/software-operation.adoc++#) and, with the same
+sequence, in the recovery after a subordinate-side AXI ID mismatch (AXI ID
+Mismatch Error in the same document).
 It resets AOU_CORE the same way, the AXI port logic and the RX FIFOs
 (AOU_FIFO_RP) of every RP included, with no quiesce or drain; every
 configuration register returns to its reset value, the
@@ -1455,7 +1457,11 @@ bit only while the activation FSM is DISABLED and no AXI traffic is
 outstanding on that RP. SW can check the mismatched AXI ID by reading
 AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn. The interrupt can be cleared by
 writing pass:[']1pass:['] to AXI_SLV_BID_MISMATCH_ERR or
-AXI_SLV_RID_MISMATCH_ERR.
+AXI_SLV_RID_MISMATCH_ERR. AOU_CORE drops the mismatched response and does
+not present it on the subordinate port. The write of pass:[']1pass:['] clears
+only the status bit and its captured ID. See AXI ID Mismatch Error in
+[.monospaced]#++DOC/MAS/software-operation.adoc++# for the recovery
+sequence.
 * *INT_MI0_ID_MISMATCH* An interrupt that occurs on the AXI Master
 Interface when a B or R channel response is received with an ID that was
 not previously issued as a request. SW can check the mismatched AXI ID

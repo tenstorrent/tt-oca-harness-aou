@@ -439,6 +439,8 @@ Early response ([.monospaced]#++WRITE_EARLY_RESPONSE_RPn.EARLY_BRESP_EN++#) hold
 * Controller write count: [.monospaced]#++r_aw_cnt++# in the early write response controller, from the AW handshake until the remote die's response leaves the two-entry register slice in front of the controller. It gives [.monospaced]#++WRITE_EARLY_RESPONSE_RPn.WRITE_RESP_DONE++# (also part of [.monospaced]#++SLV_TR_COMPLETE++#) and runs the write watchdog.
 * ID checker write count and read count: the counts in [.monospaced]#++AOU_SLV_AXI_INFO++#. The write count ends when the response enters that register slice.
 
+A stray response that the subordinate ID check drops (xref:{aou-software-xref}#aou-axi-id-mismatch-error[AXI ID Mismatch Error]) enters neither that register slice nor the subordinate port, so it ends none of these counts.
+
 [[aou-outstanding-counts-table]]
 [width="100%",cols="<12%,<12%,<46%,<30%",options="header",]
 .Subordinate-side outstanding counts per mode
@@ -764,7 +766,7 @@ Software is responsible for ensuring uniqueness and symmetry of the [.monospaced
 
 *Credits.* The ports merged onto a lane share the lane's TX credit counters, and the remote RP's RX FIFOs. The MsgCredit RP field of received headers, and the RP field of CrdtGrant messages, name a local lane, as before.
 
-*Limits.* The merged routes have the ID limits of xref:aou-axi-id-handling-on-merged-routes[]. The write early response controller and the subordinate ID checker of each port work on the port's own traffic and IDs, in front of the mapping, and are not affected by it.
+*Limits.* The merged routes have the ID limits of xref:aou-axi-id-handling-on-merged-routes[]. The write early response controller and the subordinate ID checker of each port work on the port's own traffic and IDs, in front of the mapping, and are not affected by it. A stray response on a merged route is the exception (xref:{aou-software-xref}#aou-axi-id-mismatch-error[AXI ID Mismatch Error]).
 
 [[aou-axi-id-handling-on-merged-routes]]
 ==== AXI ID Handling on Merged Routes
