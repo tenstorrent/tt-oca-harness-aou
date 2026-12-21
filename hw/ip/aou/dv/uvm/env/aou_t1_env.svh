@@ -55,6 +55,7 @@ class aou_t1_env extends uvm_env;
   aou_t1_rx_fifo_chk   rx_fifo_chk;
   aou_t1_rx_align_chk  rx_align;
   aou_t1_rx_granule_chk rx_gran;
+  aou_t1_tx_lane_cov   tx_lane_cov;
   aou_fdi_chk_adapter  fdi_chk;
   aou_t1_expect        expects;   // "expect" is an SV keyword
   aou_t1_vseqr         vseqr;
@@ -195,6 +196,7 @@ class aou_t1_env extends uvm_env;
     rx_align = aou_t1_rx_align_chk::type_id::create("rx_align", this);
     rx_gran = aou_t1_rx_granule_chk::type_id::create("rx_gran", this);
     rx_gran.n_rp = cfg.n_rp;
+    tx_lane_cov = aou_t1_tx_lane_cov::type_id::create("tx_lane_cov", this);
     early_tbl = aou_t1_early_tbl_chk::type_id::create("early_tbl", this);
     early_tbl.cfg = cfg;
     wdt_chk = aou_t1_wdt_chk::type_id::create("wdt_chk", this);
@@ -402,6 +404,7 @@ class aou_t1_env extends uvm_env;
     foreach (m_sub[r]) m_sub[r].ap.connect(xfer_cov.sub_fifo.analysis_export);
     rmgr.ap.connect(xfer_cov.req_fifo.analysis_export);
     l4a.cov = xfer_cov;
+    xfer_cov.rp_map = rp_map;
     if (attr_chk != null) begin
       foreach (s_mgr[r]) s_mgr[r].ap.connect(attr_chk.loc_fifo.analysis_export);
       foreach (m_sub[r]) m_sub[r].ap.connect(attr_chk.sub_fifo.analysis_export);

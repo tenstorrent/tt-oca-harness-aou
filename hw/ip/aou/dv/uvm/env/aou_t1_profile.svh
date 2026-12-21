@@ -76,6 +76,11 @@ typedef enum {
 // user_odd_pct: seeds on which the remote die's AXI managers send no USER
 // (FLEX 0), all ones or a walking one instead of random USER, each a third of
 // them (FLEX is AXI USER[15:0] in the Basic Profile, AoU v0.8 5.2).
+// data_alt_pct: seeds on which the remote die sends WriteData and ReadData in
+// turn while both wait (aou_packer_policy::data_alternate); on the others it
+// sends them oldest first. Both orders are legal, so default and stress take
+// each on half the seeds; perf always takes them in turn, as the DUT's TX
+// does, which keeps a link full while both kinds cross.
 typedef struct {
   int unsigned lat_lo;
   int unsigned lat_hi;
@@ -83,6 +88,7 @@ typedef struct {
   int unsigned resp_fork_pct;
   int unsigned wdata_first_pct;
   int unsigned user_odd_pct;
+  int unsigned data_alt_pct;
 } aou_t1_resp_wts_t;
 
 // Phases of stimulus that alternate through the test (aou_t1_stim_ctl): the
@@ -180,7 +186,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
                 interleave_pct: 0, aw_ahead_pct: 0};
       p.rp_map_pct = 50;
       p.resp = '{lat_lo: 0, lat_hi: 0, wresp_batch_pct: 0, resp_fork_pct: 0, wdata_first_pct: 0,
-                 user_odd_pct: 0};
+                 user_odd_pct: 0, data_alt_pct: 100};
       p.phase = '{calm: 0, base: 0, heavy: 0, min_cycles: 0, max_cycles: 0};
       // Throughput is measured with splits of 16 beats or more (the reset
       // value and longer, which never cut a burst shorter), every other
@@ -197,7 +203,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
                 interleave_pct: 50, aw_ahead_pct: 40};
       p.rp_map_pct = 70;
       p.resp = '{lat_lo: 0, lat_hi: 60, wresp_batch_pct: 40, resp_fork_pct: 50,
-                 wdata_first_pct: 15, user_odd_pct: 30};
+                 wdata_first_pct: 15, user_odd_pct: 30, data_alt_pct: 50};
       p.phase = '{calm: 3, base: 3, heavy: 4, min_cycles: 100, max_cycles: 1500};
       p.feat = '{split_wt: '{2, 2, 2, 2, 4, 2, 2, 1, 1}, agg_pct: 40, early_pct: 40,
                  always_pct: 50, qos_pct: 50, dest_pct: 40, lp_pct: 30, tmo_pct: 50,
@@ -212,7 +218,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
                 interleave_pct: 50, aw_ahead_pct: 15};
       p.rp_map_pct = 50;
       p.resp = '{lat_lo: 0, lat_hi: 30, wresp_batch_pct: 12, resp_fork_pct: 50,
-                 wdata_first_pct: 5, user_odd_pct: 9};
+                 wdata_first_pct: 5, user_odd_pct: 9, data_alt_pct: 50};
       p.phase = '{calm: 0, base: 0, heavy: 0, min_cycles: 0, max_cycles: 0};
       // Half of the RPs keep the reset split of 16 beats; every other feature
       // stays at reset on most seeds.

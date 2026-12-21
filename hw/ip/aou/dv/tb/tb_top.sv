@@ -442,6 +442,55 @@ module tb_top;
   end
 `undef AOU_GS_RP
 
+  // TX lane taps (aou_tx_lane_if), for coverage only: what the TX core takes
+  // into its flit buffer per cycle, and the request arbiters with their second lane.
+`define AOU_TXC u_dut.u_aou_core_top.u_aou_core.u_aou_tx_core
+`define AOU_TXB `AOU_TXC.u_aou_tx_axi_buffer
+  aou_tx_lane_if tx_lane (.clk(clk));
+  assign tx_lane.take = {`AOU_TXC.w_aou_fifo_b_hs, `AOU_TXC.w_aou_fifo_r_hs,
+                         `AOU_TXC.w_aou_fifo_w_hs, `AOU_TXC.w_aou_fifo_ar_hs,
+                         `AOU_TXC.w_aou_fifo_aw_hs};
+  assign tx_lane.extra[0] = 3'(`AOU_TXC.w_aou_fifo_aw_x_valid);
+  assign tx_lane.extra[1] = 3'(`AOU_TXC.w_aou_fifo_ar_x_valid);
+  assign tx_lane.extra[2] = 3'($countones(`AOU_TXC.w_aou_fifo_w_x_valid));
+  assign tx_lane.extra[3] = 3'($countones(`AOU_TXC.w_aou_fifo_r_x_valid));
+  assign tx_lane.extra[4] = 3'(`AOU_TXC.w_aou_fifo_b_x_valid);
+  // RDLEN 2 is a 1024-bit ReadData.
+  always_comb begin
+    tx_lane.rdata_1024 = 3'(`AOU_TXC.w_aou_fifo_rdlen == 2'b10);
+    for (int k = 0; k < $bits(`AOU_TXC.w_aou_fifo_r_x_valid); k++)
+      if (`AOU_TXC.w_aou_fifo_r_x_valid[k] && `AOU_TXC.w_aou_fifo_r_x_rdlen[k] == 2'b10)
+        tx_lane.rdata_1024++;
+  end
+  assign tx_lane.arb_mode       = `AOU_TXB.w_arb_mode;
+  assign tx_lane.req_take[0]    = `AOU_TXB.u_aou_aw_w_aligner.O_S_AWREADY;
+  assign tx_lane.req[0]         = 4'(`AOU_TXB.w_aou_tx_aw_req);
+  assign tx_lane.req_granted[0] = 4'(`AOU_TXB.w_granted_aw_rp);
+  assign tx_lane.req_second[0]  = 4'(`AOU_TXB.w_aw_x_rdy);
+  assign tx_lane.req_qos[0]     = 8'(`AOU_TXB.w_aou_aw_rp_qos);
+  assign tx_lane.req_take[1]    = `AOU_TXB.w_aou_tx_fifo_m_axi_arvalid &
+                                  `AOU_TXB.w_aou_tx_fifo_m_axi_arready;
+  assign tx_lane.req[1]         = 4'(`AOU_TXB.w_aou_tx_ar_req);
+  assign tx_lane.req_granted[1] = 4'(`AOU_TXB.w_granted_ar_rp);
+  assign tx_lane.req_second[1]  = 4'(`AOU_TXB.w_ar_x_rdy);
+  assign tx_lane.req_qos[1]     = 8'(`AOU_TXB.w_aou_ar_rp_qos);
+  // A WriteData wider than 256 bits (WDLEN != 0) taken in the first WriteData
+  // slot while an open 256-bit burst of another RP has a beat to send and is
+  // older, or the wider beat is the first of a new write.
+`define AOU_TXA `AOU_TXB.u_aou_aw_w_aligner
+  always_comb begin
+    tx_lane.w_pass = 2'd0;
+    for (int g = 0; g < $bits(`AOU_TXA.r_wbusy); g++)
+      if (`AOU_TXA.w_w_grant[g] && `AOU_TXA.I_M_WREADY && `AOU_TXA.I_S_WDLEN[g] != 2'b00)
+        for (int q = 0; q < $bits(`AOU_TXA.r_wbusy); q++)
+          if (q != g && `AOU_TXA.w_w_req[q] && `AOU_TXA.I_S_WDLEN[q] == 2'b00 &&
+              (!`AOU_TXA.r_wbusy[g] || `AOU_TXA.r_w_older[q][g]))
+            tx_lane.w_pass = `AOU_TXA.r_wbusy[g] ? 2'd1 : 2'd2;
+  end
+`undef AOU_TXA
+`undef AOU_TXB
+`undef AOU_TXC
+
   AOU_TOP #(
       .RP_COUNT       (RP_COUNT),
       .FDI_CONFIG     (FDI_CFG),
@@ -782,6 +831,7 @@ module tb_top;
     uvm_config_db #(virtual aou_irq_if)::set(null, "*", "irq", irq);
     uvm_config_db #(virtual aou_wdt_if)::set(null, "*", "wdt", wdt);
     uvm_config_db #(virtual aou_rx_gs_if)::set(null, "*", "gs", gs);
+    uvm_config_db #(virtual aou_tx_lane_if)::set(null, "*", "tx_lane", tx_lane);
     uvm_config_db #(virtual aou_rst_if)::set(null, "*", "rst", rst);
     uvm_config_db #(virtual aou_axi4pc_ctl_if)::set(null, "*", "axi4pc_ctl", axi4pc_ctl);
     uvm_config_db #(virtual aou_fdi_checker_if)::set(null, "*", "fdi_chk", fdi_chk);

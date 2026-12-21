@@ -49,7 +49,7 @@ view. A comment on the test or its testlist entry cites the issue
 (`tenstorrent/tt-oca-harness-aou#<n>`). The `ci` group must pass, so a scenario
 that fails on a known bug is kept out of it. `hw/ip/aou/dv/expected_fail.yaml`
 takes no new entries, except for a fault injected on purpose. Its existing
-entries for the open issues #127 and #131 stay until those fixes merge, so their
+entries for the open issue #127 stay until its fix merges, so their
 runs are still graded XFAIL; then the entries are removed. Findings are
 drafted and triaged first in `BUGS/` at the repository root, a git-ignored staging
 area that is never committed; until a draft is filed the bench cites it as

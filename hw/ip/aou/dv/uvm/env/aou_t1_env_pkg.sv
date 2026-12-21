@@ -228,6 +228,8 @@ package aou_t1_env_pkg;
   `include "aou_t1_rx_granule_chk.svh"
   `include "aou_t1_stim_fc_bins.svh"
   `include "aou_t1_stim_ctl.svh"
+  `include "aou_t1_tx_lane_fc_bins.svh"
+  `include "aou_t1_tx_lane_cov.svh"
   // Checkers and performance model classes the virtual sequences compose
   // (uvm/env/chk, uvm/env/perf); the tests that configure them live in uvm/tests.
   `include "aou_t1_mshape_fc_bins.svh"

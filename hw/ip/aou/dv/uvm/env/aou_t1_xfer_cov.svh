@@ -26,6 +26,13 @@
 //   Fed by the M-port subordinates.
 // - split_cg: the remote model's splitter, by its maximum burst length and
 //   whether the request was split (sampled by aou_t1_l4a_adapter).
+// - wdlen_cg: every write the DUT sent whose beats are narrower than the port
+//   it came from, where a WriteData shorter than the port exists: whether its
+//   WriteData have the port's width (this design, MAS "Asymmetric RP Mapping",
+//   "Data width") or are shorter (AoU v0.8 allows it; tagged rtl-limit). From
+//   the DUT's messages as aou_t1_l4a_adapter receives them; the port is the
+//   one the asymmetric RP mapping says the request came from, not the RP the
+//   message rides.
 // - small_cg: requests below 32 bytes (AxSIZE 0..4) by path and direction,
 //   from the same requester samples as width_cg; 1-, 2- and 16-byte bins are
 //   tagged "rare".
@@ -65,6 +72,7 @@ class aou_t1_xfer_cov extends uvm_component;
   aou_axi_vif_t m_vif[];
   aou_core      rm;      // aggregator enable and split length of an M port's RP
   aou_t1_mshape_chk mshape;   // what the aggregator did with an M-port burst
+  aou_t1_rp_map_chk rp_map;                       // source port of a DUT request (null: its RP)
 
   protected int       cv_path;
   protected int       cv_dir;
@@ -80,6 +88,7 @@ class aou_t1_xfer_cov extends uvm_component;
   protected int       cv_max;
   protected int       cv_split;
   protected int       cv_beats;
+  protected int       cv_wdlen;
 
   protected bit [9:0] msg_id[4];
   protected bit       msg_open[4];
@@ -245,6 +254,19 @@ class aou_t1_xfer_cov extends uvm_component;
     x_max_split: cross cp_max, cp_split;
   endgroup
 
+  covergroup wdlen_cg;
+    cp_port: coverpoint cv_dut {
+      `AOU_XFER_FC_WIDE_PORT(AOU_FC_CG)
+    }
+    cp_beat: coverpoint cv_size {
+      `AOU_XFER_FC_NARROW_BEAT(AOU_FC_CG)
+    }
+    cp_len: coverpoint cv_wdlen {
+      `AOU_XFER_FC_WDLEN(AOU_FC_CG)
+    }
+    x_wdlen: cross cp_port, cp_beat, cp_len;
+  endgroup
+
   protected aou_fc_group fc_attr;
   protected aou_fc_group fc_excl;
   protected aou_fc_group fc_chan;
@@ -253,6 +275,7 @@ class aou_t1_xfer_cov extends uvm_component;
   protected aou_fc_group fc_mwr;
   protected aou_fc_group fc_small;
   protected aou_fc_group fc_wprog;
+  protected aou_fc_group fc_wdlen;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -267,6 +290,7 @@ class aou_t1_xfer_cov extends uvm_component;
     mwr_cg = new();
     small_cg = new();
     wprog_cg = new();
+    wdlen_cg = new();
     fc_declare();
   endfunction
 
@@ -395,6 +419,15 @@ class aou_t1_xfer_cov extends uvm_component;
       p = fc_split.add_cross("x_max_split", "cp_max cp_split");
       `AOU_XFER_FC_X_SPLIT(AOU_FC_REG)
     end
+    fc_wdlen = db.group("xfer.wdlen_cg", fresh);
+    if (fresh) begin
+      p = fc_wdlen.cp("cp_port"); `AOU_XFER_FC_WIDE_PORT(AOU_FC_REG)
+      p = fc_wdlen.cp("cp_beat"); `AOU_XFER_FC_NARROW_BEAT(AOU_FC_REG)
+      p = fc_wdlen.cp("cp_len"); `AOU_XFER_FC_WDLEN(AOU_FC_REG)
+      `AOU_XFER_FC_WDLEN_LIMIT(AOU_FC_REG)
+      p = fc_wdlen.add_cross("x_wdlen", "cp_port cp_beat cp_len");
+      `AOU_XFER_FC_X_WDLEN(AOU_FC_REG)
+    end
   endfunction
 
   // p: 0 local->remote, 1 remote->local; f: the request as the far side got it.
@@ -428,6 +461,24 @@ class aou_t1_xfer_cov extends uvm_component;
     cv_split = split ? 1 : 0;
     split_cg.sample();
     fc_split.sample(cv_max, cv_split);
+  endfunction
+
+  // A write the DUT sent: the wire RP, wire ID and AWSIZE of its WriteReq and
+  // the data bytes of its WriteData. Counted only where the sender has a
+  // choice: the shortest legal WriteData, max(AWSIZE, 256 bits), is shorter
+  // than the port the write came from.
+  function void sample_wdlen(int unsigned wire_rp, bit [9:0] wid, bit [2:0] size,
+                             int unsigned msg_bytes);
+    int x = (rp_map != null) ? rp_map.req_port(wire_rp, wid) : int'(wire_rp);
+    int unsigned least = (size < 3'd5) ? 32 : (1 << size);
+    if (x < 0 || x > 3 || least >= dut_bytes[x]) return;
+    cv_dut = int'(dut_bytes[x]);
+    cv_size = int'(size);
+    // 1: shorter than the port. Everything else counts as the port's width,
+    // which would include a WriteData wider than its port; none is sent today.
+    cv_wdlen = (msg_bytes < dut_bytes[x]) ? 1 : 0;
+    wdlen_cg.sample();
+    fc_wdlen.sample(cv_dut, cv_size, cv_wdlen);
   endfunction
 
   // A completed request: local_side marks an S-port request (l2r), otherwise

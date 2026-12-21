@@ -13,15 +13,20 @@
 //   bytes over the steady-state cycles. mix_cap is the model's saturated
 //   packing of the messages the link actually carried in the steady state:
 //   when the other link runs short, or one kind of transaction runs ahead of
-//   the other by up to the outstanding depth, a link can carry more than the
-//   model's rate for the window's pattern, but never more than its own
+//   the other (reads and writes are issued independently, so it can for the
+//   whole window), a link can carry more than the model's rate for the
+//   window's pattern, but never more than its own
 //   messages fit in. Above the bound means the model or the measurement is
 //   wrong: confirm the measurement, then fix the model (or the DUT sends
 //   messages smaller than the spec's).
 // T1-P04: every data-path message type crossed the link, over the whole
 //   window, in the model's share: |count - share x total| <= max(1, 0.2% of
 //   total). A mismatch means the model was fed the wrong traffic (split
-//   length, strobes, widths), or the DUT sends other messages than the spec's.
+//   length, strobes, widths), or the DUT sends other messages than the model's
+//   sender. The spec leaves the WriteData length open, and the model takes
+//   this design's from the MAS (the source port's width; dut_sender in
+//   scripts/perf_model.py), so a DUT that starts sending the shorter, equally
+//   legal WriteData fails here until dut_sender follows it.
 // Efficiency and FDI duty are diagnostics in perf.json, not gated.
 class aou_perf_chk extends uvm_component;
   `uvm_component_utils(aou_perf_chk)

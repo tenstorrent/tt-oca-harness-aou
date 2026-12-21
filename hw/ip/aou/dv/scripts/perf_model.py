@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
-"""Performance targets from the d2d-compare packing model (d2d_model.py).
+"""Performance targets from the message sizes of the d2d-compare model (d2d_model.py).
 
 The model is an optional external dependency: point D2D_COMPARE at a checkout
 of d2d-compare. The generated tables record no model version, so they change only
 when a target does. Without it,
-`check` still judges runs against the committed table.
+`check` still judges runs against the committed table. The model supplies the
+messages of each transaction; how the perf sequence loads the two links
+(model_window) is this script's.
 
 Directions are link directions, as in perf.json (docs/PERF_JSON.md): l2r is
 the link from the DUT to the remote die (DUT TX: local requests and write
@@ -84,17 +86,55 @@ def port_of(m, width):
 # -----------------------------------------------------------------------------
 # Model of one window
 # -----------------------------------------------------------------------------
-def _txns(m, side, g=None):
+def dut_sender(m):
+    """(Txn class for a write issued at a DUT subordinate port, AoU model of the DUT
+    as the sender). This is the one place that models how THIS design sizes its
+    WriteData; everything else is the shared model's sender, which uses the shortest
+    message AoU v0.8 allows (max(AxSIZE, 256 bits)), as the bench's remote die does.
+
+    This design's documented choice (MAS, architecture chapter, "Asymmetric RP
+    Mapping", paragraph "Data width", and the Tx Credit note under "Credit
+    Controller"): every W beat is sent as a WriteData of its source port's data
+    width, whatever its AWSIZE. A beat narrower than its port strobes only part of
+    that width, so it cannot use the Full form and travels as a WriteData with
+    strobes. AoU v0.8 (Messages chapter, "Transaction Rules") fixes only the
+    ReadData length, so both senders are legal. If the DUT starts sending narrowed
+    beats in shorter WriteData, delete the gen() override below."""
+    if not hasattr(m, "_bench_dut_sender"):
+        class DutWrite(m.Txn):
+            """A write issued at a DUT subordinate port (Txn.port: that port's width)."""
+
+        class DutAoU(m.AoU):
+            def gen(self, t):
+                port_w = m.PORT_W[t.port]
+                if not (isinstance(t, DutWrite) and t.kind == "W" and 0 < t.beat < port_w):
+                    return super().gen(t)
+                out = []
+                for b in m.split_axi(t, self.cfg):
+                    out.append(("req", self._m("WriteReq", "AW", port=t.port)))
+                    for use, _ in m.beats(b.size, b.offset, t.beat):
+                        out.append(("req", self._m(f"WriteData{8 * port_w}", "W", use, t.port)))
+                    out.append(("rsp", self._m("WriteResp", "B", port=t.port)))
+                return out
+
+        m._bench_dut_sender = (DutWrite, DutAoU)
+    return m._bench_dut_sender
+
+
+def _txns(m, side, g=None, dut=False):
     """side: [(kind, size, offset, width, beat, partial, count[, rp, peer])] -> one period
     of Txns, counts divided by g (default: their gcd). width is the issuing port's data
     bytes, beat the transfer's AxSIZE bytes; rp and peer (the RP index and the data
     bytes of the port that serves the request on the other die) only matter to
-    port_limit."""
+    port_limit. dut: the side is the DUT's, so its writes are sent the way this design
+    sends them (dut_sender); width is then the source port's, also when the asymmetric
+    RP mapping routes the port on another RP's lane."""
     g = g or reduce(math.gcd, [e[6] for e in side if e[6] > 0], 0) or 1
     out = []
     for kind, size, offset, width, beat, partial, count in (e[:7] for e in side):
-        out += [m.Txn(kind, size, offset % AXI_4K, port_of(m, width), partial,
-                      beat if beat < width else 0)] * (count // g)
+        cls = dut_sender(m)[0] if dut and kind == "W" else m.Txn
+        out += [cls(kind, size, offset % AXI_4K, port_of(m, width), partial,
+                    beat if beat < width else 0)] * (count // g)
     return out
 
 
@@ -118,43 +158,107 @@ def port_limit(local, remote, g):
     return max(busy.values(), default=0)
 
 
+def link_rates(g_cycle, own_u, cross_v, cross_u, own_v, cap_u, cap_v):
+    """Periods per cycle (u, v) of the two groups of streams the perf sequence issues
+    independently. u: the streams whose data ride the DUT-to-remote link (the DUT
+    side's writes, the remote side's reads); v: those whose data ride the remote-to-DUT
+    link. Granules one period puts on a link: own_u (the u group's requests and data)
+    and cross_v (the v group's read requests and write responses) on the DUT-to-remote
+    link, own_v and cross_u on the other. g_cycle: granules a link carries per cycle.
+    cap_u, cap_v: the most the AXI ports allow (None: no stream in that group).
+
+    Each group issues as fast as its slots free up, so each rate rises until its own
+    data link is full or its ports are at one beat per cycle. The requests and
+    responses that cross over are few and are sent ahead of data, so they take their
+    share of the other link at their own group's rate:
+        u = min(cap_u, (g_cycle - cross_v x v) / own_u)
+        v = min(cap_v, (g_cycle - cross_u x u) / own_v)"""
+    if cap_u is None and cap_v is None:
+        raise ValueError("window with no traffic")
+    if cap_v is None:
+        return min(cap_u, g_cycle / max(own_u, cross_u)), 0.0
+    if cap_u is None:
+        return 0.0, min(cap_v, g_cycle / max(own_v, cross_v))
+    if own_u <= cross_u or own_v <= cross_v:
+        raise ValueError("a link carries more requests and responses than data")
+    # both links full
+    det = own_u * own_v - cross_v * cross_u
+    u, v = g_cycle * (own_v - cross_v) / det, g_cycle * (own_u - cross_u) / det
+    if u <= cap_u and v <= cap_v:
+        return u, v
+    # the ports hold one group; the other fills what is left of its own link
+    v = min(cap_v, (g_cycle - cross_u * cap_u) / own_v)
+    if (g_cycle - cross_v * v) / own_u >= cap_u:
+        return cap_u, v
+    return (g_cycle - cross_v * cap_v) / own_u, cap_v
+
+
 def model_window(fdi_bytes, local, remote):
     """Saturated model of a window. local/remote: the traffic each side puts on the
     link as [(kind 'R'|'W', bytes, offset, port bytes, AxSIZE bytes, partial strobes,
     count[, RP index, serving port bytes])]; empty when that side issues nothing.
     Bursts travel the link whole: the DUT's transaction splitter acts on the requests
-    it receives, at its manager port, not on what its subordinate port sends. The
-    link model is saturated; where the AXI ports cannot feed that rate (port_limit),
-    both links slow by the same factor, since the sides keep their transaction-count
-    ratio. Returns {dir: {bpc, eff, duty, msgs}}."""
+    it receives, at its manager port, not on what its subordinate port sends.
+
+    The perf sequence issues every manager's writes and reads independently, on both
+    dies, so nothing ties the two links' rates but the messages that cross over: a
+    transaction's request and data travel on one link, its response on the other. Each
+    link is therefore full of its own data streams (DUT to remote: the DUT side's
+    write data and the read data returned to the remote side) plus the read requests
+    and write responses of the other link's streams at that link's rate (link_rates),
+    unless the AXI ports cannot feed it (port_limit, per group of streams). Within a
+    link the streams keep their transaction-count ratio: one period of the pattern.
+    Both links carry the same load when both sides issue the same pattern, and then
+    this is the shared model's saturated two-way packing; they differ when one side
+    issues writes and reads (write data one way, read data the other) and where the
+    DUT's WriteData is longer than the remote die's.
+
+    Message sizes come from the shared model's sender, except the DUT side's writes,
+    which are sized as this design sends them (dut_sender). msgs is the message count
+    of one period of the pattern on each link: the whole window carries exactly that
+    mix whatever the two rates are, because every transaction issued completes.
+    Returns {dir: {bpc, eff, duty, msgs}}."""
     m = model()
     cfg = m.Config(fdi_bytes=fdi_bytes, fdi_ghz=1.0)
-    # One period for both sides together: the model issues both lists at the same
-    # rate, so the sides keep their transaction-count ratio.
+    aou, dut = m.AoU(cfg), dut_sender(m)[1](cfg)
+    # One period for both sides together, so the streams keep their count ratio.
     g = reduce(math.gcd, [e[6] for e in local + remote if e[6] > 0], 0) or 1
-    lt, rt = _txns(m, local, g), _txns(m, remote, g)
-    if not lt and not rt:
-        raise ValueError("window with no traffic")
-    if lt:
-        sc = m.Scenario("bench", lt, remote_txns=rt or None)
-        ab, ba = "l2r", "r2l"
-    else:
-        sc = m.Scenario("bench", rt)      # the remote die's requests travel B->A here
-        ab, ba = "r2l", "l2r"
-    r = m.run_dirs(m.AoU(cfg), sc)
-    # Link cycles per period: the data one period puts on a link over the model's rate.
-    data = {"l2r": sum(e[1] * (e[6] // g) for e in local if e[0] == "W") +
-                   sum(e[1] * (e[6] // g) for e in remote if e[0] == "R"),
-            "r2l": sum(e[1] * (e[6] // g) for e in remote if e[0] == "W") +
-                   sum(e[1] * (e[6] // g) for e in local if e[0] == "R")}
-    link = max((data[d] / r["Bpb_" + k] for d, k in ((ab, "AB"), (ba, "BA"))
-                if r["Bpb_" + k] > 0), default=0)
-    port = float(port_limit(local, remote, g))
-    scale = link / port if port > link > 0 else 1.0
+
+    def stream(proto, entries, kind, is_dut=False):
+        """One period of the entries of one kind: granules on the link its requests
+        (and write data) take, granules on the other link, data bytes, messages on
+        each, and the cycles the AXI ports need for it."""
+        sel = [e for e in entries if e[0] == kind]
+        gran, msgs = {"req": 0, "rsp": 0}, {"req": {}, "rsp": {}}
+        for t in _txns(m, sel, g, dut=is_dut):
+            for d, msg in proto.gen(t):
+                gran[d] += msg.wire_bits // proto.G_BITS
+                msgs[d][msg.name] = msgs[d].get(msg.name, 0) + 1
+        return dict(req=gran["req"], rsp=gran["rsp"], msgs=msgs,
+                    bytes=sum(e[1] * (e[6] // g) for e in sel),
+                    port=port_limit(sel, [], g))
+
+    lw, lr = stream(dut, local, "W", True), stream(aou, local, "R")
+    rw, rr = stream(aou, remote, "W"), stream(aou, remote, "R")
+    # write data rides its request's link, read data the other one
+    data = {"l2r": lw["bytes"] + rr["bytes"], "r2l": rw["bytes"] + lr["bytes"]}
+    own = {"l2r": lw["req"] + rr["rsp"], "r2l": rw["req"] + lr["rsp"]}
+    cross = {"l2r": lr["req"] + rw["rsp"], "r2l": rr["req"] + lw["rsp"]}
+    ports = {"l2r": max(lw["port"], rr["port"]), "r2l": max(rw["port"], lr["port"])}
+    g_cycle = m.AoU.G_PER_FLIT / cfg.beats_per_flit
+    rate = dict(zip(DIRS, link_rates(
+        g_cycle, own["l2r"], cross["l2r"], cross["r2l"], own["r2l"],
+        *(1 / float(ports[d]) if data[d] else None for d in DIRS)), strict=True))
     out = {}
-    for d, k in ((ab, "AB"), (ba, "BA")):
-        out[d] = {"bpc": r["Bpb_" + k] * scale, "eff": r["eff_" + k],
-                  "duty": r["util_" + k] * scale, "msgs": r["msgs_" + k]}
+    for d, o, (a, b, c, e) in (("l2r", "r2l", (lw, rr, lr, rw)), ("r2l", "l2r", (rw, lr, rr, lw))):
+        msgs = {}
+        for part in (a["msgs"]["req"], b["msgs"]["rsp"], c["msgs"]["req"], e["msgs"]["rsp"]):
+            for k, n in part.items():
+                msgs[k] = msgs.get(k, 0) + n
+        bpc = rate[d] * data[d]
+        duty = (rate[d] * own[d] + rate[o] * cross[d]) / g_cycle
+        out[d] = {"bpc": bpc, "eff": bpc / (fdi_bytes * duty) if duty > 0 else 0.0,
+                  "duty": duty, "msgs": msgs}
     return out
 
 
@@ -319,8 +423,10 @@ SVH_HEAD = """\
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // GENERATED by scripts/perf_model.py (make perf_targets). Do not edit.
-// Performance targets from d2d-compare's d2d_model.py, for the windows of
-// docs/perf_scenarios.yaml, with uvm/env/perf/perf_overrides.yaml applied.
+// Performance targets for the windows of docs/perf_scenarios.yaml: each link
+// full of its own data, or at the rate of its AXI ports (model_window in
+// scripts/perf_model.py), with the message sizes of d2d-compare's
+// d2d_model.py. uvm/env/perf/perf_overrides.yaml is applied.
 // Key: "<CONFIG>|<active PHY>|<scenario>|<window>|<dir>", dir = link (l2r: DUT TX).
 // model: application bytes per core cycle on that link, saturated. aou_perf_chk
 // passes a link when measured >= (1 - tol) x model and measured <= model + eps /

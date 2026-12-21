@@ -113,7 +113,7 @@ so nothing may be added that works only through it.
   run is a PASS. `expected_fail.yaml` takes no new entries. The only exception
   is a fault injected on purpose that `expect_event` cannot declare: its entry
   has no `bug:` field, and its `note:` says what is injected and how. The
-  existing entries for the open issues #127 and #131 stay, so their runs are
+  existing entries for the open issue #127 stay, so their runs are
   still graded XFAIL until the fix merges. Narrow them where possible, and
   remove an entry when its bug is fixed or it can no longer match.
 - **Coverage counts passing runs only.** `make run` writes each verdict to

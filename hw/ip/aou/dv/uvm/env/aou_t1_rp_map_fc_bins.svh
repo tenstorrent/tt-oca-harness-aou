@@ -58,3 +58,11 @@
   `B``_BIN(r4_2301, 1102, 1102) `B``_BIN(r4_2310, 1054, 1054) `B``_BIN(r4_3012, 1171, 1171) \
   `B``_BIN(r4_3021, 1123, 1123) `B``_BIN(r4_3102, 1159, 1159) `B``_BIN(r4_3120, 1063, 1063) \
   `B``_BIN(r4_3201, 1099, 1099) `B``_BIN(r4_3210, 1051, 1051)
+// cg_rp_map_wdata, one sample per 128-byte half of a flit in which the DUT
+// starts a WriteData longer than the own width of the lane it is on (a wider
+// port's write on a narrower port's lane, MAS 3.10.4 "Data width"): alone, or
+// with WriteData of other RPs starting in the same half. On a 128-byte FDI
+// with several RPs the TX core sends WriteData of several RPs per cycle and
+// sizes that for the lanes' own widths (MAS 3.2), so the second bin is the
+// long message taking part in it.
+`define AOU_T1_RPMAP_FC_WIDE_HALF(B) `B``_BIN(alone, 0, 0) `B``_BIN(with_other_rps, 1, 1)

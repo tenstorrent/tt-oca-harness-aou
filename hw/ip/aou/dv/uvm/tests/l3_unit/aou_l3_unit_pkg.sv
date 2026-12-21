@@ -17,6 +17,7 @@ package aou_l3_unit_pkg;
   `include "aou_l3_unit_base_test.svh"
   `include "aou_l3_codec_test.svh"
   `include "aou_l3_crossflit_test.svh"
+  `include "aou_l3_data_order_test.svh"
   `include "aou_l3_credit_test.svh"
   `include "aou_l3_link_test.svh"
   `include "aou_l3_unit_env_test.svh"

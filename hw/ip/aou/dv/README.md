@@ -89,11 +89,11 @@ What it does, in steps (`STEPS=build,run,summary`, plus `cov` with `COV=1`):
 1. **build**: `make build` of the T1 bench (`TB=t1`) and the register bench (`TB=reg`)
    for every configuration (`make configs`), the `RTL_ASSERT=1` build of every
    configuration with a `<CONFIG>-assert` target, and the two model unit benches
-   (`TB=l3_unit`, `TB=axi_selftest`): 27 builds.
+   (`TB=l3_unit`, `TB=axi_selftest`): 44 builds.
 2. **run**: one `scripts/run_list.py` per build, with `--per-list`: T1 runs every
    testlist `all.toml` includes except `assertions.toml`, which runs on the `-assert`
    builds; the register bench runs `registers.toml` and the unit benches their own
-   lists. That is about 5,300 runs on VCS (5,040 T1, 210 register, 37 assertion, 13 unit).
+   lists. That is about 11,000 runs on VCS (10,614 T1, 357 register, 54 assertion, 22 unit).
 3. **cov** (`COV=1` only): `make cov_report` per configuration for this RID's
    passing runs, the register bench's folded in, then the union over the
    configurations in `out/regress/<RID>/union/`: code coverage (`urg -map AOU_CORE_TOP`
@@ -227,7 +227,7 @@ into one book with Asciidoctor.
 | `docs/` | The documents above; `gen/` is generated |
 | `scripts/` | `regress.py` (`make regress`), `run_list.py`, `check_run.py`, `sim_cfg.py`, `testlist.py`, the lint and report scripts, the harness-leg scripts; `bugs/`: the bug-report template and the tools that validate staged drafts, file them as GitHub issues and rewrite the bench's citations |
 | `aou_sim_cfg.toml`, `aou_reg_sim_cfg.toml`, `aou_l3_unit_sim_cfg.toml`, `aou_axi_selftest_sim_cfg.toml` | One sim config per top: sources, include directories, `[targets.<CONFIG>]` defines, run modes, testlist |
-| `expected_fail.yaml` | Failures the grader accepts as XFAIL, each tied to its GitHub issue (`tenstorrent/tt-oca-harness-aou#<n>`; `BUGS/<NNN>` for a draft staged but not yet filed). It takes no new entries except for faults injected on purpose: a failure from a known DUT bug stays a FAIL (AGENTS.md). The existing entries for the open issues #127 and #131 stay until those fixes merge |
+| `expected_fail.yaml` | Failures the grader accepts as XFAIL, each tied to its GitHub issue (`tenstorrent/tt-oca-harness-aou#<n>`; `BUGS/<NNN>` for a draft staged but not yet filed). It takes no new entries except for faults injected on purpose: a failure from a known DUT bug stays a FAIL (AGENTS.md). The existing entries for the open issue #127 stay until its fix merges |
 | `site/` | Git-ignored site settings (`site.mk`, `env.sh`, `public_patterns.txt`) |
 
 ## Build configurations
@@ -254,6 +254,7 @@ output directories are named after it (`build/vcs-t1-1x512-sp64`,
 | `1x1024-sp128` | 1 | 1024 | FDI_CFG_SP_128B | 1 | One 1024-bit RP on a 128-byte FDI: the zero-load latency reference (MAS 8.1 Table 8, `aou_perf_test +perf_mode=rxlat`) |
 | `1x1024-sp256` | 1 | 1024 | FDI_CFG_SP_256B | 1 | 256-byte FDI: one flit per cycle, one-step TX packer, 48 granules decoded per cycle, whole-flit cancel |
 | `1x1024-sp256-nxt` | 1 | 1024 | FDI_CFG_SP_256B | 1 | `1x1024-sp256` with `TX_NXT_PACKING_EN` 1: the registered output stage of the one-step TX packer, which also sends a MsgCredit field with every flit |
+| `2x1024-sp256` | 2 | 1024, 1024 | FDI_CFG_SP_256B | 1 | Two 1024-bit RPs on a 256-byte FDI: two full-width beats per cycle are more than one flit carries |
 | `4xmix-sp256` | 4 | 1024, 512, 256, 512 | FDI_CFG_SP_256B | 1 | Mixed widths, every local width, 256-byte FDI |
 | `4xmix-sp256-rxf` | 4 | 1024, 512, 256, 512 | FDI_CFG_SP_256B | 1 | `4xmix-sp256` with non-default RX FIFO depths (`AOU_RX_FIFO_ALT`) |
 
@@ -268,7 +269,7 @@ Reading a name:
   (`FDI_CFG_TP_<B1>B_<B2>B`, built with `TWO_PHY`).
 - `-nxt`: `TX_NXT_PACKING_EN` 1 (`AOU_TX_NXT_PACKING=1`): the TX flit packer
   computes each chunk from its look-ahead state and registers it before the FDI
-  output; the default (0) drives the chunk combinationally from the granule ring.
+  output; the default (0) drives the chunk combinationally from the flit buffer.
 - `-rxf`: non-default RX FIFO depths (`AOU_T1_RX_DEPTH` in `uvm/env/aou_t1_env_pkg.sv`,
   W and R in granules), passed to `AOU_TOP` under the `AOU_RX_FIFO_ALT` define.
 - `sp256`: `FDI_CFG_SP_256B`, a 2048-bit FDI carrying one flit per cycle. The
@@ -559,6 +560,18 @@ Traffic and remote-die knobs (run time, any T1 test):
   so they leave up to 48 in one flit. About an eighth of the seeds do this in the
   default profile (`aou_t1_env_cfg::randomize_knobs`); `+wresp_batch=0` turns it
   off. The perf profile, the watchdog and back-to-back packing tests keep it off.
+- `+l3_data_alt=0|1`: the remote die sends WriteData and ReadData in turn while
+  both wait with credit (1), or oldest first (0; a write's data is queued whole,
+  so the link then carries long runs of one kind). Both are legal: AoU v0.8 3
+  leaves the choice of the next message to the sender. Without the plusarg the
+  order is drawn per run from the stimulus profile's response weights
+  (`aou_t1_resp_wts_t::data_alt_pct`, in `aou_t1_env_cfg::randomize_knobs`):
+  half the runs take each order in the default and stress profiles, and the
+  perf profile always takes them in turn. The draw has a stream of its own, so
+  it leaves the seed's other choices as they are, and the log says which order
+  a run has ("remote die sends WriteData and ReadData in turn" or "oldest
+  first"). The performance test's one-message-per-flit latency mode
+  (`+perf_l3_one_msg=1`) sets 0.
 
 FDI corner knobs (run time, `testlists/fdi.toml`; without them a seed takes HOLES
 mostly, sometimes RANDOM or BURSTY, and sometimes random stalls, see
@@ -980,30 +993,49 @@ seed) is a separate run, paired by occurrence. `COMPARE_OPTS='--base-rid <b>
 
 ## Performance targets
 
-Bandwidth windows are judged against the saturated packing limit that
-`d2d_model.py` from d2d-compare computes for the exact configuration and
-traffic. d2d-compare is an optional external dependency: set `D2D_COMPARE` to
-a checkout. Simulations never need it; they read the committed table.
+Bandwidth windows are judged against the rate `scripts/perf_model.py` computes
+for the exact configuration and traffic: each link full of its own data, or at
+the rate of its AXI ports, with the message sizes of `d2d_model.py` from
+d2d-compare. d2d-compare is an optional external dependency: set `D2D_COMPARE`
+to a checkout. Simulations never need it; they read the committed table.
 
-- `docs/perf_scenarios.yaml` defines the windows (scenarios S1 to S6): traffic
+- `docs/perf_scenarios.yaml` defines the windows (scenarios S1 to S7): traffic
   direction, write share, burst length, strobes, RPs. The perf sequence drives
   the same windows.
 - `make perf_targets` (needs `D2D_COMPARE`; `OPTIONAL=1` adds S6) regenerates
   `uvm/env/perf/aou_perf_targets.svh`, keyed by (CONFIG, active PHY, scenario,
   window, link direction). Each entry holds the model's delivered bytes per
   cycle on that link, the tolerance (default 0.03), the above-model margin
-  (one flit of bytes per window), the model's message mix on that link and
-  the d2d-compare commit it came from. It also regenerates
-  `uvm/env/perf/aou_perf_windows.svh`, the windows each CONFIG runs. Commit both
+  (one flit of bytes per window) and the model's message mix on that link.
+  It also regenerates `uvm/env/perf/aou_perf_windows.svh`, the windows each
+  CONFIG can run. The regression (`testlists/perf.toml`) runs a subset of
+  them; the others, most of the windows of the 128- and 256-byte builds beyond
+  the stream scenario among them, are for runs by hand (`+perf_scn=<S>`).
+  Commit both
   with the change that caused them. The model is fed the traffic as it
   crosses the link: whole bursts (the DUT's transaction splitter divides the
   requests it receives, at its manager port, and never changes what crosses
   the link), narrow AxSIZE where a burst would exceed 4 KB (d2d-compare's
-  `Txn.beat`). d2d_model packs the link as if the AXI ports could feed it
-  without limit; `perf_model.py` caps that at what the ports can move, one
+  `Txn.beat`). On the DUT-to-remote link a write beat narrower than its port
+  is modelled as the DUT sends it, a WriteData of the port's width with
+  strobes (MAS "Asymmetric RP Mapping", "Data width"; `dut_sender` in
+  `perf_model.py` is the one place that holds this); the remote die's writes
+  use the shortest message, max(AxSIZE, 256 bits). The perf sequence issues
+  every manager's writes and reads independently, so `perf_model.py` takes
+  each link as full of its own data, with the read requests and write
+  responses that belong to the other link's data crossing at that link's
+  rate (`link_rates`). The two links then run at different rates wherever
+  their loads differ, as in a half-write window with only one side issuing
+  (write data one way, read data the other). A full link is as if the AXI
+  ports could feed it without limit; `perf_model.py` caps each link at what
+  its ports can move, one
   data beat per cycle on each RP's write and read channels at both dies, so a
   window that loads only narrow RPs (S5 `pl_w0` on 2xmix41-sp128, all on a
-  256-bit RP) expects the ports' rate, not the link's.
+  256-bit RP) expects the ports' rate, not the link's. In the long-burst
+  windows of S4 one kind of data alone is below the link's rate on most
+  builds, so a link is full only while write data and read data both cross;
+  the remote die therefore sends the two in turn in this test, as the DUT's
+  TX does (`+l3_data_alt`, above; `docs/perf_scenarios.yaml` has the numbers).
 - `uvm/env/perf/perf_overrides.yaml` widens the tolerance of single targets, each
   with a measured structural reason. It is empty by default.
 - `make perf_check` judges every `out/**/perf.json` (docs/PERF_JSON.md) against
@@ -1018,14 +1050,18 @@ including the MAS Table 9 limits and the model's own AoU specification check.
 Latency is measured per message rather than per window by
 `aou_perf_test +perf_mode=rxlat` (`matrix.toml`: six configurations plus
 `perf_l3_one_msg-1` on `1x1024-sp128`): idle, streaming, loaded and mixed
-windows in each direction. `aou_rx_lat_mon` times every message the remote die
-sends from its FDI beat (first and last granule) to the DUT's AXI handshake and
-the credit return; `aou_tx_lat_mon` times every message the DUT sends from the
+windows in each direction. In the mixed window the remote die sends WriteData
+and ReadData in turn, as in the bandwidth windows, so its figures (reported, not
+judged) differ from runs made while the remote die sent oldest first;
+`+l3_data_alt=0` gives that order back. The one-message-per-flit run below is
+the exception: it sets the oldest-first order. `aou_rx_lat_mon` times every message
+the remote die sends from its FDI beat (first and last granule) to the DUT's
+AXI handshake and the credit return; `aou_tx_lat_mon` times every message the DUT sends from the
 AXI handshake to the FDI beat carrying its first granule. Both write
 `rxlat.<window>.<kind>.{n,min,avg,max}`, `rxlat_first`, `rxcrd`, `rxrate`,
 `txlat`, `txlat_flit`, `rxsg`/`txsg` (start granule) lines to `perf.txt`.
 `+perf_l3_one_msg=1` makes the remote die send one message per flit at G0
-(a WriteReq with its first WriteData in one flit) and `+perf_w_before_aw=1`
+(in the idle windows, a WriteReq with its first WriteData in one flit) and `+perf_w_before_aw=1`
 drives AW and W in the same cycle: that run's idle windows are MAS 8.1
 Table 8. `scripts/rx_lat_compare.py --base <perf.txt|dir> --new <perf.txt|dir>`
 tabulates two runs side by side (`--markdown`, `--metric avg|min|max`).

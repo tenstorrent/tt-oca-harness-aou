@@ -145,7 +145,7 @@
 -node tb_top.u_dut.*.u_aou_split_tr_arch.w_artable_clean_onehot
 
 // AOU_TX_AXI_BUFFER: Only declared; their uses are commented out.
-// RTL/AOU_TX_AXI_BUFFER.sv:345-350,397-399,406-408,726,1118-1135
+// RTL/AOU_TX_AXI_BUFFER.sv:389-394,1045
 -node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wdata_tmp
 -node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wlast_tmp
 -node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_aou_tx_fifo_m_axi_wready_tmp
@@ -160,8 +160,7 @@
 -node tb_top.u_dut.*.u_aou_tx_core.w_profile_cfg
 
 // AOU_TX_CORE: Each signal appears only at its declaration in AOU_TX_CORE.sv.
-// RTL/AOU_TX_CORE.sv:318-361,442,476-477,485
--node tb_top.u_dut.*.u_aou_tx_core.r_ring_buffer_ready
+// RTL/AOU_TX_CORE.sv:412-452,580
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_ar_rp
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_araddr
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arcache
@@ -191,7 +190,6 @@
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_wdata
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_wlast
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_wstrb
--node tb_top.u_dut.*.u_aou_tx_core.w_cur_granule_end
 -node tb_top.u_dut.*.u_aou_tx_core.w_writedata_message_rp
 
 // ASYNC_APB_BRIDGE, ASYNC_APB_BRIDGE_MI, ASYNC_APB_BRIDGE_SI: The only bridge instance

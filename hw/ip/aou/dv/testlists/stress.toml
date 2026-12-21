@@ -918,6 +918,29 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
 
+# Two RPs on the high tier and one on the low tier, on the build whose TX core
+# sends two requests per cycle (MAS 3.2): the second request beside a granted
+# high-tier one must be the other high-tier RP's while the low tier waits.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-hhl.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 3
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=hhl"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-hhl.qos_bounds-1.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 3
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=hhl", "+qos_bounds=1"]
+
 # Stress with 5% small (register-like) requests mixed in.
 [[tests]]
 name = "aou_stress_test.st_bp-all.small_size_pct-5"
@@ -1188,7 +1211,7 @@ args = ["+feat=idchk:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 113
+expected_count = 115
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -1303,4 +1326,6 @@ tests = [
   "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
   "aou_act_after_deact_test.feat-tmo_on",
   "aou_dp_random_test.feat-idchk_on.4x512-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-hhl.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-hhl.qos_bounds-1.4xmix4211-sp128",
 ]
