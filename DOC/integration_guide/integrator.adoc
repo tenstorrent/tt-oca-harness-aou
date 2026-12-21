@@ -331,8 +331,8 @@ write responses buffered in front of the early write response controller
 
 |TX_NXT_PACKING_EN |parameter |0 |TX flit packer output stage in
 [.monospaced]#++AOU_TX_CORE++#. 0: each FDI chunk is driven combinationally from the
-granule ring and the current packing state. 1: the chunk is computed from the
-look-ahead (next) packing state and ring contents and registered before the
+flit buffer and the current packing state. 1: the chunk is computed from the
+look-ahead (next) packing state and flit buffer contents and registered before the
 FDI output mux, so the FDI TX data leaves a register. At a 256 B FDI the 16-bit
 MsgCredit field is the exception: it comes from the MsgCredit holding register,
 gated by that register's valid, so that each flit carries the credit consumed when
