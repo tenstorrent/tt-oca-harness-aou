@@ -58,6 +58,7 @@ localparam PHASE_CNT      = 256*8 / FDI_DATA_WD;
 localparam PHASE_WD       = (PHASE_CNT > 1) ? $clog2(PHASE_CNT) : 1;
 localparam ST_FDI_STS_RST = 4'b0000;
 localparam PL_STATE_STS_ACTIVE = 4'b0001;
+localparam logic [3:0] PL_STATE_STS_LINKERROR = 4'b1010;
 
 logic   [PHASE_WD-1:0]   r_phase_cnt;
 logic                    w_phase_start;
@@ -93,7 +94,10 @@ always_comb begin
         end
     end else begin
         w_valid = I_AOU_TX_FLIT_DATA_VALID && (!O_FDI_LP_STALLACK);
-        w_ready = I_FDI_PL_TRDY && (I_FDI_PL_STATE_STS == PL_STATE_STS_ACTIVE);
+        // In LinkError too: under a stall handshake the Adapter may drain the
+        // rest of a started flit there, and lp_stallack waits for its end.
+        w_ready = I_FDI_PL_TRDY && ((I_FDI_PL_STATE_STS == PL_STATE_STS_ACTIVE) ||
+                                    (I_FDI_PL_STATE_STS == PL_STATE_STS_LINKERROR));
         w_fdi_lp_stallack = r_fdi_lp_stallack && I_FDI_PL_STALLREQ;
     end
 end

@@ -1122,12 +1122,16 @@ Active (xref:aou-ig-supported-state-transitions[]).
 * [.monospaced]#++O_SW_RESET++# is asserted while
 [.monospaced]#++AOU_CON0.AOU_SW_RESET++# holds AOU_CORE in reset. An external FDI
 state machine should use it the way [.monospaced]#++AOU_FDI_BRINGUP_CTRL++# does
-(xref:aou-ig-supported-state-transitions[]): after a LinkError,
-AOU_CORE's TX FDI data path keeps the position of the flit the LinkError
-interrupted, and a message received in part stays in the RX stores, until
-this reset, so the link must not return to Active before it has been
-applied. (The RX flit position itself is returned to the start of a flit by
-the FDI RX flush above.)
+(xref:aou-ig-supported-state-transitions[]): after a LinkError, the link
+must not return to Active before this reset has been applied. The TX path
+retains its position between transfers. In LinkError the Adapter may drain
+the interrupted flit under a stall handshake ([.monospaced]#++pl_stallreq++# and
+[.monospaced]#++pl_trdy++# high). Each accepted beat advances the position. No new TX
+flit starts there. If the request remains high, AOU_CORE acknowledges it
+after the last beat. [.monospaced]#++AOU_SW_RESET++# discards any remaining beats and
+clears partially received messages. Software must apply it before
+restarting the link even if the drain completed. (The RX flit position
+itself is returned to the start of a flit by the FDI RX flush above.)
 
 [[aou-ig-dft]]
 === DFT
@@ -1981,10 +1985,14 @@ status until the PL withdraws it.
 *LinkError recovery.* A LinkError may take the Adapter out of ACTIVE in
 the middle of a flit in either direction. The RX flit position returns to
 the start of a flit by itself (the FDI RX flush of
-xref:aou-ig-ucie-external-control-and-status[]), but AOU_CORE's TX FDI data path keeps
-the position of that flit and a message received in part stays in the RX
-stores, and only [.monospaced]#++AOU_CON0.AOU_SW_RESET++# clears those, so the FSM
-holds the link down in LINKERROR
+xref:aou-ig-ucie-external-control-and-status[]). The TX path retains its
+position between transfers. In LinkError the Adapter may drain the
+interrupted flit under a stall handshake. Each accepted beat advances the
+position. No new TX flit starts there. If the request remains high,
+AOU_CORE acknowledges it after the last beat.
+[.monospaced]#++AOU_CON0.AOU_SW_RESET++# discards any remaining beats and clears
+partially received messages. Software must apply it before restarting the
+link even if the drain completed, so the FSM holds the link down in LINKERROR
 ([.monospaced]#++lp_state_req = NOP++#, [.monospaced]#++O_FDI_FSM_STATE = LinkError++#,
 [.monospaced]#++O_FDI_LINK_UP = 0++#) until software has applied that reset, whether
 the LinkError came from the Adapter, from [.monospaced]#++O_AOU_REQ_LINKRESET++# or
