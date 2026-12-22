@@ -4,7 +4,7 @@
 // Performance windows (plan 2.10) for aou_perf_mon, with no added delay in
 // any local agent or the remote model. Stimulus only: aou_perf_chk judges the
 // bandwidth windows against uvm/env/perf/aou_perf_targets.svh.
-//   +perf_scn=<S1..S5>  the windows of that scenario on this CONFIG
+//   +perf_scn=<S1..S7>  the windows of that scenario on this CONFIG
 //          (docs/perf_scenarios.yaml, generated into aou_perf_windows): per RP
 //          and issuing side a whole number of periods of the window's pattern,
 //          sized so every link with data carries at least +perf_kb=<KB>
@@ -27,7 +27,8 @@
 //          cycles (M-port AW/W/AR ready, S-port B/R ready random 0-2 cycles);
 //          mixed every RP, both directions, half writes.
 // +perf_slots=<n> sets the transactions each manager keeps outstanding
-// (default 32; see aou_perf_test).
+// (default 32, split between reads and writes by the window's write share;
+// see aou_perf_test and aou_perf_seq).
 class aou_perf_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_perf_vseq)
 

@@ -3,7 +3,7 @@
 
 // QoS arbitration order (MAS 3.2.1, Figures 4-7). Each round holds the DUT's
 // TX (hold_tx), then issues reads and single-beat writes on each tier's RP,
-// one tier at a time with `gap` cycles between tiers so the ring buffer and
+// one tier at a time with `gap` cycles between tiers so the flit buffer and
 // the queues fill, releases the TX and hands the result to aou_qos_order_chk.
 // Tiers: Port QoS (arb_mode 1) maps RPn_PRIOR 3/2/1 to high/normal/low
 // (Figure 6); AXI QoS (arb_mode 2) takes each RP's AxQOS against
@@ -70,6 +70,11 @@
 // where a request presented well after another one went ahead of it: the
 // rank rounds' later tiers and late burst give that, round-robin needs three
 // or more ports (+qos_rps=all), and a group of two ports shows none.
+// +qos_tiers=hhl (Port QoS or AXI QoS, three or more RPs) puts two RPs on the
+// high tier and one on the low tier: the two high RPs wait together with a
+// lower one, which is where a TX core that sends two requests per cycle
+// (MAS 3.2, the builds with several data slots) must pair the high ones and leave the low.
+// It has no timer rounds: those take one High and one Low RP.
 class aou_qos_order_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_qos_order_vseq)
 
@@ -123,6 +128,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     int rps[$];
     int ntier = 3;
     bit eq01 = 1'b0;
+    bit hhl = 1'b0;
     string timer = "off";
     string rps_s = "";
     int unsigned v_u;
@@ -136,8 +142,11 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     if (rounds_set) rounds = v_u;
     if ($value$plusargs("qos_tiers=%s", s)) begin
       eq01 = s == "eq01";
-      ntier = (s == "eq" || eq01) ? 1 : s.atoi();
+      hhl = s == "hhl";
+      ntier = (s == "eq" || eq01) ? 1 : hhl ? 2 : s.atoi();
     end
+    if (hhl && (cfg.n_rp < 3 || !(arb inside {1, 2})))
+      `uvm_fatal(get_type_name(), "+qos_tiers=hhl needs three RPs and +arb_mode=1 or 2")
     void'($value$plusargs("qos_timer=%s", timer));
     void'($value$plusargs("qos_rps=%s", rps_s));
     if ($value$plusargs("qos_n=%d", v_u)) n = v_u;
@@ -150,6 +159,8 @@ class aou_qos_order_vseq extends aou_dp_vseq;
                                                 r, cfg.rp_map))
     end
     timer_mid = timer == "mid";
+    if (hhl && timer_mid)
+      `uvm_fatal(get_type_name(), "+qos_tiers=hhl has no +qos_timer=mid rounds")
     if (timer_mid && (arb == 0 || arb == 3 || bounds == "inv"))
       `uvm_fatal(get_type_name(), "+qos_timer=mid needs +arb_mode=1 or 2 and no +qos_bounds=inv")
     if (arb == 0 || arb == 3) ntier = 1;
@@ -218,9 +229,10 @@ class aou_qos_order_vseq extends aou_dp_vseq;
       hp_reset = 1'b0;
     end
     tier = '{0, 0, 0, 0};
-    n_in = (ntier == 3) ? 3 : (rps_s == "all") ? int'(cfg.n_rp) : 2;
+    n_in = (ntier == 3 || hhl) ? 3 : (rps_s == "all") ? int'(cfg.n_rp) : 2;
     for (int i = 0; i < n_in; i++) begin
-      int t = (ntier == 3) ? 3 - i : (ntier == 2) ? 3 - 2 * i : eq01 ? 1 : 2;
+      int t = hhl ? ((i < 2) ? 3 : 1)
+                  : (ntier == 3) ? 3 - i : (ntier == 2) ? 3 - 2 * i : eq01 ? 1 : 2;
       tier[rps[i]] = t;
       case (t)
         3: qos_of[rps[i]] = 4'($urandom_range(15, hp));

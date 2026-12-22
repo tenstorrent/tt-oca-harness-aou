@@ -72,8 +72,8 @@ We welcome bug fixes, improvements, and new features via Pull Requests:
   exception is a FAIL caused by a DUT bug that has a GitHub issue: file the issue if there is none,
   leave the failure as a FAIL, and give the issue in the pull request and in a comment on the test
   or its testlist entry. Do not add entries to `hw/ip/aou/dv/expected_fail.yaml`. Its existing
-  entries for the open issues #127 and #131 stay, and grade those failures XFAIL, until the fixes
-  merge. The `ci` group must pass, so keep a scenario that fails on a known bug out of it.
+  entries for the open issue #127 stay, and grade those failures XFAIL, until its fix
+  merges. The `ci` group must pass, so keep a scenario that fails on a known bug out of it.
 - Add new tests for new functionality
 - Document test methodology in commit messages
 

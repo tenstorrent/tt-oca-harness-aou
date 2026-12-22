@@ -40,6 +40,32 @@ class aou_packer_policy extends uvm_object;
   // die's link idles for want of requests. 0 is the plain oldest-first order,
   // still legal. random_order ignores it.
   bit               bulk_last = 1'b1;
+  // While WriteData and ReadData both wait with credit, send them in turn:
+  // the pick that would fall on the kind sent last takes the oldest waiting
+  // message of the other kind instead. The order inside each (RP, class)
+  // queue is kept, and requests and responses still go first with bulk_last.
+  // Without bulk_last (+l3_bulk_last=0) newer data can pass a request or
+  // response: while data queued before it waits, data of the other kind
+  // queued after it can leave first (at most one message per older data
+  // message), and so a WriteData can leave before its own WriteReq. Both are
+  // legal (AoU v0.8 5.7 does not order a WriteReq against its WriteData) and
+  // bounded, so nothing starves.
+  // A die that takes WriteData and ReadData in the same cycle shares its link
+  // this way (the DUT does: MAS, TX core).
+  // Without it bulk data goes oldest first, and since a write's data is
+  // queued whole when the write is issued, the link carries long runs of one
+  // kind: where one AXI beat per cycle per RP of one kind is less than the
+  // link holds, part of each flit then stays empty. Both orders are legal:
+  // which message a packer selects next is implementation defined (AoU v0.8
+  // 3, "Interface Structure"). Off in a new policy object. The T1 tests draw
+  // it per run from the stimulus profile (aou_t1_resp_wts_t::data_alt_pct:
+  // half each way, always in turn in the perf profile), unless the test sets
+  // it; +l3_data_alt=0|1 forces it. Like
+  // the batched WriteResps it is the run's choice and not part of a layout,
+  // so the set_*() presets leave it.
+  // random_order ignores it. With wreq_wdata_pair a ReadData may take the
+  // place of the WriteData that would have shared its WriteReq's flit.
+  bit               data_alternate = 1'b0;
   // Send a flit that only returns credits when nothing else is ready.
   bit               credit_only_flits = 1'b1;
   // Percent chance that a flit with work pending goes out empty instead.
@@ -180,11 +206,13 @@ class aou_packer_policy extends uvm_object;
                       "cred_only=%0d empty=%0d%% cred=%0d misc_half=%0d hold=%0d ",
                       "prof=%0d%% zero_grants=%0d grant_span=%0d%% grant_spread=%0d%% ",
                       "best_fit=%0d ",
-                      "wdata_first=%0d%%/%0d hold_wreq=%b bulk_last=%0d wresp_batch=%0d/%0d"},
+                      "wdata_first=%0d%%/%0d hold_wreq=%b bulk_last=%0d data_alt=%0d ",
+                      "wresp_batch=%0d/%0d"},
                      max_msgs_per_flit, wreq_wdata_pair, hole_pct, max_hole, start_granule,
                      split_at, allow_span, random_order, credit_only_flits, empty_flit_pct,
                      cred_method, misc_per_half_max, hold_credited, prof_pct,
                      zero_grants, grant_span_pct, grant_spread_pct, best_fit, wdata_first_pct,
-                     wdata_first_beats, hold_wreq_rps, bulk_last, wresp_batch, wresp_batch_wait);
+                     wdata_first_beats, hold_wreq_rps, bulk_last, data_alternate, wresp_batch,
+                     wresp_batch_wait);
   endfunction
 endclass

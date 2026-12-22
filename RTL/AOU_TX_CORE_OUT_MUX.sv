@@ -36,6 +36,7 @@ module AOU_TX_CORE_OUT_MUX #(
 
     output logic                            O_FDI_PL_TRDY,
     output logic                            O_CHUNK_PARTIAL,
+    output logic                            O_LOWER_TAKEN,
     input  logic [FDI_IF_WD-1:0]            I_FDI_LP_DATA,
     input  logic                            I_FDI_LP_VALID,
 
@@ -67,6 +68,10 @@ assign O_FDI_PL_TRDY = I_PHY_TYPE ? I_FDI_PL_1_TRDY :
 // I_FDI_LP_VALID must stay high until O_FDI_PL_TRDY or the flit is truncated
 // mid-chunk.
 assign O_CHUNK_PARTIAL = ~I_PHY_TYPE & r_phase;
+
+// The lower half of the chunk on offer is accepted this cycle (the chunk
+// itself is acknowledged with the upper half, one cycle or more later).
+assign O_LOWER_TAKEN = ~I_PHY_TYPE & ~r_phase & I_FDI_LP_VALID & I_FDI_PL_0_TRDY;
 
 always_ff @(posedge I_CLK or negedge I_RESETN) begin
     if (!I_RESETN) begin

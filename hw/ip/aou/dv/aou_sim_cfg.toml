@@ -99,6 +99,7 @@ sources = [
   "hw/ip/aou/dv/tb/aou_rst_if.sv",
   "hw/ip/aou/dv/tb/aou_wdt_if.sv",
   "hw/ip/aou/dv/tb/aou_rx_gs_if.sv",
+  "hw/ip/aou/dv/tb/aou_tx_lane_if.sv",
   "hw/ip/aou/dv/tb/aou_axi4pc_ctl_if.sv",
   "hw/ip/aou/dv/tb/aou_axi4pc_gate.sv",
   "hw/ip/aou/dv/uvm/env/axi4pc/aou_axi4pc_pkg.sv",
@@ -107,7 +108,6 @@ sources = [
   "hw/ip/aou/dv/uvm/seq_lib/aou_seq_lib_pkg.sv",
   "hw/ip/aou/dv/uvm/tests/fdi/aou_fdi_test_pkg.sv",
 ]
-
 
 [build.vcs]
 # The simulator-shipped UVM closest to the pinned uvm-core 2020.3.1 the standalone
@@ -306,8 +306,9 @@ defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=2"]
 
 # 256-byte FDI (FDI_CONFIG 5 SP_256B): one flit per cycle, 48 granules decoded
-# per cycle, whole-flit cancel; the TX packer sends one message per cycle
-# (docs/fdi-rx-plan.md 7). No AOU_FDI_CHECKER (32/64/128 B only).
+# per cycle, whole-flit cancel; the TX core takes one message of each class
+# per cycle with one RP, and several WriteData and ReadData with more RPs
+# (MAS 3.2). No AOU_FDI_CHECKER (32/64/128 B only).
 [targets.1x1024-sp256]
 description = "One 1024-bit RP on a 256-byte FDI (one flit per cycle)"
 build_dir = "hw/ip/aou/dv/build/uvm"
@@ -319,6 +320,12 @@ description = "One 1024-bit RP on a 256-byte FDI, TX_NXT_PACKING_EN 1"
 build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "AOU_TX_NXT_PACKING=1"]
+
+[targets.2x1024-sp256]
+description = "Two 1024-bit RPs on a 256-byte FDI: the ports offer more than one flit per cycle"
+build_dir = "hw/ip/aou/dv/build/uvm"
+defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5"]
 
 [targets.4xmix-sp256]
 description = "Mixed widths, every local width, 256-byte FDI"
@@ -332,7 +339,7 @@ build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
            "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "AOU_RX_FIFO_ALT"]
 
-# The assertion builds of testlists/assertions.toml (the six configurations the
+# The assertion builds of testlists/assertions.toml (the eight configurations the
 # ASSERTION_ON regression covers).
 [targets.1x256-sp32-assert]
 description = "1x256-sp32 with the RTL's ASSERTION_ON checks"
@@ -368,4 +375,23 @@ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
 description = "1x1024-sp256 with the RTL's ASSERTION_ON checks"
 build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+
+# A 256-byte FDI with four RPs and with two: the builds where the TX core can
+# take several WriteData and several ReadData in one cycle. The regression runs
+# a small set on each: the traffic slice, flit-buffer stress with and without FDI
+# stalls and all RPs interleaved, which reach both, and the QoS order test with
+# two RPs on one priority level, which reaches several WriteData and sends no
+# ReadData. The builds also serve flit-buffer stress and throughput measurements with
+# the RTL's assertions on.
+[targets.4xmix-sp256-assert]
+description = "4xmix-sp256 with the RTL's ASSERTION_ON checks"
+build_dir = "hw/ip/aou/dv/build/uvm"
+defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
+           "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+
+[targets.2x1024-sp256-assert]
+description = "2x1024-sp256 with the RTL's ASSERTION_ON checks"
+build_dir = "hw/ip/aou/dv/build/uvm"
+defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]

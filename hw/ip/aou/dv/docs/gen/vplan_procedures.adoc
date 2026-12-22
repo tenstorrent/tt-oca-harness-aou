@@ -33,6 +33,8 @@ the #64 zero-cycle-B sequence both ways, and drain.
 | `aou_t1_slice_test.rtl_asserts-1.2xmix-tp64_128-assert` | `+rtl_asserts=1` | 1 | `2xmix-tp64_128-assert` | 11.18
 | `aou_t1_slice_test.rtl_asserts-1.1x256-sp32-assert` | `+rtl_asserts=1` | 1 | `1x256-sp32-assert` | 11.18
 | `aou_t1_slice_test.rtl_asserts-1.1x1024-sp256-assert` | `+rtl_asserts=1` | 1 | `1x1024-sp256-assert` | 11.18
+| `aou_t1_slice_test.rtl_asserts-1.2x1024-sp256-assert` | `+rtl_asserts=1` | 1 | `2x1024-sp256-assert` | 11.18
+| `aou_t1_slice_test.rtl_asserts-1.4xmix-sp256-assert` | `+rtl_asserts=1` | 1 | `4xmix-sp256-assert` | 11.18
 |===
 
 [[aou-proc-aou_t1_deact_test]]
@@ -516,6 +518,10 @@ than the DUT's own pipelines ever wait
 | `aou_stress_test.st_bp-all.rtl_asserts-1` | `+st_bp=all +rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
 | `aou_stress_test.st_bp-w.rtl_asserts-1` | `+st_bp=w +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
 | `aou_stress_test.st_bp-aw.rtl_asserts-1` | `+st_bp=aw +rtl_asserts=1` | 1 | `1x512-sp64-assert` | 11.18
+| `aou_stress_test.st_pol-max.st_crd-mixed.remote_bytes-128.rtl_asserts-1.2x1024-sp256-assert` | `+st_pol=max +st_crd=mixed +remote_bytes=128 +rtl_asserts=1` | 1 | `2x1024-sp256-assert` | 11.18
+| `aou_stress_test.st_pol-max.st_crd-mixed.remote_bytes-128.fdi_trdy-random.fdi_stall_pct-8.fdi_stall_mid_pct-50.rtl_asserts-1.2x1024-sp256-assert` | `+st_pol=max +st_crd=mixed +remote_bytes=128 +fdi_trdy=random +fdi_stall_pct=8 +fdi_stall_mid_pct=50 +rtl_asserts=1` | 1-2 | `2x1024-sp256-assert` | 11.18
+| `aou_stress_test.st_pol-max.st_crd-mixed.remote_bytes-128.rtl_asserts-1.4xmix-sp256-assert` | `+st_pol=max +st_crd=mixed +remote_bytes=128 +rtl_asserts=1` | 1 | `4xmix-sp256-assert` | 11.18
+| `aou_stress_test.st_pol-max.st_crd-mixed.remote_bytes-128.fdi_trdy-random.fdi_stall_pct-8.fdi_stall_mid_pct-50.rtl_asserts-1.4xmix-sp256-assert` | `+st_pol=max +st_crd=mixed +remote_bytes=128 +fdi_trdy=random +fdi_stall_pct=8 +fdi_stall_mid_pct=50 +rtl_asserts=1` | 1-2 | `4xmix-sp256-assert` | 11.18
 |===
 
 [[aou-proc-aou_lp_mode_test]]
@@ -1676,11 +1682,12 @@ FEAT-R11..R14, FEAT-R35..R37). Multi-RP builds only. Plusargs:
 as round-robin, MAS 3.2.1)
 
 ----
-+qos_tiers=3|2|eq|eq01  three RPs on high/normal/low, two RPs on high/low,
++qos_tiers=3|2|eq|eq01|hhl  three RPs on high/normal/low, two RPs on
 ----
 
-two RPs on one tier (round-robin among equals), or
-two RPs with PRIOR 0 and PRIOR 1 (one tier: 0 reads as 1)
+high/low, two RPs on one tier (round-robin among
+equals), two RPs with PRIOR 0 and PRIOR 1 (one tier:
+0 reads as 1), or two RPs on high and one on low
 
 ----
 +qos_prior0=1        every low-tier RP (tier 1) programmed with PRIOR 0
@@ -1742,7 +1749,7 @@ with +rp_map
 
 QoS arbitration order (MAS 3.2.1, Figures 4-7). Each round holds the DUT's
 TX (hold_tx), then issues reads and single-beat writes on each tier's RP,
-one tier at a time with `gap` cycles between tiers so the ring buffer and
+one tier at a time with `gap` cycles between tiers so the flit buffer and
 the queues fill, releases the TX and hands the result to aou_qos_order_chk.
 Tiers: Port QoS (arb_mode 1) maps RPn_PRIOR 3/2/1 to high/normal/low
 (Figure 6); AXI QoS (arb_mode 2) takes each RP's AxQOS against
@@ -1810,6 +1817,15 @@ where a request presented well after another one went ahead of it: the
 rank rounds' later tiers and late burst give that, round-robin needs three
 or more ports (+qos_rps=all), and a group of two ports shows none.
 
+----
++qos_tiers=hhl (Port QoS or AXI QoS, three or more RPs) puts two RPs on the
+----
+
+high tier and one on the low tier: the two high RPs wait together with a
+lower one, which is where a TX core that sends two requests per cycle
+(MAS 3.2, the builds with several data slots) must pair the high ones and leave the low.
+It has no timer rounds: those take one High and one Low RP.
+
 *Rules named.* `FEAT-R11`, `FEAT-R35`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
@@ -1863,7 +1879,11 @@ or more ports (+qos_rps=all), and a group of two ports shows none.
 | `aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1` | `+arb_mode=2 +qos_tiers=3 +qos_bounds=1 +qos_merge=1` | 1-2 | `4x512-sp64` | 12.22
 | `aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128` | `+arb_mode=1 +qos_timer=mid +qos_n=24 +qos_merge=1` | 1-2 | `4xmix4211-sp128` | 12.22
 | `aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64` | `+arb_mode=1 +qos_tiers=3 +qos_merge=1` | 1-2 | `3x512-sp64` | 12.22
+| `aou_qos_order_test.arb_mode-1.qos_tiers-hhl.4xmix4211-sp128` | `+arb_mode=1 +qos_tiers=hhl` | 1-3 | `4xmix4211-sp128` | 13.4,13.16,13.17
+| `aou_qos_order_test.arb_mode-2.qos_tiers-hhl.qos_bounds-1.4xmix4211-sp128` | `+arb_mode=2 +qos_tiers=hhl +qos_bounds=1` | 1-3 | `4xmix4211-sp128` | 13.11,13.16,13.17
 | `aou_qos_order_test.arb_mode-1.qos_tiers-3.rtl_asserts-1` | `+arb_mode=1 +qos_tiers=3 +rtl_asserts=1` | 1 | `4x512-sp64-assert` | 11.18
+| `aou_qos_order_test.arb_mode-1.qos_tiers-eq.rtl_asserts-1.2x1024-sp256-assert` | `+arb_mode=1 +qos_tiers=eq +rtl_asserts=1` | 1 | `2x1024-sp256-assert` | 11.18
+| `aou_qos_order_test.arb_mode-1.qos_tiers-hhl.rtl_asserts-1.4xmix-sp256-assert` | `+arb_mode=1 +qos_tiers=hhl +rtl_asserts=1` | 1 | `4xmix-sp256-assert` | 11.18
 |===
 
 [[aou-proc-aou_link_act_deact_test]]
@@ -3659,6 +3679,8 @@ indep and crd_rr choose among the listed RPs that carry traffic.
 | `aou_mrp_test.mrp_scn-interleave.rtl_asserts-1` | `+mrp_scn=interleave +rtl_asserts=1` | 1-2 | `4x512-sp64-assert` | 11.18
 | `aou_mrp_test.mrp_scn-indep.rtl_asserts-1` | `+mrp_scn=indep +rtl_asserts=1` | 1 | `4xmix4211-sp128-assert` | 11.18
 | `aou_mrp_test.mrp_scn-interleave.mrp_rps-0_1.rtl_asserts-1` | `+mrp_scn=interleave +mrp_rps=0,1 +rtl_asserts=1` | 1 | `2xmix-tp64_128-assert` | 11.18
+| `aou_mrp_test.mrp_scn-interleave.mrp_rps-0_1.rtl_asserts-1.2x1024-sp256-assert` | `+mrp_scn=interleave +mrp_rps=0,1 +rtl_asserts=1` | 1-2 | `2x1024-sp256-assert` | 11.18
+| `aou_mrp_test.mrp_scn-interleave.rtl_asserts-1.4xmix-sp256-assert` | `+mrp_scn=interleave +rtl_asserts=1` | 1-2 | `4xmix-sp256-assert` | 11.18
 |===
 
 [[aou-proc-aou_dest_rp_dup_test]]
@@ -3833,9 +3855,18 @@ The remote die sends every full-strobe write beat as WriteDataFull
 (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
 WriteReq ahead of its WriteData (unless +wdata_first_pct is given): the
 windows measure the ordinary order, the same on every seed.
-Managers keep +perf_slots outstanding (default 32): with the drivers'
-default 16 the remote die's reads could not cover their round trip when
-both sides read, and the bench, not the DUT, set the rate.
+The remote die sends WriteData and ReadData in turn while both wait
+(the perf profile's data_alt_pct, on every seed; +l3_data_alt=0 gives
+oldest first), as the DUT's TX does by taking both kinds in the same
+cycle (MAS, TX core). In a half-write window with long bursts one AXI beat
+per cycle per RP of one kind does not fill the link, so the link is full
+only while both kinds cross; taken in turn they start and end together.
+Oldest first, one kind ran at its ports' rate, the other took the rest, and
+the link ended with a part-empty stretch of one kind.
+Managers keep +perf_slots outstanding (default 32; reads and writes each
+have their share of them and are issued independently, aou_perf_seq): with
+the drivers' default 16 the remote die's reads could not cover their round
+trip when both sides read, and the bench, not the DUT, set the rate.
 The remote die advertises enough credit that it is never the limit (the
 DUT's counters hold 2048 per class); +perf_l3_depth=env keeps the env's
 smaller defaults.
@@ -3847,7 +3878,7 @@ any local agent or the remote model. Stimulus only: aou_perf_chk judges the
 bandwidth windows against uvm/env/perf/aou_perf_targets.svh.
 
 ----
-+perf_scn=<S1..S5>  the windows of that scenario on this CONFIG
++perf_scn=<S1..S7>  the windows of that scenario on this CONFIG
 ----
 
 (docs/perf_scenarios.yaml, generated into aou_perf_windows): per RP
@@ -3880,7 +3911,8 @@ mixed every RP, both directions, half writes.
 +perf_slots=<n> sets the transactions each manager keeps outstanding
 ----
 
-(default 32; see aou_perf_test).
+(default 32, split between reads and writes by the window's write share;
+see aou_perf_test and aou_perf_seq).
 
 *Rules named.* `T1-P02`
 
@@ -3929,6 +3961,9 @@ mixed every RP, both directions, half writes.
 | `aou_perf_test.perf_scn-S1.active_phy-1.2xmix-tp64_128` | `+perf_scn=S1 +active_phy=1 +aou_config=2xmix-tp64_128` | 1 | `2xmix-tp64_128` | 10.1,10.2,10.3,10.6,10.8
 | `aou_perf_test.perf_scn-S1.active_phy-0.2x512-tp32_64` | `+perf_scn=S1 +active_phy=0 +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.1,10.2,10.3,10.6,10.8
 | `aou_perf_test.perf_scn-S1.active_phy-1.2x512-tp32_64` | `+perf_scn=S1 +active_phy=1 +aou_config=2x512-tp32_64` | 1 | `2x512-tp32_64` | 10.1,10.2,10.3,10.6,10.8
+| `aou_perf_test.perf_scn-S1.1x1024-sp256` | `+perf_scn=S1 +aou_config=1x1024-sp256` | 1 | `1x1024-sp256` | 10.1,10.2,10.3,10.6,10.8
+| `aou_perf_test.perf_scn-S1.2x1024-sp256` | `+perf_scn=S1 +aou_config=2x1024-sp256` | 1 | `2x1024-sp256` | 10.1,10.2,10.3,10.6,10.8
+| `aou_perf_test.perf_scn-S1.4xmix-sp256` | `+perf_scn=S1 +aou_config=4xmix-sp256` | 1 | `4xmix-sp256` | 10.1,10.2,10.3,10.6,10.8
 | `aou_perf_test.perf_scn-S2.1x512-sp64` | `+perf_scn=S2 +aou_config=1x512-sp64` | 1 | `1x512-sp64` | 10.10
 | `aou_perf_test.perf_scn-S2.1x256-sp32` | `+perf_scn=S2 +aou_config=1x256-sp32` | 1 | `1x256-sp32` | 10.10
 | `aou_perf_test.perf_scn-S2.4xmix4211-sp128` | `+perf_scn=S2 +aou_config=4xmix4211-sp128` | 1 | `4xmix4211-sp128` | 10.10
@@ -3943,6 +3978,8 @@ mixed every RP, both directions, half writes.
 | `aou_perf_test.perf_scn-S5.active_phy-0` | `+perf_scn=S5 +active_phy=0 +aou_config=2xmix-tp64_128` | 1 | `2xmix-tp64_128` | 10.13
 | `aou_perf_test.perf_scn-S5.active_phy-1` | `+perf_scn=S5 +active_phy=1 +aou_config=2xmix-tp64_128` | 1 | `2xmix-tp64_128` | 10.13
 | `aou_perf_test.perf_scn-S5.3x512-sp64` | `+perf_scn=S5 +aou_config=3x512-sp64` | 1 | `3x512-sp64` | 10.13
+| `aou_perf_test.perf_scn-S7.2xmix-sp64-rxf` | `+perf_scn=S7 +aou_config=2xmix-sp64-rxf` | 1 | `2xmix-sp64-rxf` | 10.1,10.8
+| `aou_perf_test.perf_scn-S7.4xmix2144-sp64` | `+perf_scn=S7 +aou_config=4xmix2144-sp64` | 1 | `4xmix2144-sp64` | 10.1,10.8
 |===
 
 [[aou-proc-aou_sanity_test]]
@@ -4159,8 +4196,37 @@ exactly at G47 and a continuation followed by a new message.
 | `aou_l3_crossflit_test.L3_SPEC-v0.8` | `+L3_SPEC=v0.8` | 1 |  | 
 |===
 
+[[aou-proc-aou_l3_data_order_test]]
+===== 80. `aou_l3_data_order_test`
+Class `aou_l3_data_order_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_data_order_test.svh`).
+
+*Purpose.* The packer's order between WriteData and ReadData that wait together, with
+credit for all of it. A burst of WriteData on two RPs is queued first, then
+as much ReadData, then a ReadReq and a WriteResp:
+- by default the data leaves oldest first, all the WriteData and then the
+ReadData;
+- with aou_packer_policy::data_alternate the two kinds leave in turn until
+one runs out, and the rest of the other follows.
+Either way the request and the response go ahead of the data (bulk_last),
+and the messages of one RP and class stay in the order they were queued.
+An FDI reset drops the turn with the model's other state: whichever kind
+was sent last before the reset, the data order after it is that of a model
+that has sent nothing.
+
+*Procedure.* The class's own `run_phase` (see the file).
+
+*Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
+
+*Scenarios.*
+
+[cols="3,2,1,1,3",options="header"]
+|===
+| Scenario | Arguments | Seeds | Target | Plan items
+| `aou_l3_data_order_test` |  | 1 |  | 
+|===
+
 [[aou-proc-aou_l3_dest_rp_test]]
-===== 80. `aou_l3_dest_rp_test`
+===== 81. `aou_l3_dest_rp_test`
 Class `aou_l3_dest_rp_test` extends `aou_l3_loopback_test` (`uvm/tests/l3_unit/aou_l3_dest_rp_test.svh`).
 
 *Purpose.* Loopback with a non-identity DEST_RP (MAS 3.10): die A maps its planes
@@ -4184,7 +4250,7 @@ bookkeeping (AOU-R13) by plane, not by the RP a response arrives on.
 |===
 
 [[aou-proc-aou_l3_inject_test]]
-===== 81. `aou_l3_inject_test`
+===== 82. `aou_l3_inject_test`
 Class `aou_l3_inject_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_inject_test.svh`).
 
 *Purpose.* One error injected by model B (the remote die) after legal traffic, chosen
@@ -4231,7 +4297,7 @@ can report its credits (aou_l3_late_adv_test).
 |===
 
 [[aou-proc-aou_l3_late_adv_test]]
-===== 82. `aou_l3_late_adv_test`
+===== 83. `aou_l3_late_adv_test`
 Class `aou_l3_late_adv_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_late_adv_test.svh`).
 
 *Purpose.* Credits that cross the final DeactivateAck. DISABLED is a die's own state
@@ -4265,7 +4331,7 @@ VIOL_CRD_UNDERFLOW).
 |===
 
 [[aou-proc-aou_l3_spend_test]]
-===== 83. `aou_l3_spend_test`
+===== 84. `aou_l3_spend_test`
 Class `aou_l3_spend_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_spend_test.svh`).
 
 *Purpose.* A flit whose credited messages for one plane and class add up to more
@@ -4302,7 +4368,7 @@ whose WriteReqs are kept back) and regardless of credit: it overspends by
 |===
 
 [[aou-proc-aou_l3_link_test]]
-===== 84. `aou_l3_link_test`
+===== 85. `aou_l3_link_test`
 Class `aou_l3_link_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_link_test.svh`).
 
 *Purpose.* Link controller, two models back to back without time. Legal sequences:
@@ -4338,7 +4404,7 @@ DeactivateReq's), and v0.8's ERROR state with its recovery.
 |===
 
 [[aou-proc-aou_l3_loopback_test]]
-===== 85. `aou_l3_loopback_test`
+===== 86. `aou_l3_loopback_test`
 Class `aou_l3_loopback_test` extends `aou_l3_unit_env_test` (`uvm/tests/l3_unit/aou_l3_loopback_test.svh`).
 
 *Purpose.* Legal traffic both ways between two L3 models under the chosen packer and
@@ -4359,7 +4425,7 @@ from AOU_FDI_CHECKER.
 |===
 
 [[aou-proc-aou_l3_unit_env_test]]
-===== 86. `aou_l3_unit_env_test`
+===== 87. `aou_l3_unit_env_test`
 Class `aou_l3_unit_env_test` extends `aou_l3_unit_base_test` (`uvm/tests/l3_unit/aou_l3_unit_env_test.svh`).
 
 *Purpose.* Clocked unit environment: two L3 agents (A on the LP stream in the DUT's
@@ -4385,7 +4451,7 @@ Plusargs: +L3_POLICY=dut|sparse|min|max|random|split, +L3_FORK=1,
 
 ==== AXI agent self-test bench (no DUT)
 [[aou-proc-aou_axi_selftest_test]]
-===== 87. `aou_axi_selftest_test`
+===== 88. `aou_axi_selftest_test`
 Class `aou_axi_selftest_test` extends `uvm_test` (`uvm/tests/axi_selftest/aou_axi_selftest_test.svh`).
 
 *Purpose.* Loopback self-test: random traffic, then the #56 and #64 directed sequences,
@@ -4409,7 +4475,7 @@ e.g. AOU_AXI_TIMING_STALL> (default: random per seed), +AXI_NUM_TXNS=<n>.
 |===
 
 [[aou-proc-aou_axi_selftest_neg_test]]
-===== 88. `aou_axi_selftest_neg_test`
+===== 89. `aou_axi_selftest_neg_test`
 Class `aou_axi_selftest_neg_test` extends `aou_axi_selftest_test` (`uvm/tests/axi_selftest/aou_axi_selftest_neg_test.svh`).
 
 *Purpose.* Checks the checkers: the subordinate flips read-data bits, drops writes and
@@ -4429,7 +4495,7 @@ errors are demoted to info and counted; the test fails if either count is 0.
 |===
 
 [[aou-proc-aou_axi_sb_reset_test]]
-===== 89. `aou_axi_sb_reset_test`
+===== 90. `aou_axi_sb_reset_test`
 Class `aou_axi_sb_reset_test` extends `uvm_test` (`uvm/tests/axi_selftest/aou_axi_sb_reset_test.svh`).
 
 *Purpose.* Directed check of the scoreboard's reset rule, with no bus: transactions are

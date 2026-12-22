@@ -67,8 +67,10 @@
 // request arrives, so the first tick is 1 to RESOLUTION + 1 cycles after
 // acceptance (promo_min and promo_max hold the bounds). The arbiter sees only
 // the head of each RP's buffer, so tier order is judged only among the RPs'
-// oldest waiting requests, never within one RP; the documents say nothing
-// either way about a High request behind a Low one on the same RP.
+// oldest waiting requests, never within one RP: a High request behind a Low
+// one on the same RP waits for it. On a build with a second request slot the
+// DUT leaves that slot empty in such a cycle (MAS 3.2), so the link still
+// shows the order of single grants.
 // They hold while every RP has credit for its requests: the test advertises
 // request and WriteData credit for a whole round (aou_l3_cfg rx_depth), and
 // the vseq checks in granules that the round fits. Coverage (cg_qos_judge,

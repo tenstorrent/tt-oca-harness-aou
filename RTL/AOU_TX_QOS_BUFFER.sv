@@ -52,6 +52,7 @@ module AOU_TX_QOS_BUFFER #(
     // read transaction
     output  [FIFO_WIDTH-1 : 0]  O_MDATA         ,
     output  [1:0]               O_TRANS_QOS     ,
+    output                      O_NEXT_UP       ,   // the entry behind the head is of a higher tier
     input                       I_MREADY        ,
     output                      O_MVALID        ,
 
@@ -169,5 +170,20 @@ assign O_SREADY     = ~((w_cnt == r_cnt) & (r_ex_cnt != w_ex_cnt)) ;
 assign O_MVALID     = ~((w_cnt == r_cnt) & (r_ex_cnt == w_ex_cnt));
 assign O_MDATA      = mem[r_cnt].payload;
 assign O_TRANS_QOS  = w_expired_trans ? 2'b11 : mem[r_cnt].qos;
+
+// Tier of the entry behind the head, timer promotion included. A free entry has qos INV
+// (cleared when it is popped, and every request is stored as Low, Normal or High), and
+// its timeout count may still equal the threshold, so INV is checked first.
+st_qos_table w_next;
+logic [1:0]  w_next_qos;
+always_comb begin
+    w_next = mem[0];
+    for (int unsigned k = 0; k < FIFO_DEPTH; k++) begin
+        if (r_cnt == AW'(k)) w_next = mem[(k + 1) % FIFO_DEPTH];
+    end
+    w_next_qos = (w_next.qos == INV)                        ? INV :
+                 (w_next.timeout_cnt == timeout_threshold)  ? HP  : w_next.qos;
+end
+assign O_NEXT_UP    = (w_next_qos > O_TRANS_QOS);
 
 endmodule

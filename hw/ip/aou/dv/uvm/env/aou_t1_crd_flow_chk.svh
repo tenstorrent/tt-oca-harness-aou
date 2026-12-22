@@ -78,18 +78,25 @@
 //          The wait of RP x for class c counts the cycles the Adapter takes a
 //          beat on an open link (as above), no AXI port holds the DUT back,
 //          and x is eligible for c and at the head of c's order:
-//            WDATA  write data follows the order in which the DUT granted the
-//                   writes' requests, on a W path the RPs share (MAS 3.2.1):
-//                   every WriteReq the DUT sent before x's oldest write still
-//                   owing data, on any RP, has had all its WriteData sent. The
+//            WDATA  x's oldest write still owing data is the oldest such write
+//                   the DUT has sent: every WriteReq the DUT sent before it, on
+//                   any RP, has had all its WriteData sent. The RPs share one W
+//                   path, and the oldest write on it is the one that must not
+//                   starve. The DUT need not send write data strictly in that
+//                   order: under Port QoS and AXI QoS it follows the granted
+//                   requests, and under Round-Robin a build with a 64-byte or
+//                   narrower FDI and a 256-bit RP beside a wider one may send
+//                   a few wider beats of a younger write first (MAS 3.2,
+//                   3.2.1). The wait of
+//                   the oldest write keeps counting through such beats. The
 //                   DUT's own WriteReq order on the wire is taken as the grant
 //                   order.
 //            WREQ   no write the DUT has sent, on any RP, still owes WriteData.
-//                   Taken from the RTL (PR #98): the S-port aligner lets open
-//                   bursts go ahead of a new AW and sends an AW together with
-//                   its first W beat, so a WriteReq waits for the data of every
-//                   earlier write. MAS 3.2.1 says only that W follows the
-//                   granted AW order.
+//                   Taken from the RTL (PR #98): the S-port aligner sends an
+//                   AW together with its first W beat and normally lets open
+//                   bursts go ahead of a new AW, so a WriteReq may wait for
+//                   the data of every earlier write. A WriteReq the DUT sends
+//                   sooner is not counted and not an error.
 //            others no documented order between RPs; eligibility alone.
 //          The DUT is held back when, on any RP, one of its M-port AW, W or AR
 //          channels or its S-port R or B channel has VALID high and READY low.

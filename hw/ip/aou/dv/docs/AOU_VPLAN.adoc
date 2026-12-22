@@ -59,11 +59,6 @@ its runs fail on a filed DUT issue, naming the configurations.
 *Main open items* (each a filed issue, an open pull request or a finding being
 drafted):
 
-. *TX throughput* (tenstorrent/tt-oca-harness-aou#131). With several RPs, or
-  narrow RPs on a wide FDI, the DUT's TX link reaches 58-87% of the packing
-  limit; the throughput windows on `1x256-sp32`, `2xmix-tp64_128` and
-  `4xmix4211-sp128` fail on it. Several RPs of mixed width on a 128-byte FDI is
-  the main use case, so this is the most important open item.
 . *Requests in an ActivateAck's flit* (tenstorrent/tt-oca-harness-aou#127).
   Under the v0.9 draft flit rules (`+v0p9draft`) the DUT sends requests it held
   during activation in its ActivateAck's flit.
@@ -121,8 +116,6 @@ handful of bench additions, and coverage closure.
 [cols="2,4,2",options="header"]
 |===
 | Item | What it takes | Depends on
-| TX throughput | Rerun the throughput windows and the full regression on the chosen fix; remove the expected-fail entries it closes | The fix for #131
-| *TODO:* burst-length sweep in the regression | The sweep scenarios exist (`aou_perf_test.perf_scn-S4` on `1x512-sp64` and on both PHYs of `2xmix-tp64_128`) and are tagged `blocked`. Land them in the regression (drop the tag, add them to the groups) once #131's fix is merged; no expected-fail entries. A smoke run of all three also shows remote-to-local read-data errors on 256-beat bursts, not yet triaged | The fix for #131; triage of the read-data errors
 | Requests in an ActivateAck's flit | Rerun `aou_act_flit_test` on the fix | The fix for #127
 | WLAST-generator assertions | Rerun the assertion builds | The owners' approach to #132
 | Outstanding counters | Scenarios that reach 1024 outstanding writes and reads, then rerun | The fix for #136
@@ -252,7 +245,7 @@ integrator-replaced cells excluded (`docs/DECISIONS.md` D10).
 (anything else) or XPASS (an entry stopped matching: review it, the bug may be
 fixed). The file gets no new entries except for faults injected on purpose: a
 failure from a known bug stays a FAIL and cites its issue (`docs/DECISIONS.md`
-D6). The existing entries for the open issues #127 and #131 stay, so their
+D6). The existing entries for the open issue #127 stay, so their
 runs are graded XFAIL until the fix merges; they are narrowed, or removed as
 the bugs are fixed. A DUT finding
 is listed in this plan once it is a GitHub issue.
@@ -516,9 +509,7 @@ bandwidth must reach 97% of the AoU packing limit that `scripts/perf_model.py`
 computes for it, and never exceed it (`docs/perf_scenarios.yaml`, README
 "Performance targets"). The latency and drain items are measured and reported,
 not judged; a bound will come from a performance model or a product target,
-not from today's RTL. Known failures: #131 on `1x256-sp32`, `2xmix-tp64_128`
-and `4xmix4211-sp128`. The burst-length sweep (S4) waits for #131's fix
-(<<aou-vplan-roadmap>>). Lists: `perf`, `matrix`.
+not from today's RTL. Lists: `perf`, `matrix`.
 
 include::gen/vplan_matrix.adoc[tag=perf]
 

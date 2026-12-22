@@ -5,6 +5,9 @@ endif::[]
 ifdef::aou-imagesdir[]
 :imagesdir: {aou-imagesdir}
 endif::[]
+ifndef::aou-architecture-xref[]
+:aou-architecture-xref: architecture.adoc
+endif::[]
 
 [[aou-ppa]]
 == PPA
@@ -35,7 +38,7 @@ The RX write channels are longer than the read channels because [.monospaced]#++
 
 The measurement used [.monospaced]#++AOU_TOP++# with [.monospaced]#++RP_COUNT = 1++#, [.monospaced]#++FDI_CONFIG = FDI_CFG_SP_128B++#, [.monospaced]#++RP0_AXI_DATA_WD = 1024++#, [.monospaced]#++TX_NXT_PACKING_EN = 0++#, [.monospaced]#++RP0_S_RD_MO_CNT++# / [.monospaced]#++RP0_S_WR_MO_CNT++# / [.monospaced]#++RP0_M_RD_MO_CNT++# / [.monospaced]#++RP0_M_WR_MO_CNT++# = 32, [.monospaced]#++RP0_RX_AW_FIFO_DEPTH++# / [.monospaced]#++RP0_RX_AR_FIFO_DEPTH++# / [.monospaced]#++RP0_RX_B_FIFO_DEPTH++# = 44, [.monospaced]#++RP0_RX_W_FIFO_DEPTH++# / [.monospaced]#++RP0_RX_R_FIFO_DEPTH++# = 600 granules and [.monospaced]#++RX_AW_FIFO_RS_EN++# = [.monospaced]#++RX_AR_FIFO_RS_EN++# = [.monospaced]#++RX_B_FIFO_RS_EN++# = 1 (the defaults), with the configuration registers at their reset values: early write response and asymmetric RP mapping disabled.
 
-The TX flit packer drives the FDI data path combinationally from the granule ring by default ([.monospaced]#++TX_NXT_PACKING_EN = 0++#). With [.monospaced]#++TX_NXT_PACKING_EN = 1++# [.monospaced]#++AOU_TX_CORE++# computes each chunk from the look-ahead packing state and ring contents and registers it before the output mux.
+The TX flit packer drives the FDI data path combinationally from the flit buffer by default ([.monospaced]#++TX_NXT_PACKING_EN = 0++#). With [.monospaced]#++TX_NXT_PACKING_EN = 1++# [.monospaced]#++AOU_TX_CORE++# computes each chunk from the look-ahead packing state and flit buffer contents and registers it before the output mux.
 
 <<figure-29>> shows the initial transfer latency when AOU_CORE is connected through
 UCIe.
@@ -142,7 +145,9 @@ image::image30.png[Figure 31. Area of 1 RP AOU]
 
 The area for each 1 RP AOU submodule is shown in the figure above.
 
-Among them, the RX_W_FIFO and RX_R_FIFO, which store write data and read data respectively, occupy the largest portion of the AOU area. These FIFOs are currently implemented as register-based FIFOs.
+NOTE: <<figure-31>> and <<table-10>> were measured before the TX flit buffer replaced the granule ring (2026/12/21) and have not been measured again since. The TX core has fewer flip-flops on a build with one message slot of each class and more on a build with several (xref:{aou-architecture-xref}#aou-tx_core[TX_CORE]).
+
+Among the submodules, the RX_W_FIFO and RX_R_FIFO, which store write data and read data respectively, occupy the largest portion of the AOU area. These FIFOs are currently implemented as register-based FIFOs.
 
 FIFO Depths : TX = 2 entries / RX = 88 entries for R/W data, and 44 entries for AW/AR/B. The 88-entry default for R/W data applies when [.monospaced]#++FDI_CONFIG++# selects a non-1024b interface; the 1024b configurations ([.monospaced]#++FDI_CFG_SP_128B++# / [.monospaced]#++FDI_CFG_TP_64B_128B++#) default to 140 entries, which proportionally increases the R/W FIFO area component. The Expected R/W data for 128GBs/s is 176 entries.
 
@@ -209,6 +214,7 @@ ifndef::release[]
 | |2026/12/10 |Tenstorrent | |NOP flits (issue #203; new 3.11.4): RX_CORE discards a D2D adapter NOP flit (Flit Header Protocol Identifier 00b) that arrives between AoU flits without [.monospaced]#++pl_flit_cancel++#, as UCIe r3.0 Table 10-3 requires of a Protocol Layer. Before, its all-zero granules were decoded, and a message that continued from the flit before took them as its remaining granules. 3.3 and 3.11.2 mention the discard and the half-flit phase bit of RX_CORE; the integration guide states what the discard requires of the D2D adapter (PHY and FDI, NOP flits). UCIe r3.0 added to the referenced documents.
 | |2026/12/11 |Tenstorrent | |FDI RX flush (issue #202; RX_FDI_IF Buffering, PM entry / LinkReset / LinkDisabled sequence; integration guide UCIe / External Control and Status, Supported State Transitions): the RX path drops what the FDI delivers and returns its flit position to the start of a flit while [.monospaced]#++pl_state_sts++# reads LinkError, LinkReset or Disabled, and from the bringup controller's entry into LINKERROR on its own request until the D2D adapter reports the link down. Before, the position was cleared only by reset, and an [.monospaced]#++AOU_SW_RESET++# written while the adapter was still Active and delivering left the RX path in the middle of a flit when the link next came up, so that nothing was received.
 | |2026/12/17 |Tenstorrent | |Stray response on a subordinate port (issue #208; AXI ID Mismatch Error, Outstanding-Count Limits, Asymmetric RP Mapping, Interrupt; integration guide Reset domains, Interrupts): with [.monospaced]#++AXI_SLV_ID_MISMATCH_EN++# set, a B or R from the remote die whose ID matches no outstanding request is dropped and reported, a stray R without waiting for the local manager's [.monospaced]#++RREADY++#, is never presented on the subordinate port, and ends none of the outstanding counts. Before, a stray R was presented on the port while [.monospaced]#++RREADY++# was low, and a dropped stray response counted as a completed request. The limits of the check are stated (a stray response whose ID is outstanding, a port on a merged route, the check disabled), and so is the recovery: FDI link down, [.monospaced]#++AOU_SW_RESET++# (or [.monospaced]#++I_RESETN++#), reprogram the configuration registers, activate again. The RDL gives the reset value 0 of the captured-ID fields [.monospaced]#++AXI_SLV_BID/RID_MISMATCH_INFO++# and [.monospaced]#++SPLIT_BID/RID_MISMATCH_INFO++#, as the register table already did.
+| |2026/12/21 |Tenstorrent | |TX path fills wide FDIs (issue #131; TX_CORE, TX_CORE QoS Scheme, [.monospaced]#++ARB_MODE++#): on a build whose widest FDI is 128 or 256 bytes and that has several RPs, WriteData and ReadData each get as many message slots per cycle as it takes for the narrowest RPs to fill an FDI cycle, and the builds with extra data slots get a second WriteReq, ReadReq and WriteResp slot. Before, the TX core took at most one message of each class per cycle. A flit buffer replaces the granule ring, and the builds with one slot of each class admit each class on its own below an admission limit. On a build whose widest FDI is 64 bytes or narrower and that has a 256-bit RP beside a wider one, under Round-Robin a WriteData wider than 256 bits may go ahead of an open 256-bit burst while few messages wait in the flit buffer. Figures 3 and 4 are redrawn for the flit buffer, and the throughput limits of single-beat transfers and of an FDI that is not always ready are stated (Overview, TX_CORE).
 |======================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
 
 endif::release[]

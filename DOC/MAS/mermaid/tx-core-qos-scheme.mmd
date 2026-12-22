@@ -1,0 +1,60 @@
+%% SPDX-License-Identifier: CC-BY-4.0
+%% MAS Figure 4: how AOU_TX_CORE chooses between RPs, per channel. Drawn for four RPs.
+%% The number of message slots depends on the build (MAS, TX_CORE).
+%%{init: {'theme': 'neutral', 'themeVariables': {'clusterBkg': '#fafafa', 'clusterBorder': '#707070'}, 'htmlLabels': false, 'flowchart': {'htmlLabels': false, 'wrappingWidth': 520, 'subGraphTitleMargin': {'top': 6, 'bottom': 14}}}}%%
+flowchart LR
+    subgraph ARCH["AR channel"]
+        direction LR
+        ARQ["QoS level of a request<br/>Port QoS: RPn_PRIOR<br/>AXI QoS: ARQOS against<br/>the two boundaries"]
+        ARB["AR buffer per RP<br/>2 requests, each with<br/>its starvation count"]
+        ARA["Arbiter, RPs with credit<br/>Round-Robin, Port QoS or<br/>AXI QoS (ARB_MODE)"]
+        ARS["ReadReq<br/>1 or 2 slots"]
+        ARQ --> ARB
+        ARB --> ARA
+        ARA --> ARS
+    end
+
+    subgraph AWCH["AW and W channels"]
+        direction LR
+        AWQ["QoS level of a request<br/>Port QoS: RPn_PRIOR<br/>AXI QoS: AWQOS against<br/>the two boundaries"]
+        AWB["AW buffer per RP<br/>2 requests, each with<br/>its starvation count"]
+        AWA["Arbiter, RPs with credit<br/>Round-Robin, Port QoS or<br/>AXI QoS (ARB_MODE)"]
+        WB["W FIFO per RP<br/>2 beats"]
+        AL["AOU_AW_W_ALIGNER<br/>an AW goes with its first W beat,<br/>the oldest open write goes first<br/>(one Round-Robin exception on a<br/>64-byte or narrower FDI)"]
+        AWS["WriteReq<br/>1 or 2 slots"]
+        WS["WriteData<br/>1 to 4 slots"]
+        AWQ --> AWB
+        AWB --> AWA
+        AWA --> AL
+        WB --> AL
+        AL --> AWS
+        AL --> WS
+    end
+
+    subgraph BCH["B channel"]
+        direction LR
+        BB["B FIFO per RP<br/>2 responses"]
+        BA["Round-Robin arbiter<br/>RPs with credit"]
+        BS["WriteResp<br/>1 or 2 slots"]
+        BB --> BA
+        BA --> BS
+    end
+
+    subgraph RCH["R channel"]
+        direction LR
+        RB["R FIFO per RP<br/>2 beats"]
+        RA["Round-Robin arbiter<br/>RPs with credit"]
+        RS["ReadData<br/>1 to 4 slots"]
+        RB --> RA
+        RA --> RS
+    end
+
+    ADM["Room check or<br/>admission rule"]
+    FB["Flit buffer<br/>50 to 77 granules with<br/>one slot of each class,<br/>128 with several"]
+
+    ARS --> ADM
+    AWS --> ADM
+    WS --> ADM
+    BS --> ADM
+    RS --> ADM
+    ADM --> FB

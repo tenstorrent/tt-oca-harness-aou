@@ -123,7 +123,11 @@ width fully parameterizable. A dedicated field in the SFR allows
 software to configure the target RP, enabling flexible RP mapping. The
 AW and AR channels are arbitrated between RPs with one of three schemes:
 Round Robin, AXI QoS, and Port QoS; W data follows the order of the
-granted AWs. Additionally, a starvation-prevention mechanism is
+granted AWs, with one exception under Round Robin: on a build whose
+widest FDI is 64 bytes or narrower and that has a 256-bit RP beside a
+wider one, W data wider than 256 bits may go ahead of an open 256-bit
+burst of another RP. The W data of one RP always stays in order.
+Additionally, a starvation-prevention mechanism is
 implemented to ensure fair arbitration across all RPs.
 
 AOU_CORE_TOP implements the subset of FDI signals required specifically
@@ -331,8 +335,8 @@ write responses buffered in front of the early write response controller
 
 |TX_NXT_PACKING_EN |parameter |0 |TX flit packer output stage in
 [.monospaced]#++AOU_TX_CORE++#. 0: each FDI chunk is driven combinationally from the
-granule ring and the current packing state. 1: the chunk is computed from the
-look-ahead (next) packing state and ring contents and registered before the
+flit buffer and the current packing state. 1: the chunk is computed from the
+look-ahead (next) packing state and flit buffer contents and registered before the
 FDI output mux, so the FDI TX data leaves a register. At a 256 B FDI the 16-bit
 MsgCredit field is the exception: it comes from the MsgCredit holding register,
 gated by that register's valid, so that each flit carries the credit consumed when

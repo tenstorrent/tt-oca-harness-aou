@@ -35,9 +35,18 @@
 // (+perf_remote_full_pct=<pct>, default 100), as the DUT does, and every
 // WriteReq ahead of its WriteData (unless +wdata_first_pct is given): the
 // windows measure the ordinary order, the same on every seed.
-// Managers keep +perf_slots outstanding (default 32): with the drivers'
-// default 16 the remote die's reads could not cover their round trip when
-// both sides read, and the bench, not the DUT, set the rate.
+// The remote die sends WriteData and ReadData in turn while both wait
+// (the perf profile's data_alt_pct, on every seed; +l3_data_alt=0 gives
+// oldest first), as the DUT's TX does by taking both kinds in the same
+// cycle (MAS, TX core). In a half-write window with long bursts one AXI beat
+// per cycle per RP of one kind does not fill the link, so the link is full
+// only while both kinds cross; taken in turn they start and end together.
+// Oldest first, one kind ran at its ports' rate, the other took the rest, and
+// the link ended with a part-empty stretch of one kind.
+// Managers keep +perf_slots outstanding (default 32; reads and writes each
+// have their share of them and are issued independently, aou_perf_seq): with
+// the drivers' default 16 the remote die's reads could not cover their round
+// trip when both sides read, and the bench, not the DUT, set the rate.
 // The remote die advertises enough credit that it is never the limit (the
 // DUT's counters hold 2048 per class); +perf_l3_depth=env keeps the env's
 // smaller defaults.
@@ -73,7 +82,11 @@ class aou_perf_test extends aou_dp_base_test;
     // traffic watchdog.
     cfg.drain_timeout = 2000000;
     if ($value$plusargs("perf_l3_one_msg=%s", mode) && mode == "1") begin
-      cfg.l3_cfg.pol.set_min_density();   // one message per flit, at G0
+      // One message per flit, at G0, and the data oldest first: a WriteReq's
+      // flit takes its own WriteData unless older data waits (a ReadData,
+      // say), and then goes without it.
+      cfg.l3_cfg.pol.set_min_density();
+      cfg.l3_cfg.pol.data_alternate = 1'b0;
       cfg.l3_cfg.pol.wreq_wdata_pair = 1'b1; // a WriteReq's WriteData shares its flit
       cfg.l3_cfg.pol.wdata_first_pct = 0;
     end
@@ -93,8 +106,9 @@ class aou_perf_test extends aou_dp_base_test;
   endfunction
 
   // Every manager keeps +perf_slots (default 32, the DUT's S_*_MO_CNT)
-  // transactions outstanding each way; aou_perf_vseq gives its sequences as
-  // many address slots.
+  // transactions outstanding in total, divided between writes and reads by
+  // the window's write share (16 and 16 at half writes, all of them in a
+  // one-kind window); aou_perf_vseq gives its sequences as many address slots.
   function void outstanding();
     int unsigned n = 32;
     void'($value$plusargs("perf_slots=%d", n));

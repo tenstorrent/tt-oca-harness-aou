@@ -191,6 +191,7 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
       t.strb[i] = data[i].strb & ({128{1'b1}} >> (128 - bus));
       t.wuser[i] = data[i].flex;
     end
+    if (cov != null && data.size() > 0) cov.sample_wdlen(int'(req.rp), req.id, req.size, bus);
     if (t.beat_bytes() > bus) begin
       `uvm_error(get_type_name(), $sformatf(
                  "T1-L4A02: WriteData of %0d bits for a WriteReq of size %0d (%0d bits): %s",

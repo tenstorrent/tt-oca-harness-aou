@@ -7,7 +7,7 @@
 # remote delay, the FDI always ready and full-rate issue on every side that
 # takes part. All values are strings (scripts/listyaml.py).
 #
-#   scenario     S1..S6 (README "Performance targets"; the plan's Performance area)
+#   scenario     S1..S7 (README "Performance targets"; the plan's Performance area)
 #   window       window name, the perf.txt / perf.json prefix
 #   traffic_dir  l2r (local managers only), r2l (remote die only) or both
 #   wr_pct       write share of the transactions, 0..100
@@ -27,12 +27,33 @@
 #   plan_ids     test-plan items the window gives criteria to
 #
 # A burst never crosses 4 KB: where `beats` beats of the bus width would
-# exceed 4 KB, the issuing side narrows AxSIZE until the burst fits (S4's 128-
-# and 256-beat windows run at 32 B and 16 B AxSIZE on a 64 B bus, and the
-# same on a 128 B bus). That keeps the sweep in beats, which is what the DUT's
-# splitter and the AoU messages count; a 16 B beat travels in a 256-bit Data
-# message with strobes. A `bytes` window that would cross 4 KB on some
-# issuing side is not generated for that config.
+# exceed 4 KB, the issuing side narrows AxSIZE until the burst fits. In S4 that
+# is: 64 beats at 64 B AxSIZE on a 128 B bus; 128 beats at 32 B on a 64 B or
+# 128 B bus; 256 beats at 16 B on every bus. That keeps the sweep in beats,
+# which is what the DUT's splitter and the AoU messages count. AoU v0.8 fixes
+# the length of a ReadData (the request's ARSIZE, 256 bits at least) and leaves
+# the length of a WriteData to the sender, so the two dies differ on a narrowed
+# write beat, and the targets model each as it is:
+# - the remote die sends it in the shortest message, max(AxSIZE, 256 bits): a
+#   16 B beat travels in a WriteData256 with strobes;
+# - the DUT sends every write beat as a WriteData of its port's width (MAS,
+#   "Asymmetric RP Mapping", "Data width"), with strobes when the beat is
+#   narrower than the port: a 16 B beat of a 1024-bit port travels in a
+#   WriteData1024. The DUT-to-remote link is full of longer messages in these
+#   windows and its target is lower than the other link's.
+# A `bytes` window that would cross 4 KB on some issuing side is not generated
+# for that config.
+#
+# An AXI channel moves one beat per cycle per RP, and a narrowed beat is small:
+# in the 128- and 256-beat windows of S4 (and at 64 beats on 2xmix41-sp128) the
+# write data alone, or the read data alone, of all RPs is less than the link
+# carries on most builds (4 RPs give four 8-granule messages per cycle, 32 of
+# the 48 granules of a 256 B FDI). A link is then full only while write data
+# and read data both cross it. The DUT's TX takes WriteData and ReadData in
+# the same cycle (MAS, TX core), so its two kinds end together; the perf test has
+# the remote die do the same (aou_packer_policy::data_alternate), where
+# oldest first, its other order, would end the window with one kind alone in
+# part-empty flits.
 #
 # Every burst crosses the link whole, in the DUT's runs and in the model: the
 # DUT's transaction splitter (AXI_SPLIT_TR_RPn) divides the requests it receives,
@@ -40,9 +61,25 @@
 #
 # The perf sequence (+perf_scn=<scenario>) issues, per RP and issuing side, a
 # whole number of periods of the window's pattern (perf_model.py rp_weights),
-# writes and reads alternating evenly, so the message mix on each link is the
-# model's exactly. Windows are sized so every link with data carries at least
-# +perf_kb (default 768 KB).
+# so over the whole window the message mix on each link is the model's exactly.
+# Each manager issues its writes and its reads independently, each as fast as
+# its own outstanding slots free up, and the two dies' managers are independent
+# too. The targets follow that: each link is full of its own data (or at the
+# rate of its AXI ports), and the read requests and write responses that
+# belong to the other link's data cross at that link's rate. Where the two
+# links carry different loads they run at different transaction rates: in the
+# mixed windows with one side issuing (bw_mix_l2r, bw_mix_r2l, dm_mix_l2r)
+# write data rides one link and read data the other, and in the narrowed S4
+# windows the DUT's WriteData is longer than the remote die's. Windows are
+# sized so every link with data carries at least +perf_kb (default 768 KB).
+#
+# The targets are steady-state figures: both links loaded for the whole
+# measured stretch. In the 64-, 128- and 256-beat windows of S4 where the two
+# links' targets differ, the slower link (the DUT's, with its longer
+# WriteData) reads up to about 0.1 % above its target: the faster link's
+# transactions finish first, so the slower link's measured stretch runs partly
+# without the read requests and write responses that belong to the other
+# link's data, and has that much more room for its own.
 
 # S1 stream: 16-beat aligned bursts, full strobes. bw_wr/bw_rd/bw_mix are the
 # windows aou_perf_vseq measures today.
@@ -124,7 +161,7 @@
   traffic_dir: both
   wr_pct: 100
   beats: 1
-  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128]
+  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128, 2xmix41-sp128, 2xmix-tp64_128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.10]
 
 - scenario: S2
@@ -132,7 +169,7 @@
   traffic_dir: both
   wr_pct: 0
   beats: 1
-  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128]
+  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128, 2xmix41-sp128, 2xmix-tp64_128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.10]
 
 - scenario: S2
@@ -140,7 +177,7 @@
   traffic_dir: l2r
   wr_pct: 100
   beats: 1
-  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128]
+  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128, 2xmix41-sp128, 2xmix-tp64_128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.10]
 
 - scenario: S2
@@ -148,7 +185,7 @@
   traffic_dir: l2r
   wr_pct: 0
   beats: 1
-  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128]
+  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128, 2xmix41-sp128, 2xmix-tp64_128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.10]
 
 - scenario: S2
@@ -156,7 +193,7 @@
   traffic_dir: r2l
   wr_pct: 100
   beats: 1
-  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128]
+  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128, 2xmix41-sp128, 2xmix-tp64_128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.10]
 
 - scenario: S2
@@ -164,7 +201,7 @@
   traffic_dir: r2l
   wr_pct: 0
   beats: 1
-  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128]
+  configs: [1x512-sp64, 1x256-sp32, 4xmix4211-sp128, 2xmix41-sp128, 2xmix-tp64_128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.10]
 
 # S3 strobe: partial-strobe writes (WriteData); the full-strobe reference is
@@ -175,7 +212,7 @@
   wr_pct: 100
   beats: 16
   strb: partial
-  configs: [1x512-sp64, 4xmix4211-sp128]
+  configs: [1x512-sp64, 4xmix4211-sp128, 2xmix41-sp128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.11]
 
 - scenario: S3
@@ -184,7 +221,7 @@
   wr_pct: 100
   beats: 16
   strb: partial
-  configs: [1x512-sp64, 4xmix4211-sp128]
+  configs: [1x512-sp64, 4xmix4211-sp128, 2xmix41-sp128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.11]
 
 - scenario: S3
@@ -193,17 +230,18 @@
   wr_pct: 100
   beats: 16
   strb: partial
-  configs: [1x512-sp64, 4xmix4211-sp128]
+  configs: [1x512-sp64, 4xmix4211-sp128, 2xmix41-sp128, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.11]
 
-# S4 blen: burst-length sweep, both sides, half writes. 128 and 256 beats
-# narrow AxSIZE to stay within 4 KB (see above).
+# S4 blen: burst-length sweep, both sides, half writes. 64 beats on a 1024-bit
+# RP, 128 beats on a 512- or 1024-bit RP and 256 beats on every RP narrow
+# AxSIZE to stay within 4 KB (see above).
 - scenario: S4
   window: bl_1
   traffic_dir: both
   wr_pct: 50
   beats: 1
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -211,7 +249,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 2
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -219,7 +257,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 4
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -227,7 +265,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 8
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -235,7 +273,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 16
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -243,7 +281,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 32
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -251,7 +289,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 64
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -259,7 +297,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 128
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 - scenario: S4
@@ -267,7 +305,7 @@
   traffic_dir: both
   wr_pct: 50
   beats: 256
-  configs: [1x512-sp64, 2xmix-tp64_128]
+  configs: [1x512-sp64, 2xmix-tp64_128, 4xmix-sp256, 2x1024-sp256, 4xmix4211-sp128, 2xmix41-sp128]
   plan_ids: [10.12]
 
 # S5 planes: every RP at once; share of the widest RP 0, 50 or 100 %.
@@ -277,7 +315,7 @@
   wr_pct: 50
   beats: 16
   widest_pct: 0
-  configs: [4x512-sp64, 4xmix4211-sp128, 2xmix-tp64_128, 3x512-sp64, 2xmix41-sp128]
+  configs: [4x512-sp64, 4xmix4211-sp128, 2xmix-tp64_128, 3x512-sp64, 2xmix41-sp128, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.13]
 
 - scenario: S5
@@ -286,7 +324,7 @@
   wr_pct: 50
   beats: 16
   widest_pct: 50
-  configs: [4x512-sp64, 4xmix4211-sp128, 2xmix-tp64_128, 3x512-sp64, 2xmix41-sp128]
+  configs: [4x512-sp64, 4xmix4211-sp128, 2xmix-tp64_128, 3x512-sp64, 2xmix41-sp128, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.13]
 
 - scenario: S5
@@ -295,7 +333,7 @@
   wr_pct: 50
   beats: 16
   widest_pct: 100
-  configs: [4x512-sp64, 4xmix4211-sp128, 2xmix-tp64_128, 3x512-sp64, 2xmix41-sp128]
+  configs: [4x512-sp64, 4xmix4211-sp128, 2xmix-tp64_128, 3x512-sp64, 2xmix41-sp128, 4xmix-sp256, 2x1024-sp256]
   plan_ids: [10.13]
 
 # S6 tiles (optional): fixed sizes, 16-byte aligned.
@@ -328,3 +366,61 @@
   configs: [1x512-sp64]
   optional: yes
   plan_ids: [10.14]
+
+# S7 data mover: 32-beat full-width bursts (4 KB on a 1024-bit RP, 2 KB on
+# 512-bit, 1 KB on 256-bit), on the builds where the TX pack rate (#131) is measured.
+# dm_wr and dm_wr_l2r also run on the two builds with a 64-byte FDI and a 256-bit RP
+# beside a wider one (2xmix-sp64-rxf, 4xmix2144-sp64). One FDI cycle carries 12
+# granules there and a 256-bit WriteData is 7, so a long burst of the 256-bit
+# RP must not hold the wider RPs' writes back, or cycles leave part empty (MAS,
+# TX core). The longer the bursts, the more that costs, and 32 beats shows it
+# where the 16 beats of S1 hardly do. dm_wr_l2r is the window that shows it;
+# dm_wr gives the run its remote-to-local traffic.
+
+- scenario: S7
+  window: dm_wr
+  traffic_dir: both
+  wr_pct: 100
+  beats: 32
+  configs: [4xmix4211-sp128, 2xmix-tp64_128, 2xmix41-sp128, 1x256-sp32, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256, 2xmix-sp64-rxf, 4xmix2144-sp64]
+  plan_ids: [10.1, 10.8]
+
+- scenario: S7
+  window: dm_rd
+  traffic_dir: both
+  wr_pct: 0
+  beats: 32
+  configs: [4xmix4211-sp128, 2xmix-tp64_128, 2xmix41-sp128, 1x256-sp32, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
+  plan_ids: [10.1, 10.8]
+
+- scenario: S7
+  window: dm_wr_l2r
+  traffic_dir: l2r
+  wr_pct: 100
+  beats: 32
+  configs: [4xmix4211-sp128, 2xmix-tp64_128, 2xmix41-sp128, 1x256-sp32, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256, 2xmix-sp64-rxf, 4xmix2144-sp64]
+  plan_ids: [10.1, 10.8]
+
+- scenario: S7
+  window: dm_rd_r2l
+  traffic_dir: r2l
+  wr_pct: 0
+  beats: 32
+  configs: [4xmix4211-sp128, 2xmix-tp64_128, 2xmix41-sp128, 1x256-sp32, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
+  plan_ids: [10.1, 10.8]
+
+- scenario: S7
+  window: dm_mix_l2r
+  traffic_dir: l2r
+  wr_pct: 50
+  beats: 32
+  configs: [4xmix4211-sp128, 2xmix-tp64_128, 2xmix41-sp128, 1x256-sp32, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
+  plan_ids: [10.1, 10.8]
+
+- scenario: S7
+  window: dm_mix
+  traffic_dir: both
+  wr_pct: 50
+  beats: 32
+  configs: [4xmix4211-sp128, 2xmix-tp64_128, 2xmix41-sp128, 1x256-sp32, 1x1024-sp256, 4xmix-sp256, 2x1024-sp256]
+  plan_ids: [10.1, 10.8]

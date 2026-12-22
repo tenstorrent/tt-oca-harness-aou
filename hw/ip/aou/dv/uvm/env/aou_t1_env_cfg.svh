@@ -1361,8 +1361,10 @@ class aou_t1_env_cfg extends uvm_object;
   // profile to an agent (aou_axi_timing::apply()) turns the holds off, and a
   // traffic call with its own timing puts them back when it ends. Remote-die
   // response: its latency bound, a responder that serves requests concurrently,
-  // WriteData ahead of the WriteReq, and WriteResps returned in batches of 16 to
-  // 48 (aou_packer_policy::wresp_batch). FDI timing: fdi_knobs(); then the
+  // WriteData ahead of the WriteReq, WriteResps returned in batches of 16 to
+  // 48 (aou_packer_policy::wresp_batch), and WriteData and ReadData sent in
+  // turn or oldest first (aou_packer_policy::data_alternate). FDI timing:
+  // fdi_knobs(); then the
   // link's software restart delay. The remote die's configuration is drawn
   // later, in finalize(). Each group draws from its own stream (aou_t1_draw),
   // which hashes the test's name in: every test at a given seed would
@@ -1375,6 +1377,7 @@ class aou_t1_env_cfg extends uvm_object;
     aou_t1_draw dr = new("resp");
     aou_t1_draw ds = new("sw_restart");
     aou_t1_draw dw = new("aw_ahead");
+    aou_t1_draw dd = new("data_order");
     bit batch;
     int unsigned batch_n;
     int unsigned batch_wait;
@@ -1407,6 +1410,9 @@ class aou_t1_env_cfg extends uvm_object;
       l3_cfg.pol.wresp_batch_wait = batch_wait;
     end
     remote_user(dr);
+    // WriteData and ReadData in turn or oldest first, from its own stream so
+    // that no other knob's per-seed value moves.
+    l3_cfg.pol.data_alternate = dd.pct(q.data_alt_pct);
     fdi_knobs();
     // Software restarts the link this many cycles after a link-down, drawn
     // per run so a DUT that asks anything of the link meanwhile is caught at

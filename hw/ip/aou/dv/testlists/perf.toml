@@ -5,8 +5,8 @@ schema_version = 1
 
 # Performance data.
 #
-# Performance gate (plan items 10.x): every scenario of docs/perf_scenarios.yaml on
-# the CONFIGs it names, TB=t1. aou_perf_chk judges each window's links against
+# Performance gate (plan items 10.x): the scenarios of docs/perf_scenarios.yaml on a
+# subset of the CONFIGs it names (README, Performance targets), TB=t1. aou_perf_chk judges each window's links against
 # uvm/env/perf/aou_perf_targets.svh (T1-P02 at least 97% of the d2d_model value,
 # T1-P03 not above it, T1-P04 the model's message mix). The windows are
 # deterministic (aou_perf_seq), so one seed is enough. Two-PHY builds run once
@@ -116,6 +116,35 @@ tags = ["perf"]
 run_modes = ["perf"]
 args = ["+perf_scn=S1", "+active_phy=1", "+aou_config=2x512-tp32_64"]
 
+# Stream throughput on the 256-byte FDI: one RP, where the port is the limit one way, and several RPs,
+# where the link is.
+[[tests]]
+name = "aou_perf_test.perf_scn-S1.1x1024-sp256"
+module = { uvm = "aou_perf_test" }
+target = "1x1024-sp256"
+seed = 1
+tags = ["perf"]
+run_modes = ["perf"]
+args = ["+perf_scn=S1", "+aou_config=1x1024-sp256"]
+
+[[tests]]
+name = "aou_perf_test.perf_scn-S1.2x1024-sp256"
+module = { uvm = "aou_perf_test" }
+target = "2x1024-sp256"
+seed = 1
+tags = ["perf"]
+run_modes = ["perf"]
+args = ["+perf_scn=S1", "+aou_config=2x1024-sp256"]
+
+[[tests]]
+name = "aou_perf_test.perf_scn-S1.4xmix-sp256"
+module = { uvm = "aou_perf_test" }
+target = "4xmix-sp256"
+seed = 1
+tags = ["perf"]
+run_modes = ["perf"]
+args = ["+perf_scn=S1", "+aou_config=4xmix-sp256"]
+
 [[tests]]
 name = "aou_perf_test.perf_scn-S2.1x512-sp64"
 module = { uvm = "aou_perf_test" }
@@ -161,33 +190,30 @@ tags = ["perf"]
 run_modes = ["perf"]
 args = ["+perf_scn=S3", "+aou_config=4xmix4211-sp128"]
 
-# blocked: burst-length sweep held back until the fix for the TX pack rate (#131) lands; it joins the regression then
 [[tests]]
 name = "aou_perf_test.perf_scn-S4"
 module = { uvm = "aou_perf_test" }
 target = "1x512-sp64"
 seed = 1
-tags = ["perf", "blocked"]
+tags = ["perf"]
 run_modes = ["perf"]
 args = ["+perf_scn=S4", "+aou_config=1x512-sp64"]
 
-# blocked: burst-length sweep held back until the fix for the TX pack rate (#131) lands; it joins the regression then
 [[tests]]
 name = "aou_perf_test.perf_scn-S4.active_phy-0"
 module = { uvm = "aou_perf_test" }
 target = "2xmix-tp64_128"
 seed = 1
-tags = ["perf", "blocked"]
+tags = ["perf"]
 run_modes = ["perf"]
 args = ["+perf_scn=S4", "+active_phy=0", "+aou_config=2xmix-tp64_128"]
 
-# blocked: burst-length sweep held back until the fix for the TX pack rate (#131) lands; it joins the regression then
 [[tests]]
 name = "aou_perf_test.perf_scn-S4.active_phy-1"
 module = { uvm = "aou_perf_test" }
 target = "2xmix-tp64_128"
 seed = 1
-tags = ["perf", "blocked"]
+tags = ["perf"]
 run_modes = ["perf"]
 args = ["+perf_scn=S4", "+active_phy=1", "+aou_config=2xmix-tp64_128"]
 
@@ -245,9 +271,27 @@ tags = ["perf"]
 run_modes = ["perf"]
 args = ["+perf_scn=S5", "+aou_config=3x512-sp64"]
 
+[[tests]]
+name = "aou_perf_test.perf_scn-S7.2xmix-sp64-rxf"
+module = { uvm = "aou_perf_test" }
+target = "2xmix-sp64-rxf"
+seed = 1
+tags = ["perf"]
+run_modes = ["perf"]
+args = ["+perf_scn=S7", "+aou_config=2xmix-sp64-rxf"]
+
+[[tests]]
+name = "aou_perf_test.perf_scn-S7.4xmix2144-sp64"
+module = { uvm = "aou_perf_test" }
+target = "4xmix2144-sp64"
+seed = 1
+tags = ["perf"]
+run_modes = ["perf"]
+args = ["+perf_scn=S7", "+aou_config=4xmix2144-sp64"]
+
 [[groups]]
 name = "perf"
-expected_count = 22
+expected_count = 30
 tests = [
   "aou_perf_test.perf_scn-S1.1x512-sp64",
   "aou_perf_test.perf_scn-S1.4x512-sp64",
@@ -271,4 +315,12 @@ tests = [
   "aou_perf_test.perf_scn-S5.active_phy-0",
   "aou_perf_test.perf_scn-S5.active_phy-1",
   "aou_perf_test.perf_scn-S5.3x512-sp64",
+  "aou_perf_test.perf_scn-S7.2xmix-sp64-rxf",
+  "aou_perf_test.perf_scn-S7.4xmix2144-sp64",
+  "aou_perf_test.perf_scn-S1.1x1024-sp256",
+  "aou_perf_test.perf_scn-S1.2x1024-sp256",
+  "aou_perf_test.perf_scn-S1.4xmix-sp256",
+  "aou_perf_test.perf_scn-S4",
+  "aou_perf_test.perf_scn-S4.active_phy-0",
+  "aou_perf_test.perf_scn-S4.active_phy-1",
 ]

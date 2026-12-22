@@ -597,7 +597,7 @@ the flit.
 MsgStart says which granules begin a message; type, MISCOP and DLENGTH say how
 many granules each occupies; a granule claimed as a continuation must not begin
 another (4.4). A message may legally run off the end of a flit -- the
-transmitter packs a ring and emits sliding windows, so a thirty-granule message
+transmitter packs a stream of granules into flits, so a thirty-granule message
 starting at granule 40 puts twenty-two granules in the next flit -- so the
 overrun is carried, not reported: the granules claimed past 47 are the leading
 granules of the next flit, and a start landing in *those* is what is reported.

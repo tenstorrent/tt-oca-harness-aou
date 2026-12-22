@@ -46,7 +46,8 @@
 //
 // Coverage: cg_rp_map_req per request, cg_rp_map_cfg per mapping that carried
 // traffic, cg_rp_map_dest per DEST_RP permutation that carried traffic on every
-// lane (aou_t1_rp_map_fc_bins.svh).
+// lane, cg_rp_map_wdata per half-flit with a WriteData longer than its lane's
+// own width (aou_t1_rp_map_fc_bins.svh).
 `uvm_analysis_imp_decl(_rpm_dut)
 
 class aou_t1_rp_map_chk extends uvm_component;
@@ -164,6 +165,19 @@ class aou_t1_rp_map_chk extends uvm_component;
     }
   endgroup
   aou_fc_group fc_dest;
+  // The half-flit the DUT's latest WriteData started in: the wire RPs with a
+  // WriteData starting there, and whether one is longer than its lane's port.
+  protected int       wd_half = -1;
+  protected bit [3:0] wd_rps;
+  protected bit       wd_wide;
+  protected int       cv_wide_half;
+
+  covergroup cg_rp_map_wdata;
+    cp_half: coverpoint cv_wide_half {
+      `AOU_T1_RPMAP_FC_WIDE_HALF(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_wdata;
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -175,6 +189,7 @@ class aou_t1_rp_map_chk extends uvm_component;
     cg_rp_map_req = new();
     cg_rp_map_cfg = new();
     cg_rp_map_dest = new();
+    cg_rp_map_wdata = new();
     db = aou_fc_db::get();
     fc_req = db.group("env.cg_rp_map_req", fresh);
     if (fresh) begin
@@ -199,6 +214,10 @@ class aou_t1_rp_map_chk extends uvm_component;
     if (fresh) begin
       p = fc_dest.cp("cp_perm"); `AOU_T1_RPMAP_FC_PERM(AOU_FC_REG)
       fc_dest.plan("12.11", "cp_perm", "*");
+    end
+    fc_wdata = db.group("env.cg_rp_map_wdata", fresh);
+    if (fresh) begin
+      p = fc_wdata.cp("cp_half"); `AOU_T1_RPMAP_FC_WIDE_HALF(AOU_FC_REG)
     end
   endfunction
 
@@ -310,6 +329,7 @@ class aou_t1_rp_map_chk extends uvm_component;
     int x;
     bit [9:0] orig;
     if (m.msg_type inside {AOU_MT_WREQ, AOU_MT_RREQ}) resolve(m, x, orig);
+    else if (m.msg_type inside {AOU_MT_WDATA, AOU_MT_WDATAF}) note_wdata(m);
   endfunction
 
   protected function void bad(string rule, string msg);
@@ -517,6 +537,9 @@ class aou_t1_rp_map_chk extends uvm_component;
   function void reset_flush();
     for (int unsigned x = 0; x < AOU_RP_MAX; x++) flush_port(x);
     last_m = null;
+    wd_half = -1;
+    wd_rps = '0;
+    wd_wide = 1'b0;
   endfunction
 
   // ---- Coverage ---------------------------------------------------------
@@ -594,6 +617,34 @@ class aou_t1_rp_map_chk extends uvm_component;
     cv_width = (groups == 0) ? 0 : mixed ? 2 : 1;
     cg_rp_map_cfg.sample();
     fc_cfg.sample(cv_shape, cv_pair, cv_merge, cv_width, cv_wide, cv_remote);
+  endfunction
+
+  // cg_rp_map_wdata. The DUT's messages arrive in the order they start, so a
+  // WriteData of another half-flit closes the one before.
+  protected function void note_wdata(aou_msg m);
+    aou_msg_wdata w;
+    int l = lane_of_wire(int'(m.rp));
+    int half;
+    if (!$cast(w, m) || m.start_flit < 0) return;
+    half = 2 * m.start_flit + m.start_granule / AOU_HALF_G;
+    if (half != wd_half) close_half();
+    wd_half = half;
+    wd_rps[m.rp] = 1'b1;
+    if (l >= 0 && l < int'(n_rp) && aou_dl_bits(w.dlength) / 8 > rp_bytes[l]) wd_wide = 1'b1;
+  endfunction
+
+  protected function void close_half();
+    if (wd_wide) begin
+      cv_wide_half = int'($countones(wd_rps) > 1);
+      cg_rp_map_wdata.sample();
+      fc_wdata.sample(cv_wide_half);
+    end
+    wd_rps = '0;
+    wd_wide = 1'b0;
+  endfunction
+
+  function void extract_phase(uvm_phase phase);
+    close_half();
   endfunction
 
   function void report_phase(uvm_phase phase);

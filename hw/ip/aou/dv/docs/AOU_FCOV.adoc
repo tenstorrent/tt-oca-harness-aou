@@ -14,7 +14,7 @@ attribute at every port, and every RP width pairing. It doesn't judge the
 DUT; the always-on checkers do. A hit bin means the situation occurred in a
 passing run, so the checkers looked at it.
 
-The model has 71 testbench covergroups and a generic AXI4 monitor (eight more)
+The model has 78 testbench covergroups and a generic AXI4 monitor (eight more)
 bound to every S and M port. The full regression of the model as it stood at PR #142
 (11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
 headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
@@ -27,8 +27,13 @@ values, the low-power threshold, a reset inside the activation handshake,
 completion status, AXI outstanding depth and response order, the order of
 mixed-bufferability early responses, walking-1/0 reach, the DEST_RP
 permutation, and QoS arbitration decisions and the starvation-timer settings
-they were judged under were added. The figures below stay those of the PR #142
-snapshot:
+they were judged under were added; and seven groups for the TX path: the
+several messages of a class the TX core sends per cycle on a 128- or 256-byte
+FDI (`cg_half_rps`, `cg_tx_lane`, `cg_tx_lane_qos`, `cg_rp_map_wdata`), the
+order of WriteData and ReadData in a flit (`cg_data_mix`), a wider WriteData
+taken ahead of an older narrow burst (`cg_tx_w_pass`), and the length of the
+WriteData the DUT sends for a beat narrower than its port (`wdlen_cg`). The
+figures below stay those of the PR #142 snapshot:
 
 [cols="3,1,1",options="header"]
 |===
@@ -67,7 +72,8 @@ Two behaviours have no bins at all: registers and performance
   flit rules (4.4) allows. Bins with a revision tag are left out of the
   headline figure until the DUT targets that revision, and the reports total
   them apart. `rtl-limit` marks a legal case this RTL never produces by design
-  (the DUT's WriteResp packing density); those bins are also left out of the
+  (the DUT's WriteResp packing density; more messages of a class per cycle
+  than its TX core takes; a WriteData shorter than its port's width); those bins are also left out of the
   headline and totalled apart, so a hit shows if the RTL changes, and the tag
   is removed then. `rare` marks stimulus that is deliberately infrequent; those
   bins stay in the headline and are also totalled apart.
@@ -222,8 +228,10 @@ T1-C45's report, and the remote die's after its own serve no open request.
 
 ==== 4. Messages and Flit Packing (AoU v0.8 chapters 4 and 5)
 
-Every message and every 256-byte flit, each way.
-Code: `uvm/env/l3/aou_l3_cov.svh`, bins in `aou_l3_fc_bins.svh`.
+Every message and every 256-byte flit, each way, and what the DUT's TX core
+takes into its flit buffer per cycle.
+Code: `uvm/env/l3/aou_l3_cov.svh`, bins in `aou_l3_fc_bins.svh`;
+`uvm/env/aou_t1_tx_lane_cov.svh`, bins in `aou_t1_tx_lane_fc_bins.svh`.
 
 [cols="2,3,5,2",options="header"]
 |===
@@ -232,15 +240,57 @@ Code: `uvm/env/l3/aou_l3_cov.svh`, bins in `aou_l3_fc_bins.svh`.
 | `cg_flit_layout` | Where each message starts and whether it crosses into the next flit | start granule 0-47 × size in granules {1 (WriteResp, Activation), 2 (CrdtGrant), 3 (requests), 7/8, 14/15, 27/30 (data at 256/512/1024 bits), 4 (ActivateReq)}; size × fits in one flit or spans | `l3.cg_flit_layout`
 | `cg_span` | Which message types each side carried across a flit boundary | the 11 request and data types × tx/rx | `l3.cg_span`
 | `cg_flit_occ` | How full flits are | messages starting in the flit {0, 1, 2-4, 5-15, 16-48} × tx/rx; Misc messages other than Activation in each half {0, 1, 2} × tx/rx (AoU v0.8 4.4 allows two, checked as AOU-R7; two in the DUT's flits, rx, are tagged rtl-limit: it sends one CrdtGrant per activation and returns later credit in the header, MAS 3.9); granules carried over from the previous flit {0, 1-11, 12-30}; a flit that carries only credit; a flit in which a WriteReq, a ReadReq and a WriteResp all start, packed back to back or with an empty granule between two messages, × tx/rx | `l3.cg_flit_occ`
-| `cg_wresp_flit` | How densely WriteResps share a flit (rx: DUT; tx: the remote die, whose WriteResp batches on an eighth of the seeds reach 16-48) | WriteResps starting in one flit {1, 2, 3-4, 5-15, 16-47, 48} × tx/rx | `l3.cg_wresp_flit`
+| `cg_wresp_flit` | How densely WriteResps share a flit (rx: DUT; tx: the remote die, whose WriteResp batches on an eighth of the seeds reach 16-48) | WriteResps starting in one flit {1, 2, 3-4, 5-16, 17-47, 48} × tx/rx | `l3.cg_wresp_flit`
+| `cg_data_mix` | Whether WriteData and ReadData share a flit in runs or message by message (tx: the remote die, which takes them in turn or oldest first as each run draws, and always in turn in the perf profile; rx: the DUT). Message selection is the sender's choice (AoU v0.8 3) | per flit that starts a data message: changes of kind from one data message to the next {0, 1, 2, 3 or more} × tx/rx | `l3.cg_data_mix`
 | `cg_wr_order` (stimulus) | WriteData sent before its WriteReq, which AXI allows and AoU v0.8 5.7 leaves open | per WriteReq: its WriteData already sent {0, 1, 2-3, 4-15, 16+ messages}, all of the burst or part; other RPs with data ahead at the time {0, 1, 2+}; per RP | `l3.cg_wr_order`
 | `cg_grant_slot` (stimulus) | CrdtGrants with credit in every Misc slot of a flit. AoU v0.8 4.4 allows two Misc messages other than Activation per half-flit, so a flit has four slots, and the receiver must take the credit of a CrdtGrant in each (a 256-byte FDI decodes both halves at once; #165) | each CrdtGrant with credit the remote die sent: slot {first or second Misc starting in G0-23, first or second Misc starting in G24-47} × FDI {32-128 B, 256 B}; and its place among all the Misc messages of the flit {first to fourth} × FDI, grants that start in G47 left out (the receiver takes those with the next flit). A lost grant shows as T1-C47 at end of test. The later slots carry credit on the seeds that spread the remote die's grants (`aou_packer_policy::grant_spread_pct`: about one seed in ten under the default profile, three in ten under stress, none under perf) | `l3.cg_grant_slot`
 | `cg_rd_size` | Which ReadData answers a ReadReq (AoU v0.8 5.7: ReadData256 below 256 bits, else the ReadData of the transfer size) | per read, once its last ReadData arrived: ARSIZE {under 32 B, 32, 64, 128 B} × the ReadData's DLENGTH {256, 512, 1024 bits} × direction of the ReadData; paired by RP and ID | `l3.cg_rd_size`
+| `cg_half_rps` (DUT) | How many RPs' messages of one class start in one 128-byte half of a flit the DUT sent | per class, RPs with a message starting in the half: WriteData and ReadData {1, 2, 3 or more}; WriteReq, ReadReq and WriteResp {1, 2, 3 or more}; classes with two or more RPs in the half {0, 1, 2, 3+} | `l3.cg_half_rps`
+| `cg_tx_lane` (DUT) | How many messages of one class, from different RPs, the TX core takes into its flit buffer in one cycle (MAS 3.2) | per class: WriteData and ReadData {1, 2, 3, 4}; WriteReq, ReadReq and WriteResp {1, 2; 3 or more `rtl-limit`}; 1024-bit ReadData among them {1, 2, 3 or more}; classes with two or more in the cycle {0, 1, 2, 3+}; WriteData × ReadData counts | `env.cg_tx_lane`
+| `cg_tx_lane_qos` (DUT) | The second request of a cycle against the QoS scheme (MAS 3.2, 3.2.1) | per granted WriteReq or ReadReq: write/read × scheme {round-robin, Port QoS, AXI QoS} × a second request went beside it or not × what else waited at the arbiter {nothing, RPs at the granted RP's level, only lower levels, both} | `env.cg_tx_lane_qos`
+| `cg_tx_w_pass` (DUT) | A WriteData wider than 256 bits taken ahead of an older open 256-bit burst of another RP that had a beat to send (MAS 3.2: under Round-Robin, on a 64-byte or narrower FDI with a 256-bit RP beside a wider one, while few messages wait in the TX flit buffer) | per such WriteData: of a younger open burst, or the first beat of a new write | `env.cg_tx_w_pass`
 |===
+
+`cg_half_rps` is what the FDI shows; on a 128-byte FDI a half-flit is one
+packing step of the DUT. Messages of several RPs also share a half when they
+queued up behind a busy link, on any build, so it can't tell whether the TX
+core took them in one cycle. `cg_tx_lane` and `cg_tx_lane_qos` (a lane in these
+names is a message slot of MAS 3.2, not the TX lane of the asymmetric RP
+mapping) therefore read
+the cycle itself from a white-box tap of the TX core (`aou_tx_lane_if`: the
+flit-buffer entry handshakes, and the request arbiters' requests, QoS levels and
+grants). `cg_tx_w_pass` reads the write-data order from the same tap: on the
+FDI a wider WriteData between those of an open 256-bit burst looks the same
+whether that burst had a beat to send or not. Only `2xmix-sp64-rxf` and
+`4xmix2144-sp64` (a 64-byte FDI, a 256-bit RP beside a wider one) reach its
+bins, under Round-Robin; a sample under Port QoS or AXI QoS, where write data
+follows the granted requests (MAS 3.2.1), is marked illegal without a rule.
+They feed coverage only; the order of requests under a QoS scheme is
+judged on the FDI by `aou_qos_order_chk`, the data by the scoreboard. Only
+builds with a 128- or 256-byte widest FDI and two or more RPs take more than
+one message of a class per cycle (`4xmix4211-sp128`: three WriteData and
+ReadData; `2xmix41-sp128` and `2xmix-tp64_128`: two; on a 256-byte FDI
+`2x1024-sp256`: two, and `4xmix-sp256` and `4xmix-sp256-rxf`: four, where three
+or four of the ReadData can be 1024 bits
+long), so the bins above one are theirs; the target is the union over
+configurations.
 
 Excluded: a one-granule message spanning flits; WriteResp, Activation and
 CrdtGrant in `cg_span` (the first two can't span; CrdtGrant is no packing
-target). Illegal: a 4-granule ActivateReq starting after G0 or spanning flits
+target). In `cg_tx_lane_qos`: a second request with nothing else waiting;
+QoS levels under round-robin, which has none; and, under Round-Robin and Port
+QoS, a single ReadReq while an RP of its level waits, since there, on a build
+with a second request slot, a waiting
+ReadReq of the granted level always goes as the second one (MAS 3.2: the
+second ReadReq is taken whatever waits in the flit buffer; MAS 3.10.1: lanes
+in use have different destination RPs). Under AXI QoS the second slot also
+stays empty when the granted RP's next request is of a higher level, so that
+cell is a target there. A second
+request while only lower levels wait would break MAS 3.2; it is marked illegal
+without a rule, so a hit is listed by the report and fails nothing. Tagged
+`rtl-limit` in `cg_tx_lane` (AoU v0.8 4.3 packs messages back to back whatever
+their class or RP, so a transmitter may take more per cycle): three or more
+requests or responses. Illegal: a 4-granule ActivateReq starting after G0 or spanning flits
 (an Activation message always starts at G0, AoU v0.8 4.4), and three or more
 Misc messages in a half-flit (AoU v0.8 4.4 allows two). In `cg_rd_size` only
 the diagonal is a target: a DUT ReadData of another size is AOU-R13's report,
@@ -254,7 +304,7 @@ WriteResp); resource planes are independent. The asymmetric RP mapping
 (`ASYMMETRIC_RP_PROC_CON`, MAS 3.10.4) routes each S port's requests to a TX
 lane and may merge several ports onto one; the bench programs a random legal
 mapping per seed and draws the remote die's RP count and widths per seed
-(mostly matched to the DUT), and the two `cg_rp_map` groups show which routes,
+(mostly matched to the DUT), and `cg_rp_map_req` and `cg_rp_map_cfg` show which routes,
 mappings and remote dies carried traffic. `aou_dest_rp_test` programs the
 DEST_RP permutation numbered by `+dest_perm`, or else by its seed, so RP_COUNT!
 consecutive seeds (2, 6 or 24) reach every permutation in `cg_rp_map_dest`. A
@@ -273,6 +323,7 @@ Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_crd_flow_chk.svh`,
 | `cg_crd_rr` | The DUT's round-robin return of header credit over RPs (MAS 3.9) | RPs owed credit when a test opened a window {2, 3, 4} | `env.cg_crd_rr`
 | `cg_crd_enc` | Every credit encoding each side sent (AoU v0.8 Table 17); the credit accounting checks judge the decode | class × encoded value {0, 1, 4, 8, 16, 32, 64, 128} × tx/rx, from the header MsgCredit of each flit that carries one and every field of every CrdtGrant for the RPs both dies have. WriteResp has a two-bit field, so its 16-128 can't occur. A class sends only what its buffer size and returns produce: the remote die's request classes (64-granule buffers) send 128 only when a test over-grants | `l3.cg_crd_enc`
 | `cg_rp_map_req` | The route each request the DUT sent took (MAS 3.10.4) | write/read; the S port it came from × the TX lane it went on (every port to every lane); route: mapping disabled, enabled on the port's own lane, moved to another port's lane alone, merged with other ports; route × direction | `env.cg_rp_map_req`
+| `cg_rp_map_wdata` | A WriteData longer than the own width of the lane it is on (a wider port's write on a narrower port's lane, MAS 3.10.4), by its company on the FDI | per 128-byte half-flit in which the DUT starts such a WriteData: alone, or with WriteData of other RPs starting in the same half (the long message taking part in the several WriteData per cycle of MAS 3.2) | `env.cg_rp_map_wdata`
 | `cg_rp_map_cfg` | Each mapping that carried a request, once per programming or activation | shape: disabled with the lane selects at reset or not, enabled as the identity, moved ports only, one merge group of 2, 3 or 4 ports, two pairs; the DUT's RP count against the remote die's (2-4 × 1-4); merged or not, crossed with that pairing; a merge group of one width or of mixed widths; a port on a lane whose own port is narrower; the remote die's width on the RPs the lanes in use send to, against the widest port on each lane: all matched, some narrower, some wider, both | `env.cg_rp_map_cfg`
 | `cg_rp_map_dest` | Every valid DEST_RP permutation (MAS 3.10.1: unique values on the lanes in use), once per mapping and activation in which every lane of the build carried a request | the remote RP of each TX lane, one bin per permutation of the build's RPs: 2 on 2-RP builds, 6 on 3-RP, 24 on 4-RP. A DEST_RP naming a remote RP the build lacks (valid against a wider remote die) is no permutation, and a mapping with merged ports leaves lanes idle; neither counts | `env.cg_rp_map_dest`
 |===
@@ -325,12 +376,23 @@ Code: `uvm/env/aou_t1_xfer_cov.svh`, bins in `aou_t1_xfer_fc_bins.svh`.
 | Group | What it shows | Bins | Report name
 | `width_cg` | All nine pairings, each way, at every request size | DUT 256/512/1024 × remote 256/512/1024; that × l2r/r2l × write/read; × request at the requester's full width or narrower; × AxSIZE {under 32, 32, 64, 128 B} | `xfer.width_cg`
 | `mwr_cg` | What the DUT's up- and downsizers made of remote writes at the M port | DUT width × remote width × single-beat or multi-beat burst | `xfer.mwr_cg`
+| `wdlen_cg` (DUT) | The length of the WriteData the DUT sends for a write whose beats are narrower than the port it came from (MAS 3.10.4 "Data width"; AoU v0.8 5.7 fixes only the ReadData length) | per such write on a 512- or 1024-bit port: port width × AWSIZE {under 32, 32, 64 B} × WriteData of the port's width, or shorter (`rtl-limit`) | `xfer.wdlen_cg`
 | `split_cg` (stimulus) | The remote model's splitter, which turns remote requests into native bursts. Not the DUT's splitter | maximum burst {1, 2, 4, ..., 256 beats} × split or whole | `xfer.split_cg`
 | `cg_split` | The DUT's splitter and aggregator, per remote request at the M port (`aou_t1_mshape_chk`) | direction; the RP's split length {1, 2, 4, ..., 256 beats}; M-port bursts {1, 2, 3-4, 5-16, 17+}; start aligned or not; aggregator {off, promoted, passed: one beat, full width, non-modifiable or exclusive write}; request beats not cut by the downsizer, cut with the remote length within the split length (so any split is the conversion's), or cut with a remote length that splits anyway; crosses of direction with length × bursts, start × bursts, aggregator, aggregator × bursts (a one-beat request the aggregator passes is never more than one burst; those cells are ignored), downsized × bursts (the downsizer makes 2 or 4 RP-wide beats of each remote beat, so a request within the split length becomes at most four bursts and one beyond it at least three; the other cells are ignored) | `env.cg_split`
 |===
 
 Excluded: a request wider than its requester's bus; a split at a maximum of
-128 or 256 beats (a legal burst is at most 4 KB, 128 beats of 32 B).
+128 or 256 beats (a legal burst is at most 4 KB, 128 beats of 32 B). In
+`wdlen_cg`: a write whose shortest legal WriteData, max(AWSIZE, 256 bits), is
+already as wide as its port (every write of a 256-bit port, a full-width
+one of any port), since the sender has no choice there. The port is the one
+the asymmetric RP mapping names as the request's source, not the RP the
+message rides. Tagged `rtl-limit`: the shorter WriteData. AoU v0.8 leaves the
+length of a WriteData to the sender and the remote model sends the shortest;
+this RTL sends every W beat at its source port's width (MAS 3.10.4), so the
+bins are empty, and a hit shows that the RTL changed and that the performance
+targets' model of the DUT's sender (`dut_sender` in `scripts/perf_model.py`)
+must follow.
 
 ==== 8. Outstanding Limits, Early Write Response and the Write Watchdog (MAS 3.6.2, 3.7.5)
 
@@ -485,14 +547,17 @@ for follow-up.
 . *ERROR from DISABLED.* v0.8 enters ERROR on any inconsistent request or
   acknowledge, for example an ActivateAck in DISABLED. The `v0.8` bins start
   only from ACTIVATE, ENABLED and DEACTIVATE.
-. *DUT WriteResp density (DUT).* `cg_wresp_flit` rx 16-47 and 48 WriteResps
-  per flit are cases the DUT can't produce, tagged `rtl-limit`. Its TX
-  packer (as the RTL shows; the MAS doesn't say) takes at most one WriteResp
-  into its ring for each FDI chunk it sends, and the ring holds about 105
-  granules, so one flit carries at most about 12 WriteResps (6 with 128 B
-  chunks; the 256 B FDI's one-step packer fills a whole flit from one cycle's
-  pops, so no more there); the most measured under heavy two-way traffic with
-  bursty `pl_trdy` is 11. The model's side (tx) is covered:
+. *DUT WriteResp density (DUT).* `cg_wresp_flit` rx 17-47 and 48 WriteResps
+  per flit are cases the DUT can't produce, tagged `rtl-limit`. Its TX core
+  (as the RTL shows; the MAS states no bound per flit) takes WriteResps into
+  its flit buffer only in a cycle in which the FDI takes a chunk (or the lower
+  half of one on a half-width PHY; in TX low-power mode also once into an
+  empty buffer), never while the link is stalled: one per such cycle, or two
+  on a build with a second
+  WriteResp slot (MAS 3.2). The buffer holds only a few chunks ahead of the
+  link, so one flit carries at most 16 WriteResps (on the 64-byte PHY of a
+  two-PHY build with a second slot; at most 12 on a 128-byte FDI, 6 on a
+  256-byte one, fewer with one slot). The model's side (tx) is covered:
   the remote die returns WriteResps in batches on about one seed in eight.
 . *Profiles and FLEX/USER fields (AoU v0.8).* `cg_act_profile` counts the
   profile fields exchanged in the ActivateReq (the Basic Profile with a non-zero
@@ -512,9 +577,9 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 | FDI bring-up and link events | `cg_fdi_xfer`, `cg_phy`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`, `cg_sw_reset_link`
 | Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`, `cg_force_deact`, `cg_tr_complete`
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_part`, `cg_crd_cls`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
-| Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`
+| Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_data_mix`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`, `cg_half_rps`, `cg_tx_lane`
 | AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `depth_cg`, `order_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, strobe patterns, outstanding, back-pressure); `walk_cg` shows a manager's walking 1 and walking 0 reached every bit of its port's beat, and the scoreboard checks every transfer these count
-| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `cg_rp_map_dest` (DEST_RP permutations), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes), `cg_qos_judge` and `cg_qos_timer` (judged arbitration decisions)
+| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req`, `cg_rp_map_cfg` and `cg_rp_map_wdata` (asymmetric RP mapping), `cg_rp_map_dest` (DEST_RP permutations), `cg_tx_lane_qos` (the second request of a cycle), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes), `cg_qos_judge` and `cg_qos_timer` (judged arbitration decisions)
 | Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
 | Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_early_order`, `cg_wdt`
 | Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`, `cg_tmo`
@@ -534,7 +599,11 @@ every one against `docs/test_plan_items.yaml`. Given the coverage
 passes its union), the plan's status page lists each stimulus-shape item with
 its bins hit over total, per coverpoint, and its holes. Groups no plan item
 names: `cg_stray_dack` (out-of-protocol messages have no plan item),
-`split_cg` (the remote model's splitter, not the DUT's), and the AXI4 `cg_cmd`.
+`split_cg` (the remote model's splitter, not the DUT's), the AXI4 `cg_cmd`,
+`cg_half_rps`, `cg_tx_lane`, `cg_tx_lane_qos` and `cg_rp_map_wdata` (the
+plan has no item for the several messages per cycle of MAS 3.2), and
+`cg_data_mix`, `cg_tx_w_pass` and `wdlen_cg` (design choices inside the
+protocol, with no plan item).
 
 === Goals and Closure
 

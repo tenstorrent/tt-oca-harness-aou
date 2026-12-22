@@ -821,8 +821,8 @@ args = ["+mrp_scn=crd_rr"]
 # TX_NXT_PACKING_EN 1 (target -nxt): the TX packer's registered output stage,
 # the other value of the AOU_TX_CORE parameter (default 0 everywhere else).
 # The link gate, mixed-direction traffic, the flit packing scenarios and
-# back-pressure on every channel, since the stage sits between the granule
-# ring and the FDI output.
+# back-pressure on every channel, since the stage sits between the flit
+# buffer and the FDI output.
 [[tests]]
 name = "aou_sanity_test.1x512-sp64-nxt"
 module = { uvm = "aou_sanity_test" }
@@ -941,7 +941,6 @@ args = ["+st_bp=all"]
 
 # 1x1024-sp128: the single-RP 128 B latency reference (docs/fdi-rx-plan.md 13.2);
 # the latency and drain perf windows alongside 4xmix4211-sp128's.
-
 [[tests]]
 name = "aou_perf_test.perf_mode-lat.1x1024-sp128"
 module = { uvm = "aou_perf_test" }

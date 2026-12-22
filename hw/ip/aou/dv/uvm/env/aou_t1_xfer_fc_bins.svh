@@ -99,6 +99,23 @@
   `B``_BIN(b128, 128, 128) `B``_BIN(b256, 256, 256)
 `define AOU_XFER_FC_SPLIT(B) `B``_BIN(whole, 0, 0) `B``_BIN(split, 1, 1)
 `define AOU_XFER_FC_X_SPLIT(B) `B``_XIGN("b128|b256,split")
+// The length of the WriteData the DUT sends for a write whose beats are
+// narrower than its port (aou_t1_xfer_cov::wdlen_cg): the port's width, the
+// beat's AWSIZE, and the message against the port. Only a 512- or 1024-bit
+// port with a beat of at most half its width has a choice: a WriteData is 256
+// bits at least. AoU v0.8 fixes the length of a ReadData (Messages chapter,
+// "Transaction Rules") and leaves a WriteData's to the sender, so a message of
+// max(AWSIZE, 256 bits) is legal too. This RTL never sends it: each W beat goes
+// as a WriteData of its source port's width (MAS "Asymmetric RP Mapping",
+// "Data width"), so "shorter" is tagged rtl-limit; a hit shows the RTL changed,
+// and scripts/perf_model.py (dut_sender) then models the wrong sender.
+`define AOU_XFER_FC_WIDE_PORT(B) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)
+`define AOU_XFER_FC_NARROW_BEAT(B) \
+  `B``_BIN(sub256, 0, 4) `B``_BIN(s256, 5, 5) `B``_BIN(s512, 6, 6)
+`define AOU_XFER_FC_WDLEN(B) `B``_BIN(port_width, 0, 0) `B``_BIN(shorter, 1, 1)
+`define AOU_XFER_FC_WDLEN_LIMIT(B) `B``_TAG("shorter", "rtl-limit")
+// A 64-byte beat is the full width of a 512-bit port.
+`define AOU_XFER_FC_X_WDLEN(B) `B``_XIGN("w512,s512,*") `B``_TAG("*,*,shorter", "rtl-limit")
 // Small requests (AxSIZE 0..4, 1 to 16 bytes). 4- and 8-byte register accesses
 // are the usual ones; 1-, 2- and 16-byte ones are rare by design
 // (+small_size_wt), so their bins carry the tag "rare" instead of reading as

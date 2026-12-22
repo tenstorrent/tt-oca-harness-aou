@@ -42,9 +42,14 @@ module AOU_TX_QOS_ARBITER #(
     input   [RP_CNT-1:0][1:0]   I_QOS,
     input   [RP_CNT-1:0]        I_REQ,
     input                       I_ARB_EN,
+    // RP whose request went beside the granted one this cycle (a second lane of the
+    // TX core), else 0. The next grant then starts after it, as if it had been granted.
+    input   [RP_CNT-1:0]        I_LANE_GRANT,
     
     output  [RP_CNT-1:0]        O_GRANTED_AGENT
 );
+
+logic   [RP_CNT-1:0]    w_grant_last;
 
 
 logic   [RP_CNT-1:0]    r_grant;
@@ -71,7 +76,7 @@ generate
             if (~I_RESETN) begin
                 r_grant <= 4'b1000;
             end else if (w_any_request & I_ARB_EN) begin
-                r_grant <= w_grant_next;
+                r_grant <= w_grant_last;
             end
         end
     end else if (RP_CNT == 3) begin
@@ -84,7 +89,7 @@ generate
             if (~I_RESETN) begin
                 r_grant <= 3'b100;
             end else if (w_any_request & I_ARB_EN) begin
-                r_grant <= w_grant_next;
+                r_grant <= w_grant_last;
             end
         end
     end else if (RP_CNT == 2) begin
@@ -97,7 +102,7 @@ generate
             if (~I_RESETN) begin
                 r_grant <= 2'b10;
             end else if (w_any_request & I_ARB_EN) begin
-                r_grant <= w_grant_next;
+                r_grant <= w_grant_last;
             end
         end
     end else begin
@@ -126,6 +131,7 @@ always_comb begin
 end
 
 assign w_any_request = |I_REQ;
+assign w_grant_last  = (|I_LANE_GRANT) ? I_LANE_GRANT : w_grant_next;
 
 always @(posedge I_CLK or negedge I_RESETN) begin
     if (~I_RESETN) begin

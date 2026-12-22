@@ -5,9 +5,10 @@
 // FEAT-R11..R14, FEAT-R35..R37). Multi-RP builds only. Plusargs:
 //   +arb_mode=0|1|2|3    round-robin, Port QoS, AXI QoS, reserved (3 behaves
 //                        as round-robin, MAS 3.2.1)
-//   +qos_tiers=3|2|eq|eq01  three RPs on high/normal/low, two RPs on high/low,
-//                        two RPs on one tier (round-robin among equals), or
-//                        two RPs with PRIOR 0 and PRIOR 1 (one tier: 0 reads as 1)
+//   +qos_tiers=3|2|eq|eq01|hhl  three RPs on high/normal/low, two RPs on
+//                        high/low, two RPs on one tier (round-robin among
+//                        equals), two RPs with PRIOR 0 and PRIOR 1 (one tier:
+//                        0 reads as 1), or two RPs on high and one on low
 //   +qos_prior0=1        every low-tier RP (tier 1) programmed with PRIOR 0
 //   +qos_timer=off|promote|sweep|thr0|res0|max|mid  starvation timer far beyond
 //                        the test, short enough to promote the low tier, a

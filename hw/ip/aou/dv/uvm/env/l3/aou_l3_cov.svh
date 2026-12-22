@@ -39,12 +39,14 @@ class aou_l3_cov extends uvm_object;
   // Sampled values; each covergroup samples the members it names.
   int unsigned s_prev, s_cur, s_op, s_dir, s_kind, s_rp, s_start, s_size, s_nmsgs;
   int unsigned s_misc0, s_misc1, s_carry, s_ev, s_cls, s_nwresp, s_wf_ahead, s_wf_others;
-  int unsigned s_act_layout, s_flex;
+  int unsigned s_act_layout, s_flex, s_data_mix;
   int unsigned s_pid;
   int unsigned s_slot, s_ord, s_fdi, s_enc, s_arsize, s_dlen, s_when, s_hs, s_who;
   bit s_prev_nz, s_popt_nz, s_present;
   bit          s_legal, s_span, s_credit_only, s_wf_whole;
   int unsigned s_mixed;
+  int unsigned s_half[AOU_CC_NUM];
+  int unsigned s_half_multi;
   // cg_wr_order, from the messages the model sends: per RP, the WriteData
   // messages sent and the ones the sent WriteReqs account for.
   int unsigned wf_sent[AOU_RP_MAX];
@@ -153,6 +155,24 @@ class aou_l3_cov extends uvm_object;
       `AOU_FC_DIR_BINS(AOU_FC_CG)
     }
     x_nwresp_dir: cross cp_nwresp, cp_dir;
+  endgroup
+
+  // A flit that starts WriteData or ReadData, by how often the kind changes
+  // from one data message to the next, and by direction: whether each side's
+  // packing sent the two kinds in runs or message by message. How a sender
+  // shares its link between them is its own choice (AoU v0.8 3, "Interface
+  // Structure": message selection is implementation defined), so this is
+  // stimulus quality on our side (aou_packer_policy::data_alternate takes
+  // them in turn) and a record of what the DUT's TX did on its side, never an
+  // error.
+  covergroup cg_data_mix;
+    cp_changes: coverpoint s_data_mix {
+      `AOU_L3_FC_DATA_MIX(AOU_FC_CG)
+    }
+    cp_dir: coverpoint s_dir {
+      `AOU_FC_DIR_BINS(AOU_FC_CG)
+    }
+    x_changes_dir: cross cp_changes, cp_dir;
   endgroup
 
   // A flit that starts an Activation message, by what shares it and by
@@ -330,6 +350,31 @@ class aou_l3_cov extends uvm_object;
     x_hs_who: cross cp_hs, cp_who;
   endgroup
 
+  // One 128-byte half of a flit the DUT sent: per class, the resource planes
+  // with a message starting in it, and the classes with two or more. Which of
+  // its RPs' messages the DUT's TX packs together is its design choice (MAS
+  // 3.2), so this is a record of what it did, never an error.
+  covergroup cg_half_rps;
+    cp_wreq: coverpoint s_half[AOU_CC_WREQ] {
+      `AOU_L3_FC_HALF_SMALL(AOU_FC_CG)
+    }
+    cp_rreq: coverpoint s_half[AOU_CC_RREQ] {
+      `AOU_L3_FC_HALF_SMALL(AOU_FC_CG)
+    }
+    cp_wdata: coverpoint s_half[AOU_CC_WDATA] {
+      `AOU_L3_FC_HALF_DATA(AOU_FC_CG)
+    }
+    cp_rdata: coverpoint s_half[AOU_CC_RDATA] {
+      `AOU_L3_FC_HALF_DATA(AOU_FC_CG)
+    }
+    cp_wresp: coverpoint s_half[AOU_CC_WRESP] {
+      `AOU_L3_FC_HALF_SMALL(AOU_FC_CG)
+    }
+    cp_multi: coverpoint s_half_multi {
+      `AOU_L3_FC_HALF_MULTI(AOU_FC_CG)
+    }
+  endgroup
+
   // The service's copies of the covergroups above.
   aou_fc_group fc_act_fsm;
   aou_fc_group fc_act_op;
@@ -338,6 +383,7 @@ class aou_l3_cov extends uvm_object;
   aou_fc_group fc_span;
   aou_fc_group fc_flit_occ;
   aou_fc_group fc_wresp_flit;
+  aou_fc_group fc_data_mix;
   aou_fc_group fc_act_flit;
   aou_fc_group fc_credit;
   aou_fc_group fc_wr_order;
@@ -348,6 +394,7 @@ class aou_l3_cov extends uvm_object;
   aou_fc_group fc_rd_size;
   aou_fc_group fc_deact_traffic;
   aou_fc_group fc_act_order;
+  aou_fc_group fc_half_rps;
 
   function new(string name = "aou_l3_cov");
     super.new(name);
@@ -358,6 +405,7 @@ class aou_l3_cov extends uvm_object;
     cg_span = new();
     cg_flit_occ = new();
     cg_wresp_flit = new();
+    cg_data_mix = new();
     cg_act_flit = new();
     cg_credit = new();
     cg_wr_order = new();
@@ -368,6 +416,7 @@ class aou_l3_cov extends uvm_object;
     cg_rd_size = new();
     cg_deact_traffic = new();
     cg_act_order = new();
+    cg_half_rps = new();
     fc_declare();
   endfunction
 
@@ -517,6 +566,12 @@ class aou_l3_cov extends uvm_object;
       fc_wresp_flit.plan("6.18 11.9", "cp_nwresp", "full");
       fc_wresp_flit.plan("6.18 11.9", "x_nwresp_dir", "full,*");
     end
+    fc_data_mix = db.group("l3.cg_data_mix", fresh);
+    if (fresh) begin
+      p = fc_data_mix.cp("cp_changes"); `AOU_L3_FC_DATA_MIX(AOU_FC_REG)
+      p = fc_data_mix.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
+      void'(fc_data_mix.add_cross("x_changes_dir", "cp_changes cp_dir"));
+    end
     fc_act_flit = db.group("l3.cg_act_flit", fresh);
     if (fresh) begin
       p = fc_act_flit.cp("cp_layout"); `AOU_L3_FC_ACT_FLIT(AOU_FC_REG)
@@ -647,6 +702,15 @@ class aou_l3_cov extends uvm_object;
       fc_act_order.plan("1.2", "x_hs_who", "activate,*");
       fc_act_order.plan("2.1", "x_hs_who", "deactivate,*");
     end
+    fc_half_rps = db.group("l3.cg_half_rps", fresh);
+    if (fresh) begin
+      p = fc_half_rps.cp("cp_wreq"); `AOU_L3_FC_HALF_SMALL(AOU_FC_REG)
+      p = fc_half_rps.cp("cp_rreq"); `AOU_L3_FC_HALF_SMALL(AOU_FC_REG)
+      p = fc_half_rps.cp("cp_wdata"); `AOU_L3_FC_HALF_DATA(AOU_FC_REG)
+      p = fc_half_rps.cp("cp_rdata"); `AOU_L3_FC_HALF_DATA(AOU_FC_REG)
+      p = fc_half_rps.cp("cp_wresp"); `AOU_L3_FC_HALF_SMALL(AOU_FC_REG)
+      p = fc_half_rps.cp("cp_multi"); `AOU_L3_FC_HALF_MULTI(AOU_FC_REG)
+    end
   endfunction
 
   static function int unsigned msg_kind(aou_msg m);
@@ -667,6 +731,22 @@ class aou_l3_cov extends uvm_object;
       AOU_MT_WRESP: return 11;
       default:      return $cast(c, m) ? 13 : 12;
     endcase
+  endfunction
+
+  // Changes between WriteData and ReadData among the data messages starting
+  // in a flit, in granule order, from the MsgStart bits and first granules
+  // (cg_data_mix); -1 when no data message starts in it.
+  static function int data_mix(aou_flit f);
+    int n = -1;
+    bit rd;
+    for (int unsigned p = 0; p < AOU_GRANULES; p++) begin
+      aou_cred_class_e c = aou_cred_class_of(f.g[p][39:36]);
+      if (!f.msg_start[p] || !(c inside {AOU_CC_WDATA, AOU_CC_RDATA})) continue;
+      if (n < 0) n = 0;
+      else if (rd != (c == AOU_CC_RDATA)) n++;
+      rd = c == AOU_CC_RDATA;
+    end
+    return n;
   endfunction
 
   // Layout of a flit whose G0 starts an Activation message, from the
@@ -783,6 +863,7 @@ class aou_l3_cov extends uvm_object;
   // u is the unpacker that has just unpacked f: its half-flit Misc counts are
   // AOU-R7's own, and it lists every message starting in f.
   function void sample_flit(aou_flit f, aou_unpacker u);
+    int mix = data_mix(f);
     s_credit_only = f.msg_credit != 0 && f.msg_start == 0 && f.carry_in == 0;
     s_nmsgs = f.num_starts();
     s_misc0 = u.misc_n[0];
@@ -800,10 +881,42 @@ class aou_l3_cov extends uvm_object;
       cg_wresp_flit.sample();
       fc_wresp_flit.sample(int'(s_nwresp), int'(s_dir));
     end
+    if (mix >= 0) begin
+      s_data_mix = mix;
+      cg_data_mix.sample();
+      fc_data_mix.sample(int'(s_data_mix), int'(s_dir));
+    end
     if (act_layout(f) >= 0) begin
       s_act_layout = act_layout(f);
       cg_act_flit.sample();
       fc_act_flit.sample(int'(s_act_layout), int'(s_dir));
+    end
+    if (f.dir == AOU_L3_RX) sample_half_rps(f);
+  endfunction
+
+  // cg_half_rps, from the MsgStart bits and first granules of a flit the DUT
+  // sent: a credited message's class is its type and its RP the wire RP field.
+  function void sample_half_rps(aou_flit f);
+    bit [3:0] rps[AOU_CC_NUM];
+    for (int unsigned h = 0; h < AOU_GRANULES / AOU_HALF_G; h++) begin
+      bit any = 1'b0;
+      foreach (rps[c]) rps[c] = '0;
+      for (int unsigned p = h * AOU_HALF_G; p < (h + 1) * AOU_HALF_G; p++) begin
+        aou_cred_class_e c = aou_cred_class_of(f.g[p][39:36]);
+        if (!f.msg_start[p] || c == AOU_CC_NONE) continue;
+        rps[c][f.g[p][35:34]] = 1'b1;
+        any = 1'b1;
+      end
+      if (!any) continue;
+      s_half_multi = 0;
+      foreach (rps[c]) begin
+        s_half[c] = $countones(rps[c]);
+        if (s_half[c] > 1) s_half_multi++;
+      end
+      cg_half_rps.sample();
+      fc_half_rps.sample(int'(s_half[AOU_CC_WREQ]), int'(s_half[AOU_CC_RREQ]),
+                         int'(s_half[AOU_CC_WDATA]), int'(s_half[AOU_CC_RDATA]),
+                         int'(s_half[AOU_CC_WRESP]), int'(s_half_multi));
     end
   endfunction
 

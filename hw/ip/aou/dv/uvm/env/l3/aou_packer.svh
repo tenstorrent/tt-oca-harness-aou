@@ -15,6 +15,7 @@
 //      at the start) and whose class the link state allows, oldest first
 //      with requests and responses ahead of ReadData/WriteData (bulk_last),
 //      or in random order across (RP, class) queues, never reordered within one;
+//      WriteData and ReadData in turn while both wait (data_alternate);
 //      a WriteReq the policy picked for wdata_first waits while its own
 //      WriteData goes ahead of it (held()).
 // The policy object shapes the layout; injection fields corrupt one flit.
@@ -44,6 +45,10 @@ class aou_packer extends uvm_object;
   aou_msg        carry_msg;
   int unsigned   flit_cnt;
   int unsigned   credit_stalls;
+  // The bulk data message placed last was a ReadData (pol.data_alternate).
+  // A new or reset packer starts as if a WriteData went last, so with both
+  // kinds waiting its first data message is the oldest ReadData.
+  bit            last_data_rd;
   // While building a DeactivateReq's flit that shares (pol.act_share_pct):
   // pick() and pick_fit() offer WriteResp and ReadData only.
   bit            rsp_only;
@@ -136,6 +141,7 @@ class aou_packer extends uvm_object;
     end
     misc_q.delete();
     misc_s.delete();
+    last_data_rd = 1'b0;
   endfunction
 
   function bit eligible(aou_msg m);
@@ -194,6 +200,10 @@ class aou_packer extends uvm_object;
     int cand[$];
     int unsigned best_s;
     int best = -1;
+    // The oldest candidate of the data kind that was not sent last.
+    int unsigned turn_s;
+    int turn = -1;
+    int turn_cls = last_data_rd ? int'(AOU_CC_WDATA) : int'(AOU_CC_RDATA);
     foreach (q[i]) begin
       if (q[i].size() > 0) begin
         if (eligible(q[i][0])) begin
@@ -217,7 +227,23 @@ class aou_packer extends uvm_object;
         best = cand[k];
         best_s = s;
       end
+      if (cand[k] != NQ && cand[k] % AOU_CC_NUM == turn_cls && (turn < 0 || s < turn_s)) begin
+        turn = cand[k];
+        turn_s = s;
+      end
     end
+    // Data kinds in turn: only a pick that falls on bulk data is changed, and
+    // only for the other kind's oldest message, so a kind that waits alone
+    // goes exactly as without the policy. So does every request and response
+    // with bulk_last (the default): they were taken ahead of the data above.
+    // Without bulk_last a request or response still goes once it is the
+    // oldest candidate, but while data older than it waits, data of the other
+    // kind queued after it can go ahead of it, at most one such message per
+    // older data message: it leaves later, never starves. A WriteData can
+    // then also leave before its own WriteReq, as AoU v0.8 5.7 allows.
+    if (cfg.pol.data_alternate && turn >= 0 && best != NQ &&
+        best % AOU_CC_NUM inside {int'(AOU_CC_WDATA), int'(AOU_CC_RDATA)})
+      return turn;
     return best;
   endfunction
 
@@ -466,6 +492,8 @@ class aou_packer extends uvm_object;
         void'(wf_tgt[idx].pop_front());
       end
       place(f, m, sg);
+      if (m.cred_class() inside {AOU_CC_WDATA, AOU_CC_RDATA})
+        last_data_rd = m.cred_class() == AOU_CC_RDATA;
       gp = sg + len;
       nmsgs++;
       first_new = 1'b0;

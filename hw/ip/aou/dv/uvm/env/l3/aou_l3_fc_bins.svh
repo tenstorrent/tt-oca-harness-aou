@@ -74,13 +74,18 @@
 // WriteResp starting in one flit (cg_wresp_flit; flits with none aren't
 // sampled). A WriteResp is one granule, so a flit holds at most 48.
 `define AOU_L3_FC_NWRESP(B) \
-  `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(few, 3, 4) `B``_BIN(many, 5, 15) \
-  `B``_BIN(dense, 16, 47) `B``_BIN(full, 48, 48)
-// The DUT's TX packer adds at most one WriteResp to its ring per FDI chunk it
-// sends and the ring holds about 105 granules, so a flit the DUT sends (rx)
-// carries at most about 12 (the most measured is 11): dense and full rx are
-// beyond this RTL (taken from the RTL; the MAS doesn't say). Tagged rather
-// than ignored, so they stay recorded and reported apart; if the packer
+  `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(few, 3, 4) `B``_BIN(many, 5, 16) \
+  `B``_BIN(dense, 17, 47) `B``_BIN(full, 48, 48)
+// The DUT's TX core takes WriteResps into its flit buffer only in a cycle in
+// which the FDI takes a chunk (or the lower half of one on a half-width PHY;
+// in TX low-power mode also once into an empty buffer), never while the link
+// is stalled: one per such cycle, or two on a build with
+// a second WriteResp slot (MAS 3.2). The buffer holds only a few chunks ahead
+// of the link, so a flit the DUT sends (rx) carries at most 16 WriteResps, on
+// the 64-byte PHY of a two-PHY build with a second slot; at most 12 on a
+// 128-byte FDI and fewer elsewhere. So dense and full rx are beyond this RTL
+// (the bound is taken from the RTL; the MAS states none). Tagged rather
+// than ignored, so they stay recorded and reported apart; if the TX core
 // changes and they are hit, drop this line.
 `define AOU_L3_FC_X_NWRESP(B) `B``_TAG("dense|full,rx", "rtl-limit")
 // Misc messages other than Activation in one half-flit: AOU-R7's own count,
@@ -287,3 +292,31 @@
 `define AOU_L3_FC_HS(B) `B``_BIN(activate, 0, 0) `B``_BIN(deactivate, 1, 1)
 `define AOU_L3_FC_WHO(B) `B``_BIN(dut_first, 0, 0) `B``_BIN(remote_first, 1, 1) \
   `B``_BIN(crossing, 2, 2)
+// Resource planes with a message of one class starting in one 128-byte half of
+// a flit the DUT sent (cg_half_rps; a half with none of the class isn't
+// counted for it). AoU v0.8 4.3 lets any message start at the next free
+// granule, so one half can start messages of the same class for several RPs.
+// On a 128-byte FDI a half is what the DUT's TX packs in one step, and on the
+// bench's builds its TX core fills a step with WriteData or ReadData of up to
+// three RPs, and
+// requests and responses of two (MAS 3.2); a backlog in its flit buffer gives the
+// same picture from successive cycles on any build. No build in the bench's
+// table has four RPs narrow enough for four data messages to start in one
+// half, so three is the top data bin.
+`define AOU_L3_FC_HALF_DATA(B) \
+  `B``_IGN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(three, 3, 4)
+`define AOU_L3_FC_HALF_SMALL(B) \
+  `B``_IGN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(more, 3, 4)
+// Changes between WriteData and ReadData from one data message to the next
+// among those starting in one flit (cg_data_mix; flits that start no data
+// message aren't sampled). Six or seven 256-bit data messages (7 or 8
+// granules) start in a flit and four 512-bit ones (14 granules, or 15 for a
+// strobed WriteData: at granules 0, 14, 28 and 42, the last continuing in the
+// next flit), so both widths reach three changes; 1024-bit messages alone
+// (27 or 30 granules, two starting in a flit) reach one (MAS, Credit
+// Controller, message lengths).
+`define AOU_L3_FC_DATA_MIX(B) \
+  `B``_BIN(one_kind, 0, 0) `B``_BIN(once, 1, 1) `B``_BIN(twice, 2, 2) `B``_BIN(in_turn, 3, 47)
+// Classes with two or more RPs in the half.
+`define AOU_L3_FC_HALF_MULTI(B) \
+  `B``_BIN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(more, 3, 5)

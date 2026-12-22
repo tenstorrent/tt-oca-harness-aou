@@ -5,7 +5,7 @@
 # the test or its testlist entry cites its GitHub issue (AGENTS.md). The only
 # exception is a fault injected on purpose that the test's expect_event cannot
 # declare. Such an entry has no `bug:` field; its `note:` says what is injected and
-# how. The existing entries below, for the open issues #127 and #131, stay: their runs
+# how. The existing entries below, for the open issue #127, stay: their runs
 # are graded XFAIL until the fix merges. Narrow them where possible; remove an entry
 # when its bug is fixed or it can no longer match.
 #
@@ -25,43 +25,6 @@
 # Each bug has bug-specific checks; the generic symptoms it causes (traffic stalls,
 # scoreboard mismatches, failed handshakes) carry `requires:` and only count when
 # a bug-specific check for that bug fired in the same run (scripts/check_run.py).
-
-# Performance gate (aou_perf_chk). Keys are <CONFIG>|<PHY>|<scenario>|<window>|<link>;
-# each entry is limited (when_re) to the CONFIG and scenarios where the bug shows.
-- test: aou_perf_test
-  bug: tenstorrent/tt-oca-harness-aou#131
-  check_re: 'T1-P02: 1x256-sp32\|0\|S[12]\|\w+\|l2r below target'
-  when_re: 'PERF_GATE 1x256-sp32\|0\|S[12]\|'
-  note: >-
-    256-bit data messages at a 32 B FDI: the DUT TX link caps at 16.00 B/cycle (one data
-    message per 12-granule pack step), 60-83% of the model
-- test: aou_perf_test
-  bug: tenstorrent/tt-oca-harness-aou#131
-  check_re: 'T1-P02: 1x256-sp32\|0\|S[12]\|\w+\|r2l below target'
-  when_re: 'PERF_GATE 1x256-sp32\|0\|S[12]\|'
-  requires: tenstorrent/tt-oca-harness-aou#131
-  note: >-
-    the DUT RX link in the same window, held to the capped TX link's transaction rate
-    (bw_mix_l2r 16.00) or, for 1-beat local reads (sm_rd_l2r 16.00), to the DUT's ReadReq
-    rate; the latter is in the triage queue to confirm it is the same pack-step limit
-- test: aou_perf_test
-  bug: tenstorrent/tt-oca-harness-aou#131
-  check_re: 'T1-P02: 2xmix-tp64_128\|[01]\|S1\|\w+\|l2r below target'
-  when_re: 'PERF_GATE 2xmix-tp64_128\|[01]\|S1\|'
-  note: >-
-    FDI_PACK_WD 1024 (widest FDI 128 B): the DUT TX link caps at 32/48 B/cycle on PHY0 and
-    64/96 on PHY1 (58-87% of the model), on either PHY
-- test: aou_perf_test
-  bug: tenstorrent/tt-oca-harness-aou#131
-  check_re: 'T1-P02: 4xmix4211-sp128\|0\|S[1235]\|\w+\|l2r below target'
-  when_re: 'PERF_GATE 4xmix4211-sp128\|0\|S[1235]\|'
-  note: 'FDI_PACK_WD 1024 at a 128 B FDI: the DUT TX link caps at 64 B/cycle (58-75% of the model; 82% in the all-RP S5 window)'
-- test: aou_perf_test
-  bug: tenstorrent/tt-oca-harness-aou#131
-  check_re: 'T1-P02: 4xmix4211-sp128\|0\|S[12]\|\w+\|r2l below target'
-  when_re: 'PERF_GATE 4xmix4211-sp128\|0\|S[12]\|'
-  requires: tenstorrent/tt-oca-harness-aou#131
-  note: the DUT RX link in mixed and both-sides windows, held to the capped TX link's rate
 
 # AoU 4.4 as the v0.9 draft words it (+v0p9draft): an Activation message shares its flit
 # only with one CrdtGrant after an ActivateReq/Ack or with responses after a DeactivateReq.

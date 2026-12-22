@@ -32,6 +32,14 @@ def side(kind, beats, width, partial=False, count=1, offset=0):
     return [(kind, beats * width, offset, width, width, partial, count)]
 
 
+def both_full(own_u, cross_v, cross_u, own_v, g_cycle):
+    """Hand solution of the two link equations (granules per period and per cycle):
+        own_u x u + cross_v x v = g_cycle     (DUT-to-remote link full)
+        cross_u x u + own_v x v = g_cycle     (remote-to-DUT link full)"""
+    det = own_u * own_v - cross_v * cross_u
+    return g_cycle * (own_v - cross_v) / det, g_cycle * (own_u - cross_u) / det
+
+
 @needs_model
 class ModelTest(unittest.TestCase):
     def test_spec_check(self):
@@ -62,32 +70,105 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(r["l2r"]["bpc"], 0)
 
     def test_asymmetric_widths(self):
-        """1x256-sp32 bw_wr: local 16 x 32 B writes, remote 16 x 64 B, same rate.
-        DUT TX carries WriteDataFull256 at the local width, DUT RX WriteDataFull512;
-        l2r delivers half of r2l, and r2l is the saturated link."""
+        """Local 16 x 32 B writes, remote 16 x 64 B writes, on a 32 B FDI (6 granules a
+        cycle). The two sides issue independently, so each link is full of its own
+        write data (WriteDataFull256, 7 granules, one way; WriteDataFull512, 14, the
+        other) plus the other side's one-granule write responses; neither link waits
+        for the other."""
         r = pm.model_window(32, side("W", 16, 32), side("W", 16, 64))
-        self.assertAlmostEqual(r["l2r"]["bpc"] * 2, r["r2l"]["bpc"], places=6)
+        u, v = both_full(3 + 16 * 7, 1, 1, 3 + 16 * 14, 6)
+        self.assertAlmostEqual(r["l2r"]["bpc"], 512 * u, places=9)
+        self.assertAlmostEqual(r["r2l"]["bpc"], 1024 * v, places=9)
+        self.assertAlmostEqual(r["l2r"]["duty"], 1.0)
         self.assertAlmostEqual(r["r2l"]["duty"], 1.0)
-        self.assertLess(r["l2r"]["duty"], 0.6)
         self.assertEqual(r["l2r"]["msgs"], {"WriteReq": 1, "WriteDataFull256": 16, "WriteResp": 1})
         self.assertEqual(r["r2l"]["msgs"], {"WriteReq": 1, "WriteDataFull512": 16, "WriteResp": 1})
 
     def test_asymmetric_reads(self):
         """Reads: local ReadData returns on r2l at the local width; the DUT answers the
-        remote's reads on l2r at the remote width."""
+        remote's reads on l2r at the remote width. 64 B FDI, 12 granules a cycle. The
+        local 256-bit port moves one 32 B beat a cycle, which does not fill the
+        remote-to-DUT link (8 of 12 granules); the DUT-to-remote link is full of
+        ReadData1024 (27 granules) and the local side's read requests, which arrive at
+        the port's rate of one per 16 cycles."""
         r = pm.model_window(64, side("R", 16, 32), side("R", 16, 128))
         self.assertEqual(r["l2r"]["msgs"], {"ReadReq": 1, "ReadData1024": 16})
         self.assertEqual(r["r2l"]["msgs"], {"ReadReq": 1, "ReadData256": 16})
-        self.assertAlmostEqual(r["l2r"]["bpc"], 4 * r["r2l"]["bpc"], places=6)
+        self.assertAlmostEqual(r["r2l"]["bpc"], 32.0, places=9)
+        self.assertLess(r["r2l"]["duty"], 0.7)
+        self.assertAlmostEqual(r["l2r"]["bpc"], 2048 * (12 - 3 / 16) / (16 * 27), places=9)
+        self.assertAlmostEqual(r["l2r"]["duty"], 1.0)
+
+    def test_one_sided_mix(self):
+        """Half writes, half reads, only the DUT side issuing, 1 RP 256-bit on a 32 B FDI
+        (6 granules a cycle): the stream mix (16 beats, 512 B) and the data-mover mix
+        (32 beats, 1024 B). Granules per transaction: a request 3, a WriteDataFull256 7,
+        a ReadData256 8, a WriteResp 1. The DUT-to-remote link carries the writes and
+        the read requests, the other link the read data and the write responses; both
+        are full, at different transaction rates."""
+        conf = {"rp_bytes": [32], "phy_bytes": [32]}
+        for beats, want in ((16, (26.09, 23.80)), (32, (26.75, 23.90))):
+            w = {"window": "mix_l2r", "traffic_dir": "l2r", "wr_pct": "50", "beats": str(beats)}
+            r = pm.model_window(32, *pm.window_sides(w, conf))
+            # writes per cycle u, reads per cycle v
+            #   (3 + beats x 7) u + 3 v = 6       1 u + (beats x 8) v = 6
+            u, v = both_full(3 + beats * 7, 3, 1, beats * 8, 6)
+            with self.subTest(beats=beats):
+                self.assertAlmostEqual(r["l2r"]["bpc"], 32 * beats * u, places=9)
+                self.assertAlmostEqual(r["r2l"]["bpc"], 32 * beats * v, places=9)
+                self.assertAlmostEqual(r["l2r"]["bpc"], want[0], delta=0.005)
+                self.assertAlmostEqual(r["r2l"]["bpc"], want[1], delta=0.005)
+                self.assertAlmostEqual(r["l2r"]["duty"], 1.0)
+                self.assertAlmostEqual(r["r2l"]["duty"], 1.0)
+                # the whole window's message mix follows the transaction counts
+                self.assertEqual(r["l2r"]["msgs"], {"WriteReq": 1, "WriteDataFull256": beats,
+                                                    "ReadReq": 1})
+                self.assertEqual(r["r2l"]["msgs"], {"ReadData256": beats, "WriteResp": 1})
+            # the remote side issuing is the mirror image
+            w["traffic_dir"] = "r2l"
+            m = pm.model_window(32, *pm.window_sides(w, conf))
+            self.assertAlmostEqual(m["r2l"]["bpc"], r["l2r"]["bpc"], places=9)
+            self.assertAlmostEqual(m["l2r"]["bpc"], r["r2l"]["bpc"], places=9)
+
+    def test_one_sided_mix_at_port_rate(self):
+        """The same mix on 1 RP 1024-bit with a 256 B FDI: a link takes 48 granules a
+        cycle, one 128 B beat a cycle is 27, so both links run at the ports' rate."""
+        w = {"window": "mix_l2r", "traffic_dir": "l2r", "wr_pct": "50", "beats": "16"}
+        r = pm.model_window(256, *pm.window_sides(w, {"rp_bytes": [128], "phy_bytes": [256]}))
+        self.assertAlmostEqual(r["l2r"]["bpc"], 128.0, places=9)
+        self.assertAlmostEqual(r["r2l"]["bpc"], 128.0, places=9)
+        self.assertAlmostEqual(r["l2r"]["duty"], (3 + 16 * 27 + 3) / 16 / 48, places=9)
+        self.assertAlmostEqual(r["r2l"]["duty"], (16 * 27 + 1) / 16 / 48, places=9)
 
     def test_symmetric_matches_bidir(self):
-        """A partner pattern equal to the local one is the model's bidir scenario."""
+        """A partner pattern equal to the local one is the model's bidir scenario: both
+        links full of the same load, which the shared model packs flit by flit and
+        model_window takes as a granule sum. This is the one comparison of the bench's
+        rate with the shared packer itself, so it uses messages of every length the
+        three RP widths give (WriteReq, WriteDataFull and ReadData at 1024, 512 and 256
+        bits, a strobed WriteData512, single-beat and 16-beat bursts): a change to that
+        packer (alignment, padding, a message that takes link room) shows up here.
+        The shared packer has no AXI ports, so the patterns are ones the ports can feed
+        faster than the link carries them (duty 1): where a port holds a link below
+        full, model_window is lower by design (port_limit, tested on its own)."""
         m = pm.model()
-        s = side("W", 4, 64) + side("R", 4, 64)
-        r = pm.model_window(64, s, s)
-        ref = m.run_dirs(m.AoU(m.Config()), m.Scenario("b", pm._txns(m, s), bidir=True))
-        self.assertAlmostEqual(r["l2r"]["bpc"], ref["Bpb_AB"], places=9)
-        self.assertAlmostEqual(r["r2l"]["bpc"], ref["Bpb_BA"], places=9)
+        one = side("W", 4, 64) + side("R", 4, 64)
+        three = (side("W", 4, 128) + side("R", 16, 128) + side("W", 8, 64, partial=True) +
+                 side("R", 1, 64, count=2) + side("W", 16, 32) + side("R", 4, 32))
+        for name, s in (("512-bit", one), ("1024/512/256-bit", three)):
+            for fdi in (64, 128):
+                r = pm.model_window(fdi, s, s)
+                ref = m.run_dirs(m.AoU(m.Config(fdi_bytes=fdi)),
+                                 m.Scenario("b", pm._txns(m, s), bidir=True))
+                with self.subTest(pattern=name, fdi_bytes=fdi):
+                    self.assertAlmostEqual(r["l2r"]["bpc"], ref["Bpb_AB"], places=9)
+                    self.assertAlmostEqual(r["r2l"]["bpc"], ref["Bpb_BA"], places=9)
+                    self.assertAlmostEqual(r["l2r"]["duty"], 1.0, places=9)
+        # every data message length of the three widths is in the wide pattern
+        self.assertLessEqual(
+            {"WriteDataFull1024", "ReadData1024", "WriteData512", "ReadData512",
+             "WriteDataFull256", "ReadData256", "WriteReq", "ReadReq", "WriteResp"},
+            set(pm.model_window(64, three, three)["l2r"]["msgs"]))
 
     def test_remote_only_mirrors_local_only(self):
         a = pm.model_window(64, side("W", 16, 64), [])
@@ -129,13 +210,56 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(pm.run_sides(b, w)[0], [("W", 2048, 0, 64, 64, False, 4, 0, 64)])
 
     def test_narrow_axsize(self):
-        """256 beats within 4 KB on a 64 B bus: 16 B AxSIZE, one 256-bit message per beat,
-        with strobes (the message is wider than the beat)."""
+        """256 beats within 4 KB on a 64 B bus: 16 B AxSIZE, one data message per beat.
+        The remote die sends each beat in the shortest message, 256 bits with strobes
+        (the message is wider than the beat). The DUT sends a write beat as a WriteData
+        of its port's width (MAS "Asymmetric RP Mapping", "Data width"), here 512 bits
+        with strobes; the ReadData it returns for the remote's narrow read are 256 bits."""
         w = {"window": "bl_256", "traffic_dir": "l2r", "wr_pct": "100", "beats": "256"}
         loc, _ = pm.window_sides(w, {"rp_bytes": [64], "phy_bytes": [64]})
         self.assertEqual(loc, [("W", 4096, 0, 64, 16, False, 1, 0, 64)])
         r = pm.model_window(64, loc, [])
-        self.assertEqual(r["l2r"]["msgs"], {"WriteReq": 1, "WriteData256": 256})
+        self.assertEqual(r["l2r"]["msgs"], {"WriteReq": 1, "WriteData512": 256})
+        r = pm.model_window(64, [], loc)
+        self.assertEqual(r["r2l"]["msgs"], {"WriteReq": 1, "WriteData256": 256})
+        rd = [("R", 4096, 0, 64, 16, False, 1, 0, 64)]
+        r = pm.model_window(64, [], rd)
+        self.assertEqual(r["l2r"]["msgs"], {"ReadData256": 256})
+
+    def test_narrowed_write_at_port_width(self):
+        """Burst-length sweep, 128 beats, 2 RPs 1024/256-bit on a 128 B FDI: 32 B beats on
+        both RPs. The DUT sends the 1024-bit port's beats as WriteData1024 (30 granules)
+        and the 256-bit port's, full width, as WriteDataFull256; the remote die sends
+        WriteDataFull256 for both. The DUT-to-remote link is saturated with the longer
+        messages and the remote-to-DUT link with the short ones, each at its own rate."""
+        w = {"window": "bl_128", "traffic_dir": "both", "wr_pct": "50", "beats": "128"}
+        conf = {"rp_bytes": [128, 32], "phy_bytes": [128]}
+        loc, rem = pm.window_sides(w, conf)
+        r = pm.model_window(128, loc, rem)
+        self.assertEqual(r["l2r"]["msgs"], {"WriteReq": 2, "ReadReq": 2, "WriteData1024": 128,
+                                            "WriteDataFull256": 128, "ReadData256": 256,
+                                            "WriteResp": 2})
+        self.assertEqual(r["r2l"]["msgs"], {"WriteReq": 2, "ReadReq": 2, "WriteDataFull256": 256,
+                                            "ReadData256": 256, "WriteResp": 2})
+        # granules per period (MAS credit-controller table: WriteData1024 30,
+        # WriteDataFull256 7, ReadData256 8; a request 3, a WriteResp 1), 24 a cycle.
+        # Each link: its own write requests, write data and read data, plus the two
+        # read requests and two write responses of the other link's streams.
+        u, v = both_full(2 * 3 + 128 * 30 + 128 * 7 + 256 * 8, 2 * 3 + 2 * 1,
+                         2 * 3 + 2 * 1, 2 * 3 + 256 * 7 + 256 * 8, 24)
+        self.assertAlmostEqual(r["l2r"]["bpc"], 16384 * u, places=9)
+        self.assertAlmostEqual(r["r2l"]["bpc"], 16384 * v, places=9)
+        self.assertAlmostEqual(r["l2r"]["bpc"], 57.79, delta=0.005)
+        self.assertAlmostEqual(r["l2r"]["duty"], 1.0, places=9)
+        self.assertAlmostEqual(r["r2l"]["duty"], 1.0, places=9)
+        self.assertGreater(r["r2l"]["bpc"], 1.7 * r["l2r"]["bpc"])
+        # full-width beats: the DUT's sender and the shared model's are the same
+        w["beats"] = "32"
+        loc, rem = pm.window_sides(w, conf)
+        r = pm.model_window(128, loc, rem)
+        self.assertEqual({k: round(v, 6) for k, v in r["l2r"]["msgs"].items()
+                          if k.startswith("WriteData")},
+                         {"WriteDataFull1024": 32, "WriteDataFull256": 32})
 
     def test_port_limit(self):
         """All traffic on one 256-bit RP of a 128 B FDI (2xmix41-sp128 pl_w0): an AXI data
@@ -182,7 +306,7 @@ class ScenarioTest(unittest.TestCase):
         names = [w["window"] for w in wins]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue({"bw_wr", "bw_rd", "bw_mix"} <= set(names))
-        self.assertEqual({w["scenario"] for w in wins}, {"S1", "S2", "S3", "S4", "S5", "S6"})
+        self.assertEqual({w["scenario"] for w in wins}, {"S1", "S2", "S3", "S4", "S5", "S6", "S7"})
 
     def test_4k_boundary(self):
         """Bursts narrow their AxSIZE to stay within 4 KB; a fixed size cannot."""
@@ -221,6 +345,38 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(pm.rp_weights(w, self.CONFS["1x512"]), [2])
 
 
+class LinkRatesTest(unittest.TestCase):
+    """link_rates: granules per period own_u, cross_v on the DUT-to-remote link,
+    cross_u, own_v on the other; 6 granules a cycle."""
+
+    def test_both_links_full(self):
+        u, v = pm.link_rates(6, 115, 3, 1, 128, 1 / 16, 1 / 16)
+        self.assertAlmostEqual(115 * u + 3 * v, 6, places=12)
+        self.assertAlmostEqual(u + 128 * v, 6, places=12)
+
+    def test_same_load_is_one_rate(self):
+        u, v = pm.link_rates(6, 120, 4, 4, 120, 1, 1)
+        self.assertAlmostEqual(u, 6 / 124, places=12)
+        self.assertAlmostEqual(v, 6 / 124, places=12)
+
+    def test_port_caps(self):
+        # the ports hold both groups
+        self.assertEqual(pm.link_rates(6, 115, 3, 1, 128, 0.01, 0.02), (0.01, 0.02))
+        # they hold one; the other fills what the first leaves of its own link
+        u, v = pm.link_rates(6, 115, 3, 1, 128, 0.01, 1)
+        self.assertEqual(u, 0.01)
+        self.assertAlmostEqual(0.01 + 128 * v, 6, places=12)
+        u, v = pm.link_rates(6, 115, 3, 1, 128, 1, 0.01)
+        self.assertEqual(v, 0.01)
+        self.assertAlmostEqual(115 * u + 3 * 0.01, 6, places=12)
+
+    def test_one_group(self):
+        self.assertEqual(pm.link_rates(6, 115, 0, 1, 0, 1, None), (6 / 115, 0.0))
+        self.assertEqual(pm.link_rates(6, 0, 3, 0, 128, None, 0.01), (0.0, 0.01))
+        with self.assertRaises(ValueError):
+            pm.link_rates(6, 0, 0, 0, 0, None, None)
+
+
 class TableTest(unittest.TestCase):
     ROWS = [dict(config="1x512-sp64", active_phy=0, scenario="S1", window="bw_wr", dir="l2r",
                  model=53.8947, eff=0.8421, duty=1.0, tol=0.03, eps=256, reason="",
@@ -238,6 +394,24 @@ class TableTest(unittest.TestCase):
         self.assertEqual(t["1x512-sp64|0|S1|bw_wr|l2r"]["eps"], 256)
         self.assertAlmostEqual(t["1x512-sp64|0|S1|bw_wr|l2r"]["mix"]["WriteDataFull512"], 16 / 18,
                                places=6)
+
+    def test_committed_one_sided_mix(self):
+        """The committed one-sided mixed targets of 1 RP 256-bit on a 32 B FDI against
+        the granule count of ModelTest.test_one_sided_mix: per cycle 6 granules; the
+        writes' link carries 3 + beats x 7 granules per write and 3 per read, the read
+        data's link beats x 8 per read and 1 per write."""
+        t = pm.read_svh()
+        for scn, win, beats in (("S1", "bw_mix_l2r", 16), ("S1", "bw_mix_r2l", 16),
+                                ("S7", "dm_mix_l2r", 32)):
+            u, v = both_full(3 + beats * 7, 3, 1, beats * 8, 6)
+            wr, rd = ("l2r", "r2l") if win.endswith("l2r") else ("r2l", "l2r")
+            for d, rate in ((wr, u), (rd, v)):
+                row = t[f"1x256-sp32|0|{scn}|{win}|{d}"]
+                with self.subTest(window=win, link=d):
+                    self.assertAlmostEqual(row["model"], 32 * beats * rate, delta=1e-4)
+                    self.assertAlmostEqual(row["duty"], 1.0, delta=1e-4)
+        self.assertAlmostEqual(t["1x256-sp32|0|S1|bw_mix_l2r|l2r"]["model"], 26.09, delta=0.005)
+        self.assertAlmostEqual(t["1x256-sp32|0|S7|dm_mix_l2r|l2r"]["model"], 26.75, delta=0.005)
 
     def test_judge(self):
         tgt = {"model": 50.0, "tol": 0.03, "eps": 256}
