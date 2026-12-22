@@ -4,8 +4,9 @@
 // FDI agents of each PHY plus the link-state agent (the UCIe model), which
 // takes the FDI agents, and the bench's layer on it (aou_fdi_layer). When the top connects the AXI agents
 // (AOU_T1_AXI_AGENTS), idle AXI agents keep the S ports quiet and answer the
-// M ports. The DUT's RX flit framing is checked as in the T1 env
-// (aou_t1_rx_align_chk, when the top provides "rst").
+// M ports. The DUT's RX flit framing and the drain of a TX flit in LinkError
+// are checked as in the T1 env (aou_t1_rx_align_chk, aou_t1_tx_drain_chk, when
+// the top provides "rst").
 class aou_fdi_t1_env extends uvm_env;
   `uvm_component_utils(aou_fdi_t1_env)
 
@@ -15,6 +16,7 @@ class aou_fdi_t1_env extends uvm_env;
   ucie_lsm_agent lsm;
   aou_fdi_layer  fdi_layer;
   aou_t1_rx_align_chk rx_align;
+  aou_t1_tx_drain_chk tx_drain;
 `ifdef AOU_T1_AXI_AGENTS
   aou_axi_mgr_agent s_mgr[FDI_T1_RP_COUNT];
   aou_axi_sub_agent m_sub[FDI_T1_RP_COUNT];
@@ -47,6 +49,8 @@ class aou_fdi_t1_env extends uvm_env;
     fdi_layer = aou_fdi_layer::type_id::create("fdi_layer", this);
     rx_align = aou_t1_rx_align_chk::type_id::create("rx_align", this);
     void'(uvm_config_db #(virtual aou_rst_if)::get(this, "", "rst", rx_align.rst_vif));
+    tx_drain = aou_t1_tx_drain_chk::type_id::create("tx_drain", this);
+    tx_drain.rst_vif = rx_align.rst_vif;
 `ifdef AOU_T1_AXI_AGENTS
     foreach (s_mgr[r]) begin
       aou_axi_cfg mc = aou_axi_cfg::type_id::create($sformatf("s_mgr_cfg%0d", r));
@@ -66,5 +70,6 @@ class aou_fdi_t1_env extends uvm_env;
     fdi_layer.attach(lsm);
     fdi[lsm_cfg.active_phy].mon.ap_rx.connect(rx_align.rx_flit_imp);
     rx_align.mb_vif = fdi[lsm_cfg.active_phy].vif;
+    foreach (fdi[p]) tx_drain.add_phy(fdi[p].vif, fdi_cfg[p].bpf());
   endfunction
 endclass

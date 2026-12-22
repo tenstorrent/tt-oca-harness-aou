@@ -4,7 +4,11 @@
 // AOU_SW_RESET at any time around a LinkError under traffic: before the
 // D2D Adapter reports the LinkError the DUT asked for (inside an RX flit or at
 // the start of one) or after it, then the link restarted and traffic both
-// ways (aou_linkerror_reset_vseq; +cause, +reset_at, +le_react, +loops).
+// ways (aou_linkerror_reset_vseq; +cause, +reset_at, +le_react, +loops), or
+// with an acknowledged FDI stall held across the reset (+stall_held=1), or
+// with a TX flit the LinkError interrupted drained in LinkError (+le_drain),
+// or with the stall request's fall timed around a software reset or the end of
+// a drain (+le_withdraw; at 256 B the stall is already acknowledged).
 class aou_linkerror_reset_test extends aou_base_test;
   `uvm_component_utils(aou_linkerror_reset_test)
 

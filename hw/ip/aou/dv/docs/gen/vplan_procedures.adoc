@@ -3132,8 +3132,8 @@ becomes of the stray response itself (presented on the S port or dropped,
 counted against SLV_TR_COMPLETE or not) is undefined until the reset: the
 scenario ends with AOU_SW_RESET with the local agents' reset, after which
 the status must read clear. MAS 7.2.2 names no recovery for this case.
-MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way I_RESETN does,
-including every configuration register and the AXI port logic of every RP;
+MAS 7.3.6 says AOU_SW_RESET resets every configuration register and the
+AXI port logic of every RP, as I_RESETN does;
 the bench takes that to include the subordinate-side ID checker, its status
 and captured ID. With the checker disabled the error bits stay 0 and the RP
 raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks; what the
@@ -3447,16 +3447,21 @@ Class `aou_linkerror_reset_test` extends `aou_base_test` (`uvm/tests/lifecycle/a
 *Purpose.* AOU_SW_RESET at any time around a LinkError under traffic: before the
 D2D Adapter reports the LinkError the DUT asked for (inside an RX flit or at
 the start of one) or after it, then the link restarted and traffic both
-ways (aou_linkerror_reset_vseq; +cause, +reset_at, +le_react, +loops).
+ways (aou_linkerror_reset_vseq; +cause, +reset_at, +le_react, +loops), or
+with an acknowledged FDI stall held across the reset (+stall_held=1), or
+with a TX flit the LinkError interrupted drained in LinkError (+le_drain),
+or with the stall request's fall timed around a software reset or the end of
+a drain (+le_withdraw; at 256 B the stall is already acknowledged).
 
 *Procedure.* Virtual sequence `aou_linkerror_reset_vseq` (`uvm/seq_lib/lifecycle/aou_linkerror_reset_vseq.svh`):
 
 AOU_SW_RESET written at any time around a LinkError, with traffic in flight,
 and the recovery after it.
 After a LinkError the DUT holds the link down until software has written
-AOU_CON0.AOU_SW_RESET (integration guide 6.6.3, MAS 7.3.6). Software may
-write it as soon as it knows of the LinkError. When the DUT asked for the
-LinkError itself, the D2D Adapter may still be Active then and go on
+AOU_CON0.AOU_SW_RESET (integration guide 6.6.3, MAS 7.3.6). The test also
+writes the reset before the Adapter reports LinkError to stress recovery. The
+register description requires the FDI link to be down. When the DUT asked for
+the LinkError itself, the D2D Adapter may still be Active then and go on
 delivering flits for a long time: it passes lp_linkerror on to the layers
 below and reports LinkError once they have brought the link down (UCIe r3.0
 Table 10-3 lp_linkerror; the Adapter model's le_react_min and le_react_max).
@@ -3466,8 +3471,8 @@ LinkError. Wherever it lands, the next link must start with the DUT's RX
 path at the start of a flit (the FDI RX flush, integration guide): each
 loop ends with the link restarted, the DUT reprogrammed and activated, and
 traffic in both directions completing with correct data. The always-on
-checks judge it: the RX flit framing (T1-C42), the activation, the
-scoreboard and the drain.
+checks judge it: the RX flit framing (T1-C42), the TX flit drained in
+LinkError (T1-C48), the activation, the scoreboard and the end-of-test drain.
 
 ----
 +cause=    who takes the link down:
@@ -3511,22 +3516,90 @@ each loop otherwise: 400 to 1500 for inside, half and start,
 up to 1200 for any, up to 600 for late).
 
 ----
-+loops=N     link losses (default 1 or 2), +T1_TXN.
++stall_held=1  hold a stall handshake across the reset (default 0): with
 ----
 
-The Adapter model's stand-alone stalls (a stall handshake with no state
-change, a stress beyond UCIe's Flit mode) are off from the request until
-the link is restarted: a core reset under an open stall handshake drops
-lp_stallack, and whether the DUT's TX side may do that while the Adapter is
-still Active is not this test's question
-(tenstorrent/tt-oca-harness-aou#211).
+the RX stream stopped, the Adapter model raises pl_stallreq
+on the PHY the DUT follows, the DUT acknowledges, and the
+reset takes effect with both high; the stall ends some clocks
+later. For inject and linkreset with inside, half or start
+only (rand draws from these), because the model normally
+abandons an open request in LinkError.
+
+----
++le_drain=before|during|after|rand  (default off; cause adapter only)
+----
+
+the Adapter enters LinkError between two beats of a DUT TX
+flit, with pl_stallreq high and not yet acknowledged, and
+then drains that flit in LinkError with pl_trdy
+(UCIe r3.0 10.3.3.7). The reset takes effect there before the
+first beat is taken, with some taken and some left, or after
+the last one with lp_stallack still high; the stall ends some
+clocks later. rand takes the three in turn from a drawn one,
+so three loops request all three positions. At 128 B, during
+maps to before; at 256 B no flit is interrupted, and all three
+are a reset in LinkError under an acknowledged stall.
+
+----
++le_withdraw=reset|last_beat|both  (default off; cause adapter only)
+----
+
+times the request's fall around a software reset or the end
+of a drain, in a LinkError inside a DUT TX flit as for
+
+----
++le_drain. At 256 B there is no partial flit and the stall
+----
+
+is already acknowledged. The DUT must not answer a request
+that is gone (FDI-R09).
+
+----
++withdraw_at=N  clocks from the critical one to the withdrawal; default
+----
+
+-1, 0 and 1, a link loss each. 0 is the first reset clock or
+the clock after the last transfer. At negative offsets the
+planned last transfer does not occur. At +1 the acknowledge
+can rise as the request falls: the request was high in the
+preceding clock.
+
+----
++withdraw_in=exit|linkerror|both  (default both, a link loss each)
+----
+
+on the exit to Reset or in LinkError: the Adapter model
+permits both (the UCIe FDI model's README, "Stand-alone
+stalls", has the reading of UCIe).
+The core reset is aimed from the time an earlier reset of the
+same run took, so `reset` starts with one more link loss, and
+needs a PCLK period that is a whole number of core clocks
+(the default is).
+
+----
++loops=N     link losses (default 1 or 2), +T1_TXN. +le_withdraw sets its own.
++stall_held, +le_drain and +le_withdraw start a stand-alone stall in Active.
+----
+
+This is stress beyond UCIe Flit mode. The optional drain in LinkError is a
+separate UCIe behavior. With +stall_held=1 the reset follows an acknowledged
+stall and cuts no TX flit. Otherwise a software reset while the Adapter is
+Active can still cut a TX flit.
+The Adapter model's random stand-alone stalls (a stall handshake with no
+state change, a stress beyond UCIe's Flit mode) are off from the request
+until the link is restarted, so that where a stall meets the reset is not
+left to chance. +stall_held=1 places one there. AOU_SW_RESET does not reset
+the Adapter, so the handshake goes on across it: lp_stallack may fall only
+once pl_stallreq is low (UCIe r3.0 10.3.2;
+tenstorrent/tt-oca-harness-aou#211), which the FDI monitor checks (FDI-R09).
 Interrupts: a LinkError request from software finds AoU ENABLED, so
 INT_FDI_LINK_DOWN rises once for it; the DUT's own request raises
 INT_REQ_LINKRESET instead; an M-port ID mismatch after the reset is
 tolerated as in the link-event test.
 Coverage: env.cg_sw_reset_link (where each reset landed).
 
-*Rules named.* `AOU-R40`, `T1-C42`
+*Rules named.* `AOU-R40`, `FDI-R09`, `T1-C42`, `T1-C48`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -3546,6 +3619,24 @@ Coverage: env.cg_sw_reset_link (where each reset landed).
 | `aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+cause=inject +reset_at=inside +active_phy=1 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.25,22.4
 | `aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128` | `+cause=inject +reset_at=inside +active_phy=0 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.25,22.4
 | `aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+cause=inject +reset_at=inside +active_phy=1 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.25,22.4
+| `aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1` | `+cause=inject +reset_at=inside +stall_held=1` | 1-2 |  | 11.15,18.9,22.4
+| `aou_linkerror_reset_test.cause-linkreset.reset_at-start.stall_held-1` | `+cause=linkreset +reset_at=start +stall_held=1` | 1-2 |  | 11.15,18.9,18.17,22.4
+| `aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2x512-tp32_64` | `+cause=inject +reset_at=inside +stall_held=1 +active_phy=0 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.9,18.25,22.4
+| `aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+cause=inject +reset_at=inside +stall_held=1 +active_phy=1 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.9,18.25,22.4
+| `aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2xmix-tp64_128` | `+cause=inject +reset_at=inside +stall_held=1 +active_phy=0 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.9,18.25,22.4
+| `aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+cause=inject +reset_at=inside +stall_held=1 +active_phy=1 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.9,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_drain-after` | `+cause=adapter +le_drain=after` | 1-2 |  | 11.15,18.22,18.23,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3` | `+cause=adapter +le_drain=rand +loops=3` | 1-2 |  | 11.15,18.22,18.23,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2x512-tp32_64` | `+cause=adapter +le_drain=rand +loops=3 +active_phy=0 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+cause=adapter +le_drain=rand +loops=3 +active_phy=1 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2xmix-tp64_128` | `+cause=adapter +le_drain=rand +loops=3 +active_phy=0 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+cause=adapter +le_drain=rand +loops=3 +active_phy=1 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_withdraw-reset` | `+cause=adapter +le_withdraw=reset` | 1-2 |  | 11.15,18.22,18.23,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_withdraw-last_beat` | `+cause=adapter +le_withdraw=last_beat` | 1-2 |  | 11.15,18.22,18.23,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2x512-tp32_64` | `+cause=adapter +le_withdraw=both +active_phy=0 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2x512-tp32_64` | `+cause=adapter +le_withdraw=both +active_phy=1 +park_idle_phy=1` | 1 | `2x512-tp32_64` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2xmix-tp64_128` | `+cause=adapter +le_withdraw=both +active_phy=0 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.22,18.23,18.25,22.4
+| `aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2xmix-tp64_128` | `+cause=adapter +le_withdraw=both +active_phy=1 +park_idle_phy=1` | 1 | `2xmix-tp64_128` | 11.15,18.22,18.23,18.25,22.4
 |===
 
 [[aou-proc-aou_dft_scan_test]]

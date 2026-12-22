@@ -1403,8 +1403,8 @@ expectation changes to match it and cites the source.
     all-sources part): the affected path is that RP's S port. MAS 7.2.2 names the
     detection and the write-1 clear for this case, but no containment or recovery. The
     bench ends the window with AOU_SW_RESET and the local agents' reset. MAS 7.3.6 says
-    AOU_SW_RESET resets AOU_CORE the way I_RESETN does, including every configuration
-    register and the AXI port logic of every RP; the bench takes that to include the
+    AOU_SW_RESET resets every configuration register and the AXI port logic of every RP,
+    as I_RESETN does; the bench takes that to include the
     subordinate-side ID checker, its status, captured ID and outstanding counts.
     The owners have not yet confirmed this recovery. These tests check the mismatch
     status, captured ID and interrupt after the stray. The write-1 clear of

@@ -37,8 +37,8 @@
 // counted against SLV_TR_COMPLETE or not) is undefined until the reset: the
 // scenario ends with AOU_SW_RESET with the local agents' reset, after which
 // the status must read clear. MAS 7.2.2 names no recovery for this case.
-// MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way I_RESETN does,
-// including every configuration register and the AXI port logic of every RP;
+// MAS 7.3.6 says AOU_SW_RESET resets every configuration register and the
+// AXI port logic of every RP, as I_RESETN does;
 // the bench takes that to include the subordinate-side ID checker, its status
 // and captured ID. With the checker disabled the error bits stay 0 and the RP
 // raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks; what the

@@ -120,7 +120,8 @@ DUT never chooses, since it acknowledges a request at a flit boundary in 2
 cycles and one inside a flit in 3 or more (the acknowledge can't rise inside a
 flit): boundary × 3, 4-6 and 7+ cycles, and mid-flit × 2 cycles. The regression
 of 2026-11-04 (5610 passing runs) saw 106869 boundary requests, all answered
-in 2 cycles, and 148294 mid-flit ones, all in 3 or more.
+in 2 cycles, and 148294 mid-flit ones, all in 3 or more. These bounds assume a
+complete handshake without abandonment or reset.
 
 ==== 2. FDI Link State and Bring-up (UCIe r3.0 §10.2 and §10.3)
 
