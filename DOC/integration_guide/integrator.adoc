@@ -123,7 +123,11 @@ width fully parameterizable. A dedicated field in the SFR allows
 software to configure the target RP, enabling flexible RP mapping. The
 AW and AR channels are arbitrated between RPs with one of three schemes:
 Round Robin, AXI QoS, and Port QoS; W data follows the order of the
-granted AWs. Additionally, a starvation-prevention mechanism is
+granted AWs, with one exception under Round Robin: on a build whose
+widest FDI is 64 bytes or narrower and that has a 256-bit RP beside a
+wider one, W data wider than 256 bits may go ahead of an open 256-bit
+burst of another RP. The W data of one RP always stays in order.
+Additionally, a starvation-prevention mechanism is
 implemented to ensure fair arbitration across all RPs.
 
 AOU_CORE_TOP implements the subset of FDI signals required specifically

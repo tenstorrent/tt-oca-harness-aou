@@ -71,7 +71,7 @@
 // and was next by age. Which write's data goes first on the W path the RPs
 // share is the DUT's choice: WriteData of different RPs may interleave, as AoU
 // allows between resource planes, and each RP's own data stays in order. MAS 3.2:
-// under Round-Robin, a build whose widest FDI is 64 bytes and that has a
+// under Round-Robin, a build whose widest FDI is 64 bytes or narrower and that has a
 // 256-bit RP beside a wider one does this while few messages wait in its
 // flit buffer, so those builds own the bins; every other build sends open bursts
 // oldest first.

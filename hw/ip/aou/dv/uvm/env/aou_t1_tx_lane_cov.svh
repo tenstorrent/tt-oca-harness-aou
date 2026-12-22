@@ -11,7 +11,7 @@
 // itself. How many messages the DUT takes per cycle is its design choice
 // within AoU v0.8 4.3: this component records it and checks nothing. It also
 // records when a wider WriteData goes ahead of an older open 256-bit burst
-// (MAS 3.2, a 64-byte FDI under Round-Robin), which the FDI cannot show
+// (MAS 3.2, a 64-byte or narrower FDI under Round-Robin), which the FDI cannot show
 // either: there the same order appears whenever the older burst has no beat. The
 // order of requests under QoS is judged on the FDI by aou_qos_order_chk, data
 // by the scoreboard.

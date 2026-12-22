@@ -54,7 +54,7 @@ module AOU_ACTIVATION_CTRL
     input   [2:0]   I_DEACTIVATE_TIME_OUT_VALUE     ,
     input           I_DEACTIVATE_START              , 
     input           I_DEACTIVATE_FORCE              ,
-    input           I_TX_PENDING                    ,//and check tx fifo count and ring buffer valid
+    input           I_TX_PENDING                    ,//and check tx fifo count and flit buffer valid
     input           I_TX_AXI_TR_PENDING             ,
 
     input           I_SLV_BUS_CLEANY_COMPLETE       ,//from bus cleany

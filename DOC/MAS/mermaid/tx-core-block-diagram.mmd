@@ -1,0 +1,70 @@
+%% SPDX-License-Identifier: CC-BY-4.0
+%% MAS Figure 3: the transmit path of a build with one RP, from the AXI ports to the FDI.
+%% G: granules of 5 bytes. Message lengths are given for 256, 512 and 1024 bits of data.
+%%{init: {'theme': 'neutral', 'themeVariables': {'clusterBkg': '#fafafa', 'clusterBorder': '#707070'}, 'htmlLabels': false, 'flowchart': {'htmlLabels': false, 'wrappingWidth': 520, 'subGraphTitleMargin': {'top': 6, 'bottom': 14}}}}%%
+flowchart TB
+    AW["AXI S: AW"]
+    W["AXI S: W"]
+    AR["AXI S: AR"]
+    B["Converted B<br/>256, 512 and<br/>1024 bits"]
+    R["Converted R"]
+    CRD["AOU_CRD_CTRL"]
+    ACT["AOU_ACTIVATION_CTRL"]
+
+    subgraph TXCORE["AOU_TX_CORE"]
+        direction TB
+        subgraph AXIBUF["AOU_TX_AXI_BUFFER"]
+            direction TB
+            AWB["AW buffer<br/>2 entries"]
+            WB["W FIFO<br/>2 entries"]
+            ARB["AR buffer<br/>2 entries"]
+            BA["3x1 arbiter"]
+            BB["B FIFO<br/>2 entries"]
+            RB["R FIFO<br/>2 entries"]
+            ALIGN["AOU_AW_W_ALIGNER<br/>an AW goes with its<br/>first W beat"]
+            AWM["WriteReq stage<br/>2 entries of 3 G"]
+            WM["WriteData stage, 2 entries<br/>of 8, 15 or 30 G<br/>(7, 14 or 27 G as<br/>WriteDataFull)"]
+            ARM["ReadReq stage<br/>2 entries of 3 G"]
+            BM["WriteResp stage<br/>2 entries of 1 G"]
+            RM["ReadData stage<br/>2 entries of 8, 14<br/>or 27 G"]
+            AWB --> ALIGN
+            WB --> ALIGN
+            ALIGN --> AWM
+            ALIGN --> WM
+            ARB --> ARM
+            BA --> BB
+            BB --> BM
+            RB --> RM
+        end
+        CGF["CrdtGrant FIFO<br/>2 entries,<br/>a message is 2 G"]
+        ACF["Activation FIFO<br/>2 entries,<br/>a message is 1 or 4 G"]
+        ADM["Admission<br/>each class enters while it would start below the admission limit;<br/>an Activation message enters alone"]
+        FB["Flit buffer, 50 to 77 granules by build<br/>the granules that leave next are always in the first slots"]
+        PACK["Flit packer<br/>takes the first 12, 24 or 48 slots per step,<br/>adds the flit header and MsgCredit"]
+        RS["Output register slice"]
+        ADM --> FB
+        FB --> PACK
+        PACK -->|"w_flit_fifo_data, w_flit_fifo_valid"| RS
+        RS -.->|"w_flit_fifo_ready"| PACK
+    end
+
+    FDIIF["AOU_TX_FDI_IF<br/>one beat per cycle, stalls on a flit boundary"]
+    FDI["UCIe D2D adapter (FDI)<br/>lp_data, lp_valid, lp_irdy, lp_stallack<br/>pl_trdy, pl_stallreq, pl_state_sts"]
+
+    AW --> AWB
+    W --> WB
+    AR --> ARB
+    B --> BA
+    R --> RB
+    CRD -.->|"credits<br/>per class"| AXIBUF
+    CRD -->|"CrdtGrant"| CGF
+    ACT --> ACF
+    AWM --> ADM
+    WM --> ADM
+    ARM --> ADM
+    BM --> ADM
+    RM --> ADM
+    CGF --> ADM
+    ACF --> ADM
+    RS --> FDIIF
+    FDIIF --> FDI

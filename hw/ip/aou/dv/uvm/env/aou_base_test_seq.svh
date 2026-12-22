@@ -585,7 +585,7 @@ class aou_base_test_seq extends ocah_sequence;
 
   // Back-pressure on the DUT's TX: pl_trdy low from the next flit boundary on
   // every PHY until release_tx(), so the DUT's requests back up behind its
-  // ring buffer and arbiters. Returns once the hold is in force.
+  // flit buffer and arbiters. Returns once the hold is in force.
   task hold_tx();
     foreach (cfg.fdi_cfg[p]) cfg.fdi_cfg[p].tx_hold = 1'b1;
     repeat (cfg.fdi_cfg[0].bpf() + 2) @(env.lsm_vif.mon_cb);

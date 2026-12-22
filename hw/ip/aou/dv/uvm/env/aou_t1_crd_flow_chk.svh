@@ -84,9 +84,10 @@
 //                   path, and the oldest write on it is the one that must not
 //                   starve. The DUT need not send write data strictly in that
 //                   order: under Port QoS and AXI QoS it follows the granted
-//                   requests, and under Round-Robin a 64-byte FDI build with a
-//                   256-bit RP beside a wider one may send a few wider beats
-//                   of a younger write first (MAS 3.2, 3.2.1). The wait of
+//                   requests, and under Round-Robin a build with a 64-byte or
+//                   narrower FDI and a 256-bit RP beside a wider one may send
+//                   a few wider beats of a younger write first (MAS 3.2,
+//                   3.2.1). The wait of
 //                   the oldest write keeps counting through such beats. The
 //                   DUT's own WriteReq order on the wire is taken as the grant
 //                   order.

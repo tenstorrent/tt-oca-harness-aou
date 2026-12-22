@@ -349,9 +349,10 @@ localparam int TX_S_LANES = ((TX_W_LANES > 1) || (TX_R_LANES > 1)) ? 2 : 1;
 localparam int TX_AW_LANES = TX_S_LANES;
 localparam int TX_AR_LANES = TX_S_LANES;
 localparam int TX_B_LANES  = TX_S_LANES;
-// A 64-byte FDI shared by a 256-bit RP and a wider one has one WriteData per cycle, and
-// a 256-bit WriteData (7 or 8 granules) does not fill the 12-granule step, while a 512-
-// or 1024-bit one (14 granules or more) does. There, under the Round-Robin arbitration,
+// A 64-byte or narrower FDI shared by a 256-bit RP and a wider one has one WriteData per
+// cycle, and a 256-bit WriteData (7 or 8 granules) does not fill the 12-granule step,
+// while a 512- or 1024-bit one (14 granules or more) does. (On a 32-byte FDI a step takes
+// two cycles, so two of them can.) There, under the Round-Robin arbitration,
 // the write path lets the wider beats go first while the flit buffer is running low
 // (w_tx_lane_ok), so that a long burst of the 256-bit RP does not empty the flit buffer while a
 // wider RP's write waits behind it (AOU_AW_W_ALIGNER, W_LONG_FIRST). Under Port QoS and
@@ -1008,7 +1009,7 @@ assign w_backlog_ok  = (w_buf_backlog < BUF_CNT'(FLIT_PACK_GRANULE_CNT));
 // PHY are below, let the flit buffer run out behind a 256-bit RP's messages before the first
 // lane entry arrived, and one step in every few left 1 to 10 granules short.
 //
-// On a 64-byte FDI with a 256-bit RP beside a wider one (TX_W_LONG_FIRST) the same
+// On a 64-byte or narrower FDI with a 256-bit RP beside a wider one (TX_W_LONG_FIRST) the same
 // signal, 10 granules with a 12-granule step, tells the write path when to let a wider
 // beat go ahead of 256-bit beats; the reasoning is the same two cycles.
 //
