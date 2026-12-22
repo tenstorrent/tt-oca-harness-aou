@@ -8,7 +8,7 @@
 # (AOU_FDI_BRINGUP_CTRL). The constraints below are derived from
 # aou_core_top.sdc using the same directives, with these deltas:
 #
-#   - The following AOU_CORE_TOP ports are consumed internally on AOU_TOP
+#   - The following AOU_CORE_TOP ports are internal to AOU_TOP
 #     and are NOT top-level ports here:
 #         I_INT_FSM_IN_ACTIVE
 #         O_AOU_ACTIVATE_ST_DISABLED

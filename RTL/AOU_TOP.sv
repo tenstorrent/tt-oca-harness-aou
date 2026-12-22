@@ -270,8 +270,8 @@ import packet_def_pkg::*;
     input  logic                                        I_PHY_TYPE,  // Active PHY: 0 selects PHY0, 1 selects PHY1.
                                                                      // Routes the flit data path through that PHY; PHY0
                                                                      // carries each core flit as two half-width beats.
-                                                                     // Also picks the PHY whose state status and stall
-                                                                     // request reach the bringup controller.
+                                                                     // Also picks the PHY whose state status reaches
+                                                                     // the bringup controller.
 `endif
 
     input  logic                                        I_FDI_PL_0_VALID,  // PHY0 received-flit valid.
@@ -335,28 +335,24 @@ import packet_def_pkg::*;
     // ================================================================
     logic        w_int_fsm_in_active;
     logic        w_aou_activate_st_disabled;   // status only; the bringup FSM has no use for it
-    logic        w_aou_activate_st_enabled;
+    logic        w_aou_activate_st_enabled;    // status only; the bringup FSM has no use for it
     logic        w_aou_req_linkreset;
     logic        w_int_activate_start;
     logic        w_int_deactivate_start;
     logic        w_sw_reset;
 
-    // Mux pl_state_sts / stallreq based on active PHY. Under TWO_PHY both PHYs
-    // are valid and I_PHY_TYPE selects which one drives the bringup
-    // controller; in single-PHY builds only PHY0 is present so its signals
-    // are wired through directly.
+    // Mux pl_state_sts based on active PHY. Under TWO_PHY both PHYs are valid
+    // and I_PHY_TYPE selects which one drives the bringup controller; in
+    // single-PHY builds only PHY0 is present so its status is wired through
+    // directly. The stall handshake (pl_stallreq / lp_stallack) does not pass
+    // through the bringup controller: AOU_TX_FDI_IF handles it for each PHY.
     logic [3:0]  w_pl_state_sts_muxed;
-    logic        w_pl_stallreq_muxed;
 
 `ifdef TWO_PHY
     assign w_pl_state_sts_muxed = I_PHY_TYPE ? I_FDI_PL_1_STATE_STS
                                              : I_FDI_PL_0_STATE_STS;
-
-    assign w_pl_stallreq_muxed  = I_PHY_TYPE ? I_FDI_PL_1_STALLREQ
-                                             : I_FDI_PL_0_STALLREQ;
 `else
     assign w_pl_state_sts_muxed = I_FDI_PL_0_STATE_STS;
-    assign w_pl_stallreq_muxed  = I_FDI_PL_0_STALLREQ;
 `endif
 
     // ================================================================
@@ -371,7 +367,6 @@ import packet_def_pkg::*;
         .I_PL_CLK_REQ               ( I_PL_CLK_REQ                  ),
         .I_PL_WAKE_ACK              ( I_PL_WAKE_ACK                 ),
         .I_PL_RX_ACTIVE_REQ         ( I_PL_RX_ACTIVE_REQ            ),
-        .I_PL_STALLREQ              ( w_pl_stallreq_muxed            ),
 
         .O_LP_STATE_REQ             ( O_LP_STATE_REQ                ),
         .O_LP_WAKE_REQ              ( O_LP_WAKE_REQ                 ),
@@ -380,7 +375,6 @@ import packet_def_pkg::*;
         .O_LP_LINKERROR             ( O_LP_LINKERROR                ),
 
         .O_INT_FSM_IN_ACTIVE        ( w_int_fsm_in_active           ),
-        .I_AOU_ACTIVATE_ST_ENABLED  ( w_aou_activate_st_enabled     ),
         .I_AOU_REQ_LINKRESET        ( w_aou_req_linkreset           ),
         .I_INT_ACTIVATE_START       ( w_int_activate_start          ),
 
