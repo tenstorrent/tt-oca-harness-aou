@@ -198,7 +198,8 @@ import packet_def_pkg::*;
 )
 (
     input                                                   I_CLK,
-    input                                                   I_RESETN,
+    input                                                   I_RESETN,       // hardware or SW reset
+    input                                                   I_HW_RESETN,    // hardware reset only
 
     //APB slave I/F
     input                                                   I_AOU_APB_SI0_PSEL,
@@ -796,8 +797,11 @@ import packet_def_pkg::*;
     logic  [RP_COUNT-1:0]                                 w_early_bresp_ctrl_bready           ; 
 
 //----------------------------------------------------------------------------
-     always_ff @ (posedge I_CLK or negedge I_RESETN) begin
-        if (~I_RESETN) begin
+    // The registered stall requests are on the hardware reset only, like the
+    // acknowledge in AOU_TX_FDI_IF: cleared by AOU_SW_RESET, they would withdraw
+    // lp_stallack while pl_stallreq is still high.
+     always_ff @ (posedge I_CLK or negedge I_HW_RESETN) begin
+        if (~I_HW_RESETN) begin
             r_fdi_pl_0_stallreq <= 1'b0;
         end else begin
             r_fdi_pl_0_stallreq <= I_FDI_PL_0_STALLREQ;
@@ -805,8 +809,8 @@ import packet_def_pkg::*;
     end
 
 `ifdef TWO_PHY
-    always_ff @ (posedge I_CLK or negedge I_RESETN) begin
-        if (~I_RESETN) begin
+    always_ff @ (posedge I_CLK or negedge I_HW_RESETN) begin
+        if (~I_HW_RESETN) begin
             r_fdi_pl_1_stallreq <= 1'b0;
         end else begin
             r_fdi_pl_1_stallreq <= I_FDI_PL_1_STALLREQ;
@@ -1612,6 +1616,7 @@ import packet_def_pkg::*;
     ) u_aou_tx_fdi_if0 (
         .I_CLK                          ( I_CLK                     ),
         .I_RESETN                       ( I_RESETN                  ),
+        .I_HW_RESETN                    ( I_HW_RESETN               ),
 
         .I_AOU_TX_FLIT_DATA_VALID       ( w_fdi_lp_valid_0            ),
         .I_AOU_TX_FLIT_DATA             ( w_fdi_lp_data_0             ),
@@ -1619,6 +1624,7 @@ import packet_def_pkg::*;
 
         .I_FDI_PL_TRDY                  ( I_FDI_PL_0_TRDY             ),
         .I_FDI_PL_STALLREQ              ( r_fdi_pl_0_stallreq         ),
+        .I_FDI_PL_STALLREQ_LIVE         ( I_FDI_PL_0_STALLREQ         ),
         .I_FDI_PL_STATE_STS             ( I_FDI_PL_0_STATE_STS        ),
         .O_FDI_LP_DATA                  ( O_FDI_LP_0_DATA             ),
         .O_FDI_LP_VALID                 ( O_FDI_LP_0_VALID            ),
@@ -1632,6 +1638,7 @@ import packet_def_pkg::*;
     ) u_aou_tx_fdi_if1 (
         .I_CLK                          ( I_CLK                     ),
         .I_RESETN                       ( I_RESETN                  ),
+        .I_HW_RESETN                    ( I_HW_RESETN               ),
 
         .I_AOU_TX_FLIT_DATA_VALID       ( w_fdi_lp_valid_1            ),
         .I_AOU_TX_FLIT_DATA             ( w_fdi_lp_data_1             ),
@@ -1639,6 +1646,7 @@ import packet_def_pkg::*;
 
         .I_FDI_PL_TRDY                  ( I_FDI_PL_1_TRDY             ),
         .I_FDI_PL_STALLREQ              ( r_fdi_pl_1_stallreq         ),
+        .I_FDI_PL_STALLREQ_LIVE         ( I_FDI_PL_1_STALLREQ         ),
         .I_FDI_PL_STATE_STS             ( I_FDI_PL_1_STATE_STS        ),
         .O_FDI_LP_DATA                  ( O_FDI_LP_1_DATA             ),
         .O_FDI_LP_VALID                 ( O_FDI_LP_1_VALID            ),

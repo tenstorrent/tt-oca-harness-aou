@@ -668,6 +668,7 @@ import packet_def_pkg::*;
     (
         .I_CLK                              ( I_CLK                             ),
         .I_RESETN                           ( w_DFTED_sw_resetn                 ),
+        .I_HW_RESETN                        ( I_RESETN                          ),
 
         .I_AOU_APB_SI0_PSEL                 ( w_aou_apb_si0_psel                ),
         .I_AOU_APB_SI0_PENABLE              ( w_aou_apb_si0_penable             ),
