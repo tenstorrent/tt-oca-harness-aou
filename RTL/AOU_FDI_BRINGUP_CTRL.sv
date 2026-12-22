@@ -52,7 +52,6 @@ module AOU_FDI_BRINGUP_CTRL (
     input  logic        I_PL_CLK_REQ,
     input  logic        I_PL_WAKE_ACK,
     input  logic        I_PL_RX_ACTIVE_REQ,
-    input  logic        I_PL_STALLREQ,
 
     // ----------------------------------------------------------------
     // Link Protocol (LP) → Physical Layer (PL) signals
@@ -67,7 +66,6 @@ module AOU_FDI_BRINGUP_CTRL (
     // AOU Activation Control interface
     // ----------------------------------------------------------------
     output logic        O_INT_FSM_IN_ACTIVE,
-    input  logic        I_AOU_ACTIVATE_ST_ENABLED,
     input  logic        I_AOU_REQ_LINKRESET,
     input  logic        I_INT_ACTIVATE_START,
 
@@ -161,19 +159,6 @@ module AOU_FDI_BRINGUP_CTRL (
 
     assign w_activate_request  = I_SW_ACTIVATE_START | I_INT_ACTIVATE_START;
     assign w_linkerror_request = I_AOU_REQ_LINKRESET | I_SW_LINKERROR_INJECT;
-
-    // ================================================================
-    // Inband presence edge detect
-    // ================================================================
-    logic r_pl_inband_pres_d1;
-
-    always_ff @(posedge I_CLK or negedge I_RESETN) begin
-        if (!I_RESETN) begin
-            r_pl_inband_pres_d1 <= 1'b0;
-        end else begin
-            r_pl_inband_pres_d1 <= I_PL_INBAND_PRES;
-        end
-    end
 
     // ================================================================
     // AOU_SW_RESET seen since LINKERROR entry

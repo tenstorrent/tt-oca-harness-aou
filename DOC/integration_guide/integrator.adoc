@@ -946,8 +946,9 @@ xref:aou-ig-fdi_config-values[]).
 [width="100%",cols="<25%,<25%,<25%,<25%",options="header",]
 |=======================================================================
 |Signal |Direction |Width |Description
-|I_PHY_TYPE |input |1 |PHY selector for state-status / stall-request
-multiplexing: 0 = PHY0, 1 = PHY1. See xref:aou-ig-phy-type-mux[].
+|I_PHY_TYPE |input |1 |Active PHY: 0 = PHY0, 1 = PHY1. Routes the flit data
+path through that PHY and, on [.monospaced]#++AOU_TOP++#, selects the PHY whose
+state status reaches the bringup controller. See xref:aou-ig-phy-type-mux[].
 |=======================================================================
 
 [[aou-ig-nop-flits]]
@@ -1014,8 +1015,8 @@ the FSM returns to DISABLED (see xref:aou-ig-interrupts[]).
 ____________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
 *AOU_TOP users:* The signals in this table are present on [.monospaced]#++AOU_CORE_TOP++#
 only. When integrating via [.monospaced]#++AOU_TOP++#, these signals are
-consumed/generated internally by [.monospaced]#++AOU_FDI_BRINGUP_CTRL++# and are not
-exposed as top-level ports. See
+internal and are not exposed as top-level ports;
+[.monospaced]#++AOU_FDI_BRINGUP_CTRL++# drives or uses those that the link needs. See
 xref:aou-ig-aou_core_top-only-ports-not-on-aou_top[].
 ____________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
 
@@ -1388,8 +1389,9 @@ ACTIVE state.
 === AOU_CORE_TOP-only Ports (not on AOU_TOP)
 
 The following signals are present on [.monospaced]#++AOU_CORE_TOP++# but are *not*
-exposed on [.monospaced]#++AOU_TOP++#. In [.monospaced]#++AOU_TOP++#, they are consumed or generated
-internally by [.monospaced]#++AOU_FDI_BRINGUP_CTRL++#.
+exposed on [.monospaced]#++AOU_TOP++#. In [.monospaced]#++AOU_TOP++#, they are internal:
+[.monospaced]#++AOU_FDI_BRINGUP_CTRL++# drives or uses them, except where the table
+says that a signal is not used.
 
 [width="100%",cols="<34%,<33%,<33%",options="header",]
 |=======================================================================
@@ -1406,7 +1408,8 @@ disabled. Not used inside [.monospaced]#++AOU_TOP++#: an AOU deactivation does
 not change the FDI link state.
 
 |O_AOU_ACTIVATE_ST_ENABLED |output |Protocol activation state: enabled.
-Fed back to bringup FSM.
+Not used inside [.monospaced]#++AOU_TOP++#: the bringup FSM does not wait for
+AOU activation.
 
 |O_AOU_REQ_LINKRESET |output |Protocol-level LinkReset request. Fed back
 to bringup FSM, which enters LinkError and drives
@@ -2005,8 +2008,8 @@ the Adapter has reported LinkError.
 
 ___________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
 *Note:* This PHY-type multiplexer is only present in builds compiled
-with [.monospaced]#pass:c[+define+TWO_PHY]#. In single-PHY builds, the [.monospaced]#++pl_state_sts++# and
-[.monospaced]#++pl_stallreq++# signals routed to the bringup controller come from PHY0
+with [.monospaced]#pass:c[+define+TWO_PHY]#. In single-PHY builds, the [.monospaced]#++pl_state_sts++#
+signal routed to the bringup controller comes from PHY0
 unconditionally; the [.monospaced]#++I_PHY_TYPE++# port and the PHY1-side ports do not
 exist on the module boundary.
 ___________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
@@ -2014,16 +2017,17 @@ ________________________________________________________________________________
 When built with [.monospaced]#pass:c[+define+TWO_PHY]#, [.monospaced]#++AOU_TOP++# includes a PHY-type
 multiplexer controlled by [.monospaced]#++I_PHY_TYPE++#:
 
-[cols="<,<,<,<",options="header",]
+[cols="<,<,<",options="header",]
 |=====================================================================
-|I_PHY_TYPE |Selected PHY |[.monospaced]#++pl_state_sts++# source |[.monospaced]#++pl_stallreq++# source
-|0 |PHY0 ([.monospaced]#++FDI_IF_WD0++#) |[.monospaced]#++I_FDI_PL_0_STATE_STS++# |[.monospaced]#++I_FDI_PL_0_STALLREQ++#
-|1 |PHY1 ([.monospaced]#++FDI_IF_WD1++#) |[.monospaced]#++I_FDI_PL_1_STATE_STS++# |[.monospaced]#++I_FDI_PL_1_STALLREQ++#
+|I_PHY_TYPE |Selected PHY |[.monospaced]#++pl_state_sts++# source
+|0 |PHY0 ([.monospaced]#++FDI_IF_WD0++#) |[.monospaced]#++I_FDI_PL_0_STATE_STS++#
+|1 |PHY1 ([.monospaced]#++FDI_IF_WD1++#) |[.monospaced]#++I_FDI_PL_1_STATE_STS++#
 |=====================================================================
 
-The muxed [.monospaced]#++pl_state_sts++# and [.monospaced]#++pl_stallreq++# are routed to the bringup
-controller. FDI datapath signals (data, valid, trdy, etc.) pass through
-to [.monospaced]#++AOU_CORE_TOP++# unchanged -- the corepass:[']s [.monospaced]#++AOU_TX_FDI_IF++# and
+The muxed [.monospaced]#++pl_state_sts++# is routed to the bringup controller.
+[.monospaced]#++pl_stallreq++# is not: each PHY's stall handshake is handled by its own
+[.monospaced]#++AOU_TX_FDI_IF++# in the core. FDI datapath signals (data, valid,
+trdy, etc.) pass through to [.monospaced]#++AOU_CORE_TOP++# unchanged -- the corepass:[']s [.monospaced]#++AOU_TX_FDI_IF++# and
 [.monospaced]#++AOU_RX_FDI_IF++# handle per-PHY data-path switching internally.
 
 [[aou-ig-software-bringup-control]]

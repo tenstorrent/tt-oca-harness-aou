@@ -2963,7 +2963,7 @@
 - id: '18.25'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Two-PHY I_PHY_TYPE selection with PHY1 active: state and stall muxing for the second PHY'
+  title: 'Two-PHY I_PHY_TYPE selection with PHY1 active: state muxing and the stall handshake of the second PHY'
   priority: P2
   added: MAS 2.1; integration guide TWO_PHY
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
