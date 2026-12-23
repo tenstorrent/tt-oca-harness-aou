@@ -529,8 +529,11 @@ MAS 3.2.1 treats it as High but gives no grant bound after promotion.
 `env.cg_qos_timer` records the threshold and resolution buckets in effect when
 the rank check judged that a request was not promoted before its count could
 reach TIMER_THRESHOLD (13.9, 13.10; promotion itself is FEAT-R12). The test
-walks six (TIMER_THRESHOLD, TIMER_RESOLUTION) pairs inside each run, each
-keeping the wait before the earliest promotion, (TIMER_THRESHOLD - 1) x
+walks six (TIMER_THRESHOLD, TIMER_RESOLUTION) pairs inside each run, in a
+shuffled order that is neither all rising nor all falling, so with the default
+12 rounds it both raises and lowers TIMER_RESOLUTION at least once (fewer
+rounds, +qos_rounds, use only the first pairs of the order), each keeping
+the wait before the earliest promotion, (TIMER_THRESHOLD - 1) x
 (TIMER_RESOLUTION + 1), at 160 cycles or more, so the late burst and the
 release fit before it; the edge scenario likewise alternates its rounds between
 the reset and programmed thresholds. The checks take at most 32 cycles from an

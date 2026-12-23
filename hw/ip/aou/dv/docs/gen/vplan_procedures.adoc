@@ -1718,7 +1718,11 @@ the test);
 mid: a walk over six TIMER_THRESHOLD and
 TIMER_RESOLUTION pairs inside the run (12 rounds by
 default; +qos_rounds above 12 repeats the last
-pair), each with (THRESHOLD - 1) x
+pair; fewer use only the first pairs), in a
+shuffled order that is neither all rising nor all
+falling, so 12 rounds both raise and lower
+TIMER_RESOLUTION at least once, each with
+(THRESHOLD - 1) x
 (RESOLUTION + 1) of 160 cycles or more; rounds
 judging that a Low request is not promoted before
 its count can reach the threshold (plan 13.9,
@@ -1783,12 +1787,15 @@ the threshold boundaries (AXI_QOS_TO_HP on High, HP - 1 and AXI_QOS_TO_NP on
 Normal, NP - 1 on Low) and walks the thresholds: round 0 at reset, odd
 rounds at a drawn pair, even rounds back at reset. +qos_timer=mid walks
 TIMER_THRESHOLD and TIMER_RESOLUTION over six pairs, one per two rounds,
-that together reach every target bucket, and never lowers
-TIMER_RESOLUTION within a run (rounds past the twelfth keep the last
-pair): the RTL's prescaler keeps its count while its buffer is empty, so
-after a decrease its next tick can come up to 65536 cycles late (taken
-from the RTL; reported as tenstorrent/tt-oca-harness-aou#214). It
-alternates two round kinds on
+that together reach every target bucket (rounds past the twelfth keep the
+last pair). The pairs' resolution ranges rise with their index and the walk
+takes them in a shuffled order that is neither all rising nor all falling,
+so with the default 12 rounds every run both raises and lowers
+TIMER_RESOLUTION between rounds at least once: the promotion window must
+hold after a change either way (MAS 3.2.1 lets software change PRIOR_TIMER
+in mission mode). Fewer rounds (+qos_rounds) use only the first pairs of
+the order, so they may change the resolution one way only. Each round's log line
+gives the pair in effect. It alternates two round kinds on
 a High and a Low RP: "before" issues the High backlog, then the Low one,
 then a late High burst on a fourth RP, and releases 40 to 64 cycles before
 the Low requests can first be promoted, so the High requests must still win

@@ -85,15 +85,17 @@
     latency from a handshake to the arbiter or from a promotion to a grant, so
     the bench allows a fixed interim margin and judges the window to within
     the time from a grant to the FDI; the test walks the threshold and
-    resolution inside each run, keeping the wait before the earliest promotion
-    at 160 cycles or more. Coverage (env.cg_qos_timer) records the first half:
+    resolution inside each run, both raising and lowering the resolution at
+    least once with the default 12 rounds (fewer rounds use only the first
+    pairs of the walk), and keeping the wait before the earliest promotion at
+    160 cycles or more. Coverage (env.cg_qos_timer) records the first half:
     decisions where a request was not promoted early. The second half, a
     request that must be High not held behind Normal or Low traffic, is
     checked in the timer rounds that release after the promotion;
-    env.cg_qos_judge timer_promoted records that the check was armed (a
-    Normal or Low request High for sure through the timer was granted while
-    another RP's request of the same or a higher tier, not yet promotable, was
-    at the arbiter; on four RPs).
+    env.cg_qos_judge timer_promoted records that the check was armed (a Normal
+    or Low request High for sure through the timer was granted while another
+    RP's request of the same or a higher tier, not yet promotable, was at the
+    arbiter; on four RPs).
 - id: '13.10'
   title: 'Various `timer_resolution` values: the same window as 13.9'
   note: 'As for 13.9.'

@@ -21,12 +21,15 @@
 // Normal, NP - 1 on Low) and walks the thresholds: round 0 at reset, odd
 // rounds at a drawn pair, even rounds back at reset. +qos_timer=mid walks
 // TIMER_THRESHOLD and TIMER_RESOLUTION over six pairs, one per two rounds,
-// that together reach every target bucket, and never lowers
-// TIMER_RESOLUTION within a run (rounds past the twelfth keep the last
-// pair): the RTL's prescaler keeps its count while its buffer is empty, so
-// after a decrease its next tick can come up to 65536 cycles late (taken
-// from the RTL; reported as tenstorrent/tt-oca-harness-aou#214). It
-// alternates two round kinds on
+// that together reach every target bucket (rounds past the twelfth keep the
+// last pair). The pairs' resolution ranges rise with their index and the walk
+// takes them in a shuffled order that is neither all rising nor all falling,
+// so with the default 12 rounds every run both raises and lowers
+// TIMER_RESOLUTION between rounds at least once: the promotion window must
+// hold after a change either way (MAS 3.2.1 lets software change PRIOR_TIMER
+// in mission mode). Fewer rounds (+qos_rounds) use only the first pairs of
+// the order, so they may change the resolution one way only. Each round's log line
+// gives the pair in effect. It alternates two round kinds on
 // a High and a Low RP: "before" issues the High backlog, then the Low one,
 // then a late High burst on a fourth RP, and releases 40 to 64 cycles before
 // the Low requests can first be promoted, so the High requests must still win
@@ -295,11 +298,27 @@ class aou_qos_order_vseq extends aou_dp_vseq;
       end
       "mid": begin
         // A walk over the timer pairs, one per two rounds (timer_round());
-        // the first pair is programmed before activation.
+        // the first pair is programmed before activation. The shuffle is
+        // redrawn while it comes out all rising or all falling, so a walk
+        // over all six pairs both raises and lowers the resolution.
         int thr;
         int res;
+        bit up;
+        bit down;
         if (!rounds_set) rounds = 2 * N_PAIRS;
-        draw_pair(0, thr, res);
+        foreach (pair_order[i]) pair_order[i] = i;
+        do begin
+          up = 1'b0;
+          down = 1'b0;
+          pair_order.shuffle();
+          for (int i = 1; i < N_PAIRS; i++) begin
+            if (pair_order[i] > pair_order[i - 1]) up = 1'b1;
+            else down = 1'b1;
+          end
+        end while (!(up && down));
+        `uvm_info(get_type_name(), $sformatf("timer pair order %p (resolution rises with the pair)",
+                                             pair_order), UVM_LOW)
+        draw_pair(pair_order[0], thr, res);
         k.feat.timer_threshold = thr;
         k.feat.timer_resolution = res;
       end
@@ -364,6 +383,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
                                          '{8, 15}, '{7, 7}};
   localparam int PAIR_RES[N_PAIRS][2] = '{'{0, 0}, '{1, 1}, '{2, 3}, '{4, 7}, '{8, 15},
                                          '{16, 31}};
+  int          pair_order[N_PAIRS];  // the walk's order of the pairs (setup())
 
   function void draw_pair(int p, output int thr, output int res);
     int rlo = PAIR_RES[p][0];
@@ -381,8 +401,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
 
   // Reprograms PRIOR_TIMER or the AxQOS thresholds between rounds (-1 leaves a
   // field). MAS 3.2.1 lets software change them in mission mode; between
-  // rounds no request waits. The timer walk only raises TIMER_RESOLUTION
-  // (header).
+  // rounds no request waits.
   task program_qos(int thr, int res, int hp, int np);
     aou_reg_qos_seq s = aou_reg_qos_seq::type_id::create("qos_round");
     prep_reg(s);
@@ -499,7 +518,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
   endfunction
 
   // Starvation-timer round (+qos_timer=mid), "before" or "after" (header).
-  // Round r uses timer pair min(r / 2, N_PAIRS - 1) (see below).
+  // Round r uses timer pair pair_order[min(r / 2, N_PAIRS - 1)] (see below).
   task run_timer_round(int unsigned r);
     aou_burst_seq seqs[$];
     aou_qos_order_chk::req_t req[bit [63:0]];
@@ -511,13 +530,11 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     bit  after = rp_fill >= 0 && (r % 2 == 1);
     string kind = after ? "after" : "before";
     // Round 0 runs with the pair setup() programmed.
-    // A new pair every second round until the last; later rounds keep it, so
-    // TIMER_RESOLUTION never decreases (header). The last pair is not drawn
-    // again: a new draw could pick a lower resolution.
+    // A new pair every second round until the last; later rounds keep it.
     if (r > 0 && r % 2 == 0 && r / 2 < N_PAIRS) begin
       int thr;
       int res;
-      draw_pair(r / 2, thr, res);
+      draw_pair(pair_order[r / 2], thr, res);
       program_qos(thr, res, -1, -1);
       jc.thr = thr;
       jc.res = res;
