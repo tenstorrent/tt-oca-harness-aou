@@ -1002,13 +1002,11 @@ carries the first beat's RUSER). l3.cg_flex counts the FLEX values seen.
 ----
 
 first; aou_t1_attr_chk checks each exclusive response is the subordinate's,
-and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way. Unless
-the USER rounds (+attr_user=1) lower it, it keeps MAX_AxBURSTLEN at 16
-beats (the reset value) on every RP: software must not set a splitter limit
-shorter than a naturally sized exclusive, and whether the DUT may split a remote
-exclusive longer than the limit is an open question for the RTL owners.
-Remote-to-local exclusive rounds are skipped on a port that splits shorter,
-so with +attr_user=1 they all are.
+and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way. The
+splitter limits and the aggregator are the seed's draw, as in any test,
+since the DUT never splits or aggregates an exclusive (MAS 3.6.2, 3.8). To
+set them, use +split_aw and +split_ar (as in aou_split_test) and +feat=agg:on
+or agg:off.
 
 ----
 +attr_early=1 enables early write responses on every RP, makes the
@@ -1023,21 +1021,29 @@ is never answered early, whatever AWCACHE[0] and EARLY_ALWAYS_EN say).
 
 Exclusive accesses end to end (plan 4.25, 5.23), then the data-path traffic
 of aou_dp_vseq. With `excl` set, every RP runs, from the local S port and
-from the remote die at once, these rounds for each exclusive shape the
-narrower of the two buses allows (AXI4 A7.2.4 allows 2^n bytes up to 128,
-at most 16 beats, aligned to the total size; this bench models exclusives
-of at most 64 bytes, the project's limit). Both subordinates (the remote model
-and the local memory) keep an exclusive monitor, so the DUT only has to
-carry AxLOCK and EXOKAY:
+from the remote die at once, these rounds for each of 15 exclusive
+shapes that fits the requester's bus, up to the AXI4 maximum of 128 bytes and
+16 beats (A7.2.4: 2^n bytes, aligned to the total size). Both subordinates (the
+remote model and the local memory) keep an exclusive monitor, so the DUT
+only has to carry AxLOCK and EXOKAY and keep the exclusive one burst, also
+where the requester's beat is wider than the subordinate's bus:
 exclusive read A, exclusive write A (same ID)           -> EXOKAY, EXOKAY
 exclusive read B, plain write into B, exclusive write B -> EXOKAY, OKAY
 exclusive write C with no exclusive read                -> OKAY
 A round that lands on a page without an exclusive monitor (aou_mem
 no_excl_pct) gets OKAY throughout, and its exclusive writes land like
 normal ones (AXI4 A7.2.4).
+The remote die then sends each RP two 128-byte exclusive reads with an error
+on one local beat only, the last of a remote beat and then the first: where
+the RP is narrower than the remote die, that remote beat merges EXOKAY with
+SLVERR and must return SLVERR. It reads and pops the RP's R/B response error
+debug FIFO after them: aou_t1_dbg_fifo_chk expects these two errors and no
+entry from the exclusives that succeeded before (MAS 7.2.4).
 aou_t1_attr_chk checks that the requester gets the subordinate's answer
-(DP-R07) and xfer_cov counts both outcomes; the scoreboard checks that only
-the EXOKAY writes, and the writes where there is no monitor, changed memory.
+(DP-R07), aou_t1_mshape_chk that the DUT neither splits nor aggregates an
+exclusive (FEAT-R02, FEAT-R04), and xfer_cov counts both outcomes; the
+scoreboard checks that only the EXOKAY writes, and the writes where there is
+no monitor, changed memory.
 With `user` set (aou_attr_test +attr_user=1), every RP first runs, from each
 side, the AXI USER rounds: with the agents' USER pattern set to all ones,
 then a walking bit, then random (per beat, cfg.user_mode), then USER held
@@ -1051,7 +1057,7 @@ local R beats merge into one ReadData whose FLEX is the first beat's), eight
 every DUT message with the USER value (DP-R08) and the USER the DUT's ports
 present for the remote die's messages with their FLEX (DP-R12).
 
-*Rules named.* `DP-R07`, `DP-R08`, `DP-R12`
+*Rules named.* `DP-R07`, `DP-R08`, `DP-R12`, `FEAT-R02`, `FEAT-R04`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -1065,6 +1071,9 @@ present for the remote die's messages with their FLEX (DP-R12).
 | `aou_attr_test.attr_excl-1.attr_early-1` | `+attr_excl=1 +attr_early=1` | 1-2 | `1x512-sp64` | 4.25
 | `aou_attr_test.attr_user-1.remote_bytes-128` | `+attr_user=1 +remote_bytes=128` | 1-2 |  | 4.30
 | `aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128` | `+attr_excl=1 +remote_max_burst=1 +remote_bytes=32` | 1-2 | `4xmix4211-sp128` | 4.25,5.23
+| `aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128` | `+attr_excl=1 +remote_bytes=32 +feat=agg:on +split_aw=0 +split_ar=0` | 1 | `4xmix4211-sp128` | 4.25,5.23
+| `aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128` | `+attr_excl=1 +remote_bytes=64 +feat=agg:on +split_aw=0 +split_ar=0` | 1 | `4xmix4211-sp128` | 4.25,5.23
+| `aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128` | `+attr_excl=1 +remote_bytes=128 +feat=agg:on +split_aw=0 +split_ar=0` | 1 | `4xmix4211-sp128` | 4.25,5.23
 |===
 
 [[aou-proc-aou_chan_test]]
@@ -1199,7 +1208,9 @@ RPn_AXI_AGGREGATOR_EN before activation; per_rp (17.13) enables it on a
 random half of the RPs (at least one on and one off), each RP checked
 against its own setting. Remote-originated narrow bursts
 (and single beats and full-width bursts, which are never aggregated) with
-random strobes, each read back; the env's aou_t1_mshape_chk checks the M-port
+random strobes, about half of them modifiable (AxCACHE[1]) and so eligible,
+the others to be passed through as they are, each read back with the write's
+AxCACHE; the env's aou_t1_mshape_chk checks the M-port
 shapes and the scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST
 regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
 that promotion
@@ -2950,7 +2961,8 @@ answer it (MAS 3.8.2 condition 4).
 +err_len=N +err_cache=N +err_off=N  AxLEN, AxCACHE and an address offset
 ----
 
-of the fifo part's failing transactions (default 0). With
+of the fifo part's failing transactions (default 0; the
+failing reads are always modifiable with +agg_en=1). With
 
 ----
 +agg_en=1, +err_len=1 and a remote die narrower than the

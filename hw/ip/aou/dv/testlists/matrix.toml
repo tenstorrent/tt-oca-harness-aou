@@ -1480,8 +1480,9 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+remote_bytes=128,64,32,128"]
 
-# An exclusive kept whole: 64-byte exclusives (two 256-bit beats at most) with
-# the remote splitter's maximum burst length at 1 (aou_t1_l4a_adapter).
+# An exclusive kept whole: exclusives up to 128 bytes (at most four 256-bit
+# beats, or 16 narrow ones) with the remote splitter's maximum burst length at 1
+# (aou_t1_l4a_adapter).
 [[tests]]
 name = "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128"
 module = { uvm = "aou_attr_test" }
@@ -1492,11 +1493,46 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+attr_excl=1", "+remote_max_burst=1", "+remote_bytes=32"]
 
+# Exclusives up to the AXI4 limits of 128 bytes and 16 beats (every 128-byte
+# shape that fits the requester), both ways, from a 32-, 64- and 128-byte
+# remote die to local ports of 128, 64 and 32 bytes, with the aggregator on and
+# a one-beat splitter limit: the DUT must neither merge nor cut any of them, and
+# must return the subordinate's response, merged where it downsized a read.
+[[tests]]
+name = "aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128"
+module = { uvm = "aou_attr_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+attr_excl=1", "+remote_bytes=32", "+feat=agg:on", "+split_aw=0", "+split_ar=0"]
+
+[[tests]]
+name = "aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128"
+module = { uvm = "aou_attr_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+attr_excl=1", "+remote_bytes=64", "+feat=agg:on", "+split_aw=0", "+split_ar=0"]
+
+[[tests]]
+name = "aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128"
+module = { uvm = "aou_attr_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["matrix"]
+run_modes = ["matrix"]
+args = ["+attr_excl=1", "+remote_bytes=128", "+feat=agg:on", "+split_aw=0", "+split_ar=0"]
+
 [[groups]]
 name = "matrix"
-expected_count = 146
+expected_count = 149
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
   "aou_dp_random_test.small_size_pct-5.remote_bytes-32_128_64_32",
   "aou_dp_random_test.small_size_pct-5.remote_bytes-128_64_32_128",
   "aou_dp_random_test.small_size_pct-5.remote_bytes-64_32_128_64",
@@ -1649,9 +1685,12 @@ tests = [
 # (triage record of the width matrix; plan items 14.x, 15.17).
 [[groups]]
 name = "width_pairs"
-expected_count = 35
+expected_count = 38
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
   "aou_dw_test.remote_bytes-32.4xmix4211-sp128",
   "aou_dw_test.remote_bytes-64.4xmix4211-sp128",
   "aou_dw_test.remote_bytes-128_128_64_64",

@@ -24,6 +24,13 @@ package aou_axi_pkg;
 
   localparam int unsigned AOU_AXI_MAX_DATA_BYTES = 128;
 
+  // The response of one beat that stands for several: the worst of them (DECERR
+  // over SLVERR over the rest), and EXOKAY only when all of them are EXOKAY.
+  function automatic bit [1:0] aou_axi_merge_resp(bit [1:0] a, bit [1:0] b);
+    if (a[1] || b[1]) return (a > b) ? a : b;
+    return (a == AOU_AXI_EXOKAY && b == AOU_AXI_EXOKAY) ? AOU_AXI_EXOKAY : AOU_AXI_OKAY;
+  endfunction
+
   // Write strobe patterns for generated writes. MIXED picks full, random or
   // all-zero strobes per beat.
   typedef enum {AOU_AXI_STRB_FULL, AOU_AXI_STRB_RANDOM, AOU_AXI_STRB_MIXED} aou_axi_strb_e;

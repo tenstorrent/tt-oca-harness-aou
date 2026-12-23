@@ -151,7 +151,7 @@ reg                                 w_agg_wr_en ;
 reg  [ADDR_OFF_WD-1:0]              w_agg_cur_awaddr;
 reg  [ADDR_OFF_WD-1:0]              r_s_awaddr;
 
-reg  [LEN_WD-1:0]                   w_agg_arlen;
+wire [LEN_WD-1:0]                   w_agg_arlen;
 reg  [LEN_WD:0]                     w_agg_arlen_ext;
 
 wire [$clog2(STRB_WD)-1:0]          w_rob_araddr;
@@ -531,17 +531,15 @@ end else begin
 end
 
 endgenerate
-assign w_agg_arlen = w_agg_arlen_ext[LEN_WD-1:0];
 
-reg [2:0] w_agg_arsize;
+// Like a write, a read is merged only when it is modifiable, not exclusive and
+// longer than one beat; any other read keeps its size and length.
+wire       w_en_aggregator_r;
+wire [2:0] w_agg_arsize;
 
-always @ (*) begin
-    if(I_S_ARLEN == 0) begin
-        w_agg_arsize = I_S_ARSIZE;
-    end else begin
-        w_agg_arsize = $clog2(DATA_WD/8);
-    end
-end
+assign w_en_aggregator_r = ~I_S_ARLOCK && I_S_ARCACHE[1] && (|I_S_ARLEN);
+assign w_agg_arlen       = w_en_aggregator_r ? w_agg_arlen_ext[LEN_WD-1:0] : I_S_ARLEN;
+assign w_agg_arsize      = w_en_aggregator_r ? AXSIZE : I_S_ARSIZE;
 
 //===========================================================================================================================
 //===========================================================================================================================

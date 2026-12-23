@@ -470,6 +470,36 @@ reasons are in Outstanding-Count Limits in
 [.monospaced]#++DOC/MAS/architecture.adoc++#.
 
 
+[[aou-ig-exclusive-accesses]]
+=== Exclusive Accesses
+
+AOU_CORE has no exclusive monitor of its own. It carries AxLOCK and the EXOKAY
+response, and the exclusive monitor of the local subordinate decides whether an
+exclusive access from the remote die succeeds. A local subordinate that is meant
+to support these accesses must accept, on the AXI manager port, an exclusive of up
+to 128 bytes and up to 16 beats, the AXI4 maximum (A7.2.4). This includes an
+exclusive of several beats: a remote beat wider than the port arrives as two or
+four beats. The read and the write of a pair always arrive with the same
+address, size and length:
+
+[width="100%",cols="<34%,<22%,<22%,<22%",options="header",]
+|=======================================================================
+|Request from the remote die (beats x bytes) |1024-bit port |512-bit port |256-bit port
+|1 x 128 |1 x 128 |2 x 64 |4 x 32
+|2 x 64 |2 x 64 |2 x 64 |4 x 32
+|1 x 64 |1 x 64 |1 x 64 |2 x 32
+|Beats of 32 bytes or less |unchanged |unchanged |unchanged
+|=======================================================================
+
+An exclusive access is never split and never aggregated. A manager-port exclusive
+can therefore be longer than
+[.monospaced]#++AOU_SPLIT_TR_RPn.MAX_AxBURSTLEN + 1++# beats, and the local
+interconnect must accept it whole even where that limit was lowered to suit it.
+
+Exclusive accesses are not supported on a route that the asymmetric RP mapping
+merges (AXI ID Handling on Merged Routes in
+[.monospaced]#++DOC/MAS/architecture.adoc++#).
+
 [[aou-ig-interface-signals]]
 == Interface Signals
 

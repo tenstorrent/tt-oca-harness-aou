@@ -91,6 +91,18 @@ logic [RD_MO_CNT_WD-1:0]           r_arcnt, w_arcnt_next;
 logic [RD_MO_CNT-1:0]              w_rid_numbering_onehot;
 logic [RD_MO_IDX_WD-1:0]           w_rid_numbering;
 
+localparam logic [1:0] RESP_EXOKAY = 2'b01;
+
+logic [1:0]                        w_acc_rresp;
+logic [1:0]                        w_merged_rresp;
+
+// RRESP of one merged beat: the worst of its narrow beats (DECERR over SLVERR
+// over the rest), and EXOKAY only when every one of them is EXOKAY. The
+// accumulator therefore starts each merged beat at EXOKAY.
+assign w_acc_rresp       = artable[w_artable_rptr_cur].rresp;
+assign w_merged_rresp[1] = w_acc_rresp[1] | I_AXI_RResp[1];
+assign w_merged_rresp[0] = w_merged_rresp[1] ? ((&w_acc_rresp) | (&I_AXI_RResp)) :
+                                               (w_acc_rresp[0] & I_AXI_RResp[0]);
 
 always_ff @ (posedge I_CLK or negedge I_RESETN) begin
     if (!I_RESETN) begin
@@ -134,7 +146,7 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
             artable[i].id            <= {AXI_ID_WD{1'b0}};
             artable[i].burst_cnt     <= '0;
             artable[i].rdata         <= '0;
-            artable[i].rresp         <= '0;
+            artable[i].rresp         <= RESP_EXOKAY;
             artable[i].ruser         <= '0;
             artable[i].ruser_vld     <= '0;
 
@@ -146,7 +158,7 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
         if (I_AXI_ArReady & I_AXI_ArValid & O_AR_Slot_Available_Flag) begin
             artable[w_artable_wptr_cur].id            <= I_AXI_ArId;
             artable[w_artable_wptr_cur].burst_cnt     <= '0;
-            artable[w_artable_wptr_cur].rresp         <= '0;
+            artable[w_artable_wptr_cur].rresp         <= RESP_EXOKAY;
             artable[w_artable_wptr_cur].ruser         <= '0;
             artable[w_artable_wptr_cur].ruser_vld     <= '0;
             artable[w_artable_wptr_cur].rdata         <= '0;
@@ -169,9 +181,9 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
                 artable[w_artable_rptr_cur].ruser_vld    <= 1'b1;
             end
             if(&artable[w_artable_rptr_cur].burst_cnt) begin
-                artable[w_artable_rptr_cur].rresp        <= '0;
+                artable[w_artable_rptr_cur].rresp        <= RESP_EXOKAY;
             end else begin
-                artable[w_artable_rptr_cur].rresp        <= artable[w_artable_rptr_cur].rresp | I_AXI_RResp;
+                artable[w_artable_rptr_cur].rresp        <= w_merged_rresp;
             end
         end
 
@@ -209,7 +221,7 @@ end
 //------------------------------------------------------------------
 assign O_ReorderBuf_MValid = &artable[w_artable_rptr_cur].burst_cnt;
 assign O_ReorderBuf_MData  = {I_AXI_RData, artable[w_artable_rptr_cur].rdata};
-assign O_ReorderBuf_MResp  = artable[w_artable_rptr_cur].rresp | I_AXI_RResp;
+assign O_ReorderBuf_MResp  = w_merged_rresp;
 // A merged beat leaves on narrow beat UP_N-1 of its group at the earliest and
 // UP_N >= 2, so the first beat's RUSER is always in the table before it is read.
 assign O_ReorderBuf_MUser  = artable[w_artable_rptr_cur].ruser;

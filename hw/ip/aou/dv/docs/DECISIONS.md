@@ -1356,7 +1356,7 @@ to pin. Traffic shape is still each test's own.
   tier's WriteData may go ahead of a higher tier's when that write has no W
   beat ready. The write watchdog expires at most once per core reset.
 - **Stimulus limits.** Requests narrower than 32 bytes (AxSIZE below 5) are
-  tested, but in few seeds and runs. Exclusive accesses are at most 64 bytes.
+  tested, but in few seeds and runs.
 - **Early write response.** With early response on (MAS 3.7), the DUT does
   not hold a later read of the same bytes behind a write it has already
   answered. AXI4 A6.5 puts that duty on the component that answers early; the
@@ -1379,7 +1379,6 @@ UCIe FDI traffic, and illegal stimulus is out of scope.
 credits, forced deactivation, activation messages, ReadData size, the write
 watchdog and burst splitting), `uvm/seq_lib/lifecycle/aou_link_event_vseq.svh`
 (ACTIVATE_START in L1 or Retrain),
-`uvm/seq_lib/aou_attr_one_seq.svh` (exclusive size),
 `uvm/env/aou_scoreboard.svh` (the early-response read rule),
 `docs/perf_scenarios.yaml` and `scripts/perf_model.py` (throughput targets).
 

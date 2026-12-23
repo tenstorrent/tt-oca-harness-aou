@@ -48,7 +48,9 @@ endclass
 // DP-R06: the M port presents the AxLOCK/AxCACHE/AxPROT/AxQOS the remote die sent.
 // DP-R07: an exclusive transaction's BRESP/RRESP at the requester is the far
 //   subordinate's (EXOKAY or OKAY; AXI4 A7.2: only the subordinate's monitor
-//   can decide), when the DUT neither split nor merged it.
+//   can decide). A requester beat that several far beats supplied carries the
+//   worst of their responses, and EXOKAY only when all of them are EXOKAY
+//   (aou_axi_merge_resp()). An exclusive is never split (aou_t1_mshape_chk).
 // DP-R08: FLEX in each AXI message the DUT sends equals the AXI USER value
 //   the DUT's AXI port received: WriteReq = AWUSER, ReadReq = ARUSER,
 //   WriteData(Full) = the WUSER of its W beat, WriteResp = BUSER (of the
@@ -607,6 +609,7 @@ class aou_t1_attr_chk extends uvm_component;
 
   function void check_excl(int p, aou_axi_txn n, aou_axi_txn f);
     bit wrong = 1'b0;
+    bit [1:0] exp[$];
     string what;
     n_excl_cmp[p]++;
     aou_rule_log::check("DP-R07", get_type_name());
@@ -615,17 +618,26 @@ class aou_t1_attr_chk extends uvm_component;
       what = $sformatf("BRESP %0d", n.bresp);
       if (cov != null) cov.sample_excl(p, 0, f.bresp);
     end else begin
-      if (n.rresp.size() != f.rresp.size()) return;
-      foreach (n.rresp[i]) if (n.rresp[i] != f.rresp[i]) wrong = 1'b1;
+      foreach (n.rresp[i]) begin
+        bit [63:0] lo = n.beat_addr(i);
+        bit [1:0] e = AOU_AXI_EXOKAY;
+        for (bit [63:0] o = 0; o < 64'(n.beat_bytes()); o += 64'(f.beat_bytes())) begin
+          int j = f.beat_index_of(lo + o);
+          if (j >= 0 && j < f.rresp.size()) e = aou_axi_merge_resp(e, f.rresp[j]);
+          else wrong = 1'b1;
+        end
+        exp.push_back(e);
+        if (n.rresp[i] != e) wrong = 1'b1;
+      end
       what = $sformatf("RRESP %p", n.rresp);
       if (cov != null && f.rresp.size() > 0) cov.sample_excl(p, 1, f.rresp[0]);
     end
     if (wrong) begin
       aou_unjudged::fire("DP-R07", get_type_name(), uj_path(p), n.rp);
       `AOU_UJ_ERROR(uj_path(p), n.rp, $sformatf(
-          "DP-R07: %s: exclusive %s at the requester, the subordinate answered %s: %s",
+          "DP-R07: %s: exclusive %s at the requester, expected %s from the subordinate's: %s",
           path_name(p), what, (n.dir == AOU_AXI_WR) ? $sformatf("BRESP %0d", f.bresp) :
-          $sformatf("RRESP %p", f.rresp), n.convert2string()))
+          $sformatf("RRESP %p (of %p)", exp, f.rresp), n.convert2string()))
     end
   endfunction
 

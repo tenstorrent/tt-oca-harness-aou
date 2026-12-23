@@ -110,9 +110,6 @@ class aou_t1_env_cfg extends uvm_object;
   // 256 beats long (aou_axi_rand_seq small_long_pct), on a share of the seeds
   // with bursts up to 256 beats (narrow_long_pct).
   int unsigned       rand_small_long_pct = 0;
-  // Lifts the interim rule that keeps the remote die's exclusives off DUT RPs
-  // with the aggregator on (excl_rules(), GitHub issue #193); +excl_with_agg=1.
-  bit                excl_with_agg = 1'b0;
   // Address and ID breadth (draw_breadth()). On addr_far_pct percent of the
   // seeds the random traffic's windows move by addr_far, a random offset at or
   // above 2^39 (aou_t1_traffic_cfg::far_ok), so the address bits above the
@@ -352,11 +349,10 @@ class aou_t1_env_cfg extends uvm_object;
   //   narrow  requests narrower than 32 bytes in random traffic
   //   idchk   the check of the remote die's response IDs
   //           (AXI_SLV_ID_MISMATCH_EN, on every RP)
-  // The draw's rules still apply: the remote die's exclusives stay off RPs
-  // that split below 16 beats or aggregate (excl_rules()), and DEST_RP is left
-  // at reset on a 1-RP DUT or when the remote die has fewer RPs. A test
-  // that sets a feature itself still wins (pin()), and so do the plusargs of a
-  // feature's own test (+agg_en, +early_en, +lp_mode, ...).
+  // The draw's rule still applies: DEST_RP is left at reset on a 1-RP DUT or
+  // when the remote die has fewer RPs. A test that sets a feature itself still
+  // wins (pin()), and so do the plusargs of a feature's own test (+agg_en,
+  // +early_en, +lp_mode, ...).
   function void set_feat(string s);
     string item;
     int    start = 0;
@@ -478,7 +474,6 @@ class aou_t1_env_cfg extends uvm_object;
     draw_features();
     draw_breadth();
     add_remote_err_pages();
-    excl_rules();
     // MAS overview 2.2: exclusive accesses are not issued on a merged route (its read
     // and write may reach the remote die under different IDs, 3.10.5).
     for (int unsigned r = 0; r < n_rp; r++) s_mgr_cfg[r].lock_en = !rp_map_merged(r);
@@ -789,7 +784,6 @@ class aou_t1_env_cfg extends uvm_object;
       feat.msgcredit_timeout = -1;
       feat.deactivate_timeout = -1;
     end
-    excl_rules();
     cap_m_lens();
   endfunction
 
@@ -817,8 +811,7 @@ class aou_t1_env_cfg extends uvm_object;
   // the reset values' order, so the per-RP progress bound T1-C43 still holds),
   // low-power mode with a short threshold most of the time, the time-out values
   // (any; the shortest LinkReset time-out is 2^18 cycles, MAS 7.1), and the
-  // random traffic's shape. Exclusive accesses are kept off the remote managers
-  // whose RP splits bursts shorter than 16 beats or aggregates (excl_rules()).
+  // random traffic's shape.
   function void draw_features();
     aou_t1_feat_wts_t w = prof.feat;
     int lgl[9] = '{0, 1, 3, 7, 15, 31, 63, 127, 255};
@@ -1048,28 +1041,6 @@ class aou_t1_env_cfg extends uvm_object;
     return on ? n : 0;
   endfunction
 
-  // Which of the remote die's managers may issue exclusive accesses, from the
-  // features in effect on the DUT RP its requests reach (its M port). Off
-  // where that RP splits bursts shorter than 16 beats: an exclusive burst is
-  // at most 16 beats (AXI4 A7.2.4) and whether the DUT may cut one into
-  // several is an open owner question. Off as well, for now, where that RP's
-  // aggregator is on: the read aggregator promotes exclusive reads like any
-  // other read (MAS "Read Aggregation"), so a narrow exclusive read leaves the
-  // M port as an illegal exclusive burst (GitHub issue #193). This interim
-  // rule goes when #193 is fixed; +excl_with_agg=1 lifts it to reproduce the
-  // issue or validate its fix. The aggregator sits only on the M-port path,
-  // so the local managers' exclusives are unaffected. finalize() and pin()
-  // apply it, so a feature a test sets later is followed too.
-  function void excl_rules();
-    for (int unsigned p = 0; p < n_rp; p++) begin
-      int unsigned x = 32'(l3_cfg.dest_rp[p]);
-      bit short = x < n_rp && (eff(pinned.split_aw[x], feat.split_aw[x], 15) < 15 ||
-                               eff(pinned.split_ar[x], feat.split_ar[x], 15) < 15);
-      bit agg = x < n_rp && eff(pinned.aggregator[x], feat.aggregator[x], 0) == 1;
-      r_mgr_cfg[p].lock_en = !short && (excl_with_agg || !agg);
-    end
-  endfunction
-
   // The remote die's bursts are capped so that each DUT M port stays within the
   // outstanding bursts the bench's Axi4PC checker tracks per direction
   // (AOU_T1_AXI4PC_BURSTS). The DUT splits a remote request into sub-bursts of
@@ -1079,11 +1050,11 @@ class aou_t1_env_cfg extends uvm_object;
   // integration guide, RPn_M_RD_MO_CNT and RPn_M_WR_MO_CNT). n is at most
   // M_RD_MO_CNT (M_WR_MO_CNT) and at most what the remote managers reaching that
   // port keep outstanding. The cap only bites on a split shorter than 16 beats:
-  // 32 requests of 256 beats in 16-beat sub-bursts are exactly 512 bursts. Like
-  // the exclusive rule above it follows the split in effect, drawn or set by the
-  // test, so finalize() and pin() both apply it; the random and data-path
-  // sequences read it from the agent config (max_wr_len / max_rd_len), and a
-  // data-path write that is read back is held to the read cap as well.
+  // 32 requests of 256 beats in 16-beat sub-bursts are exactly 512 bursts. It
+  // follows the split in effect, drawn or set by the test, so finalize() and
+  // pin() both apply it; the random and data-path sequences read it from the
+  // agent config (max_wr_len / max_rd_len), and a data-path write that is read
+  // back is held to the read cap as well.
   // The log names the capped managers whenever the caps change. Not covered: a
   // reset in the middle of traffic clears the remote driver's outstanding counts
   // while the M port may still serve the old requests, so for a short while it

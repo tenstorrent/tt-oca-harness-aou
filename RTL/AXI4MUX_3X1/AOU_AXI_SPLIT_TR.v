@@ -583,10 +583,16 @@ endgenerate
 // later sub-burst would miss the window and reach the local memory, and the
 // debug FIFO must pop once per remote write. The whole burst goes to
 // AOU_ERROR_INFO, which answers any burst length.
+// An exclusive access is never split either, whatever MAX_AxBURSTLEN: its
+// sub-bursts would each be an exclusive of their own, and no merged response
+// could say that the whole write was exclusive (AXI4 A7.2.5). It has at most
+// 16 beats (AXI4 A7.2.4).
 //----------------------------------------------------
 wire [63:0]         w_dbg_err_addr;
 wire                w_ar_dbg_hit;
 wire                w_aw_dbg_hit;
+wire                w_ar_no_split;
+wire                w_aw_no_split;
 wire [LEN_WD-1:0]   w_max_arlen_start;
 wire [LEN_WD-1:0]   w_max_awlen_start;
 wire [LEN_WD-1:0]   w_max_awlen_cur;
@@ -598,14 +604,17 @@ assign w_ar_dbg_hit   = I_DEBUG_ERR_ACCESS_ENABLE &
                         (w_aou_split_tr_s_arch_rs_mdata_araddr == w_dbg_err_addr);
 assign w_aw_dbg_hit   = I_DEBUG_ERR_ACCESS_ENABLE & (w_awch_fwd_rs_mdata_awaddr == w_dbg_err_addr);
 
-assign w_max_arlen_start = w_ar_dbg_hit ? {LEN_WD{1'b1}} : I_MAX_ARBURSTLEN;
-assign w_max_awlen_start = w_aw_dbg_hit ? {LEN_WD{1'b1}} : I_MAX_AWBURSTLEN;
+assign w_ar_no_split     = w_ar_dbg_hit | O_M_ARLOCK_RS;
+assign w_aw_no_split     = w_aw_dbg_hit | O_M_AWLOCK_RS;
+assign w_max_arlen_start = w_ar_no_split ? {LEN_WD{1'b1}} : I_MAX_ARBURSTLEN;
+assign w_max_awlen_start = w_aw_no_split ? {LEN_WD{1'b1}} : I_MAX_AWBURSTLEN;
 // The write beat counters keep the limit of the burst in flight after its first beat.
 assign w_max_awlen_cur   = w_m_awch_start_valid ? w_max_awlen_start :
                            r_aw_no_split        ? {LEN_WD{1'b1}}    : I_MAX_AWBURSTLEN;
 // Told to the aggregator, which leaves a debug-address write unmerged; travels
-// with the AW payload through the optional register slice.
-assign O_M_AW_DBG_HIT_RS = w_m_awch_start_valid ? w_aw_dbg_hit : r_aw_no_split;
+// with the AW payload through the optional register slice. Only a burst's first
+// AW can be one: a debug-address write has no later sub-bursts.
+assign O_M_AW_DBG_HIT_RS = w_m_awch_start_valid & w_aw_dbg_hit;
 
 //--------------------------------------------------------------
 // MAX_SPLIT_BURST_CNT_WD
@@ -815,7 +824,8 @@ assign O_SPLIT_MISMATCH_RID = I_M_RID_RS;
 assign O_RRESP_ERR_ADDR = O_RRESP_ERR ? w_rresp_err_araddr : 'b0;
 assign O_RRESP_ERR_ID = O_RRESP_ERR ? O_S_RID_RS[ID_WD-1:2] : 'b0;
 assign O_RRESP_ERR_RRESP = O_RRESP_ERR ? I_M_RRESP_RS : 'b0;
-assign O_RRESP_ERR = I_M_RVALID_RS & O_M_RREADY_RS & (|I_M_RRESP_RS);
+// SLVERR and DECERR only: EXOKAY is a success.
+assign O_RRESP_ERR = I_M_RVALID_RS & O_M_RREADY_RS & I_M_RRESP_RS[1];
 
 //----------------------------------------------------
 // AW transaction splitter
@@ -947,7 +957,7 @@ always @(posedge I_CLK or negedge I_RESETN) begin
         if (w_m_awch_start_valid & w_fc_m_awready & I_M_WREADY_RS) begin
             r_awch_fwd_rs_mdata_awlen   <= w_awch_fwd_rs_mdata_awlen  ;
             r_awch_fwd_rs_mdata_awaddr  <= w_awch_fwd_rs_mdata_awaddr ;
-            r_aw_no_split               <= w_aw_dbg_hit ;
+            r_aw_no_split               <= w_aw_no_split ;
 
         end else if(O_M_WVALID_RS & I_M_WREADY_RS & (|r_awch_fwd_rs_mdata_awlen)) begin
             r_awch_fwd_rs_mdata_awlen <= r_awch_fwd_rs_mdata_awlen - 1;
@@ -1025,7 +1035,8 @@ assign O_SPLIT_MISMATCH_BID = I_M_BID_RS;
 assign O_BRESP_ERR_ADDR     = O_BRESP_ERR ? w_bresp_err_awaddr : 'b0;
 assign O_BRESP_ERR_ID       = O_BRESP_ERR ? I_M_BID_RS : '0;
 assign O_BRESP_ERR_BRESP    = O_BRESP_ERR ? I_M_BRESP_RS : '0;
-assign O_BRESP_ERR          = w_fc_m_bvalid & O_M_BREADY_RS & (|I_M_BRESP_RS);
+// SLVERR and DECERR only: EXOKAY is a success.
+assign O_BRESP_ERR          = w_fc_m_bvalid & O_M_BREADY_RS & I_M_BRESP_RS[1];
 
 assign w_fc_m_bvalid = I_M_BVALID_RS;      
 assign O_M_BREADY_RS    = I_S_BREADY;

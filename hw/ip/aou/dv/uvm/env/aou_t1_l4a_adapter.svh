@@ -18,11 +18,12 @@
 //   implementation. A legal burst never crosses 4KB; the split guards that too.
 //   An exclusive request is never split (its reservation covers the whole),
 //   so it may exceed the maximum burst length: legal AXI, since nothing makes
-//   a subordinate split. Exclusives are at most 64 bytes here, so at most two
-//   beats on a 256-bit bus. split_cg counts such a request as "whole" at the
-//   current maximum (b1, whole for a 2-beat exclusive at a maximum of 1).
+//   a subordinate split. An exclusive is at most 16 beats and 128 bytes (AXI4
+//   A7.2.4). split_cg counts such a request as "whole" at the current maximum
+//   (b1, whole for a 4-beat exclusive at a maximum of 1).
 // - ReadData is packed at the requester's ARSIZE (spec §5.7: the responder
-//   converts), each beat with the worst response of the native beats under it.
+//   converts), each beat with the worst response of the native beats under it
+//   (EXOKAY only when all of them are, aou_axi_merge_resp()).
 // - FLEX = USER[15:0] (AoU v0.8 Basic Profile): the WriteResp carries the
 //   BUSER of the first sub-burst's B, each ReadData beat the RUSER of the
 //   native beat holding its first byte (the remote model draws them from its
@@ -265,12 +266,12 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
     flex.delete();
     for (int unsigned i = 0; i < t.beats(); i++) begin
       bit [1023:0] d = '0;
-      bit [1:0] r = 2'b00;
+      bit [1:0] r = r_of[t.beat_base(i) + 64'(t.lane_lo(i))];
       bit [63:0] a0 = t.beat_base(i) + 64'(t.lane_lo(i));
       for (int unsigned l = t.lane_lo(i); l <= t.lane_hi(i); l++) begin
         bit [63:0] a = t.beat_base(i) + 64'(l);
         d[8*l +: 8] = b[a];
-        if (r_of[a] > r) r = r_of[a];
+        r = aou_axi_merge_resp(r, r_of[a]);
       end
       data.push_back(d);
       resp.push_back(r);

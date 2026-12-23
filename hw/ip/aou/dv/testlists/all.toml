@@ -490,9 +490,12 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 698
+expected_count = 701
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
+  "aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128",
   "aou_small_size_test",
   "aou_small_size_test.remote_bytes-32_128_64_128",
   "aou_dp_random_test.dp_dir-both.small_size_pct-5",

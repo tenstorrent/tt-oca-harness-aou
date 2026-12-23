@@ -12,17 +12,19 @@
 // order (one manager-side ID, sub-bursts issued back to back; MAS 3.6.2), so
 // each request queues the bursts it must become and each M-port burst takes
 // the head of its queue:
-//   FEAT-R01: no M-port burst is longer than MAX_AxBURSTLEN + 1 beats;
+//   FEAT-R01: no M-port burst is longer than MAX_AxBURSTLEN + 1 beats, unless
+//             it is an exclusive access, which has at most 16 (AXI4 A7.2.4);
 //   FEAT-R02: a request of n beats at the RP's width becomes
 //             ceil(n / (MAX_AxBURSTLEN + 1)) bursts, each of MAX_AxBURSTLEN + 1
 //             beats but the last, the first at the request's address and each
-//             next one where the previous ended;
+//             next one where the previous ended; an exclusive request becomes
+//             one burst whatever the limit (AXI4 A7.2.5);
 //   FEAT-R03: with the aggregator on, an eligible narrow sub-burst of more
-//             than one beat (a read, or a modifiable, non-exclusive write) is
+//             than one beat (of a modifiable, non-exclusive request) is
 //             promoted to the bus width, its length the number of bus-wide
-//             beats its bytes touch from its start (MAS 3.8.2);
+//             beats its bytes touch from its start (MAS 3.8.2, 3.8.3);
 //   FEAT-R04: every other sub-burst (aggregator off, one beat, already the bus
-//             width, a write that is not modifiable or is exclusive) reaches
+//             width, a request that is not modifiable or is exclusive) reaches
 //             the M port with its own address, size and length.
 // A request wider than the RP is first cut into RP-wide beats (MAS 3.6.1,
 // 3.6.2: the splitter counts beats at the manager port's width), from the
@@ -136,8 +138,7 @@ class aou_t1_mshape_chk extends uvm_component;
       p = fc_split.add_cross("x_split", "cp_dir cp_limit cp_subs");
       `AOU_T1_MSHAPE_FC_X_SPLIT(AOU_FC_REG)
       void'(fc_split.add_cross("x_start", "cp_dir cp_start cp_subs"));
-      p = fc_split.add_cross("x_agg", "cp_dir cp_agg");
-      `AOU_T1_MSHAPE_FC_X_AGG(AOU_FC_REG)
+      void'(fc_split.add_cross("x_agg", "cp_dir cp_agg"));
       p = fc_split.add_cross("x_agg_subs", "cp_dir cp_agg cp_subs");
       `AOU_T1_MSHAPE_FC_X_AGG_SUBS(AOU_FC_REG)
       p = fc_split.add_cross("x_down", "cp_dir cp_down cp_subs");
@@ -220,9 +221,9 @@ class aou_t1_mshape_chk extends uvm_component;
       s = wsz;
     end
     per = limit(x, rd);
-    subs = (n + per - 1) / per;
+    subs = q.lock ? 1 : (n + per - 1) / per;
     on = agg_on(x);
-    elig = rd || (q.cache[1] && !q.lock);
+    elig = q.cache[1] && !q.lock;
     n_req++;
     for (int unsigned i = 0; i < subs; i++) begin
       exp_t e;
@@ -289,11 +290,12 @@ class aou_t1_mshape_chk extends uvm_component;
               UVM_HIGH)
     per = limit(x, rd);
     aou_rule_log::check("FEAT-R01", get_type_name());
-    if (t.beats() > per) begin
+    if (t.beats() > (t.lock ? 16 : per)) begin
       bit en;
       if (!(dbg != null && align(t.addr, 7) == dbg.window_of(x, en) && en))
-        bad(x, "FEAT-R01", $sformatf("RP%0d M-port burst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
-                                  t.beats(), rd ? "AR" : "AW", per - 1, t.convert2string()));
+        bad(x, "FEAT-R01", $sformatf("RP%0d M-port %sburst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
+                                  t.lock ? "exclusive " : "", t.beats(), rd ? "AR" : "AW", per - 1,
+                                  t.convert2string()));
     end
     if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) begin
       // A request in the debug window queues nothing (whether or not the

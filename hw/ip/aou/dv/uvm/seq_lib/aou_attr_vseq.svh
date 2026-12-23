@@ -3,21 +3,29 @@
 
 // Exclusive accesses end to end (plan 4.25, 5.23), then the data-path traffic
 // of aou_dp_vseq. With `excl` set, every RP runs, from the local S port and
-// from the remote die at once, these rounds for each exclusive shape the
-// narrower of the two buses allows (AXI4 A7.2.4 allows 2^n bytes up to 128,
-// at most 16 beats, aligned to the total size; this bench models exclusives
-// of at most 64 bytes, the project's limit). Both subordinates (the remote model
-// and the local memory) keep an exclusive monitor, so the DUT only has to
-// carry AxLOCK and EXOKAY:
+// from the remote die at once, these rounds for each of 15 exclusive
+// shapes that fits the requester's bus, up to the AXI4 maximum of 128 bytes and
+// 16 beats (A7.2.4: 2^n bytes, aligned to the total size). Both subordinates (the
+// remote model and the local memory) keep an exclusive monitor, so the DUT
+// only has to carry AxLOCK and EXOKAY and keep the exclusive one burst, also
+// where the requester's beat is wider than the subordinate's bus:
 //   exclusive read A, exclusive write A (same ID)           -> EXOKAY, EXOKAY
 //   exclusive read B, plain write into B, exclusive write B -> EXOKAY, OKAY
 //   exclusive write C with no exclusive read                -> OKAY
 // A round that lands on a page without an exclusive monitor (aou_mem
 // no_excl_pct) gets OKAY throughout, and its exclusive writes land like
 // normal ones (AXI4 A7.2.4).
+// The remote die then sends each RP two 128-byte exclusive reads with an error
+// on one local beat only, the last of a remote beat and then the first: where
+// the RP is narrower than the remote die, that remote beat merges EXOKAY with
+// SLVERR and must return SLVERR. It reads and pops the RP's R/B response error
+// debug FIFO after them: aou_t1_dbg_fifo_chk expects these two errors and no
+// entry from the exclusives that succeeded before (MAS 7.2.4).
 // aou_t1_attr_chk checks that the requester gets the subordinate's answer
-// (DP-R07) and xfer_cov counts both outcomes; the scoreboard checks that only
-// the EXOKAY writes, and the writes where there is no monitor, changed memory.
+// (DP-R07), aou_t1_mshape_chk that the DUT neither splits nor aggregates an
+// exclusive (FEAT-R02, FEAT-R04), and xfer_cov counts both outcomes; the
+// scoreboard checks that only the EXOKAY writes, and the writes where there is
+// no monitor, changed memory.
 // With `user` set (aou_attr_test +attr_user=1), every RP first runs, from each
 // side, the AXI USER rounds: with the agents' USER pattern set to all ones,
 // then a walking bit, then random (per beat, cfg.user_mode), then USER held
@@ -58,6 +66,57 @@ class aou_attr_vseq extends aou_dp_vseq;
     super.scenario();
   endtask
 
+  // First address of RP or remote plane r's exclusive window: 32 KB each way.
+  static function bit [63:0] excl_base(bit l2r, int unsigned r);
+    return EXCL_BASE + 64'(r) * 64'h1_0000 + (l2r ? 64'h0 : 64'h8000);
+  endfunction
+
+  // The page of remote plane r's error reads, behind its exclusive rounds: one
+  // with an exclusive monitor, so the beats without an error answer EXOKAY.
+  static function bit [63:0] err_page(aou_t1_env_cfg c, int unsigned r);
+    bit [63:0] a = excl_base(1'b0, r) + 64'h4000;
+    for (int i = 0; i < 2 && !c.local_mem.excl_supported(a); i++) a += 64'h1000;
+    return a;
+  endfunction
+
+  // Debug address of the DUT RP that remote plane r reaches: the window's last page.
+  static function bit [63:0] dbg_addr(int unsigned r);
+    return excl_base(1'b0, r) + 64'h7000;
+  endfunction
+
+  // SLVERR on one local beat of each error read: the last of the first remote
+  // beat at err_page, the first at err_page + 0x100. Called by the test once
+  // the env has drawn the remote die and DEST_RP and before the scoreboard
+  // copies the memories.
+  static function void add_regions(aou_t1_env_cfg c);
+    for (int unsigned r = 0; r < c.n_rp; r++) begin
+      int unsigned rb = c.remote_bytes_of(r);
+      int unsigned x = int'(c.l3_cfg.dest_rp[r]);
+      int unsigned pb = c.rp_bytes[x];
+      int unsigned w = (pb < rb) ? pb : rb;
+      bit [63:0] a = err_page(c, r);
+      c.local_mem.add_error_region(a + 64'(rb - w), a + 64'(rb) - 64'd1, AOU_AXI_SLVERR);
+      c.local_mem.add_error_region(a + 64'h100, a + 64'h100 + 64'(w) - 64'd1, AOU_AXI_SLVERR);
+    end
+  endfunction
+
+  // Opens each RP's debug window to the remote plane that reaches it.
+  task configure_dut();
+    aou_core rm = p_sequencer.regs;
+    super.configure_dut();
+    if (!excl) return;
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      int unsigned x = int'(cfg.l3_cfg.dest_rp[r]);
+      bit [63:0] a = dbg_addr(r);
+      uvm_reg hi = rm.get_reg_by_name($sformatf("axi_error_info0_rp%0d", x));
+      uvm_reg lo = rm.get_reg_by_name($sformatf("axi_error_info1_rp%0d", x));
+      write_field(rm.aou_con0.get_field_by_name($sformatf("rp%0d_error_info_access_en", x)), 1);
+      write_field(hi.get_field_by_name("debug_upper_addr"), uvm_reg_data_t'(a[63:32]));
+      write_field(lo.get_field_by_name("debug_lower_addr"), uvm_reg_data_t'(a[31:7]));
+      env.sb.add_unchecked(a, a + 64'h7F);   // not memory
+    end
+  endtask
+
   // Every RP, from the local S port and from the remote die at once.
   task rounds(bit is_user);
     fork
@@ -74,7 +133,10 @@ class aou_attr_vseq extends aou_dp_vseq;
             begin
               if (k.dir != AOU_T1_L2R && r2l_reach(rr)) begin
                 if (is_user) user_rounds(1'b0, rr);
-                else excl_rounds(1'b0, rr);
+                else begin
+                  excl_rounds(1'b0, rr);
+                  excl_err_round(rr);
+                end
               end
             end
           join_none
@@ -140,15 +202,15 @@ class aou_attr_vseq extends aou_dp_vseq;
 
   task excl_rounds(bit l2r, int unsigned r);
     aou_axi_sequencer sqr = l2r ? p_sequencer.s_mgr_sqr[r] : p_sequencer.r_mgr_sqr[r];
-    // The remote die's bus is the one on the RP the port's lane sends to, or
-    // the remote plane r itself.
-    int unsigned rb = l2r ? far_bytes(r) : cfg.remote_bytes_of(r);
-    int unsigned bus = (cfg.rp_bytes[r] < rb) ? cfg.rp_bytes[r] : rb;
-    // (AxSIZE, AxLEN) pairs; those wider than the bus are skipped.
-    int unsigned shapes[8][2] = '{'{0, 0}, '{2, 3}, '{3, 7}, '{4, 3}, '{5, 1}, '{6, 0},
-                                  '{3, 0}, '{5, 0}};
+    int unsigned bus = l2r ? cfg.rp_bytes[r] : cfg.remote_bytes_of(r);   // the requester's
+    // (AxSIZE, AxLEN) pairs; those wider than the bus are skipped. The second
+    // half are 128 bytes or 16 beats long, the AXI4 limits.
+    int unsigned shapes[15][2] = '{'{0, 0}, '{2, 3}, '{3, 7}, '{4, 3}, '{5, 1}, '{6, 0},
+                                   '{3, 0}, '{5, 0},
+                                   '{7, 0}, '{6, 1}, '{5, 3}, '{4, 7}, '{3, 15}, '{2, 15},
+                                   '{0, 15}};
     bit [9:0] idb = 10'(10'h100 + 16 * r);
-    bit [63:0] base = EXCL_BASE + 64'(r) * 64'h1_0000 + (l2r ? 64'h0 : 64'h8000);
+    bit [63:0] base = excl_base(l2r, r);
     string who = $sformatf("RP%0d %s", r, l2r ? "local->remote" : "remote->local");
     int unsigned n = 0;
     // A local port that shares its lane with another under the seed's RP
@@ -158,18 +220,6 @@ class aou_attr_vseq extends aou_dp_vseq;
     if (l2r && !cfg.s_mgr_cfg[r].lock_en) begin
       `uvm_info(get_type_name(), $sformatf("%s: no exclusive rounds, the port's lane is merged",
                                            who), UVM_LOW)
-      return;
-    end
-    // The remote die's plane r issues no exclusive access when the DUT RP it
-    // reaches splits bursts shorter than 16 beats (the DUT would cut the
-    // exclusive into several pieces, an open owner question) or, until GitHub
-    // issue #193 is fixed, has its aggregator on. The env config clears the
-    // plane's lock_en for both (aou_t1_env_cfg::excl_rules()), as it does for
-    // random traffic.
-    if (!l2r && !cfg.r_mgr_cfg[r].lock_en) begin
-      `uvm_info(get_type_name(), $sformatf({"%s: no exclusive rounds, the DUT port this plane ",
-                                            "reaches splits bursts shorter than 16 beats or ",
-                                            "aggregates"}, who), UVM_LOW)
       return;
     end
     foreach (shapes[i]) begin
@@ -187,6 +237,24 @@ class aou_attr_vseq extends aou_dp_vseq;
     end
     `uvm_info(get_type_name(), $sformatf("%s: %0d exclusive shapes on a %0d-byte bus", who, n,
                                          bus), UVM_LOW)
+  endtask
+
+  // The error reads of remote plane r (the header), then its RP's debug FIFO:
+  // a read and a pop for each of the two entries.
+  task excl_err_round(int unsigned r);
+    aou_axi_sequencer sqr = p_sequencer.r_mgr_sqr[r];
+    int unsigned rb = cfg.remote_bytes_of(r);
+    bit [2:0] sz = 3'($clog2(rb));
+    bit [9:0] idb = 10'(10'h108 + 16 * r);
+    bit [63:0] a = err_page(cfg, r);
+    for (int i = 0; i < 2; i++)
+      excl_one(sqr, AOU_AXI_RD, idb + 10'(i), a + 64'(i) * 64'h100, sz, 8'(128 / rb - 1), 1'b1, i);
+    for (int i = 0; i < 2; i++) begin
+      env.dbg_chk.expect_access(int'(cfg.l3_cfg.dest_rp[r]));
+      excl_one(sqr, AOU_AXI_RD, idb + 10'd2, dbg_addr(r), sz, 8'd0, 1'b0, i);
+      env.dbg_chk.expect_access(int'(cfg.l3_cfg.dest_rp[r]));
+      excl_one(sqr, AOU_AXI_WR, idb + 10'd3, dbg_addr(r), sz, 8'd0, 1'b0, i);
+    end
   endtask
 
   task excl_one(aou_axi_sequencer sqr, aou_axi_dir_e dir, bit [9:0] id,
