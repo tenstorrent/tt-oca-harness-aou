@@ -135,39 +135,30 @@ TBD
 [[aou-area]]
 === Area
 
-<<figure-31>> shows the area contribution of each submodule in a single-resource-plane
-AoU.
-
-[caption=""]
-.Figure 31. Area of 1 RP AOU
-[[figure-31]]
-image::image30.png[Figure 31. Area of 1 RP AOU]
-
-The area for each 1 RP AOU submodule is shown in the figure above.
-
-NOTE: <<figure-31>> and <<table-10>> were measured before the TX flit buffer replaced the granule ring (2026/12/21) and have not been measured again since. The TX core has fewer flip-flops on a build with one message slot of each class and more on a build with several (xref:{aou-architecture-xref}#aou-tx_core[TX_CORE]).
-
-Among the submodules, the RX_W_FIFO and RX_R_FIFO, which store write data and read data respectively, occupy the largest portion of the AOU area. These FIFOs are currently implemented as register-based FIFOs.
-
-FIFO Depths : TX = 2 entries / RX = 88 entries for R/W data, and 44 entries for AW/AR/B. The 88-entry default for R/W data applies when [.monospaced]#++FDI_CONFIG++# selects a non-1024b interface; the 1024b configurations ([.monospaced]#++FDI_CFG_SP_128B++# / [.monospaced]#++FDI_CFG_TP_64B_128B++#) default to 140 entries, which proportionally increases the R/W FIFO area component. The Expected R/W data for 128GBs/s is 176 entries.
-
-*v0.4 AOU_CORE*
-
-With 2 RP, each AXI bandwidth is 512 bit and 256 bit, AOU_CORE area was 197k um^2.
-
-The FIFO depth of the two RPs are identical.
-
-<<table-10>> compares the reported area across resource-plane configurations.
+<<table-10>> gives the size of [.monospaced]#++AOU_CORE_TOP++# for two configurations in gate equivalents: the cell area divided by the area of the smallest two-input NAND gate of the cell library.
 
 [[table-10]]
 
 [cols=",",options="header",]
-.AOU_CORE Area (measured at an ++FDI_CFG_SP_64B++-equivalent configuration; numbers will scale up for ++FDI_CFG_*_128B++ configurations due to the 88 \-> 140 R/W FIFO depth bump.)
+.AOU_CORE_TOP size on a 64-byte FDI ([.monospaced]#++FDI_CFG_SP_64B++#) with the default FIFO depths
 |=============================
-|Configuration | AoU Area (um^2)
-|1RP (AXI : 512bit) |97K
-|2RP (AXI : 256bit & 512bit) |197K
+|Configuration | Size (gate equivalents)
+|1RP (AXI : 512bit) |1.36 M
+|2RP (AXI : 512bit & 256bit) |2.77 M
 |=============================
+
+Conditions of the measurement (2026/12/23, on the RTL of 2026/12/22): physical synthesis of [.monospaced]#++AOU_TOP++# without placement or routing, in an advanced FinFET process, with a 1 GHz AOU_CORE clock. The parameters are the defaults apart from [.monospaced]#++RP_COUNT++#, the AXI data widths of the RPs and [.monospaced]#++FDI_CONFIG++#. The figures are those of [.monospaced]#++AOU_CORE_TOP++#; the logic of [.monospaced]#++AOU_TOP++# outside it is below 1 %. No memory macro is used: every FIFO and store is built from flip-flops.
+
+FIFO depths of the measurement, which are the defaults: the RX AW, AR and B FIFOs have 44 entries each, the RX write-data and read-data granule stores 600 granules each (xref:{aou-architecture-xref}#table-2[Default store depths per FDI width]), and the FIFOs of the TX AXI buffer 2 entries each.
+
+With 1 RP the area divides as follows.
+
+* The RX message FIFOs and granule stores of the RP are the largest part, close to 60 %: the write-data store takes about 20 %, the read-data store about 19 %, and the AW, AR and B FIFOs about 19 % together.
+* The rest, the [.monospaced]#++AOU_CORE++# module, takes about 41 %, of which TX_CORE takes about 8 %.
+
+With 2 RP the RX FIFOs and stores of each RP take about 29 % and the rest a little over 42 %. The FIFOs and stores are the same size for the 512-bit and the 256-bit RP, because their depths do not depend on the AXI data width of the RP.
+
+These figures do not cover two things that make a build larger. [.monospaced]#++FDI_CFG_SP_256B++# raises the default depth of the granule stores to 960 granules. Several RPs on a 128- or 256-byte FDI add TX message slots (xref:{aou-architecture-xref}#aou-tx_core[TX_CORE]).
 
 ifndef::release[]
 [[appendix-a-records-of-changes]]
@@ -222,6 +213,7 @@ ifndef::release[]
 | |2026/12/23 |Tenstorrent | |Duplicate [.monospaced]#++DEST_RP++# values block the activation (RP Remapping, Misconfiguration Behavior, SFR setting, Activation start; integration guide). AOU_CORE compares the [.monospaced]#++DEST_RP++# values of all lanes below [.monospaced]#++RP_COUNT++#. While two are equal, the new read-only bit [.monospaced]#++DEST_RP.DEST_RP_DUP++# [31] reads 1 and [.monospaced]#++ACTIVATE_START++# has no effect until [.monospaced]#++DEST_RP++# is corrected. A write to [.monospaced]#++DEST_RP++# is ignored while [.monospaced]#++ACTIVATE_START++# is set with valid values, and from the ActivateReq of AOU_CORE until the activation FSM is DISABLED again. [.monospaced]#++INT_ACTIVATE_START++# treats [.monospaced]#++ACTIVATE_START++# as 0 while the bit is 1. Before, a duplicate was accepted and the credit accounting went wrong without an indication. Software that left a duplicate value on a lane without traffic must now program a unique one.
 | |2026/12/23 |Tenstorrent | |Exclusive accesses at every combination of local and remote data width (issue #193; Data width converter, AXI Transaction Splitter, AXI Aggregator, MAX BURSTLEN, R/B Response Error Debug FIFO; integration guide, Exclusive Accesses). The read aggregator promotes only modifiable, non-exclusive reads, as the write aggregator does for writes; before, it promoted every narrow multi-beat read. The splitter never splits an exclusive access, whatever [.monospaced]#++MAX_AxBURSTLEN++#; before, it cut a longer one, and the merged response could report EXOKAY for a write that was exclusive only in part. The downsizer returns the worst RRESP of the beats it merges, and EXOKAY only when all of them are EXOKAY; before, it combined them with a bitwise OR, which made DECERR of EXOKAY and SLVERR. EXOKAY no longer enters the R/B response error debug FIFO. The shape of an exclusive access at the manager port is stated for every width combination.
 | |2026/12/23 |Tenstorrent | |Round-Robin write-data order (TX_CORE, TX_CORE QoS Scheme, Figure 4, [.monospaced]#++ARB_MODE++#): a WriteData wider than 256 bits goes ahead of an open 256-bit burst only on a build whose widest FDI is 64 bytes (a single 64-byte PHY, or two PHYs of 32 and 64 bytes). Before, a build with a single 32-byte PHY had the same exception, where a 256-bit burst alone fills the 12-granule steps and it changed only the order of the data.
+| |2026/12/23 |Tenstorrent | |Area (Table 10) measured again on the RTL of 2026/12/22 and given in gate equivalents: 1.36 M for one 512-bit RP and 2.77 M for a 512-bit and a 256-bit RP on a 64-byte FDI. The measurement conditions, the FIFO depths in granules and the division of the area replace Figure 31 and the earlier figures in um^2, which predated the RX granule stores and the TX flit buffer.
 |======================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
 
 endif::release[]
