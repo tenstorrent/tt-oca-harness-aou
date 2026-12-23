@@ -15,7 +15,8 @@
 //            response. Counted by pigeonhole: the DUT's WriteReq/ReadReq as L3
 //            decodes them (after the DUT has counted them), one taken off per
 //            WriteResp or last ReadData the remote die puts in a flit that
-//            answers one by kind and ID (before the DUT can receive it). A
+//            answers one by local port, kind and ID (before the DUT can
+//            receive it). A
 //            request left over and older than +tr_done_slack cycles (8) is one
 //            the DUT has not had answered.
 //   REG-R17: SLV_TR_COMPLETE reads 1 once every RP's subordinate port has had
@@ -43,9 +44,12 @@
 // remote die returns to DISABLED with requests of its own unanswered (a link
 // loss or an error), those can no longer be told apart from lost ones: R19
 // forgets them and R20 stands down until the next core reset. A remote request
-// the remote die corrupts on purpose does the same. A response the remote die
-// sends whose kind and ID match no request of the DUT's still unanswered, on
-// any RP (an injected ID mismatch), is stimulus outside the protocol. With the
+// the remote die corrupts on purpose does the same. A response answers a
+// request of the DUT's still unanswered of its kind and ID from the local port
+// it returns to (the asymmetric RP mapping's port of the request and of the
+// response, so a DEST_RP permutation or a merged lane still pairs them). A
+// response that answers none, even when another port has that ID pending (an
+// injected ID mismatch), is stimulus outside the protocol. With the
 // subordinate ID check of the port it reaches on and that port on a direct
 // route, MAS 7.2.2 has the DUT drop it and count no request as completed by it,
 // so SLV_TR_COMPLETE is unchanged: the response is left out of the count and
@@ -102,8 +106,9 @@ class aou_t1_tr_done_chk extends uvm_component;
   protected longint unsigned mst_popped;
   protected bit              mst_off;          // R19/R20 stand down until a core reset
   protected bit              slv_off;          // R16/R17 stand down until a core reset
-  // The DUT's requests not yet answered, by kind and wire ID ({read, ID}).
-  protected int unsigned     slv_ids[bit [10:0]];
+  // The DUT's requests not yet answered, by local port, kind and wire ID
+  // (slv_key()).
+  protected int unsigned     slv_ids[bit [13:0]];
   protected bit              m_stray;          // an M port given up on (aou_unjudged)
   protected int unsigned     epoch;
   // R19 reads awaiting their deadline: need = responses that must have come.
@@ -241,12 +246,25 @@ class aou_t1_tr_done_chk extends uvm_component;
     return '0;
   endfunction
 
+  // The local port a DUT request comes from (rsp = 0) or a remote response
+  // returns to (rsp = 1), through the asymmetric RP mapping; -1: none.
+  protected function int port_of(aou_msg m, bit rsp);
+    bit [10:0] k = id_key(m);
+    if (rp_map == null) return int'(m.rp);
+    return rsp ? rp_map.rsp_port(int'(m.rp), k[9:0]) : rp_map.req_port(int'(m.rp), k[9:0]);
+  endfunction
+
+  // {port, read, ID} of a request or response; port 7 when none resolves.
+  protected function bit [13:0] slv_key(aou_msg m, bit rsp);
+    int x = port_of(m, rsp);
+    return {(x < 0 || x >= int'(n_rp)) ? 3'd7 : 3'(x), id_key(m)};
+  endfunction
+
   // MAS 7.2.2: a response that answers no request is dropped without counting
   // as a completion when the subordinate ID check of the port it reaches is on
   // and that port is not in a merge group of the asymmetric RP mapping.
   protected function bit stray_contained(aou_msg m);
-    bit [10:0] k = id_key(m);
-    int x = (rp_map == null) ? int'(m.rp) : rp_map.rsp_port(int'(m.rp), k[9:0]);
+    int x = port_of(m, 1'b1);
     uvm_reg rg;
     if (x < 0 || x >= int'(n_rp) || (rp_map != null && rp_map.merged(x))) return 1'b0;
     rg = rm.get_reg_by_name($sformatf("axi_slv_id_mismatch_err_rp%0d", x));
@@ -257,7 +275,7 @@ class aou_t1_tr_done_chk extends uvm_component;
   function void write(aou_msg m);
     if (in_rst) return;
     if (is_resp(m)) begin
-      bit [10:0] k = id_key(m);
+      bit [13:0] k = slv_key(m, 1'b1);
       if (!slv_ids.exists(k)) begin
         // A stray response: left out of the count when the DUT contains it.
         if (!stray_contained(m)) slv_off = 1'b1;
@@ -283,7 +301,7 @@ class aou_t1_tr_done_chk extends uvm_component;
     if (in_rst) return;
     if (is_req(m)) begin
       slv_q.push_back(cyc);
-      slv_ids[id_key(m)]++;
+      slv_ids[slv_key(m, 1'b0)]++;
     end
     if (is_resp(m) && mst_k.size() != 0) begin
       void'(mst_k.pop_front());

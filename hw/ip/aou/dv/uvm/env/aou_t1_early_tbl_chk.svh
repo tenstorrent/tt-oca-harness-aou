@@ -11,10 +11,12 @@
 // merges ports onto one lane, the remote B for one port also waits behind
 // another port's. The checker counts an entry from the S-port WLAST handshake
 // until the remote die sends the WriteResp, a lower bound of the occupancy
-// (the WriteResp is still on its way to the DUT). A WriteResp whose ID matches
-// no WriteReq of the DUT's still unanswered (a stray the remote die sends on
-// purpose) frees no entry: with the subordinate ID check on, the DUT drops it
-// (MAS 7.2.2), and the S port stays judged.
+// (the WriteResp is still on its way to the DUT). A WriteResp frees the entry
+// of a WriteReq of the DUT's still unanswered with its ID from the local port
+// it returns to. One that matches none, even when another port has that ID
+// open (a stray the remote die sends on purpose), frees no entry: with the
+// subordinate ID check on, the DUT drops it (MAS 7.2.2), and the S port stays
+// judged.
 //   FEAT-R15: no S-port AW is accepted while wr_mo_cnt entries are held.
 //   FEAT-R16: an AW held while the table was full is accepted within
 //             free_bound cycles of the WriteResp that frees an entry. Cycles
@@ -72,8 +74,9 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
 
   protected int unsigned wlast[AOU_RP_MAX];
   protected int unsigned freed[AOU_RP_MAX];
-  // The DUT's WriteReqs not yet answered by the remote die, by wire ID.
-  protected int unsigned wr_open[bit [9:0]];
+  // The DUT's WriteReqs not yet answered by the remote die, by local port and
+  // wire ID ({port, ID}).
+  protected int unsigned wr_open[bit [11:0]];
   protected int unsigned occ_max[AOU_RP_MAX];
   protected int unsigned n_full[AOU_RP_MAX];
   protected int unsigned n_resumed[AOU_RP_MAX];
@@ -171,22 +174,28 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   // remote die sends responses through its own DEST_RP, the symmetric inverse
   // of the DUT's (MAS 3.10.1), so a remapped DEST_RP needs no translation. On a
   // lane the asymmetric RP mapping merges, the ID's source tag names the port
-  // (MAS 3.10.5).
+  // (MAS 3.10.5). A WriteReq's port is the one whose lane sends to its wire RP.
   function void write(aou_msg m);
     aou_msg_wresp b;
     int x;
+    bit [11:0] k;
     if (m.msg_type != AOU_MT_WRESP || !$cast(b, m) || int'(m.rp) >= AOU_RP_MAX) return;
-    // A stray WriteResp (header) answers no write, so it frees no entry.
-    if (!wr_open.exists(b.id)) return;
-    if (--wr_open[b.id] == 0) wr_open.delete(b.id);
     x = (rp_map == null) ? int'(m.rp) : rp_map.rsp_port(int'(m.rp), b.id);
-    if (x >= 0) freed[x]++;
+    if (x < 0 || x >= AOU_RP_MAX) return;
+    // A stray WriteResp (header) answers no write of its port, so it frees no entry.
+    k = {2'(x), b.id};
+    if (!wr_open.exists(k)) return;
+    if (--wr_open[k] == 0) wr_open.delete(k);
+    freed[x]++;
   endfunction
 
-  // A message of the DUT, decoded: count its WriteReqs by wire ID.
+  // A message of the DUT, decoded: count its WriteReqs by port and wire ID.
   function void write_etb_dut(aou_msg m);
     aou_msg_req q;
-    if (m.msg_type == AOU_MT_WREQ && $cast(q, m)) wr_open[q.id]++;
+    int x;
+    if (m.msg_type != AOU_MT_WREQ || !$cast(q, m)) return;
+    x = (rp_map == null) ? int'(m.rp) : rp_map.req_port(int'(m.rp), q.id);
+    if (x >= 0 && x < AOU_RP_MAX) wr_open[{2'(x), q.id}]++;
   endfunction
 
   // Reset contract: the table empties with the core, and the reads in
