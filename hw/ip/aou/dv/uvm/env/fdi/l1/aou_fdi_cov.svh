@@ -24,6 +24,8 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
   bit          s_trdy0;         // ... in a cycle with pl_trdy low (UCIe r3.0 10.3.2 rule 7)
   // cg_fdi_abandon: a partial flit abandoned when the Adapter left Active mid-flit
   bit          a_rx;
+  // cg_fdi_nop: an RX NOP flit kept from the DUT, or the DUT left to discard it
+  bit          n_cancelled;
 
   covergroup cg_fdi_xfer;
     cp_dir: coverpoint x_rx {
@@ -81,10 +83,17 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
     }
   endgroup
 
+  covergroup cg_fdi_nop;
+    cp_nop: coverpoint n_cancelled {
+      `AOU_FDI_FC_NOP(AOU_FC_CG)
+    }
+  endgroup
+
   aou_fc_group fc_fdi_xfer;
   aou_fc_group fc_fdi_cancel;
   aou_fc_group fc_fdi_stall;
   aou_fc_group fc_fdi_abandon;
+  aou_fc_group fc_fdi_nop;
 
   function new(string name = "aou_fdi_cov");
     super.new(name);
@@ -92,6 +101,7 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
     cg_fdi_cancel = new();
     cg_fdi_stall = new();
     cg_fdi_abandon = new();
+    cg_fdi_nop = new();
     fc_declare();
   endfunction
 
@@ -153,6 +163,11 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
       p = fc_fdi_abandon.cp("cp_dir"); `AOU_FDI_FC_ABANDON(AOU_FC_REG)
       fc_fdi_abandon.plan("18.23");
     end
+    fc_fdi_nop = db.group("l1.cg_fdi_nop", fresh);
+    if (fresh) begin
+      p = fc_fdi_nop.cp("cp_nop"); `AOU_FDI_FC_NOP(AOU_FC_REG)
+      fc_fdi_nop.plan("18.27");
+    end
   endfunction
 
   virtual function void sample_xfer(ucie_fdi_dir_e dir, int unsigned beat_bytes, int unsigned stall,
@@ -188,5 +203,11 @@ class aou_fdi_cov extends uvm_object implements ucie_fdi_cov;
     a_rx = rx;
     cg_fdi_abandon.sample();
     fc_fdi_abandon.sample(int'(a_rx));
+  endfunction
+
+  virtual function void sample_nop(bit cancelled);
+    n_cancelled = cancelled;
+    cg_fdi_nop.sample();
+    fc_fdi_nop.sample(int'(n_cancelled));
   endfunction
 endclass

@@ -18,7 +18,7 @@
 //          S1's one-sided windows of that side instead.
 //   drain  the remote die advertises no ReadReq credit; local reads queue in
 //          the DUT; then one grant per RP releases them (10.7)
-//   rxlat  RX per-message latency windows for aou_rx_lat_mon (fdi-rx-plan 13),
+//   rxlat  RX per-message latency windows for aou_rx_lat_mon,
 //          on RP0 unless said: idle_* one transaction at a time, each
 //          direction and each data size the RP allows (every RX message
 //          class: WriteReq/WriteData r2l, ReadReq r2l, WriteResp l2r, ReadData
@@ -106,7 +106,7 @@ class aou_perf_vseq extends aou_dp_vseq;
     end
   endfunction
 
-  // RX latency windows (fdi-rx-plan 13): each RX message class once idle,
+  // RX latency windows: each RX message class once idle,
   // streamed and loaded, at every data size RP0 allows; then every RP mixed.
   task rxlat_windows(int unsigned slots);
     int unsigned sizes[$];

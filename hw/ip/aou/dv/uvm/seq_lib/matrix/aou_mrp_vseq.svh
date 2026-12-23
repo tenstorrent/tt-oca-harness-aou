@@ -16,7 +16,8 @@
 //              on a random subset of the listed RPs the remote die has (all of
 //              them in round 0) leave the DUT owing each of them credit; on
 //              release a window opened on the env's aou_t1_crd_rr_chk has it
-//              check the MsgCredit order (round robin, 3.19)
+//              check that every owed RP gets its credit back and record the
+//              order of the MsgCredits as coverage (3.19)
 // With a remote die of fewer RPs, an RP may have no route to it in one direction
 // or both (aou_base_test_seq l2r_reach / r2l_reach). The test keeps every RP
 // named in +mrp_rps routed, so solo, seq and interleave report a stimulus
@@ -195,6 +196,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
   task crd_rr();
     int unsigned loops = 4;
     int unsigned win = 4000;
+    int unsigned quiet = 64;   // cycles without a header MsgCredit before the hold
     int unsigned live[$];   // listed RPs the remote die has: it sends on no other
     foreach (rps[i]) if (r2l_reach(rps[i])) live.push_back(rps[i]);
     if (live.size() < 2)
@@ -213,12 +215,12 @@ class aou_mrp_vseq extends aou_dp_vseq;
         foreach (sub[j]) if (sub[j] == r) dup = 1'b1;
         if (!dup) sub.push_back(r);
       end
-      // The DUT picks the RP for its next header MsgCredit as soon as the
-      // last one is sent and keeps it until a header can carry it. Credit
-      // still trickling back from the last round would have it pick that RP
-      // before the hold and send it twice in a row after the release, so the
-      // hold waits until the DUT owes nothing.
-      while (!env.crd_rr.owes_nothing() && waited < win) begin
+      // A header MsgCredit chosen before the hold (credit still trickling
+      // back from the last round, or the credit the DUT advertises for an RP
+      // the remote die lacks) would go out first after the release and skew
+      // the window's order coverage. So the hold waits until the DUT owes
+      // nothing and has sent no non-zero header MsgCredit for a while.
+      while (!(env.crd_rr.owes_nothing() && env.crd_rr.hdr_quiet(quiet)) && waited < win) begin
         wait_cycles(1);
         waited++;
       end

@@ -11,10 +11,15 @@
 // regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
 // that promotion
 // (17.3: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
+// +split_aw/+split_ar set each RP's split as in aou_split_test (a value, sweep,
+// illegal or per_rp); unset, the split is drawn. With a long write split and
+// +dp_len above 16 beats, the aggregator merges bursts longer than 16 beats.
 class aou_aggregator_test extends aou_dp_base_test;
   `uvm_component_utils(aou_aggregator_test)
 
   bit         agg_en[4] = '{1, 1, 1, 1};
+  int         aw[4] = '{-1, -1, -1, -1};
+  int         ar[4] = '{-1, -1, -1, -1};
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -34,8 +39,14 @@ class aou_aggregator_test extends aou_dp_base_test;
         foreach (agg_en[r]) agg_en[r] = s.atoi() != 0;
       end
     end
+    if ($value$plusargs("split_aw=%s", s)) aou_split_test::pick_rps(s, aw);
+    if ($value$plusargs("split_ar=%s", s)) aou_split_test::pick_rps(s, ar);
     k.feat = aou_t1_feature_cfg::type_id::create("feat");
-    for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.aggregator[r] = int'(agg_en[r]);
+    for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) begin
+      k.feat.aggregator[r] = int'(agg_en[r]);
+      k.feat.split_aw[r] = aw[r];
+      k.feat.split_ar[r] = ar[r];
+    end
     k.dir = AOU_T1_R2L;
     k.sizes = '{0, 1, 2, 3, 4, 5, 6};
     k.lens = '{1, 3, 7, 15, 0};

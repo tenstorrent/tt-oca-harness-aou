@@ -11,12 +11,14 @@
 | `cg_crd_part` | `env.cg_crd_part` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_cls`, `cp_ev` | `x_cls_ev`
 | `cg_crd_cls` | `env.cg_crd_cls` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_flow`, `cp_held` | `x_flow_held`
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
+| `cg_crd_order` | `env.cg_crd_order` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_order` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
 | `cg_phy` | `env.cg_phy` | `aou_t1_env` | `uvm/env/aou_t1_env.svh` | `cp_nphy`, `cp_phy`, `cp_bytes` | `x_phy`
 | `cg_force_deact` | `env.cg_force_deact` | `aou_t1_force_deact_chk` | `uvm/env/aou_t1_force_deact_chk.svh` | `cp_state`, `cp_out`, `cp_cls` | `x_out`, `x_cls`
 | `cg_irq` | `env.cg_irq` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_state` | `x_state`
 | `cg_irq_w1c` | `env.cg_irq_w1c` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_w1c` | `x_w1c`
 | `cg_tmo` | `env.cg_tmo` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_src`, `cp_val`, `cp_mask` | `x_val`, `x_mask`
+| `cg_actmsg_irq` | `env.cg_actmsg_irq` | `aou_t1_irq_chk` | `uvm/env/aou_t1_irq_chk.svh` | `cp_irq` | -
 | `cg_lp_switch` | `env.cg_lp_switch` | `aou_t1_lp_cfg_chk` | `uvm/env/aou_t1_lp_cfg_chk.svh` | `cp_switch` | -
 | `cg_lp_thr` | `env.cg_lp_thr` | `aou_t1_lp_cfg_chk` | `uvm/env/aou_t1_lp_cfg_chk.svh` | `cp_thr` | -
 | `cg_mo` | `env.cg_mo` | `aou_t1_mo_chk` | `uvm/env/aou_t1_mo_chk.svh` | `cp_dir`, `cp_occ` | `x_mo`
@@ -63,6 +65,7 @@
 | `cg_fdi_cancel` | `l1.cg_fdi_cancel` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_half`, `cp_kind`, `cp_repeat`, `cp_stalled` | `x_half_kind`
 | `cg_fdi_stall` | `l1.cg_fdi_stall` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_lat`, `cp_hold`, `cp_where`, `cp_trdy_at_req` | `x_where_lat`, `x_where_trdy`
 | `cg_fdi_abandon` | `l1.cg_fdi_abandon` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_dir` | -
+| `cg_fdi_nop` | `l1.cg_fdi_nop` | `aou_fdi_cov` | `uvm/env/fdi/l1/aou_fdi_cov.svh` | `cp_nop` | -
 | `cg_link_state` | `l2.cg_link_state` | `aou_lsm_cov` | `uvm/env/fdi/l2/aou_lsm_cov.svh` | `cp_tr`, `cp_sts`, `cp_req` | `x_sts_req`
 | `cg_bringup_fsm` | `l2.cg_bringup_fsm` | `aou_lsm_cov` | `uvm/env/fdi/l2/aou_lsm_cov.svh` | `cp_tr` | -
 | `cg_act_fsm` | `l3.cg_act_fsm` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_trans` | -

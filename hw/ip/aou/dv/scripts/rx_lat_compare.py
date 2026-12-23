@@ -7,7 +7,7 @@
                       [--metric avg|max|min] [--markdown]
 
 Reads the rxlat.<window>.<kind>.<stat>, rxlat_first.*, rxcrd.* and rxrate.* lines
-aou_rx_lat_mon writes (docs/fdi-rx-plan.md 13) and prints one table per metric
+aou_rx_lat_mon writes and prints one table per metric
 family: window, kind, base, new, delta (new - base, in DUT clock cycles for the
 latencies, messages per cycle for the rate). Windows or kinds present in only
 one run are listed with the other column empty. Exit status 0.

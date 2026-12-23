@@ -351,10 +351,13 @@ include::gen/vplan_matrix.adoc[tag=activation]
 
 AoU v0.8 chapter 6 and MAS 3.9: credit per RP and class, the initial
 CrdtGrant, credit returned in the flit header and in CrdtGrant messages, the
-round-robin return over RPs, zero credit and saturation. Both models keep
+return of credit over RPs, zero credit and saturation. Both models keep
 credit accounts and report any message sent without credit; the T1 credit
-checkers hold the DUT to RP independence and round-robin return. Evidence for
-the shapes: `cg_credit`, `cg_crd`, `cg_crd_rr`, `cg_crd_enc` (credit
+checkers hold the DUT to RP independence and to returning every owed RP its
+credit. The order of that return across RPs is implementation defined (AoU
+v0.8, Resource Planes Support), so it is coverage (`cg_crd_order`; the MAS
+describes round robin). Evidence for
+the shapes: `cg_credit`, `cg_crd`, `cg_crd_rr`, `cg_crd_order`, `cg_crd_enc` (credit
 encodings, item 3.3) and `cg_grant_slot` (CrdtGrants with credit in every Misc
 slot of a flit). Lists: `link`, `g1a`, `stress`.
 

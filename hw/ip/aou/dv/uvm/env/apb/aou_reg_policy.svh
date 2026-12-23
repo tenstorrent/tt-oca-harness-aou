@@ -10,8 +10,9 @@
 //   - self-clearing controls (RDL: "Self-clears when ..."): activate_start,
 //     deactivate_start, deactivate_force;
 //   - when traffic can run (quiet = 0), fields hardware sets on events: the W1C
-//     error/interrupt flags, invalid_actmsg_info and PROFILE_RMT_RPn (written
-//     by each accepted ActivateReq).
+//     error/interrupt flags, the IDs they capture (invalid_actmsg_info and the
+//     manager and subordinate ID checks' *_mismatch_info) and PROFILE_RMT_RPn
+//     (written by each accepted ActivateReq).
 // Self-clearing controls start activation or deactivation, and AOU_SW_RESET
 // (write-only, self-clearing) resets the core, so generic tests write them as 0
 // (side_effect_mask).
@@ -34,7 +35,10 @@ class aou_reg_policy extends uvm_object;
 
   static function bit is_hw_set(uvm_reg_field f);
     string rg = f.get_parent().get_name();
-    return f.get_access() == "W1C" || f.get_name() == "invalid_actmsg_info" ||
+    return f.get_access() == "W1C" ||
+           f.get_name() inside {"invalid_actmsg_info", "split_bid_mismatch_info",
+                                "split_rid_mismatch_info", "axi_slv_bid_mismatch_info",
+                                "axi_slv_rid_mismatch_info"} ||
            (rg.len() >= 11 && rg.substr(0, 10) == "profile_rmt");
   endfunction
 
