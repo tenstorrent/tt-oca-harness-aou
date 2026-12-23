@@ -28,9 +28,9 @@
 // TIMER_RESOLUTION between rounds at least once: the promotion window must
 // hold after a change either way (MAS 3.2.1 lets software change PRIOR_TIMER
 // in mission mode). Fewer rounds (+qos_rounds) use only the first pairs of
-// the order, so they may change the resolution one way only. Each round's log line
-// gives the pair in effect. It alternates two round kinds on
-// a High and a Low RP: "before" issues the High backlog, then the Low one,
+// the order, so they may change the resolution one way only. Each round's log
+// line gives the pair in effect. It alternates two round kinds on a High and
+// a Low RP: "before" issues the High backlog, then the Low one,
 // then a late High burst on a fourth RP, and releases 40 to 64 cycles before
 // the Low requests can first be promoted, so the High requests must still win
 // (no early promotion); "after" (three or more RPs) issues the High backlog,
@@ -297,7 +297,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
         k.feat.timer_resolution = res[$urandom_range(1)];
       end
       "mid": begin
-        // A walk over the timer pairs, one per two rounds (timer_round());
+        // A walk over the timer pairs, one per two rounds (run_timer_round());
         // the first pair is programmed before activation. The shuffle is
         // redrawn while it comes out all rising or all falling, so a walk
         // over all six pairs both raises and lowers the resolution.

@@ -84,11 +84,12 @@ seeded `aou_axi_bus_if` and `aou_apb_if`, and its top the T1 and register-bench
 clock, reset and tie-off code; those files say so in their headers. README
 "Acknowledgements" lists all of it.
 
-**Where.** `make setup`, `uvm_dpi_verilator.cc`, `l3/unit/aou_l3_codec_test.svh`,
-`tb/aou_status_if.sv`, the Makefile header. **Consequences.** `TB` defaults to
-`t1`; `make test` runs the T1 bring-up test. Files kept from PR 80 keep their
-VNCHIPLabs copyright and SPDX headers, with ours added where we changed them.
-`aou_pkg.sv` is the only PR 80 file left with a lint waiver.
+**Where.** `make setup`, `uvm_dpi_verilator.cc`,
+`uvm/tests/l3_unit/aou_l3_codec_test.svh`, `tb/aou_status_if.sv`, the Makefile
+header. **Consequences.** `TB` defaults to `t1`; `make test` runs the T1
+bring-up test. Files kept from PR 80 keep their VNCHIPLabs copyright and SPDX
+headers, with ours added where we changed them. `aou_pkg.sv` is the only PR 80
+file left with a lint waiver.
 
 ## D1. No commercial verification IP
 
@@ -537,10 +538,10 @@ to be bench bugs; the draft review step checks that before anything is filed.
 
 **Decision.**
 
-- The test plan starts from the verification branch's
-  `dv/doc/AOU_RTL_TEST_PLAN.md` (sections 2.1 to 2.22), turned into
-  `docs/test_plan_items.yaml` by `scripts/gen_plan_items.py` with corrections
-  from `docs/test_plan_corrections.yaml` (rewordings, duplicates merged into a
+- The test plan starts from an earlier test plan (sections 2.1 to 2.22) that is
+  not in this repository, turned into `docs/test_plan_items.yaml` by
+  `scripts/gen_plan_items.py` with corrections from
+  `docs/test_plan_corrections.yaml` (rewordings, duplicates merged into a
   surviving ID, items dropped as untestable on this RTL, each with a note).
 - Each testlist scenario names the plan items it covers. The testlists
   themselves (`testlists/*.toml`) follow the harness schema, which has no plan
@@ -1407,10 +1408,12 @@ expectation changes to match it and cites the source.
     detection, the write-1 clear and a containment: with the subordinate-side check on
     and the port outside a merge group of the asymmetric RP mapping, the DUT drops the
     stray, never presents it and counts no request as completed by it. Where that
-    holds, the ID-mismatch test does not give the S port up: it stays judged through
-    the stray, and the traffic in flight must complete correctly before the reset.
-    On a merged route, which MAS 7.2.2 leaves uncontained, or with the check off, the
-    port is given up. The other two tests still give it up. The
+    holds, the tests do not give the S port up: it stays judged through the stray,
+    and in the ID-mismatch test the traffic in flight must complete correctly before
+    the reset. On a merged route, which MAS 7.2.2 leaves uncontained, or with the
+    check off, the ID-mismatch test gives the port up. The subordinate-side
+    ID-mismatch and interrupt tests always have the check on and every route direct,
+    so they never give it up. The
     bench ends the window with AOU_SW_RESET and the local agents' reset. MAS 7.3.6 says
     AOU_SW_RESET resets every configuration register and the AXI port logic of every RP,
     as I_RESETN does; the bench takes that to include the
@@ -1447,10 +1450,12 @@ expectation changes to match it and cites the source.
 - Two checkers keep a small stand-down of their own, where it is simpler and stays
   inside the checker; each lasts until the next core reset. The completion-status
   checker stops judging SLV_TR_COMPLETE reading 1 when idle once the remote die sends a
-  response with no request of the DUT's left to answer, and drops its count of remote
-  requests when the remote die corrupts a request on purpose (a malformed message, whose
-  receiver reaction the spec leaves implementation-defined, AoU v0.8 8.3.3) or a link
-  loss leaves requests unanswered. The write-watchdog checker stops checking
+  response that answers no request of the DUT's, unless MAS 7.2.2 has the DUT drop it
+  without counting a completion (the port's subordinate ID check on, a direct route):
+  then it leaves the response out of its count and keeps judging. It also drops its
+  count of remote requests when the remote die corrupts a request on purpose (a
+  malformed message, whose receiver reaction the spec leaves implementation-defined,
+  AoU v0.8 8.3.3) or a link loss leaves requests unanswered. The write-watchdog checker stops checking
   WRITE_RESP_DONE on an RP after a WriteResp with no write outstanding. Both are cases
   where the checker's own count can no longer be kept; neither judges anything the
   record gives up.

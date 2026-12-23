@@ -132,7 +132,7 @@ args = ["-covg_cont_on_error"]
 
 # One run mode per test area (testlists/<area>.toml); the timeouts are the
 # longest run of the area on VCS with margin. Scenario plusargs stay on the
-# testlist entries (docs/OPEN_ITEMS.md).
+# testlist entries (OPEN_ITEMS.md, "Scenario naming").
 [run_modes.smoke]
 description = "Bring-up gate: aou_sanity_test and one basic test per area"
 timeout_sec = 1800

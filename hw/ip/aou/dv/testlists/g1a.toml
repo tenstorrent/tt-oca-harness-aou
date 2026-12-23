@@ -6,7 +6,7 @@ schema_version = 1
 # Gate G1a: the thin end-to-end slice on T1.
 #
 # Gate G1a: the thin end-to-end slice on T1 (CONFIG=1x512-sp64). One entry per test;
-# seeds: N means seeds 1..N, or an explicit list (1,4,7) or range (3-6); plan_ids are dv/doc/AOU_RTL_TEST_PLAN.md IDs.
+# seeds: N means seeds 1..N, or an explicit list (1,4,7) or range (3-6); plan_ids are docs/test_plan_items.yaml IDs.
 #
 # Scenario -> test-plan items: plan_ids.yaml. Scenario names are unique across
 # every list all.toml includes; a name carries the plusargs, target or area only

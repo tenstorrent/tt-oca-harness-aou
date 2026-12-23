@@ -465,7 +465,9 @@ run_modes = ["err_int"]
 args = ["+side=sub", "+kind=r", "+inflight=1"]
 
 # The same with the local manager holding RREADY low while each stray ReadData
-# arrives; the mismatch must be reported once RREADY is released.
+# arrives. The DUT drops the stray without waiting for RREADY (MAS 7.2.2), so
+# the mismatch must be reported while RREADY is still low, with no RVALID on
+# the port, and still be reported after RREADY is released.
 [[tests]]
 name = "aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1"
 module = { uvm = "aou_id_mismatch_test" }
@@ -511,6 +513,10 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+mode=early", "+mask=1"]
 
+# Every interrupt source pending at once. The subordinate ID check is on and
+# every route direct, so MAS 7.2.2 has the DUT drop each stray WriteResp
+# without presenting it: every S port, and its early-response status, stays
+# judged through the strays up to the link recovery.
 [[tests]]
 name = "aou_int_test.mode-multi"
 module = { uvm = "aou_int_test" }

@@ -224,6 +224,13 @@ class aou_mrp_vseq extends aou_dp_vseq;
         wait_cycles(1);
         waited++;
       end
+      // Not an error: the window still checks that every owed RP gets its
+      // credit back; only its order coverage may be skewed.
+      if (!(env.crd_rr.owes_nothing() && env.crd_rr.hdr_quiet(quiet)))
+        `uvm_info(get_type_name(), $sformatf({"crd_rr round %0d: after %0d cycles the DUT still ",
+                                              "owes credit or sent a header MsgCredit in the ",
+                                              "last %0d; holding TX anyway"}, i, win, quiet),
+                  UVM_LOW)
       waited = 0;
       hold_tx();
       traffic_nb(AOU_T1_R2L, num_txns, prof(mask_of(sub)));

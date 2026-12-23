@@ -234,6 +234,8 @@ run_modes = ["errors"]
 args = ["+kind=all"]
 
 # Subordinate-side ID mismatch on every RP; 4x512-sp64 is where main #76 shows.
+# The check is on and every route direct, so MAS 7.2.2 has the DUT drop each
+# stray without presenting it: the S port stays judged through it.
 [[tests]]
 name = "aou_slv_id_mismatch_test.4x512-sp64"
 module = { uvm = "aou_slv_id_mismatch_test" }

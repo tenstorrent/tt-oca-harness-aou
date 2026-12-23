@@ -363,7 +363,7 @@
 | 17.10 | Wide R data presented multiple times for narrow beats | P1 | `aou_aggregator_test.agg_en-1`
 | 17.11 | Single-beat bursts (AWLEN=0) not aggregated | P1 | `aou_aggregator_test.agg_en-1`
 | 17.12 | Already full-width not aggregated | P1 | `aou_aggregator_test.agg_en-1`
-| 17.13 | Different `rp*_axi_aggregator_en` per RP | P2 | `aou_aggregator_test.agg_en-per_rp.4x512-sp64`, `aou_aggregator_test.agg_en-per_rp.4xmix4211-sp128`, `aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64`
+| 17.13 | Different `rp*_axi_aggregator_en` per RP | P2 | `aou_aggregator_test.agg_en-per_rp.4x512-sp64`, `aou_aggregator_test.agg_en-per_rp.4xmix4211-sp128`, `aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_0_1.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_1_0_0_0.3x512-sp64`, `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-1_0_0_0_0.3x512-sp64`
 | 17.14 | `rp*_axi_aggregator_en=1`; narrow to full width | P1 | merged into 17.2; its own case: `aou_aggregator_test.agg_en-1`, `aou_aggregator_test.agg_en-1.dp_n-1`
 |===
 // end::width[]

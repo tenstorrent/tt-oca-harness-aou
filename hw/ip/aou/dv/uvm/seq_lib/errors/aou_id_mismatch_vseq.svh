@@ -40,19 +40,16 @@
 // not ask for, and the traffic in flight completes correctly (s_contained()).
 // On a port in a merge group of the asymmetric RP mapping the port's ID remap
 // table still takes the stray as a completion, which MAS 7.2.2 leaves
-// uncontained, and with the
-// check off nothing is checked: there the bench gives up on the S port until
-// the reset. The test keeps the mapping off (aou_id_mismatch_test), so every
-// S-port injection in the lists is contained. The scenario ends with
-// AOU_SW_RESET with the local agents' reset, the recovery MAS 7.2.2 gives,
-// after which the status must read clear.
-// MAS 7.3.6 says AOU_SW_RESET resets every configuration register and the
-// AXI port logic of every RP, as I_RESETN does;
-// the bench takes that to include the subordinate-side ID checker, its status
-// and captured ID. With the checker disabled the error bits stay 0 and the RP
-// raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks; what the
-// DUT does with the stray response itself is not defined, and no list runs
-// the test with +slv_en=0.
+// uncontained, and with the check off nothing is checked: there the bench
+// gives up on the S port until the reset. The test keeps the mapping off
+// (aou_id_mismatch_test), so every S-port injection in the lists is contained.
+// The scenario ends with AOU_SW_RESET with the local agents' reset, the
+// recovery MAS 7.2.2 gives: it clears the subordinate-side ID checker, its
+// status and captured ID with the AXI port logic of every RP, so the status
+// must then read clear. With the checker disabled the error bits stay 0 and
+// the RP raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks;
+// what the DUT does with the stray response itself is not defined, and no list
+// runs the test with +slv_en=0.
 // With +mask=1 the interrupt mask is set first: the status bit is still set
 // but the interrupt stays low until the mask is cleared (interrupt = status &
 // ~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). On the M
@@ -96,17 +93,20 @@
 // unjudged. +blk_hold cycles later the scenario ends with
 // AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
 // not taken the orphan, with I_RESETN and I_PRESETN.
-// With +rready_low=1 (+side=sub with +inflight=1) the local manager on RP r keeps
-// RREADY low from before each stray ReadData for the usual detection window, so
-// the stray reaches the head of the RP's read path while the manager stalls it, a
-// case random ready timing reaches only rarely. With the check on and a direct
-// route the S port stays judged throughout: MAS 7.2.2 has the DUT drop the stray
-// ReadData without waiting for RREADY and count no request as completed by it, so
-// it must never appear on the port, and the reads in flight must still complete
-// correctly. The manager then lets RREADY go, and after the same window the
-// mismatch must be reported (status, captured ID, interrupt): a stray stalled
-// behind a low RREADY is not lost. With a merged route or the check off the S port
-// is given up as above, so what becomes of the stray there is not checked.
+// With +rready_low=1 (+side=sub with +inflight=1) the local manager on RP r
+// keeps RREADY low from before each stray ReadData for the usual detection
+// window, so the stray reaches the head of the RP's read path while the manager
+// stalls it, a case random ready timing reaches only rarely. MAS 7.2.2 has the
+// DUT drop the stray ReadData without waiting for RREADY, so at the end of that
+// window, with RREADY still low, the mismatch must already be reported (status,
+// captured ID, interrupt). With the check on and a direct route the S port stays
+// judged throughout: the DUT counts no request as completed by the stray, so it
+// must never appear on the port (the scenario fails any RVALID there while
+// RREADY is low, since the remote die holds every real response), and the reads
+// in flight must still complete correctly. The manager then lets RREADY go, and
+// after the same window the report is checked again. With a merged route or
+// the check off the S port is given up as above, so what becomes of the stray
+// there is not checked.
 // Four DUT behaviours are seen in the M-port window: after the held responses
 // are released the DUT reports a second ID mismatch on the RP (the interrupt
 // rises again, although every released response answers a real request);
@@ -547,6 +547,9 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
                             is_rd ? "axi_slv_rid_mismatch_err" : "axi_slv_bid_mismatch_err");
     uvm_reg_field other = rpf("axi_slv_id_mismatch_err", rp,
                               is_rd ? "axi_slv_bid_mismatch_err" : "axi_slv_rid_mismatch_err");
+    uvm_reg_field info = rpf("axi_slv_id_mismatch_err", rp,
+                             is_rd ? "axi_slv_rid_mismatch_info" : "axi_slv_bid_mismatch_info");
+    uvm_reg_field mask = p_sequencer.regs.aou_interrupt_mask.int_si0_id_mismatch_mask;
     drain();
     if (inflight) begin
       bit ok;
@@ -580,22 +583,33 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     env.l3.model.kick();
     env.stim.sample_stray_rsp(1'b1, is_rd, !inflight ? 0 : is_rd && rready_low ? 3 : 1);
     wait_wresps_sent();
-    wait_cycles(300);
-    // +rready_low: the detection checks below wait until RREADY is released
-    // and the DUT has had the same window again; the S port itself stays
-    // judged throughout when the stray is contained.
-    if (is_rd && rready_low) begin
+    if (!(is_rd && rready_low)) begin
+      wait_cycles(300);
+    end else begin
+      // +rready_low: MAS 7.2.2 has the DUT drop the stray ReadData without
+      // waiting for RREADY, so the detection checks run first with RREADY
+      // still low. When the stray is contained it must not reach the port in
+      // that window: the remote die holds every real response, so any RVALID
+      // there is the stray. Then RREADY is released and, after the same window,
+      // the detection checks run again below.
+      bit rv = 1'b0;
+      repeat (300) begin
+        wait_cycles(1);
+        if (cfg.s_mgr_cfg[rp].vif.mon_cb.rvalid === 1'b1) rv = 1'b1;
+      end
+      if (rv && s_contained(rp))
+        `uvm_error(get_type_name(), $sformatf({"RP%0d: the S port presented RVALID while ",
+                   "RREADY was held low and the remote die held every real response: the ",
+                   "stray ReadData was not dropped (%s)"}, rp, what))
+      check_detected({what, ", RREADY held low"}, err, other, info, mask, "INT_SI0_ID_MISMATCH",
+                     id, slv_en);
       `uvm_info(get_type_name(), $sformatf("RP%0d: local manager releases RREADY", rp), UVM_LOW)
       env.s_mgr[rp].drv.hold_rready = 1'b0;
       wait_cycles(300);
       what = {what, ", RREADY held low, then released"};
     end
     // Detection only: no write-1 clear before the reset (header).
-    check_detected(what, err, other,
-        rpf("axi_slv_id_mismatch_err", rp,
-            is_rd ? "axi_slv_rid_mismatch_info" : "axi_slv_bid_mismatch_info"),
-        p_sequencer.regs.aou_interrupt_mask.int_si0_id_mismatch_mask,
-        "INT_SI0_ID_MISMATCH", id, slv_en);
+    check_detected(what, err, other, info, mask, "INT_SI0_ID_MISMATCH", id, slv_en);
     // Contained: the traffic in flight gets its responses and must complete.
     if (s_contained(rp)) begin
       release_holds();

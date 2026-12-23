@@ -9,7 +9,7 @@
 //   and samples covergroups one cycle later.
 //
 //   One instance per AXI interface, attached per resource plane and
-//   direction (s_axi_tx_* / m_axi_rx_*) by dv/cov/aou_axi4_cov_bind.sv.
+//   direction (s_axi_tx_* / m_axi_rx_*) by cov/sv/aou_axi4_cov_bind.sv.
 //
 //   Covered: rd/wr commands; AxADDR (range, alignment vs AxSIZE, 4KB
 //   boundary - crossing flagged illegal); AxSIZE; AxLEN; AxBURST (INCR

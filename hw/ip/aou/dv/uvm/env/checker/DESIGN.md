@@ -8,7 +8,7 @@ Copyright (c) 2026 Tenstorrent USA Inc
 Why `AOU_FDI_CHECKER.sv` is built the way it is. Sections follow the module's
 order, so a `See DESIGN.md "<name>"` pointer in the RTL resolves to a heading
 here. The module carries only the constraints an editor of a line must not
-violate; [`../README.md`](../README.md) carries the user-facing summary.
+violate; the bench's `docs/AOU_TB_ARCH.adoc` carries the user-facing summary.
 
 ## Contents
 
@@ -92,14 +92,11 @@ a pass. `CHK_PROFILE_CLASSES_*` states what each profile must resolve to on
 `O_CHECK_ENABLED` independently of the module's resolution, so a test comparing
 the two is a comparison rather than a tautology.
 
-`aou_fdi_checker_pkg.py` mirrors the package for the two Python consumers, and
-`scripts/check_checker_code_space.py` fails if the two disagree on any value or
-either holds a name the other lacks. Generating the Python was rejected as more
-moving parts for the same guarantee; the script refuses to skip a declaration it
-cannot read, and its `--self-test` proves a mismatch fails. The testbench's own
-wire-format constants in `tests/aou_flit.py` are deliberately *not* mirrored:
-written from the specification separately, they are what lets a layout test fail
-rather than pass by construction.
+The project the checker was copied from also mirrored the package in Python for
+its two Python consumers, with a script that failed when the two disagreed. Neither
+the mirror nor those consumers are in this repository: here the module, its
+interface and direction tap, and the bench's adapter take the values from this
+package only.
 
 ### The wire-format package
 

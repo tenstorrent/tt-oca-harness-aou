@@ -49,7 +49,9 @@
 // v0.8 (Resource Planes Support, implementation note) makes the priority of
 // credit grants implementation defined, so all three are legal; this DUT
 // grants round robin (MAS 3.9), so twice and unowed are tagged rtl-limit:
-// reported apart, and a hit shows the RTL changed.
+// reported apart. A hit on twice shows the RTL changed; a hit on unowed shows
+// either that or credit the DUT still owed that the bench's estimate of what
+// is owed missed (aou_t1_crd_rr_chk header).
 `define AOU_T1_RR_FC_ORDER(B) `B``_BIN(in_turn, 0, 0) `B``_BIN(twice, 1, 1) `B``_BIN(unowed, 2, 2)
 `define AOU_T1_RR_FC_ORDER_TAG(B) `B``_TAG("twice", "rtl-limit") `B``_TAG("unowed", "rtl-limit")
 // aou_t1_wdt_chk: write-watchdog expiries (early response off/on, the

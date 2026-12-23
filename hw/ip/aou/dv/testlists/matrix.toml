@@ -985,8 +985,9 @@ args = ["+perf_mode=rxlat", "+perf_l3_one_msg=1", "+perf_w_before_aw=1", "+aou_c
 # 256 B FDI (FDI_CONFIG 5): one flit per cycle into the RX decoder (48 granules),
 # whole-flit cancel, the one-message-per-cycle TX packer.
 # Packing across flits, cancels, random traffic both ways, back-pressure, the
-# perf windows, mixed widths with every remote width, credit round-robin, and the
-# -rxf depths (credit math in granules, partial SRAM words).
+# perf windows, mixed widths with every remote width, the credit return to
+# several owed RPs (crd_rr), and the -rxf depths (credit math in granules,
+# partial SRAM words).
 
 [[tests]]
 name = "aou_pack_test.pk-crossflit.1x1024-sp256"

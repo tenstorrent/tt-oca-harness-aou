@@ -14,18 +14,21 @@
 // The checker is enabled by AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN
 // while the activation FSM is still DISABLED, before any AXI traffic
 // (MAS 7.2.2).
-// Each stray is outside the protocol, so the bench gives up on that RP's S port
-// before sending it (aou_t1_env::give_up(), docs/DECISIONS.md D22): only the
-// detection above is judged there. This test does not clear the error; the
-// interrupt test judges the write-1 clear (aou_int_vseq, modes multi and
-// all). Each stray's window ends
+// Each stray is outside the protocol, but MAS 7.2.2 defines its containment:
+// with the check on and the port on a direct route, the DUT drops the stray (a
+// ReadData without waiting for RREADY, a WriteResp once the register slice in
+// front of the early write response controller has room), never presents it on
+// the S port and counts no request as completed by it. Both conditions always
+// hold here (the checker is enabled on every RP and the test keeps the
+// asymmetric RP mapping off), so the S port is never given up: it stays judged
+// through each stray, and a B or R there with an ID its manager never issued is
+// an error. This test does not clear the error; the interrupt test judges the
+// write-1 clear (aou_int_vseq, modes multi and all). Each stray's window ends
 // with AOU_SW_RESET with the local agents' reset, after which no RP may show a
 // mismatch or a captured ID and the interrupt must be low; software then
-// enables the checker again while DISABLED and activates. MAS 7.2.2 names no
-// recovery for this case. MAS 7.3.6 says AOU_SW_RESET resets AOU_CORE the way
-// I_RESETN does, including every configuration register and the AXI port
-// logic of every RP; the bench takes that to include the subordinate-side ID
-// checker, its status and captured ID.
+// enables the checker again while DISABLED and activates. That reset is the
+// recovery MAS 7.2.2 gives for a stray response: it clears the subordinate-side
+// ID checker, its status and captured ID with the AXI port logic of every RP.
 // Knobs: +kind=b|r|both (default both) +id=<hex>.
 class aou_slv_id_mismatch_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_slv_id_mismatch_vseq)
@@ -81,7 +84,6 @@ class aou_slv_id_mismatch_vseq extends aou_link_base_vseq;
     bit [31:0] exp = ENABLE | (b ? (32'(id) << 12) | 32'h2 : (32'(id) << 2) | 32'h1);
     string what = $sformatf("RP%0d %s ID %0h", r, b ? "BID" : "RID", id);
     `uvm_info(get_type_name(), {"unsolicited response: ", what}, UVM_LOW)
-    env.give_up(AOU_UJ_S, r);
     if (b) begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("bad_b");
       m.id = id;

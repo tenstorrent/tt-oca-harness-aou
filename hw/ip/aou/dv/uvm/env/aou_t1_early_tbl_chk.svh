@@ -11,7 +11,10 @@
 // merges ports onto one lane, the remote B for one port also waits behind
 // another port's. The checker counts an entry from the S-port WLAST handshake
 // until the remote die sends the WriteResp, a lower bound of the occupancy
-// (the WriteResp is still on its way to the DUT).
+// (the WriteResp is still on its way to the DUT). A WriteResp whose ID matches
+// no WriteReq of the DUT's still unanswered (a stray the remote die sends on
+// purpose) frees no entry: with the subordinate ID check on, the DUT drops it
+// (MAS 7.2.2), and the S port stays judged.
 //   FEAT-R15: no S-port AW is accepted while wr_mo_cnt entries are held.
 //   FEAT-R16: an AW held while the table was full is accepted within
 //             free_bound cycles of the WriteResp that frees an entry. Cycles
@@ -42,10 +45,13 @@
 // rd_data_unchecked. The local managers keep a write's page reserved until it
 // lands (aou_axi_landing), so random traffic does not reach it; the early
 // response test's overlap mode does.
+`uvm_analysis_imp_decl(_etb_dut)
+
 class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   `uvm_component_utils(aou_t1_early_tbl_chk)
 
   uvm_analysis_imp #(aou_msg, aou_t1_early_tbl_chk) rem_msg_imp;   // L3 ap_tx_msg
+  uvm_analysis_imp_etb_dut #(aou_msg, aou_t1_early_tbl_chk) dut_msg_imp;  // L3 ap_rx_msg
 
   aou_t1_env_cfg cfg;
   aou_core       rm;
@@ -66,6 +72,8 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
 
   protected int unsigned wlast[AOU_RP_MAX];
   protected int unsigned freed[AOU_RP_MAX];
+  // The DUT's WriteReqs not yet answered by the remote die, by wire ID.
+  protected int unsigned wr_open[bit [9:0]];
   protected int unsigned occ_max[AOU_RP_MAX];
   protected int unsigned n_full[AOU_RP_MAX];
   protected int unsigned n_resumed[AOU_RP_MAX];
@@ -86,6 +94,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     bit fresh;
     super.new(name, parent);
     rem_msg_imp = new("rem_msg_imp", this);
+    dut_msg_imp = new("dut_msg_imp", this);
     cg_early_tbl = new();
     db = aou_fc_db::get();
     fc_early_tbl = db.group("env.cg_early_tbl", fresh);
@@ -167,13 +176,23 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     aou_msg_wresp b;
     int x;
     if (m.msg_type != AOU_MT_WRESP || !$cast(b, m) || int'(m.rp) >= AOU_RP_MAX) return;
+    // A stray WriteResp (header) answers no write, so it frees no entry.
+    if (!wr_open.exists(b.id)) return;
+    if (--wr_open[b.id] == 0) wr_open.delete(b.id);
     x = (rp_map == null) ? int'(m.rp) : rp_map.rsp_port(int'(m.rp), b.id);
     if (x >= 0) freed[x]++;
+  endfunction
+
+  // A message of the DUT, decoded: count its WriteReqs by wire ID.
+  function void write_etb_dut(aou_msg m);
+    aou_msg_req q;
+    if (m.msg_type == AOU_MT_WREQ && $cast(q, m)) wr_open[q.id]++;
   endfunction
 
   // Reset contract: the table empties with the core, and the reads in
   // flight end; the scoreboard makes the bytes of unlanded writes unknown.
   function void reset_flush();
+    wr_open.delete();
     foreach (wlast[r]) begin
       wlast[r] = 0;
       freed[r] = 0;

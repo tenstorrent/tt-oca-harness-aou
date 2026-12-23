@@ -12,19 +12,20 @@ class aou_int_test extends aou_base_test;
   endfunction
 
   // An unsolicited remote response on a lane the asymmetric RP mapping merges
-  // reaches the port its ID's low bits name, through a remap table with no
-  // entry for it; MAS 3.10.5 does not define the outcome, so these injections
-  // keep the mapping off merged routes. Every mode but w1c drives each DUT
-  // RP, so the remote die must have them all: it gives no credit on an RP it
-  // lacks (MAS 3.10.1). The modes with early-response errors program
-  // EARLY_BRESP_EN themselves around those parts: the feature is pinned off
-  // for the rest of the test, which also has the env build the early response
-  // checker that predicts the errors (MAS 3.7.3). The modes that inject
-  // unrequested responses (all, multi) need the subordinate response-ID check
-  // on (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2) for every injection, including
-  // those after the link recoveries' core resets, which clear it: the
-  // sequence writes it itself and again after each such reset, so it is
-  // pinned on here and left out of the seed's feature draw.
+  // reaches the port its ID's low bits name, through a remap table that may
+  // take it as a completion; MAS 7.2.2 leaves that uncontained, so these
+  // injections keep the mapping off merged routes, where the S port stays
+  // judged through the stray. Every mode but w1c drives each DUT RP, so the
+  // remote die must have them all: it gives no credit on an RP it lacks
+  // (MAS 3.10.1). The modes with early-response errors program EARLY_BRESP_EN
+  // themselves around those parts: the feature is pinned off for the rest of
+  // the test, which also has the env build the early response checker that
+  // predicts the errors (MAS 3.7.3). The modes that inject unrequested
+  // responses (all, multi) need the subordinate response-ID check on
+  // (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2) for every injection, including those
+  // after the link recoveries' core resets, which clear it: the sequence writes
+  // it itself and again after each such reset, so it is pinned on here and left
+  // out of the seed's feature draw.
   function void configure();
     string mode = "all";
     aou_int_vseq::add_regions(cfg);
