@@ -331,7 +331,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x14
 - Size: 0x4
 
-<p>Destination Resource Plane mapping for outgoing messages on each RP. The values of RP0 to RP(RP_COUNT-1) must all be different, lanes without traffic included. A write is ignored from ACTIVATE_START with a valid mapping until the activation FSM is DISABLED again and ACTIVATE_START is 0.</p>
+<p>Destination Resource Plane mapping for outgoing messages on each RP. The values of RP0 to RP(RP_COUNT-1) must all be different, lanes without traffic included. A write is ignored while ACTIVATE_START is set with a valid mapping, and from the ActivateReq of AOU_CORE until the activation FSM is DISABLED again.</p>
 
 | Bits|  Identifier  |Access|Reset|Name|
 |-----|--------------|------|-----|----|

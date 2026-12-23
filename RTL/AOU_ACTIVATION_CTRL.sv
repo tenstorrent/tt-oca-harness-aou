@@ -536,10 +536,15 @@ assign O_TX_RSP_CREDITED_MESSAGE_EN = ((r_cur_st == ACTIVATE) & (r_tx_activate_r
 
 assign O_STATUS_DISABLED        = (r_cur_st == DISABLED);
 
-//DEST_RP must not change from the cycle this die asks to activate until the FSM is
-//back in DISABLED and ACTIVATE_START is 0. An ActivateReq from the peer alone does not lock it, although it
-//moves the FSM to ACTIVATE: software may still have to correct DEST_RP before this
-//die can send its own ActivateReq. I_ACTIVATE_START is already 0 while DEST_RP is invalid.
+//DEST_RP is locked while ACTIVATE_START is set with valid values (I_ACTIVATE_START is
+//already 0 while they are invalid), and from this die's ActivateReq until the FSM is back
+//in DISABLED. An ActivateReq from the peer alone does not lock it, although it moves the
+//FSM to ACTIVATE: software may still have to correct DEST_RP before this die can send its
+//own. A start withdrawn before its ActivateReq is queued (link down, RX FIFO pending)
+//unlocks it again: nothing uses the values yet. A queued ActivateReq is at the FIFO head
+//in the next cycle, where the second line sees it: with a compliant peer, and AOU_CORE
+//reset after a lost link, the activation FIFO of AOU_TX_CORE has room for an ActivateAck
+//ahead of it.
 assign O_RP_MAP_LOCK            = I_ACTIVATE_START | r_tx_activate_req
                                 | ((O_ACTMSG_ACTIVATION_OP == ACTIVATE_REQ) & O_ACTMSG_VALID)
                                 | (r_cur_st == ENABLED) | (r_cur_st == DEACTIVATE);
