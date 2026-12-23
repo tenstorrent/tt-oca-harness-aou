@@ -127,8 +127,9 @@ granted AWs, with one exception under Round Robin: on a build whose
 widest FDI is 64 bytes or narrower and that has a 256-bit RP beside a
 wider one, W data wider than 256 bits may go ahead of an open 256-bit
 burst of another RP. The W data of one RP always stays in order.
-Additionally, a starvation-prevention mechanism is
-implemented to ensure fair arbitration across all RPs.
+Additionally, a starvation-prevention timer promotes a waiting Normal or
+Low request to High, so that higher-priority traffic does not block it
+indefinitely.
 
 AOU_CORE_TOP implements the subset of FDI signals required specifically
 for transporting AXI across UCIe. FDI bringup/teardown and FDI sideband
@@ -1474,14 +1475,15 @@ writing pass:[']1pass:['] to the AOU_CORE.AOU_INIT.INT_DEACTIVATE_START SFR.
 * *INT_SI0_ID_MISMATCH* An interrupt that occurs on the AXI Slave
 Interface when a B or R channel response is received with an ID that was
 not previously issued as a request. Each RP's checker is enabled by
-AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN. Program that
+AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN. Change that
 bit only while the activation FSM is DISABLED and no AXI traffic is
 outstanding on that RP. SW can check the mismatched AXI ID by reading
 AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn. The interrupt can be cleared by
 writing pass:[']1pass:['] to AXI_SLV_BID_MISMATCH_ERR or
 AXI_SLV_RID_MISMATCH_ERR. AOU_CORE drops the mismatched response and does
-not present it on the subordinate port. The write of pass:[']1pass:['] clears
-only the status bit and its captured ID. See AXI ID Mismatch Error in
+not present it on the subordinate port. If the write keeps
+AXI_SLV_ID_MISMATCH_EN at its programmed value, it clears only the status
+bit and its captured ID. See AXI ID Mismatch Error in
 [.monospaced]#++DOC/MAS/software-operation.adoc++# for the recovery
 sequence.
 * *INT_MI0_ID_MISMATCH* An interrupt that occurs on the AXI Master
