@@ -5,8 +5,9 @@
 // in a random order, one started by the DUT's software and one by the remote
 // die, whose ActivateReq the software model answers with ACTIVATE_START. Each:
 // - one lane, picked at random, gets another lane's DEST_RP value. DEST_RP_DUP
-//   must read 1. For HOLD cycles after the start the DUT must send no
-//   ActivateReq and must not become ENABLED, and ACTIVATE_START must stay set;
+//   must read 1, and ACTIVATE_START must stay set for HOLD cycles after the
+//   start. aou_t1_dest_rp_lock_chk judges that the DUT sends no ActivateReq and
+//   does not become ENABLED;
 // - the lane gets its own value back. DEST_RP_DUP must read 0 and the
 //   activation must complete with no further write. With the remote die first
 //   the DUT is already in ACTIVATE here, so DEST_RP must still be writable;
@@ -15,14 +16,14 @@
 //   DUT's TX keeps the FSM, and in ENABLED, before the traffic;
 // - INT_ACTIVATE_START must rise when the remote die asks and ACTIVATE_START
 //   is set but has no effect.
+// Between the two, with the link down, software sets ACTIVATE_START and
+// withdraws it before any ActivateReq: DEST_RP must be locked, then writable.
 // On a build with fewer than 4 RPs the first lane the build lacks starts with
 // lane 0's value, which must neither set DEST_RP_DUP nor stop anything.
 class aou_dest_rp_dup_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_dest_rp_dup_vseq)
 
   localparam int unsigned HOLD = 2000;
-
-  int unsigned n_en;   // env.status.n_enabled before the current activation
 
   function new(string name = "aou_dest_rp_dup_vseq");
     super.new(name);
@@ -40,7 +41,6 @@ class aou_dest_rp_dup_vseq extends aou_dp_vseq;
     int unsigned   a = $urandom_range(cfg.n_rp - 1);
     int unsigned   b = (a + $urandom_range(cfg.n_rp - 1, 1)) % cfg.n_rp;
     uvm_reg_data_t good = dest_field(a).get_mirrored_value();
-    n_en = env.status.n_enabled;
     `uvm_info(get_type_name(), $sformatf("%s first, lane %0d with the DEST_RP value of lane %0d",
                                          remote_first ? "remote die" : "DUT", a, b), UVM_LOW)
     write_field(dest_field(a), dest_field(b).get_mirrored_value());
@@ -52,12 +52,6 @@ class aou_dest_rp_dup_vseq extends aou_dp_vseq;
       dut_activate(AOU_T1_BY_APB);
     end
     wait_cycles(HOLD);
-    if (remote_first && env.status.disabled)
-      `uvm_error(get_type_name(), "stimulus: the remote die's ActivateReq did not reach the DUT")
-    if (env.l3.model.lnk.req_rcvd)
-      `uvm_error(get_type_name(), "FEAT-R38: ActivateReq sent with a duplicate DEST_RP")
-    if (env.status.n_enabled != n_en)
-      `uvm_error(get_type_name(), "FEAT-R38: DUT ENABLED with a duplicate DEST_RP")
     expect_field(p_sequencer.regs.aou_init.activate_start, 1, "FEAT-R38");
     if (remote_first) expect_field(p_sequencer.regs.aou_init.int_activate_start, 1, "FEAT-R38");
     expect_dup(1'b1);
@@ -65,20 +59,16 @@ class aou_dest_rp_dup_vseq extends aou_dp_vseq;
     write_field(dest_field(a), good);
     expect_field(dest_field(a), good, "FEAT-R38");
     expect_dup(1'b0);
-    write_locked("ACTIVATE");
+    write_locked();
     release_tx();
     wait_activated();
   endtask
 
   // The readback also returns the register model, which predicted the write,
   // to the value in the DUT.
-  task write_locked(string st);
-    string now = env.status.enabled ? "ENABLED" : env.status.disabled ? "DISABLED" :
-                 env.status.n_enabled == n_en ? "ACTIVATE" : "DEACTIVATE";
+  task write_locked();
     int unsigned   a = $urandom_range(cfg.n_rp - 1);
     uvm_reg_data_t good = dest_field(a).get_mirrored_value();
-    if (now != st)
-      `uvm_error(get_type_name(), $sformatf("stimulus: DUT in %s, not in %s", now, st))
     write_field(dest_field(a), good ^ uvm_reg_data_t'($urandom_range(3, 1)));
     expect_field(dest_field(a), good, "FEAT-R38");
     expect_dup(1'b0);
@@ -92,10 +82,30 @@ class aou_dest_rp_dup_vseq extends aou_dp_vseq;
       deactivate(AOU_T1_BY_REMOTE);
       begin
         for (int unsigned i = 0; i < HOLD && env.status.enabled; i++) wait_cycles(1);
-        write_locked("DEACTIVATE");
+        write_locked();
         release_tx();
       end
     join
+  endtask
+
+  // With the link down the start is held back, so no ActivateReq is sent.
+  task withdraw_start();
+    bit            keep = cfg.lsm_cfg.rebringup_after_down;
+    int unsigned   a = $urandom_range(cfg.n_rp - 1);
+    uvm_reg_data_t good = dest_field(a).get_mirrored_value();
+    uvm_reg_data_t other = good ^ uvm_reg_data_t'($urandom_range(3, 1));
+    cfg.lsm_cfg.rebringup_after_down = 1'b0;
+    link_event(LSM_EV_LINK_RESET);
+    wait_cycles(100);   // the DUT and the checker have seen the link down
+    write_field(p_sequencer.regs.aou_init.activate_start, 1);
+    write_locked();
+    write_field(p_sequencer.regs.aou_init.activate_start, 0);
+    write_field(dest_field(a), other);
+    expect_field(dest_field(a), other, "FEAT-R38");
+    write_field(dest_field(a), good);
+    expect_field(dest_field(a), good, "FEAT-R38");
+    link_event(LSM_EV_BRINGUP);
+    cfg.lsm_cfg.rebringup_after_down = keep;
   endtask
 
   task body();
@@ -108,10 +118,11 @@ class aou_dest_rp_dup_vseq extends aou_dp_vseq;
     end
     for (int unsigned i = 0; i < 2; i++) begin
       start_with_duplicate(remote_first ^ 1'(i));
-      write_locked("ENABLED");
+      write_locked();
       scenario();
       drain();
       deactivate_locked();
+      if (i == 0) withdraw_start();
     end
   endtask
 endclass

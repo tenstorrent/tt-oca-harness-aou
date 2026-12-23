@@ -3828,8 +3828,9 @@ Duplicate DEST_RP values (plan 12.12, FEAT-R38, MAS 3.10.3). Two activations
 in a random order, one started by the DUT's software and one by the remote
 die, whose ActivateReq the software model answers with ACTIVATE_START. Each:
 - one lane, picked at random, gets another lane's DEST_RP value. DEST_RP_DUP
-must read 1. For HOLD cycles after the start the DUT must send no
-ActivateReq and must not become ENABLED, and ACTIVATE_START must stay set;
+must read 1, and ACTIVATE_START must stay set for HOLD cycles after the
+start. aou_t1_dest_rp_lock_chk judges that the DUT sends no ActivateReq and
+does not become ENABLED;
 - the lane gets its own value back. DEST_RP_DUP must read 0 and the
 activation must complete with no further write. With the remote die first
 the DUT is already in ACTIVATE here, so DEST_RP must still be writable;
@@ -3838,6 +3839,8 @@ unchanged. It is tried in ACTIVATE and in DEACTIVATE, where holding the
 DUT's TX keeps the FSM, and in ENABLED, before the traffic;
 - INT_ACTIVATE_START must rise when the remote die asks and ACTIVATE_START
 is set but has no effect.
+Between the two, with the link down, software sets ACTIVATE_START and
+withdraws it before any ActivateReq: DEST_RP must be locked, then writable.
 On a build with fewer than 4 RPs the first lane the build lacks starts with
 lane 0's value, which must neither set DEST_RP_DUP nor stop anything.
 

@@ -208,6 +208,8 @@ package aou_t1_env_pkg;
   `include "aou_t1_sw_reset_chk.svh"
   `include "aou_t1_lp_cfg_fc_bins.svh"
   `include "aou_t1_lp_cfg_chk.svh"
+  `include "aou_t1_dest_rp_lock_fc_bins.svh"
+  `include "aou_t1_dest_rp_lock_chk.svh"
   `include "aou_t1_dbg_fifo_chk.svh"
   `include "aou_t1_rp_map_fc_bins.svh"
   `include "aou_t1_rp_map_chk.svh"
