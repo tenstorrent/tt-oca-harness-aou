@@ -290,12 +290,11 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
   heartbeat threshold, as low-power mode with threshold 0 is the reset value;
   `lp` also takes `mode0`, `short` or `long`, a setting on every seed;
   `tmo` never all three time-outs at reset). Only a feature forced on changes
-  the draw (`feat_on`), so a run without `+feat` draws as before. On an RP with
-  the aggregator, `split:on` can leave the write split at 16 beats, and `dest`
+  the draw (`feat_on`), so a run without `+feat` draws as before. `dest`
   does nothing on a 1-RP DUT or a remote die with fewer RPs. It does not pin the
   field the way a test does (`pin()`), because a pinned field means "the test
   programs this itself" to the base sequence and the env (the early-response
-  checker is built for it, the aggregator/split fit-up is skipped). The draw's safety rules still apply.
+  checker is built for it). The draw's safety rules still apply.
 
 Same seed, one thing changed: an override changes only what it names. Each knob
 group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
@@ -333,8 +332,7 @@ configuration: the base sequence writes them while the DUT is DISABLED, at
 bring-up and again after each core reset (`program_features()`). A test that sets
 a feature itself (its `aou_dp_knobs.feat`, or any `program_cfg()`) takes it out of
 the draw (`pin()`; a QoS, low-power or time-out field takes its whole group),
-`+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
-within 16 beats, the aggregator's W FIFO; exclusives stay off the remote die's
+`+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. Exclusives stay off the remote die's
 managers whose RP splits below 16 beats and, until GitHub issue #193 is fixed,
 whose RP has the aggregator on, as the read aggregator promotes a narrow
 exclusive read into an illegal exclusive burst (`excl_rules()`, applied at

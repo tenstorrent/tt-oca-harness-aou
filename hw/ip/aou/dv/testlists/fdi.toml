@@ -85,7 +85,8 @@ args = ["+dp_dir=both", "+l1_cancel_pct=40", "+l1_cancel_mix=1"]
 # discard each one and deliver the traffic around it unchanged
 # (tenstorrent/tt-oca-harness-aou#203); l1.cg_fdi_nop shows both kinds were reached.
 # The second adds the cancel mix, so NOPs meet second-half and repeated cancels of the
-# flits around them. No target: every FDI width runs them.
+# flits around them; one seed per build, as the cancel mix alone already runs on many.
+# No target: every FDI width runs them.
 [[tests]]
 name = "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20"
 module = { uvm = "aou_dp_random_test" }
@@ -99,7 +100,6 @@ args = ["+dp_dir=both", "+ucie_nop_pct=20"]
 name = "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1"
 module = { uvm = "aou_dp_random_test" }
 seed = 1
-reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
 args = ["+dp_dir=both", "+ucie_nop_pct=20", "+l1_cancel_pct=40", "+l1_cancel_mix=1"]
