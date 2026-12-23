@@ -225,6 +225,11 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
     cg_abandon.sample();
   endfunction
 
+  // Not sampled here: the model's own NOP coverage is the NOP lanes of
+  // cg_lanes.
+  virtual function void sample_nop(bit cancelled);
+  endfunction
+
   // An RX transfer of a 512 or 1024 B FDI carrying n flits.
   function void sample_lanes(int unsigned n);
     l_code = fdi_bytes / FLIT_BYTES * 8 + n;

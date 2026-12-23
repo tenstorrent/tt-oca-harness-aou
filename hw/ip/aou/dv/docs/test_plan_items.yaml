@@ -411,9 +411,11 @@
 - id: '3.19'
   section: '2.3'
   section_title: Credit Management Tests
-  title: Verify credits for multiple RPs are advertised in round-robin manner via MsgCredit
+  title: 'With several RPs owed credit, each gets a header MsgCredit back; the order across RPs (round robin in the MAS) is covered, not checked'
   priority: P1
   old_test: aou_credit_rr_multi_rp_test
+  old_title: Verify credits for multiple RPs are advertised in round-robin manner via MsgCredit
+  note: 'Was "advertised in round-robin manner". AoU v0.8 (Resource Planes Support, implementation note) leaves the priority of credit grants implementation defined, and MAS 3.9 only describes round robin. The order is coverage (env.cg_crd_order); the check is that every owed RP gets its credit within the window.'
 
 - id: '3.20'
   section: '2.3'
@@ -1431,9 +1433,11 @@
 - id: '9.3'
   section: '2.9'
   section_title: Error Handling Tests
-  title: 'Receive flit with undefined `msg_type`'
+  title: 'Receive a flit with an undefined msg_type: the testbench reports it and software recovers (the DUT reaction is undefined)'
   priority: P2
   old_test: aou_invalid_msg_type_test
+  old_title: 'Receive flit with undefined `msg_type`'
+  note: 'Was "Receive flit with undefined msg_type", which did not say what is judged. aou_rx_msg_error_test sends a message with a reserved MSGTYPE (0111b to 1111b); the testbench''s own decode must report it (AOU-R3), which shows it reached the wire. AoU v0.8 defines the MSGTYPE encodings but no receiver reaction to a reserved one (8.3.3 leaves error detection and notification implementation-defined), so nothing is expected of the DUT beyond recovery: software recovers (LinkError, AOU_SW_RESET, re-activation) and checked traffic must then complete. As for 9.4.'
 
 - id: '9.4'
   section: '2.9'
@@ -2323,9 +2327,11 @@
 - id: '14.13'
   section: '2.14'
   section_title: Data Width Converter Tests
-  title: Verify WLAST correct after upsizer merges beats
+  title: Verify WLAST correct through the upsizer (the upsizer does not merge beats)
   priority: P1
   old_test: aou_wlast_upsize_test
+  old_title: Verify WLAST correct after upsizer merges beats
+  note: 'Was "Verify WLAST correct after upsizer merges beats". The upsizer does not merge W beats: it places each message in its lane of one wider beat (MAS, data width converter, USER signals and the FLEX field), and with the aggregator off a write from a narrower remote die reaches the M port with its own size and length (FEAT-R04). The MAS width-adaptation paths text still says the upsizer packs narrow beats and recalculates AWLEN; the USER-signal text of the same chapter and the runs say it does not. Merging narrow beats is the aggregator''s (section 17). Evidence: AXI-R06 (AWLEN+1 beats, WLAST on the last only) on every M-port burst, and xfer.mwr_cg x_mwr for a remote die narrower than the RP with multi-beat bursts.'
 
 - id: '14.14'
   section: '2.14'
@@ -2975,6 +2981,14 @@
   priority: P2
   added: UCIe r3.0 2.4.4/3.3.4
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+
+- id: '18.27'
+  section: '2.18'
+  section_title: UCIe FDI Interface Tests
+  title: 'RX discards NOP flits that the Adapter forwards without pl_flit_cancel, and keeps the flits around them correct'
+  priority: P1
+  added: 'UCIe r3.0 3.1, Table 3-5, Table 10-3'
+  note: 'Added when the RX was found to decode an uncancelled NOP flit (Protocol ID 00b) as the rest of a message (tenstorrent/tt-oca-harness-aou#203); the integration guide''s NOP-flit section states what the core accepts. The stimulus is +ucie_nop_pct: NOPs only at flit boundaries, uncancelled, cancelled and replayed, or cancelled and never replayed. Evidence: the scoreboard and the RX flit-framing and granule checks (a NOP taken as data credits a flit nobody sent or replaces data with zeros), and l1.cg_fdi_nop.'
 
 - id: '19.1'
   section: '2.19'

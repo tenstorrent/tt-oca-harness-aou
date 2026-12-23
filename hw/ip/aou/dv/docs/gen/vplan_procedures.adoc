@@ -424,6 +424,8 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-60.fdi_stall_trdy_free-1` | `+dp_dir=both +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=60 +fdi_stall_trdy_free=1` | 1-3 |  | 18.22
 | `aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2` | `+dp_dir=both +fdi_stall_pct=10 +fdi_stall_hold_min=0 +fdi_stall_hold_max=2` | 1 |  | 18.22
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-3 |  | 18.24
+| `aou_dp_random_test.dp_dir-both.ucie_nop_pct-20` | `+dp_dir=both +ucie_nop_pct=20` | 1-2 |  | 18.27
+| `aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1` | `+dp_dir=both +ucie_nop_pct=20 +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-2 |  | 18.27,18.24
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1 +fdi_trdy=holes +fdi_stall_pct=8 +fdi_stall_mid_pct=50 +fdi_stall_trdy_free=1` | 1-2 |  | 18.22,18.24
 | `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
 | `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25,18.4
@@ -1552,11 +1554,11 @@ edge       the first message of every flit to the DUT starts at granule
 ----
 
 the last of the flit): data messages straddle the half-flit
-boundary at every width (fdi-rx-plan 8: tagger carry, store
-writes split across halves)
+boundary at every width (a message's granules arrive
+in both halves and must be joined)
 wreq8      remote writes only, WriteReqs held back in windows and then
 released as a backlog: halves holding the spec maximum of 8
-WriteReq starts (fdi-rx-plan 8: request lanes per half flit)
+WriteReq starts
 
 *Procedure.* Virtual sequence `aou_pack_vseq` (`uvm/seq_lib/stress/aou_pack_vseq.svh`):
 
@@ -3682,8 +3684,8 @@ Class `aou_mrp_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_mrp_test.
 *Purpose.* Multi-RP traffic (plan 2.12): aou_mrp_vseq's scenarios with aou_mrp_chk's
 per-RP accounting (T1-M01, the per-RP statistics of 12.19), arbitration
 (T1-M02) and independence (T1-M03) checks. Both directions, every size up
-to each side's width, 1-16 beats. +mrp_scn=crd_rr opens round-robin credit
-windows for the env's aou_t1_crd_rr_chk (T1-C03).
+to each side's width, 1-16 beats. +mrp_scn=crd_rr opens credit-return
+windows for the env's aou_t1_crd_rr_chk (T1-C03; grant order is coverage).
 
 *Procedure.* Virtual sequence `aou_mrp_vseq` (`uvm/seq_lib/matrix/aou_mrp_vseq.svh`):
 
@@ -3702,7 +3704,8 @@ crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
 on a random subset of the listed RPs the remote die has (all of
 them in round 0) leave the DUT owing each of them credit; on
 release a window opened on the env's aou_t1_crd_rr_chk has it
-check the MsgCredit order (round robin, 3.19)
+check that every owed RP gets its credit back and record the
+order of the MsgCredits as coverage (3.19)
 With a remote die of fewer RPs, an RP may have no route to it in one direction
 or both (aou_base_test_seq l2r_reach / r2l_reach). The test keeps every RP
 named in +mrp_rps routed, so solo, seq and interleave report a stimulus
@@ -3912,9 +3915,9 @@ Class `aou_perf_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_perf_tes
 
 perf.json (docs/PERF_JSON.md) in the run directory. +perf_mode=rxlat adds
 aou_rx_lat_mon: per-message RX latency from the FDI pins to the AXI
-handshake (fdi-rx-plan 13) and aou_tx_lat_mon: per-message TX latency from the AXI
-handshake to the FDI beat carrying the message's first granule, report only, rxlat.*
-and txlat.* lines in perf.txt.
+handshake and aou_tx_lat_mon: per-message TX latency from the AXI handshake to the
+FDI beat carrying the message's first granule, report only, rxlat.* and txlat.*
+lines in perf.txt.
 
 ----
 +perf_l3_one_msg=1 makes the remote die pack one message per flit, at G0 (a WriteReq
@@ -3989,7 +3992,7 @@ bw     S1's both-sides windows bw_wr, bw_rd, bw_mix; with +perf_dir=l2r|r2l
 S1's one-sided windows of that side instead.
 drain  the remote die advertises no ReadReq credit; local reads queue in
 the DUT; then one grant per RP releases them (10.7)
-rxlat  RX per-message latency windows for aou_rx_lat_mon (fdi-rx-plan 13),
+rxlat  RX per-message latency windows for aou_rx_lat_mon,
 on RP0 unless said: idle_* one transaction at a time, each
 direction and each data size the RP allows (every RX message
 class: WriteReq/WriteData r2l, ReadReq r2l, WriteResp l2r, ReadData

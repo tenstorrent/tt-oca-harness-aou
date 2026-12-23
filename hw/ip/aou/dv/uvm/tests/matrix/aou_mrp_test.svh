@@ -4,8 +4,8 @@
 // Multi-RP traffic (plan 2.12): aou_mrp_vseq's scenarios with aou_mrp_chk's
 // per-RP accounting (T1-M01, the per-RP statistics of 12.19), arbitration
 // (T1-M02) and independence (T1-M03) checks. Both directions, every size up
-// to each side's width, 1-16 beats. +mrp_scn=crd_rr opens round-robin credit
-// windows for the env's aou_t1_crd_rr_chk (T1-C03).
+// to each side's width, 1-16 beats. +mrp_scn=crd_rr opens credit-return
+// windows for the env's aou_t1_crd_rr_chk (T1-C03; grant order is coverage).
 class aou_mrp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_mrp_test)
 

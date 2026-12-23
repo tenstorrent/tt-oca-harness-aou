@@ -39,9 +39,19 @@
 // write).
 `define AOU_T1_EARLY_FC_EV(B) \
   `B``_BIN(full_stall, 0, 0) `B``_BIN(stall_resumed, 1, 1) `B``_BIN(rd_data_unchecked, 2, 2)
-// aou_t1_crd_rr_chk: RPs owed credit when a test opened a round-robin window.
-// With fewer than two there is nothing to order, so that is no target.
+// aou_t1_crd_rr_chk: RPs owed credit when a test opened a credit-return window
+// (each owed RP must get a header credit back in it). With fewer than two the
+// grants have no order to record, so that is no target.
 `define AOU_T1_RR_FC_OWED(B) `B``_IGN(under_two, 0, 1) `B``_VALS(rps, 2, 4)
+// aou_t1_crd_rr_chk: the order of a window's header MsgCredits over the owed
+// RPs: each owed RP once, in turn (in_turn), an owed RP granted twice before
+// all were served (twice), or a grant for an RP owed nothing (unowed). AoU
+// v0.8 (Resource Planes Support, implementation note) makes the priority of
+// credit grants implementation defined, so all three are legal; this DUT
+// grants round robin (MAS 3.9), so twice and unowed are tagged rtl-limit:
+// reported apart, and a hit shows the RTL changed.
+`define AOU_T1_RR_FC_ORDER(B) `B``_BIN(in_turn, 0, 0) `B``_BIN(twice, 1, 1) `B``_BIN(unowed, 2, 2)
+`define AOU_T1_RR_FC_ORDER_TAG(B) `B``_TAG("twice", "rtl-limit") `B``_TAG("unowed", "rtl-limit")
 // aou_t1_wdt_chk: write-watchdog expiries (early response off/on, the
 // threshold's class, masked, per RP, again after a software or hard reset),
 // an AW restarting the count just before the threshold (aw_restart_edge: in
@@ -185,3 +195,12 @@
 `define AOU_T1_TMO_FC_VAL(B) \
   `B``_VALS(v, 0, 2) `B``_IGN(v3, 3, 3) `B``_BIN(v4, 4, 4) `B``_IGN(v5_7, 5, 7)
 `define AOU_T1_TMO_FC_MASK(B) `B``_BIN(unmasked, 0, 0) `B``_BIN(masked, 1, 1)
+// aou_t1_irq_chk, at each read of LP_LINKRESET that shows INVALID_ACTMSG_ERR
+// set: its INT_REQ_LINKRESET_INVALID_ACTMSG_MASK bit (from the writes to
+// AOU_INTERRUPT_MASK) and INT_REQ_LINKRESET in the cycle the register was
+// sampled. Unmasked with the pin high, and masked with the pin low (the mask
+// keeps the interrupt low, MAS 7.2.3); masked with the pin high (another
+// LinkReset cause unmasked) is no target, and unmasked with the pin low is a
+// REG-R12 failure.
+`define AOU_T1_ACTMSG_FC_IRQ(B) \
+  `B``_IGN(m0p0, 0, 0) `B``_BIN(unmasked, 1, 1) `B``_BIN(masked, 2, 2) `B``_IGN(m1p1, 3, 3)

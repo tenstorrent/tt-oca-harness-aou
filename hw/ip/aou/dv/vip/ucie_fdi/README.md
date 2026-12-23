@@ -349,7 +349,7 @@ mechanism that fits it.
 |---|---|---|---|
 | Read flits | `uvm_analysis_port #(ucie_flit_item)` `ap_tx`, `ap_rx` on `ucie_fdi_monitor` | `fdi.mon.ap_tx.connect(...)` | at every completed flit |
 | Follow the link state | `interface class ucie_lsm_observer`: `observe(ucie_lsm_obs_t cur, ucie_lsm_obs_t prev)` | `lsm.mon.add_observer(obj)` (any number) | every clock, reset included, after the monitor's own rules |
-| Collect mainband coverage | `interface class ucie_fdi_cov`: `sample_xfer` (with the flit and its lane), `sample_cancel`, `sample_stall`, `sample_abandon`; or extend `ucie_fdi_cov_base`, which implements them all as no-ops | `fdi.mon.cov = obj` (one per monitor; PHYs may share one) | at every flit, RX cancel, stall handshake, abandoned flit; never when null or `cov_en` is 0 |
+| Collect mainband coverage | `interface class ucie_fdi_cov`: `sample_xfer` (with the flit and its lane), `sample_cancel`, `sample_stall`, `sample_abandon`, `sample_nop`; or extend `ucie_fdi_cov_base`, which implements them all as no-ops | `fdi.mon.cov = obj` (one per monitor; PHYs may share one) | at every flit, RX cancel, stall handshake, abandoned flit, RX NOP flit discarded or cancel of NOPs; never when null or `cov_en` is 0 |
 | Read link events | `uvm_analysis_port #(ucie_lsm_item)` `ap_event` on `ucie_lsm_driver` | `lsm.drv.ap_event.connect(...)` (active only) | when an event from the sequencer has run, its bringup included |
 
 **Why interface classes for two of them.** An observer or a collector in a UVM bench
@@ -410,6 +410,7 @@ class my_fdi_cov extends uvm_object implements ucie_fdi_cov;
   virtual function void sample_stall(int unsigned lat, int unsigned hold, bit mid,
                                      bit trdy0); endfunction
   virtual function void sample_abandon(bit rx); endfunction
+  virtual function void sample_nop(bit cancelled); endfunction
 endclass
 
 // In the env's connect_phase:
@@ -469,7 +470,7 @@ The self-test's scoreboard (`dv/ucie_fdi_selftest_env.svh`) is a complete exampl
 | `ucie_fdi_pl_driver` | drives RX flits with their cancel plan; from 512 B up packs the flits the sequence has ready into one transfer, the first one's plan applying to all; NOPs of its own with `nop_pct` | `n_nops`, `n_nops_dropped` |
 | `ucie_fdi_tx_responder` | `pl_trdy`, `pl_stallreq` | `stall_begin()`, `stall_end()`, `stalled()` |
 | `ucie_fdi_monitor` | both directions, checks | `ap_tx`, `ap_rx`, `cov`, counters `n_tx_flits`, `n_rx_flits`, `n_rx_cancels`, `n_stalls`, `n_rx_nops` (uncancelled RX NOP flits discarded), `n_rx_nop_cancels` (cancels of a first half or transfer of NOPs), `n_tx_nops` (TX NOPs where the stream allows them), ... |
-| `ucie_fdi_cov` | interface class: a mainband coverage collector | `sample_xfer`, `sample_cancel`, `sample_stall`, `sample_abandon` (Extension API) |
+| `ucie_fdi_cov` | interface class: a mainband coverage collector | `sample_xfer`, `sample_cancel`, `sample_stall`, `sample_abandon`, `sample_nop` (Extension API) |
 | `ucie_fdi_cov_base` | a `uvm_object` implementing `ucie_fdi_cov` with no-ops, to extend | as `ucie_fdi_cov` |
 | `ucie_fdi_fcov` | the model's mainband covergroups, a `ucie_fdi_cov` | `fdi_bytes` (the FDI width); `sample_lanes()`, `sample_trdy()` besides the interface's; `convert2string()` (each group's score) |
 | `ucie_rule_log` | rule ledger, keyed by rule and checker instance | `check(rule, who)`, `fire(rule, who)` (`who`: the checker component), `lines()` ("RULE-LEDGER <rule> <checker class> checks=<n> fires=<n> at=<instance>"), `clear()` (static) |
@@ -708,13 +709,15 @@ methods of its own (`sample_lanes`, `sample_trdy`); the link-state one is an obs
 like any other, and the driver also reports its events to it.
 
 *A bench's collectors.* A mainband monitor with a collector set
-(`mon.cov`, a `ucie_fdi_cov`) and `cov_en` calls it at every flit, cancel, stall and
+(`mon.cov`, a `ucie_fdi_cov`) and `cov_en` calls it at every flit, cancel, stall, RX NOP and
 abandoned flit. Link-state coverage is an observer's: it sees every clock and samples
 what it needs. `sample_xfer` gets the FDI width, so a collector bins per width (32,
 64, 128, 256, 512, 1024 bytes); at 512 and 1024 B it is called once per flit of a
 transfer, NOPs not included. `sample_cancel`'s `half` is 0 or 1 for a 128B half and 2
 for a cancel of the whole transfer from 256 B up (one call per cancel, however many
-flits it drops). From 256 B up a collector can never see a TX stall between beats, a
+flits it drops). `sample_nop` is called for each RX NOP flit the Protocol Layer
+discards (`cancelled` 0; at 512 B and up the NOP lanes of a transfer too) and for each
+cancel of a first half or transfer of NOPs only (`cancelled` 1). From 256 B up a collector can never see a TX stall between beats, a
 stall raised mid-flit, a half cancel or an abandoned TX flit, so bins for those belong
 only to the narrower widths. Stimulus quality figures (cancels, stalls, abandoned flits,
 RX beats in Reset, RX NOPs and short wide transfers) are also in the mainband monitor's

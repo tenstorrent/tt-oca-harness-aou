@@ -46,7 +46,7 @@ tests = [
 # (BUGS/NNN) until the issue is filed.
 [[groups]]
 name = "ci"
-expected_count = 76
+expected_count = 77
 tests = [
   "aou_sanity_test",
   "aou_fdi_t1_bringup_test",
@@ -105,6 +105,7 @@ tests = [
   "aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2x512-tp32_64",
   "aou_link_event_test.event-link_reset",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.fdi_trdy-random.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
+  "aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128",
   "aou_mrp_test.mrp_scn-indep.2x512-tp32_64",
   "aou_mrp_test.mrp_scn-interleave.mrp_rps-0_1.2x512-tp32_64",
   "aou_mrp_test.mrp_scn-seq.4xmix4211-sp128",
@@ -124,16 +125,12 @@ tests = [
   "aou_zero_credit_test.credit-wreq.limit-4",
   "aou_zero_credit_test.credit-wresp.deact-1",
   "aou_zero_credit_test.hold_wreq_rp-0",
-  # The credit round-robin scenario (aou_mrp_test.mrp_scn-crd_rr.4xmix4211-sp128) is out
-  # of this gate until the DUT stops advertising credit for RPs a remote die with fewer
-  # RPs lacks (tenstorrent/tt-oca-harness-aou#196): its seeds draw such a die and its
-  # credit check then fails. It stays in the matrix and all groups.
 ]
 
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 351
+expected_count = 353
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -155,6 +152,8 @@ tests = [
   "aou_lp_mode_test.lp_mode-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.fdi_trdy-random.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1",
+  "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20",
+  "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1",
   "aou_dp_packing_test.dp_pack-crossflit.l1_cancel_pct-50.l1_cancel_mix-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1",
   "aou_fdi_t1_link_stress_test",
@@ -491,7 +490,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 689
+expected_count = 691
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -523,6 +522,8 @@ tests = [
   "aou_lp_mode_test.lp_mode-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.fdi_trdy-random.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1",
+  "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20",
+  "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1",
   "aou_dp_packing_test.dp_pack-crossflit.l1_cancel_pct-50.l1_cancel_mix-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1",
   "aou_fdi_t1_link_stress_test",

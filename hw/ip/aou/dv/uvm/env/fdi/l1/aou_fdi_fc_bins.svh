@@ -37,3 +37,7 @@
 `define AOU_FDI_FC_X_WHERE_TRDY(B) `B``_XIGN("boundary,trdy_low")
 `define AOU_FDI_FC_TX_STALLED(B) `B``_BIN(tx_running, 0, 0) `B``_BIN(tx_stalled, 1, 1)
 `define AOU_FDI_FC_ABANDON(B) `B``_BIN(tx_flit, 0, 0) `B``_BIN(rx_flit, 1, 1)
+// An RX NOP flit the Adapter forwarded: presented whole without pl_flit_cancel,
+// which the DUT must discard itself, or a first half (or the transfer) of NOPs
+// cancelled (UCIe r3.0 Table 3-5, Table 10-3 pl_flit_cancel).
+`define AOU_FDI_FC_NOP(B) `B``_BIN(uncancelled, 0, 0) `B``_BIN(cancelled, 1, 1)
