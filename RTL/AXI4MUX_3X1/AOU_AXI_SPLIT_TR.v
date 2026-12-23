@@ -587,6 +587,11 @@ endgenerate
 // sub-bursts would each be an exclusive of their own, and no merged response
 // could say that the whole write was exclusive (AXI4 A7.2.5). It has at most
 // 16 beats (AXI4 A7.2.4).
+// A Non-modifiable request (AxCACHE[1]=0) of at most 16 beats is never split
+// either, whatever MAX_AxBURSTLEN: AXI4 A4.3.1 lets an interconnect break up a
+// Non-modifiable transaction only when it is longer than 16 beats. A longer
+// one is still split at MAX_AxBURSTLEN, each piece Non-modifiable with the
+// request's attributes, as A4.3.1 allows.
 //----------------------------------------------------
 wire [63:0]         w_dbg_err_addr;
 wire                w_ar_dbg_hit;
@@ -604,8 +609,10 @@ assign w_ar_dbg_hit   = I_DEBUG_ERR_ACCESS_ENABLE &
                         (w_aou_split_tr_s_arch_rs_mdata_araddr == w_dbg_err_addr);
 assign w_aw_dbg_hit   = I_DEBUG_ERR_ACCESS_ENABLE & (w_awch_fwd_rs_mdata_awaddr == w_dbg_err_addr);
 
-assign w_ar_no_split     = w_ar_dbg_hit | O_M_ARLOCK_RS;
-assign w_aw_no_split     = w_aw_dbg_hit | O_M_AWLOCK_RS;
+assign w_ar_no_split     = w_ar_dbg_hit | O_M_ARLOCK_RS |
+                           (~O_M_ARCACHE_RS[1] & ~|w_aou_split_tr_s_arch_rs_mdata_arlen[LEN_WD-1:4]);
+assign w_aw_no_split     = w_aw_dbg_hit | O_M_AWLOCK_RS |
+                           (~O_M_AWCACHE_RS[1] & ~|w_awch_fwd_rs_mdata_awlen[LEN_WD-1:4]);
 assign w_max_arlen_start = w_ar_no_split ? {LEN_WD{1'b1}} : I_MAX_ARBURSTLEN;
 assign w_max_awlen_start = w_aw_no_split ? {LEN_WD{1'b1}} : I_MAX_AWBURSTLEN;
 // The write beat counters keep the limit of the burst in flight after its first beat.
