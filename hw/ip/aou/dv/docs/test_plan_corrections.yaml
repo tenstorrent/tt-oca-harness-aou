@@ -203,8 +203,9 @@
   title: B response in the first cycle after the AW/W handshakes (minimum latency, no idle cycle; issue 64)
   note: The old row had no Test File column. "Zero cycles after" meant no idle cycle between; a response in the handshake's own cycle is illegal AXI.
 
-# Performance targets: bandwidth items get a pass criterion against the
-# d2d-compare model (docs/perf_scenarios.yaml, uvm/env/perf/aou_perf_targets.svh).
+# Performance targets: bandwidth items get a pass criterion against the link
+# model's targets (scripts/perf_model.py, docs/perf_scenarios.yaml,
+# uvm/env/perf/aou_perf_targets.svh).
 - id: '10.1'
   title: >-
     Sustained back-to-back writes at full rate (S1): each link delivers at least 97% of the
@@ -873,7 +874,7 @@
   note: 'Was "configure duplicate dest_rp values; verify behavior". The hardware now blocks the activation (MAS 3.10.3), so traffic never runs with a duplicate. The test also gives a lane the build lacks a duplicate value, which must have no effect, and withdraws an ACTIVATE_START with the link down, after which DEST_RP must be writable. env.cg_dest_rp_write and env.cg_dest_rp_blocked record the write outcomes and the blocked starts.'
 - id: '20.13'
   title: 'Subordinate ID-mismatch status: a stray response from the remote die sets AXI_SLV_BID/RID_MISMATCH_ERR, read back with the ID and INT_SI0_ID_MISMATCH; a write of 1 clears the bit and its ID; AOU_SW_RESET clears both'
-  note: 'Was "read/W1C slave ID errors". A stray response is illegal input, after which the S port is not judged until the reset (the after-error decision in DECISIONS.md), but the write-1 clear MAS 7.2.2 defines is part of the documented report: the interrupt test (modes multi and all) judges it while that S port presents no response that could set the bit again (env.cg_irq_w1c x_w1c si0_id,clear_set). A write of 1 while the bits are clear is checked by the register tests and the interrupt test. Align with the owners'' answer on the stray-response handling, which 9.11, 9.12 and 19.3 also wait on.'
+  note: 'Was "read/W1C slave ID errors". A stray response is illegal input. With the subordinate ID check on and the port on a direct route, MAS 7.2.2 has the DUT drop it without presenting it or counting a completion, so the ID-mismatch, subordinate-side ID-mismatch and interrupt tests judge the S port throughout; on a merged route or with the check off (only the ID-mismatch test turns it off), the S port is not judged until the reset (the after-error decision in DECISIONS.md). The write-1 clear MAS 7.2.2 defines is part of the documented report: the interrupt test (modes multi and all) judges it while that S port presents no response that could set the bit again (env.cg_irq_w1c x_w1c si0_id,clear_set). A write of 1 while the bits are clear is checked by the register tests and the interrupt test. The reset that ends the window (AOU_SW_RESET or I_RESETN) is the recovery MAS 7.2.2 gives.'
 - id: '13.17'
   title: 'WriteData follows the QoS order of the granted WriteReqs; the W channel is not arbitrated by QoS (MAS 3.2, RDL ARB_MODE)'
   note: 'Was "verify QoS arbitration on W channel". MAS 3.2 sends W data in the order of the granted AWs; the QoS order checker judges WriteData that way.'

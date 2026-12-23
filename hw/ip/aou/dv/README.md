@@ -994,8 +994,8 @@ still X after reset is released.
 
 ## Test-plan status
 
-`docs/test_plan_items.yaml` lists every item of the old test plan (the
-verification branch's `dv/doc/AOU_RTL_TEST_PLAN.md`, sections 2.1-2.22) with the
+`docs/test_plan_items.yaml` lists every item of the old test plan (sections
+2.1-2.22 of an earlier plan that is not in this repository) with the
 corrections in `docs/test_plan_corrections.yaml` applied: reworded items,
 duplicates merged into one surviving ID, and items dropped as untestable on this
 RTL. Change the corrections, never the output, and run

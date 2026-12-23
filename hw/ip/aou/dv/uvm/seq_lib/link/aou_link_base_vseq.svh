@@ -151,8 +151,9 @@ class aou_link_base_vseq extends aou_base_test_seq;
   // lane RPx_TX_RP_SEL while it is set (MAS 3.10, 7.1). Port x's
   // AXI_SLV_ID_MISMATCH_ERR reports what reaches it. On a lane that merges
   // several ports the response's ID would pick the port through a remap
-  // table with no entry for it, which MAS 3.10.5 leaves undefined, so that
-  // case is refused.
+  // table that may take it as a completion, which MAS 7.2.2 leaves
+  // uncontained, so that case is refused: every stray this sends is one the
+  // DUT must drop without presenting it (with the port's check on).
   function void send_rsp_to_port(aou_msg m, int unsigned x);
     if (env.rp_map.merged(x))
       `uvm_fatal(get_type_name(), $sformatf({"port %0d shares its lane under the asymmetric RP ",

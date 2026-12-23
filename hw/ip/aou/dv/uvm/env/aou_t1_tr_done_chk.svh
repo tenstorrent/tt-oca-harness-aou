@@ -14,9 +14,11 @@
 //   REG-R16: SLV_TR_COMPLETE reads 0 while a request the DUT sent has no
 //            response. Counted by pigeonhole: the DUT's WriteReq/ReadReq as L3
 //            decodes them (after the DUT has counted them), one taken off per
-//            WriteResp or last ReadData the remote die puts in a flit (before
-//            the DUT can receive it). A request left over and older than
-//            +tr_done_slack cycles (8) is one the DUT has not had answered.
+//            WriteResp or last ReadData the remote die puts in a flit that
+//            answers one by local port, kind and ID (before the DUT can
+//            receive it). A
+//            request left over and older than +tr_done_slack cycles (8) is one
+//            the DUT has not had answered.
 //   REG-R17: SLV_TR_COMPLETE reads 1 once every RP's subordinate port has had
 //            the B or last R of every AW/AR it accepted (pins), no RP has a
 //            write outstanding behind an early response (aou_t1_wdt_chk's
@@ -42,16 +44,23 @@
 // remote die returns to DISABLED with requests of its own unanswered (a link
 // loss or an error), those can no longer be told apart from lost ones: R19
 // forgets them and R20 stands down until the next core reset. A remote request
-// the remote die corrupts on purpose does the same. A response the remote die
-// sends with no request of the DUT's left to answer (an injected ID mismatch,
-// MAS 7.2.2) is stimulus outside the protocol: the documents define only its
-// error report, not the counts behind SLV_TR_COMPLETE afterwards, so R17
-// stands down until the next core reset. The same holds while a test has given
-// up on any RP's S port (aou_unjudged; both bits are one for all RPs): R16 and
-// R17 stand down. While a test has given up on any RP's M port (aou_unjudged,
-// after a response the local subordinate presents on purpose), R18, R19 and R20
-// stand down for every RP, since MST_TR_COMPLETE is one bit for all M ports.
-// Both last until the next core reset.
+// the remote die corrupts on purpose does the same. A response answers a
+// request of the DUT's still unanswered of its kind and ID from the local port
+// it returns to (the asymmetric RP mapping's port of the request and of the
+// response, so a DEST_RP permutation or a merged lane still pairs them). A
+// response that answers none, even when another port has that ID pending (an
+// injected ID mismatch), is stimulus outside the protocol. With the
+// subordinate ID check of the port it reaches on and that port on a direct
+// route, MAS 7.2.2 has the DUT drop it and count no request as completed by it,
+// so SLV_TR_COMPLETE is unchanged: the response is left out of the count and
+// R16 and R17 stay on. Otherwise (the check off, or a port in a merge group of
+// the asymmetric RP mapping) MAS 7.2.2 leaves the counts behind SLV_TR_COMPLETE
+// undefined until a reset, so R16 and R17 stand down until the next core reset.
+// While a test has given up on any RP's S port (aou_unjudged; both bits are
+// one for all RPs), R16 and R17 stand down. While a test has given up on any
+// RP's M port (aou_unjudged, after a response the local subordinate presents on
+// purpose), R18, R19 and R20 stand down for every RP, since MST_TR_COMPLETE is
+// one bit for all M ports. Both last until the next core reset.
 // Coverage (env.cg_tr_complete): every judged read, by the link's phase
 // (ENABLED, or a deactivation under way: DEACTIVATE_START written while not
 // DISABLED, or the remote die in DEACTIVATE, i.e. a DeactivateReq sent either
@@ -76,6 +85,7 @@ class aou_t1_tr_done_chk extends uvm_component;
   aou_t1_l1_pump_seq  pump;    // set by the env at run time
   aou_l3_model        model;
   aou_l3_cfg          l3_cfg;
+  aou_t1_rp_map_chk   rp_map;  // the port a response is for; null: the RP it names
   int unsigned        n_rp = AOU_T1_RP_COUNT;
   longint unsigned    slack = 8;
   longint unsigned    late = 512;
@@ -95,7 +105,10 @@ class aou_t1_tr_done_chk extends uvm_component;
   protected int unsigned     mst_deliv;        // entries of mst_* already delivered
   protected longint unsigned mst_popped;
   protected bit              mst_off;          // R19/R20 stand down until a core reset
-  protected bit              slv_off;          // R17 stands down until a core reset
+  protected bit              slv_off;          // R16/R17 stand down until a core reset
+  // The DUT's requests not yet answered, by local port, kind and wire ID
+  // (slv_key()).
+  protected int unsigned     slv_ids[bit [13:0]];
   protected bit              m_stray;          // an M port given up on (aou_unjudged)
   protected int unsigned     epoch;
   // R19 reads awaiting their deadline: need = responses that must have come.
@@ -200,6 +213,7 @@ class aou_t1_tr_done_chk extends uvm_component;
     mst_deliv = 0;
     mst_off = 1'b0;
     slv_off = 1'b0;
+    slv_ids.delete();
     m_stray = 1'b0;
     epoch = model.lnk.epoch;
     jd_need.delete();
@@ -221,11 +235,57 @@ class aou_t1_tr_done_chk extends uvm_component;
     return m.msg_type == AOU_MT_RDATA && $cast(rd, m) && rd.last;
   endfunction
 
+  // {read, ID} of a request or response message.
+  protected static function bit [10:0] id_key(aou_msg m);
+    aou_msg_req   q;
+    aou_msg_wresp b;
+    aou_msg_rdata r;
+    if ($cast(q, m)) return {m.msg_type == AOU_MT_RREQ, q.id};
+    if ($cast(b, m)) return {1'b0, b.id};
+    if ($cast(r, m)) return {1'b1, r.id};
+    return '0;
+  endfunction
+
+  // The local port a DUT request comes from (rsp = 0) or a remote response
+  // returns to (rsp = 1), through the asymmetric RP mapping; -1: none.
+  protected function int port_of(aou_msg m, bit rsp);
+    bit [10:0] k = id_key(m);
+    if (rp_map == null) return int'(m.rp);
+    return rsp ? rp_map.rsp_port(int'(m.rp), k[9:0]) : rp_map.req_port(int'(m.rp), k[9:0]);
+  endfunction
+
+  // {port, read, ID} of a request or response; port 7 when none resolves.
+  protected function bit [13:0] slv_key(aou_msg m, bit rsp);
+    int x = port_of(m, rsp);
+    return {(x < 0 || x >= int'(n_rp)) ? 3'd7 : 3'(x), id_key(m)};
+  endfunction
+
+  // MAS 7.2.2: a response that answers no request is dropped without counting
+  // as a completion when the subordinate ID check of the port it reaches is on
+  // and that port is not in a merge group of the asymmetric RP mapping.
+  protected function bit stray_contained(aou_msg m);
+    int x = port_of(m, 1'b1);
+    uvm_reg rg;
+    if (x < 0 || x >= int'(n_rp) || (rp_map != null && rp_map.merged(x))) return 1'b0;
+    rg = rm.get_reg_by_name($sformatf("axi_slv_id_mismatch_err_rp%0d", x));
+    return rg != null && rg.get_field_by_name("axi_slv_id_mismatch_en").get_mirrored_value() == 1;
+  endfunction
+
   // A message the remote die put in a flit.
   function void write(aou_msg m);
     if (in_rst) return;
-    if (is_resp(m) && slv_q.size() != 0) void'(slv_q.pop_front());
-    else if (is_resp(m)) slv_off = 1'b1;
+    if (is_resp(m)) begin
+      bit [13:0] k = slv_key(m, 1'b1);
+      if (!slv_ids.exists(k)) begin
+        // A stray response: left out of the count when the DUT contains it.
+        if (!stray_contained(m)) slv_off = 1'b1;
+        return;
+      end
+      slv_ids[k]--;
+      if (slv_ids[k] == 0) slv_ids.delete(k);
+      if (slv_q.size() != 0) void'(slv_q.pop_front());
+      return;
+    end
     if (!is_req(m)) return;
     if (m.raw_g.size() != 0 || m.len_adj != 0 || m.flip_mask != 0) begin
       forget_mst();
@@ -239,7 +299,10 @@ class aou_t1_tr_done_chk extends uvm_component;
   // A message of the DUT, decoded.
   function void write_trd_dut(aou_msg m);
     if (in_rst) return;
-    if (is_req(m)) slv_q.push_back(cyc);
+    if (is_req(m)) begin
+      slv_q.push_back(cyc);
+      slv_ids[slv_key(m, 1'b0)]++;
+    end
     if (is_resp(m) && mst_k.size() != 0) begin
       void'(mst_k.pop_front());
       void'(mst_t.pop_front());
@@ -363,8 +426,10 @@ class aou_t1_tr_done_chk extends uvm_component;
   endfunction
 
   protected function void judge(bit [31:0] d);
-    if (!aou_unjudged::any(AOU_UJ_S)) aou_rule_log::check("REG-R16", get_type_name());
-    if (d[9] && rd_slv_bad && !aou_unjudged::any(AOU_UJ_S)) begin
+    // After a stray response the DUT does not contain, its count of requests
+    // answered is undefined (MAS 7.2.2), so a read of 1 is not judged.
+    if (!slv_off && !aou_unjudged::any(AOU_UJ_S)) aou_rule_log::check("REG-R16", get_type_name());
+    if (d[9] && rd_slv_bad && !slv_off && !aou_unjudged::any(AOU_UJ_S)) begin
       aou_rule_log::fire("REG-R16", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
           {"REG-R16: SLV_TR_COMPLETE read 1 (AOU_INIT 0x%08h) with %0d request(s) the DUT sent ",
@@ -404,9 +469,10 @@ class aou_t1_tr_done_chk extends uvm_component;
              "remote request answered and the manager ports idle"}, d, idle))
       end
     end
-    // No coverage while a test has given up on any S or M port (aou_unjudged):
-    // the bits are shared by every RP, and the rules above stand down then.
-    if (aou_unjudged::any(AOU_UJ_S) || aou_unjudged::any(AOU_UJ_M)) return;
+    // No coverage while a test has given up on any S or M port (aou_unjudged)
+    // or after a stray response the DUT does not contain: the bits are shared
+    // by every RP, and the rules above stand down then.
+    if (slv_off || aou_unjudged::any(AOU_UJ_S) || aou_unjudged::any(AOU_UJ_M)) return;
     cv_state = rd_state;
     cv_slv = rd_slv_bad ? 1 : 0;
     cv_slv_val = d[9] ? 1 : 0;

@@ -3,9 +3,9 @@
 # SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 """Functional coverage report: union-merge of the passing runs under out/<build>/.
 
-Each COV=1 run writes fc.json (cov/aou_fc_pkg.sv: every testbench covergroup,
+Each COV=1 run writes fc.json (cov/sv/aou_fc_pkg.sv: every testbench covergroup,
 every declared bin with its hit count) and aou_axi4_fc.<run>.txt (the AXI4
-monitors bound to the DUT, cov/aou_axi4_coverage_mod.sv), which is read as
+monitors bound to the DUT, cov/sv/aou_axi4_coverage_mod.sv), which is read as
 groups axi4.<interface>.<covergroup>. A bin counts as covered when any passing
 run hit it; bins are counted here, not by a simulator's covergroup engine, so
 VCS and Verilator reports compare bin for bin. Only PASS runs count

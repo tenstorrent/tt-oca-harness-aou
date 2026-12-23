@@ -684,11 +684,17 @@ its S port (a stray response from the remote die), or the activation handshake (
 out-of-protocol activation message). `aou_unjudged` (in `aou_rule_pkg`) records it,
 and the next core reset (`aou_t1_env::reset_flush()` with a bus reset: I_RESETN, or
 AOU_SW_RESET with the local agents) clears every path. That reset is how the test ends
-the window. The checkers and agents listed below ask `aou_unjudged::off()`
-before they judge, and report a broken rule through `aou_unjudged::report()`, which logs
-it as "not judged (path given up until its reset)" instead of a UVM_ERROR while the
-path is off; the AXI agents know their path from `aou_axi_cfg.uj_path` and `rp`. What
-stands down:
+the window. A stray response towards an S port is not always given up: with the
+subordinate-side ID check on and the port on a direct route (not in a merge group of
+the asymmetric RP mapping), MAS 7.2.2 has the DUT drop the stray, never present it and
+count no request as completed by it, so the tests keep that S port judged through the
+stray. Only the ID-mismatch test gives the port up, on a merged route or with the check
+off; the subordinate-side ID-mismatch and interrupt tests always have the check on and
+every route direct. The checkers and
+agents listed below ask `aou_unjudged::off()` before they judge, and report a broken
+rule through `aou_unjudged::report()`, which logs it as "not judged (path given up
+until its reset)" instead of a UVM_ERROR while the path is off; the AXI agents know
+their path from `aou_axi_cfg.uj_path` and `rp`. What stands down:
 
 * M port: the port's AXI monitor (its AXI-R rules) and subordinate (W beats against
   AWLEN; it still pairs, executes and answers what it receives), its Axi4PC (held
@@ -721,20 +727,23 @@ data an invalid lane select must stop (FEAT-R32), the WriteData width the remote
 receives (T1-L4A01 and L4A02) and the per-RP request count (T1-M01, which the reset
 that ends the window turns off for the test); and the write watchdog (FEAT-R23 to
 R28). The illegal input is a response, and no test issues a request on that port in
-its window, so they see only requests the DUT accepted before it. That the watchdog's
-handshake never sees a stray B while the subordinate-side ID check is on is taken from
-the RTL: it completes the stray's handshake on the receive side but masks its BVALID
-on the way to the watchdog, so the stray B is taken and dropped; neither the spec nor
-the MAS says so. A checker that ever reports inside a window gets the record's query.
+its window, so they see only requests the DUT accepted before it. The watchdog's
+handshake never sees a stray B while the subordinate-side ID check is on. On a direct
+route MAS 7.2.2 says so: the DUT drops the stray B in front of the early write response
+controller and never presents it. On a merged route MAS 7.2.2 says only that a stray
+that matches no outstanding request is dropped; that it is dropped in front of the
+watchdog there too is taken from the RTL. A checker that ever reports inside a window
+gets the record's query.
 
 A checker that reports a rule once per test, or counts events for an end-of-test
 report, leaves out events on a path that is off, so a window neither uses up a report
 nor adds to a total (FEAT-R22, R33). The rule ledger leaves their fires out too: a
 checker counts a fire through `aou_unjudged::fire()`, which skips a path that is off.
 Evaluation counts may still include them. Two checkers also keep a small stand-down of
-their own after a stray response, where their own count can no longer be kept: REG-R17
-in the completion-status checker and WRITE_RESP_DONE in the write-watchdog checker
-(DECISIONS.md D22).
+their own after a stray response, where their own count can no longer be kept: REG-R16
+and REG-R17 in the completion-status checker, only after a stray the DUT does not contain (the
+port's subordinate ID check off, or a merged route; MAS 7.2.2), and WRITE_RESP_DONE in
+the write-watchdog checker (DECISIONS.md D22).
 
 Every other path stays exact. The given-up path is not judged in its window; four DUT
 behaviours seen in the M-port window of the ID-mismatch test with traffic in flight

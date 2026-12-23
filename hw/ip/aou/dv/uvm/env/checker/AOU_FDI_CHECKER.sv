@@ -35,8 +35,7 @@
 module AOU_FDI_CHECKER
 // Both packages are the checker's own; nothing here comes from the design it
 // judges. The first is the wire format as AoU v0.7 states it, the second the
-// checker's code spaces, mirrored into Python by
-// scripts/check_checker_code_space.py.
+// checker's code spaces.
 import aou_fdi_wire_pkg::*;
 import aou_fdi_checker_pkg::*;
 #(

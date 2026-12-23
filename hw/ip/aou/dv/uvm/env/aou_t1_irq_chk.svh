@@ -190,17 +190,15 @@ class aou_t1_irq_chk extends uvm_component;
       // A race needs a new error on demand in the cycle of the clear, which the
       // bench provokes for the early-response error (aou_int_vseq race mode).
       // The others are no target: an ID mismatch needs a response nobody asked
-      // for, after which the port is undefined until a reset, so a race needs
-      // one reset per trial (in a sweep every later trial would be judged
-      // inside that window), and which of a same-cycle set and clear wins is
+      // for, and a test ends each such input with a reset, so a race needs
+      // one reset per trial, and which of a same-cycle set and clear wins is
       // in no document; the watchdog expires
       // once per reset, the LinkReset causes and the activation interrupts
       // need a time-out or a link recovery per trial.
-      // A write of 1 to a set subordinate-side ID-mismatch bit is a target
-      // although the S port is given up after the stray that sets it
-      // (DECISIONS.md D22): the clear is part of the documented report (MAS
-      // 7.2.2), and the interrupt test judges it (modes multi and all) while
-      // that S port presents no response that could set the bit again.
+      // A write of 1 to a set subordinate-side ID-mismatch bit is a target:
+      // the clear is part of the documented report (MAS 7.2.2), and the
+      // interrupt test judges it (modes multi and all) while that S port
+      // presents no response that could set the bit again.
       `AOU_FC_REG_XIGN({"linkreset|si0_id|mi0_id|act_start|deact_start|link_down|early_wdt,",
                         "clear_race"})
       fc_w1c.plan("19.11");

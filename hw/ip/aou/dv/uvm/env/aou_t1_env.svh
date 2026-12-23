@@ -300,6 +300,7 @@ class aou_t1_env extends uvm_env;
     rp_map.apb_vif = apb.cfg.vif;
     crd_chk.rp_map = rp_map;
     early_tbl.rp_map = rp_map;
+    tr_chk.rp_map = rp_map;
     if (attr_chk != null) attr_chk.rp_map = rp_map;
     l3.ap_rx_msg.connect(crd_chk.rx_msg_imp);
     crd_chk.model = l3.model;
@@ -324,6 +325,7 @@ class aou_t1_env extends uvm_env;
     fdi[cfg.lsm_cfg.active_phy].mon.ap_rx.connect(rx_align.rx_flit_imp);
     rx_align.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
     l3.ap_tx_msg.connect(early_tbl.rem_msg_imp);
+    l3.ap_rx_msg.connect(early_tbl.dut_msg_imp);
     early_tbl.rm = regs.model;
     // A read that overlaps a write answered early and not yet landed is not
     // data-checked (the scoreboard's early response rule).

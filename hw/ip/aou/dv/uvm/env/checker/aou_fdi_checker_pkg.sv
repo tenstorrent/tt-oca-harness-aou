@@ -25,11 +25,9 @@
 //  AOU_FDI_CHECKER's code spaces and its check-group postures, and nothing
 //  else.
 //
-//  THE SOURCE OF TRUTH FOR EVERY CONSUMER, INCLUDING THE PYTHON ONES. The
-//  module, the standalone testbench and the loopback regression's helper all
-//  take these values from here. aou_fdi_checker_pkg.py alongside this file is
-//  the Python mirror, and scripts/check_checker_code_space.py fails if the two
-//  disagree -- so a value added here is added there in the same change.
+//  THE SOURCE OF TRUTH FOR EVERY CONSUMER. The module, its interface and
+//  direction tap, and the bench's adapter all take these values from here;
+//  there is no other copy in this repository.
 //
 //  This package is the checker's own and is deliberately NOT shared with the
 //  design. It carries the checker's opinions rather than facts about the wire

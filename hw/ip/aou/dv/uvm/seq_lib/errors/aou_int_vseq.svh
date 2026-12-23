@@ -21,15 +21,16 @@
 //         DISABLED, MAS 7.2.2), then an ActivateAck in ENABLED (LinkReset).
 //         All three sources are pending at once; the ID mismatch and the
 //         LinkReset cause are judged set, and clearing any source leaves
-//         those not yet cleared set; the link is recovered. After the strays the
-//         early-response status is not judged (that RP's S port is given up
-//         until the reset). The mismatch's write-1 clear is judged, since it
+//         those not yet cleared set; the link is recovered. The strays are
+//         contained (MAS 7.2.2: the check is on and every route is direct,
+//         below), so every S port and its early-response status stay judged
+//         through them. The mismatch's write-1 clear is judged, since it
 //         is part of the documented report (MAS 7.2.2, RDL): the bit and its
 //         captured ID clear, the RID bit stays clear, the enable stays set
 //         and the interrupt falls once every RP is cleared. On an RP it is
 //         judged only while its S port shows no BVALID or RVALID from the
 //         write to the last check and no core reset comes between: a response
-//         still presented there may be taken as a new stray and set the bit
+//         presented there could be taken as a new stray and set the bit
 //         again. Otherwise the run logs "not judged" with the reason.
 //         (An M-port ID mismatch cannot join: the unrequested response it
 //         needs is illegal AXI, and a DUT that never takes it ends the
@@ -49,10 +50,17 @@
 //         in all and multi instead, right after their enable is programmed
 //         while the activation FSM is DISABLED (slv_idle_w1c()).
 // Each WriteResp nobody asked for and each ActivateAck in ENABLED is outside
-// the protocol: before sending it the bench gives up on that RP's S port, or
-// on the activation handshake (aou_t1_env::give_up(), docs/DECISIONS.md
-// D22), so only the documented detection is judged there until the core
-// reset of the recovery that ends the part (multi, w1c).
+// the protocol. Before an ActivateAck in ENABLED the bench gives up on the
+// activation handshake (aou_t1_env::give_up(), docs/DECISIONS.md D22), so only
+// the documented detection is judged there until the core reset of the
+// recovery that ends the part (multi, w1c). A WriteResp nobody asked for is
+// contained instead: with AXI_SLV_ID_MISMATCH_EN set and the port on a direct
+// route, MAS 7.2.2 has the DUT drop it (once the register slice in front of
+// the early write response controller has room, which it has here: no write
+// is in flight), never present it on the S port and count no request as
+// completed by it. Both conditions always hold here (the check is programmed
+// on every RP for these modes and the test keeps the asymmetric RP mapping
+// off), so the S ports are never given up and stay judged up to that reset.
 // In multi the early-response errors are raised and checked before the
 // strays.
 // Knobs: +mode=all|w1c|early|multi|race|idle +mask=0|1 +race_span=<cycles>
@@ -456,13 +464,12 @@ class aou_int_vseq extends aou_err_base_vseq;
       check_field(rpf("write_early_response", r, "write_resp_err_id_info"),
                   uvm_reg_data_t'(ids[r]), "T1-E11", $sformatf("RP%0d early-response error", r));
     check_pin("INT_EARLY_RESP_ERR", 1'b1, "T1-E06", "every RP's early-response error pending");
-    // Then the strays: from each one on, that RP's S port, and with it the
-    // early-response status there, is not judged until the reset.
+    // Then the strays. They are contained (header), so every S port, and with
+    // it the early-response status there, stays judged up to the reset.
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       aou_msg_wresp m = aou_msg_wresp::type_id::create("bogus_b");
       m.id = bogus[r];
       m.resp = AOU_AXI_OKAY;
-      env.give_up(AOU_UJ_S, r);
       send_rsp_to_port(m, r);
     end
     env.l3.model.kick();
@@ -480,9 +487,7 @@ class aou_int_vseq extends aou_err_base_vseq;
                   "T1-E12", what);
     end
     check_field(rm.lp_linkreset.invalid_actmsg_err, 1, "T1-E12", "all sources");
-    foreach (srcs[i])
-      if (srcs[i] != "INT_EARLY_RESP_ERR")
-        check_pin(srcs[i], 1'b1, "T1-E12", "all sources pending");
+    foreach (srcs[i]) check_pin(srcs[i], 1'b1, "T1-E12", "all sources pending");
     foreach (srcs[i]) order.push_back(srcs[i]);
     order.shuffle();
     foreach (order[i]) begin
@@ -493,13 +498,11 @@ class aou_int_vseq extends aou_err_base_vseq;
         "INT_SI0_ID_MISMATCH": si0_clear(bogus);
         default: wr(rm.lp_linkreset.invalid_actmsg_err, 1);
       endcase
-      // INT_EARLY_RESP_ERR is not judged after the strays (every S port is
-      // given up), and INT_SI0_ID_MISMATCH once cleared only while the clear
-      // is judged on every RP (si0_clear()). Clearing each source still must
+      // INT_SI0_ID_MISMATCH once cleared is judged only while the clear is
+      // judged on every RP (si0_clear()). Clearing each source still must
       // leave the others set.
       for (int unsigned j = 0; j < order.size(); j++) begin
         string why = $sformatf("after clearing %s", order[i]);
-        if (order[j] == "INT_EARLY_RESP_ERR") continue;
         if (j <= i && order[j] == "INT_SI0_ID_MISMATCH") begin
           bit p;
           wait_cycles(4);
@@ -518,13 +521,13 @@ class aou_int_vseq extends aou_err_base_vseq;
   // The write-1 clear of each RP's set BID_MISMATCH_ERR (MAS 7.2.2, RDL): the
   // bit and its captured ID clear (REG-R04), the RID bit and its ID stay 0 and
   // the enable 1 (REG-R02). The write's base value carries the RID bit as 0
-  // and the enable from the mirror. The RP's S port is given up (the stray),
-  // so the clear is judged only while nothing can set the bit again: no BVALID
-  // or RVALID on that S port from the write on (a response still presented
-  // there may be taken as a new stray; the remote die sends no other) and no
-  // core reset. The watch runs to the end of multi_part(), so the pin checks
-  // after the clear are guarded too. An RP that fails a guard logs "not
-  // judged" with the reason, once.
+  // and the enable from the mirror. The clear is judged only while nothing can
+  // set the bit again: no BVALID or RVALID on that S port from the write on (a
+  // response presented there could be taken as a new stray; the remote die
+  // sends no other, and the contained stray is never presented, so the S-port
+  // checks report any that shows) and no core reset. The watch runs to the end
+  // of multi_part(), so the pin checks after the clear are guarded too. An RP
+  // that fails a guard logs "not judged" with the reason, once.
   protected bit          si0_seen[];
   protected string       si0_why[];
   protected bit          si0_watch;
@@ -599,15 +602,15 @@ class aou_int_vseq extends aou_err_base_vseq;
   // ---------------------------------------------------------------------
   // Race of a write-1-to-clear with a new early-response error
   // (WRITE_RESP_ERR), on every RP the build has. Not swept: the ID mismatches
-  // (each needs a response nobody asked for, after which that port is
-  // undefined until a reset, so every trial after the first would judge the
-  // clear inside that window; the M-port one is also illegal AXI), the write
-  // watchdog (it expires once per core reset; aou_t1_wdt_chk judges a clear
-  // in the cycle of an expiry wherever it happens), and the LinkReset causes
-  // and the activation interrupts (each trial would need a time-out or a link
-  // recovery). Expectation (T1-E08, interim: no document orders a set and a
-  // clear in the same cycle; the RDL and MAS interrupts-errors 4 define only
-  // the W1C itself): the new error is never lost.
+  // (each needs a response nobody asked for, and a test ends each such input
+  // with a reset, so a sweep would need one reset per trial; the M-port one is
+  // also illegal AXI), the write watchdog (it expires once per core reset;
+  // aou_t1_wdt_chk judges a clear in the cycle of an expiry wherever it
+  // happens), and the LinkReset causes and the activation interrupts (each
+  // trial would need a time-out or a link recovery). Expectation (T1-E08,
+  // interim: no document orders a set and a clear in the same cycle; the RDL
+  // and MAS interrupts-errors 4 define only the W1C itself): the new error is
+  // never lost.
   localparam string RACE_IRQ = "INT_EARLY_RESP_ERR";
 
   function uvm_reg_field race_field(int unsigned rp, bit info);
