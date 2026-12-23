@@ -735,7 +735,8 @@ the received WriteReq's FLEX field.
 |O_AOU_RX_AXI_M_WUSER |output |[RP_COUNT-1:0][15:0] |Write data USER, per
 beat: the FLEX field of the WriteData message the beat comes from
 (repeated on every beat when the width converter splits one message
-into several narrower beats).
+into several narrower beats; the FLEX of the first merged beat when the write
+aggregator merges several beats).
 
 |O_AOU_RX_AXI_M_WVALID |output |[RP_COUNT-1:0] |W valid.
 
