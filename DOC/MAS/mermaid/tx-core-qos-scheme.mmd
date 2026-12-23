@@ -20,7 +20,7 @@ flowchart LR
         AWB["AW buffer per RP<br/>2 requests, each with<br/>its starvation count"]
         AWA["Arbiter, RPs with credit<br/>Round-Robin, Port QoS or<br/>AXI QoS (ARB_MODE)"]
         WB["W FIFO per RP<br/>2 beats"]
-        AL["AOU_AW_W_ALIGNER<br/>an AW goes with its first W beat,<br/>the oldest open write goes first<br/>(one Round-Robin exception on a<br/>64-byte or narrower FDI)"]
+        AL["AOU_AW_W_ALIGNER<br/>an AW goes with its first W beat,<br/>the oldest open write goes first<br/>(one Round-Robin exception where<br/>the widest FDI is 64 bytes)"]
         AWS["WriteReq<br/>1 or 2 slots"]
         WS["WriteData<br/>1 to 4 slots"]
         AWQ --> AWB

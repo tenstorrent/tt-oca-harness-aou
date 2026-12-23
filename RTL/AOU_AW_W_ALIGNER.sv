@@ -41,8 +41,8 @@ module AOU_AW_W_ALIGNER #(
     // its first beat in the lane after the first AW's; only with TX_LANES > 1.
     parameter   AW_LANES      = 1,
     // 1: while the TX core's flit buffer is running low (I_LANE_OK), a beat wider than 256 bits
-    // goes ahead of 256-bit beats. Only with TX_LANES == 1, for a 64-byte or narrower FDI shared by a
-    // 256-bit RP and a wider one (AOU_TX_CORE sets it). Under Port QoS and AXI QoS the
+    // goes ahead of 256-bit beats. Only with TX_LANES == 1, on a build whose widest FDI is 64 bytes
+    // and that has a 256-bit RP beside a wider one (AOU_TX_CORE sets it). Under Port QoS and AXI QoS the
     // parent holds I_LANE_OK low, and the order is the same as with 0.
     parameter   W_LONG_FIRST  = 0,
     localparam  XL            = (TX_LANES > 1) ? TX_LANES - 1 : 1
@@ -162,13 +162,13 @@ module AOU_AW_W_ALIGNER #(
 // which must keep every message on offer in a cycle below the flit buffer size, counts on that
 // bound (AOU_TX_AXI_BUFFER has the sum; the mapping is static while writes are queued).
 //
-// With W_LONG_FIRST (one lane, a 64-byte or narrower FDI, a 256-bit RP beside a wider
+// With W_LONG_FIRST (one lane, a widest FDI of 64 bytes, a 256-bit RP beside a wider
 // one) the order above gives way while the TX core's flit buffer is running low
 // (I_LANE_OK). On a 64-byte FDI a 12-granule step leaves every cycle, and a 256-bit beat
 // is 7 or 8 granules, so a long burst of a 256-bit RP empties the flit buffer however
 // full it was, and steps leave part empty while a wider RP's write waits for that burst
-// to end. (On a 32-byte FDI a step takes two cycles and a beat can enter in each, so such
-// a burst can fill the steps; the rule is the same there because the step is.) A 512- or
+// to end. (With a single 32-byte PHY a step takes two cycles and a beat can enter in each,
+// so such a burst fills the steps and the parameter is 0 there.) A 512- or
 // 1024-bit beat is 14 granules or more. While the flit buffer is low, such a beat therefore goes ahead of 256-bit beats: the
 // oldest open burst that has one, or else the offered new AW if its first beat is one.
 // The rest of the time the order is as above, so the 256-bit burst goes on between

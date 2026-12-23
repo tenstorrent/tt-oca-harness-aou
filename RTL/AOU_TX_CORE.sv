@@ -349,15 +349,24 @@ localparam int TX_S_LANES = ((TX_W_LANES > 1) || (TX_R_LANES > 1)) ? 2 : 1;
 localparam int TX_AW_LANES = TX_S_LANES;
 localparam int TX_AR_LANES = TX_S_LANES;
 localparam int TX_B_LANES  = TX_S_LANES;
-// A 64-byte or narrower FDI shared by a 256-bit RP and a wider one has one WriteData per
-// cycle, and a 256-bit WriteData (7 or 8 granules) does not fill the 12-granule step,
-// while a 512- or 1024-bit one (14 granules or more) does. (On a 32-byte FDI a step takes
-// two cycles, so two of them can.) There, under the Round-Robin arbitration,
+// A build whose widest FDI is 64 bytes and that has a 256-bit RP beside a wider one has one
+// WriteData per cycle, and a 256-bit WriteData (7 or 8 granules) does not fill the 12-granule
+// step that leaves every cycle, while a 512- or 1024-bit one (14 granules or more) does.
+// There, under the Round-Robin arbitration,
 // the write path lets the wider beats go first while the flit buffer is running low
 // (w_tx_lane_ok), so that a long burst of the 256-bit RP does not empty the flit buffer while a
 // wider RP's write waits behind it (AOU_AW_W_ALIGNER, W_LONG_FIRST). Under Port QoS and
 // AXI QoS write data keeps the order of the granted AWs (AOU_TX_AXI_BUFFER holds the
-// signal off). No message slot is added.
+// signal off). No message slot is added. A build with a single 32-byte PHY does not get it:
+// a step takes two cycles there and a WriteData can enter in each, so a 256-bit burst alone
+// fills the steps. The two-PHY 32/64-byte build keeps it whichever PHY is active.
+// FDI_PACK_WD cannot tell the single 32-byte PHY apart, since FDI_IF_WD1 is 512 on every
+// single-PHY build up to 64 bytes; there the PHY's own width is FDI_IF_WD0.
+`ifdef TWO_PHY
+localparam int FDI_WIDEST_WD = FDI_PACK_WD;
+`else
+localparam int FDI_WIDEST_WD = FDI_IF_WD0;
+`endif
 function automatic bit w_long_first();
     bit narrow, wide;
     narrow = 1'b0;
@@ -366,7 +375,7 @@ function automatic bit w_long_first();
         if (RP_AXI_DATA_WD[i] == 256) narrow = 1'b1;
         else                          wide   = 1'b1;
     end
-    return (FDI_PACK_WD == 512) && (TX_W_LANES == 1) && narrow && wide;
+    return (FDI_WIDEST_WD == 512) && (TX_W_LANES == 1) && narrow && wide;
 endfunction
 localparam bit TX_W_LONG_FIRST = w_long_first();
 localparam int XWL        = (XW_N > 0) ? XW_N : 1;     // port sizes
@@ -1009,7 +1018,7 @@ assign w_backlog_ok  = (w_buf_backlog < BUF_CNT'(FLIT_PACK_GRANULE_CNT));
 // PHY are below, let the flit buffer run out behind a 256-bit RP's messages before the first
 // lane entry arrived, and one step in every few left 1 to 10 granules short.
 //
-// On a 64-byte or narrower FDI with a 256-bit RP beside a wider one (TX_W_LONG_FIRST) the same
+// On a build whose widest FDI is 64 bytes with a 256-bit RP beside a wider one (TX_W_LONG_FIRST) the same
 // signal, 10 granules with a 12-granule step, tells the write path when to let a wider
 // beat go ahead of 256-bit beats; the reasoning is the same two cycles.
 //
