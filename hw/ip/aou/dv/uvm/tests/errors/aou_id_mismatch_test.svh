@@ -12,9 +12,10 @@ class aou_id_mismatch_test extends aou_base_test;
   endfunction
 
   // An unsolicited remote response on a lane the asymmetric RP mapping merges
-  // reaches the port its ID's low bits name, through a remap table with no
-  // entry for it; MAS 3.10.5 does not define the outcome, so these
-  // injections keep the mapping off merged routes. The subordinate side has
+  // reaches the port its ID's low bits name, through a remap table that may
+  // take it as a completion; MAS 7.2.2 leaves that uncontained, so these
+  // injections keep the mapping off merged routes, where the S port stays
+  // judged through the stray. The subordinate side has
   // the remote die answer on every RP, so it must have them all: it sends
   // nothing on an RP it lacks (MAS 3.10.1). With +inflight=1 the manager side
   // needs them all too: the remote die keeps traffic in flight on every RP's
