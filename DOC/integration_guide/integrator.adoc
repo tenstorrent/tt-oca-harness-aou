@@ -127,8 +127,9 @@ granted AWs, with one exception under Round Robin: on a build whose
 widest FDI is 64 bytes or narrower and that has a 256-bit RP beside a
 wider one, W data wider than 256 bits may go ahead of an open 256-bit
 burst of another RP. The W data of one RP always stays in order.
-Additionally, a starvation-prevention mechanism is
-implemented to ensure fair arbitration across all RPs.
+Additionally, a starvation-prevention timer promotes a waiting Normal or
+Low request to High, so that higher-priority traffic does not block it
+indefinitely.
 
 AOU_CORE_TOP implements the subset of FDI signals required specifically
 for transporting AXI across UCIe. FDI bringup/teardown and FDI sideband
@@ -735,7 +736,8 @@ the received WriteReq's FLEX field.
 |O_AOU_RX_AXI_M_WUSER |output |[RP_COUNT-1:0][15:0] |Write data USER, per
 beat: the FLEX field of the WriteData message the beat comes from
 (repeated on every beat when the width converter splits one message
-into several narrower beats).
+into several narrower beats; the FLEX of the first merged beat when the write
+aggregator merges several beats).
 
 |O_AOU_RX_AXI_M_WVALID |output |[RP_COUNT-1:0] |W valid.
 
@@ -1473,14 +1475,15 @@ writing pass:[']1pass:['] to the AOU_CORE.AOU_INIT.INT_DEACTIVATE_START SFR.
 * *INT_SI0_ID_MISMATCH* An interrupt that occurs on the AXI Slave
 Interface when a B or R channel response is received with an ID that was
 not previously issued as a request. Each RP's checker is enabled by
-AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN. Program that
+AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN. Change that
 bit only while the activation FSM is DISABLED and no AXI traffic is
 outstanding on that RP. SW can check the mismatched AXI ID by reading
 AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn. The interrupt can be cleared by
 writing pass:[']1pass:['] to AXI_SLV_BID_MISMATCH_ERR or
 AXI_SLV_RID_MISMATCH_ERR. AOU_CORE drops the mismatched response and does
-not present it on the subordinate port. The write of pass:[']1pass:['] clears
-only the status bit and its captured ID. See AXI ID Mismatch Error in
+not present it on the subordinate port. If the write keeps
+AXI_SLV_ID_MISMATCH_EN at its programmed value, it clears only the status
+bit and its captured ID. See AXI ID Mismatch Error in
 [.monospaced]#++DOC/MAS/software-operation.adoc++# for the recovery
 sequence.
 * *INT_MI0_ID_MISMATCH* An interrupt that occurs on the AXI Master
@@ -1603,9 +1606,17 @@ Activation START (via SFR AOU_INIT.ACTIVATE_START SFR)
 * Program the RP mapping (DEST_RP and ASYMMETRIC_RP_PROC_CON) and the
 arbitration registers (PRIOR_RP_AXI, PRIOR_TIMER) before ACTIVATE_START,
 with no AXI traffic outstanding on the slave ports, and keep them until the
-next deactivation has completed. The two dies' mappings must agree on the
-remote RPs in use. The mapping is not changed by a deactivation or a
-LinkReset request; AOU_CON0.AOU_SW_RESET returns it, with the other
+next deactivation has completed. The DEST_RP values of all lanes below
+RP_COUNT must be different, unused lanes included: while two are equal,
+DEST_RP.DEST_RP_DUP reads 1 and the activation does not start; DEST_RP stays
+writable, also with ACTIVATE_START at 1, and the activation starts once it is
+corrected. Correct all fields in one write, or write 0 to ACTIVATE_START first:
+with ACTIVATE_START at 1 the first write that makes the values unique also
+locks DEST_RP. A DEST_RP write is ignored while ACTIVATE_START is set with valid
+values, and from the ActivateReq of AOU_CORE until the activation FSM is
+DISABLED again. The two dies' mappings must agree on the remote RPs in use.
+The mapping is not changed by a deactivation or a LinkReset request;
+AOU_CON0.AOU_SW_RESET returns it, with the other
 configuration registers, to one-to-one with the asymmetric mapping disabled
 (SFR setting in [.monospaced]#++DOC/MAS/software-operation.adoc++#).
 * Activation does not proceed until I_INT_FSM_IN_ACTIVE is asserted,
@@ -1693,12 +1704,13 @@ no backpressure must occur on the local die's MI AW/AR/W channels.
 [width="100%",cols="50%,50%",options="header",]
 |=======================================================================
 |Interrupt |Description
-|INT_ACTIVATE_START |When this interrupt is detected, either the
-AOU_INIT.ACTIVATE_START SFR must be set to 1. When
-AOU_INIT.ACTIVATE_STATE_ENABLED becomes 1, you must write 1 to the
-AOU_INIT.INT_ACTIVATE_START W1C SFR must be set to 1. An interrupt
-occurs when the following conditions are met while both
-AOU_INIT.ACTIVATE_START SFR is not set. There is a message to send: a
+|INT_ACTIVATE_START |When this interrupt is detected, the
+AOU_INIT.ACTIVATE_START SFR must be set to 1. If DEST_RP.DEST_RP_DUP
+is 1, also correct DEST_RP: ACTIVATE_START has no effect until then. When
+AOU_INIT.ACTIVATE_STATE_ENABLED becomes 1, write 1 to clear the
+AOU_INIT.INT_ACTIVATE_START W1C SFR. An interrupt occurs when any of the
+following conditions is met while the AOU_INIT.ACTIVATE_START SFR is not
+set, or has no effect because DEST_RP.DEST_RP_DUP is 1. There is a message to send: a
 local manager issued a request after the local DeactivateReq. There is
 a response to be received (AOU_INIT.SLV_TR_COMPLETE == 0). An ActivateReq
 message is received from the remote die while the activation handshake

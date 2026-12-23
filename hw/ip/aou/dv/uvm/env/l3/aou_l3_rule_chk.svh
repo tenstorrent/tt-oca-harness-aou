@@ -12,11 +12,6 @@ class aou_l3_rule_chk extends uvm_object;
   int unsigned hits[string];
   // Rules a test has declared expected; their findings are not errors.
   bit expected[string];
-  // Rules the T1 expectation registry (aou_t1_expect) declares expected. That
-  // registry demotes the error itself, so their findings are still reported
-  // as errors here; the set only tells a model that a finding is no DUT bug
-  // in this run.
-  bit t1_expected[string];
 
   function new(string name = "aou_l3_rule_chk");
     super.new(name);
@@ -28,11 +23,6 @@ class aou_l3_rule_chk extends uvm_object;
 
   function void unexpect_rule(string rule_id);
     if (expected.exists(rule_id)) expected.delete(rule_id);
-  endfunction
-
-  // Whether a test declared the rule expected, through either registry.
-  function bit is_expected(string rule_id);
-    return expected.exists(rule_id) || t1_expected.exists(rule_id);
   endfunction
 
   function void clear_counts();

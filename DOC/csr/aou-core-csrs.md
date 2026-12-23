@@ -331,7 +331,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x14
 - Size: 0x4
 
-<p>Destination Resource Plane mapping for outgoing messages on each RP.</p>
+<p>Destination Resource Plane mapping for outgoing messages on each RP. The values of RP0 to RP(RP_COUNT-1) must all be different, lanes without traffic included. A write is ignored while ACTIVATE_START is set with a valid mapping, and from the ActivateReq of AOU_CORE until the activation FSM is DISABLED again.</p>
 
 | Bits|  Identifier  |Access|Reset|Name|
 |-----|--------------|------|-----|----|
@@ -342,7 +342,8 @@ Don't override. Generated from: aou_core
 | 9:8 |   rp2_dest   |  rw  | 0x2 |  — |
 |11:10|reserved_11_10|   r  | 0x0 |  — |
 |13:12|   rp3_dest   |  rw  | 0x3 |  — |
-|31:14|reserved_31_14|   r  | 0x0 |  — |
+|30:14|reserved_30_14|   r  | 0x0 |  — |
+|  31 |  dest_rp_dup |   r  |  —  |  — |
 
 #### rp0_dest field
 
@@ -359,6 +360,10 @@ Don't override. Generated from: aou_core
 #### rp3_dest field
 
 <p>Destination Resource Plane mapping for RP3.</p>
+
+#### dest_rp_dup field
+
+<p>Two of the fields RP0 to RP(RP_COUNT-1) have the same value. AOU_CORE does not start the activation while this bit is 1. ACTIVATE_START stays set, and the activation starts once the values are different. Read-only, driven by HW.</p>
 
 ### prior_rp_axi register
 
@@ -578,7 +583,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x34
 - Size: 0x4
 
-<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP0. AXI_SLV_ID_MISMATCH_EN is static configuration: program it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
+<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP0. AXI_SLV_ID_MISMATCH_EN is static configuration: change it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
 
 | Bits|        Identifier       |  Access |Reset|Name|
 |-----|-------------------------|---------|-----|----|
@@ -591,11 +596,11 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_rid_mismatch_err field
 
-<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_bid_mismatch_err field
 
-<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_rid_mismatch_info field
 
@@ -607,7 +612,7 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_id_mismatch_en field
 
-<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Write this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
+<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Change this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. A write of 1 to clear an error bit is allowed in any state if it writes this bit at its programmed value: write bit 22 at that value, 1 only in the error bit or bits to clear, and 0 in the other bits. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
 
 ### axi_split_tr_rp1 register
 
@@ -754,7 +759,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x4C
 - Size: 0x4
 
-<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP1. AXI_SLV_ID_MISMATCH_EN is static configuration: program it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
+<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP1. AXI_SLV_ID_MISMATCH_EN is static configuration: change it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
 
 | Bits|        Identifier       |  Access |Reset|Name|
 |-----|-------------------------|---------|-----|----|
@@ -767,11 +772,11 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_rid_mismatch_err field
 
-<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_bid_mismatch_err field
 
-<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_rid_mismatch_info field
 
@@ -783,7 +788,7 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_id_mismatch_en field
 
-<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Write this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
+<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Change this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. A write of 1 to clear an error bit is allowed in any state if it writes this bit at its programmed value: write bit 22 at that value, 1 only in the error bit or bits to clear, and 0 in the other bits. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
 
 ### axi_split_tr_rp2 register
 
@@ -930,7 +935,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x64
 - Size: 0x4
 
-<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP2. AXI_SLV_ID_MISMATCH_EN is static configuration: program it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
+<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP2. AXI_SLV_ID_MISMATCH_EN is static configuration: change it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
 
 | Bits|        Identifier       |  Access |Reset|Name|
 |-----|-------------------------|---------|-----|----|
@@ -943,11 +948,11 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_rid_mismatch_err field
 
-<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_bid_mismatch_err field
 
-<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_rid_mismatch_info field
 
@@ -959,7 +964,7 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_id_mismatch_en field
 
-<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Write this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
+<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Change this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. A write of 1 to clear an error bit is allowed in any state if it writes this bit at its programmed value: write bit 22 at that value, 1 only in the error bit or bits to clear, and 0 in the other bits. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
 
 ### axi_split_tr_rp3 register
 
@@ -1106,7 +1111,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x7C
 - Size: 0x4
 
-<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP3. AXI_SLV_ID_MISMATCH_EN is static configuration: program it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
+<p>AXI slave BID/RID mismatch checker enable, captured ID and error flags for RP3. AXI_SLV_ID_MISMATCH_EN is static configuration: change it only while the activation FSM is DISABLED and this RP has no AXI traffic outstanding.</p>
 
 | Bits|        Identifier       |  Access |Reset|Name|
 |-----|-------------------------|---------|-----|----|
@@ -1119,11 +1124,11 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_rid_mismatch_err field
 
-<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave RID mismatch error. Set by HW when a ReadData from the remote die has an RID that matches no outstanding read on this subordinate port; AOU_CORE drops that response and never presents it on the port. Write 1 to clear: the write clears this bit and the captured RID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_bid_mismatch_err field
 
-<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else. Recovery: MAS 7.2.2.</p>
+<p>AXI slave BID mismatch error. Set by HW when a WriteResp from the remote die has a BID that matches no outstanding write on this subordinate port; AOU_CORE drops that response. Write 1 to clear: the write clears this bit and the captured BID, nothing else, if the write keeps AXI_SLV_ID_MISMATCH_EN at its programmed value. Recovery: MAS 7.2.2.</p>
 
 #### axi_slv_rid_mismatch_info field
 
@@ -1135,7 +1140,7 @@ Don't override. Generated from: aou_core
 
 #### axi_slv_id_mismatch_en field
 
-<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Write this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
+<p>Enable the subordinate-port AXI ID-mismatch checker on this RP. Reset 0: the checker sees no handshakes, the error bits stay 0 and this RP does not raise INT_SI0_ID_MISMATCH. Set to 1 to drop and report a B or R whose ID matches no outstanding request on this subordinate port. Change this bit only while the activation FSM is DISABLED and no AXI traffic is outstanding on this RP. A write of 1 to clear an error bit is allowed in any state if it writes this bit at its programmed value: write bit 22 at that value, 1 only in the error bit or bits to clear, and 0 in the other bits. Do not change it while AXI transactions are in flight: the checker records handshakes only while the enable is set.</p>
 
 ### write_early_response_wdt_ctl register
 

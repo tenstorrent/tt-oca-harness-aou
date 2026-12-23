@@ -12,6 +12,8 @@
 | `cg_crd_cls` | `env.cg_crd_cls` | `aou_t1_crd_flow_chk` | `uvm/env/aou_t1_crd_flow_chk.svh` | `cp_flow`, `cp_held` | `x_flow_held`
 | `cg_crd_rr` | `env.cg_crd_rr` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_owed` | -
 | `cg_crd_order` | `env.cg_crd_order` | `aou_t1_crd_rr_chk` | `uvm/env/aou_t1_crd_rr_chk.svh` | `cp_order` | -
+| `cg_dest_rp_write` | `env.cg_dest_rp_write` | `aou_t1_dest_rp_lock_chk` | `uvm/env/aou_t1_dest_rp_lock_chk.svh` | `cp_write` | -
+| `cg_dest_rp_blocked` | `env.cg_dest_rp_blocked` | `aou_t1_dest_rp_lock_chk` | `uvm/env/aou_t1_dest_rp_lock_chk.svh` | `cp_blocked` | -
 | `cg_early_tbl` | `env.cg_early_tbl` | `aou_t1_early_tbl_chk` | `uvm/env/aou_t1_early_tbl_chk.svh` | `cp_ev` | -
 | `cg_phy` | `env.cg_phy` | `aou_t1_env` | `uvm/env/aou_t1_env.svh` | `cp_nphy`, `cp_phy`, `cp_bytes` | `x_phy`
 | `cg_force_deact` | `env.cg_force_deact` | `aou_t1_force_deact_chk` | `uvm/env/aou_t1_force_deact_chk.svh` | `cp_state`, `cp_out`, `cp_cls` | `x_out`, `x_cls`

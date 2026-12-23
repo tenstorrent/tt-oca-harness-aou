@@ -217,7 +217,8 @@ package aou_core_csr_uvm_pkg;
         rand uvm_reg_field rp2_dest;
         rand uvm_reg_field reserved_11_10;
         rand uvm_reg_field rp3_dest;
-        rand uvm_reg_field reserved_31_14;
+        rand uvm_reg_field reserved_30_14;
+        rand uvm_reg_field dest_rp_dup;
 
         function new(string name = "aou_core__dest_rp");
             super.new(name, 32, UVM_NO_COVERAGE);
@@ -238,8 +239,10 @@ package aou_core_csr_uvm_pkg;
             this.reserved_11_10.configure(this, 2, 10, "RO", 1, 'h0, 1, 1, 0);
             this.rp3_dest = new("rp3_dest");
             this.rp3_dest.configure(this, 2, 12, "RW", 1, 'h3, 1, 1, 0);
-            this.reserved_31_14 = new("reserved_31_14");
-            this.reserved_31_14.configure(this, 18, 14, "RO", 1, 'h0, 1, 1, 0);
+            this.reserved_30_14 = new("reserved_30_14");
+            this.reserved_30_14.configure(this, 17, 14, "RO", 1, 'h0, 1, 1, 0);
+            this.dest_rp_dup = new("dest_rp_dup");
+            this.dest_rp_dup.configure(this, 1, 31, "RO", 1, 'h0, 0, 1, 0);
         endfunction : build
     endclass : aou_core__dest_rp
 

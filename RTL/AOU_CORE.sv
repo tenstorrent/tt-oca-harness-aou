@@ -527,6 +527,8 @@ import packet_def_pkg::*;
     logic    [3:0][1:0]                                 w_bresp_err_type                ;
 
     logic    [3:0][1:0]                                 w_rp_dest_rp                    ;
+    logic                                               w_dest_rp_dup                   ;
+    logic                                               w_dest_rp_lock                  ;
 
     logic    [3:0]                                      w_prior_rp_axi_axi_qos_to_np    ;
     logic    [3:0]                                      w_prior_rp_axi_axi_qos_to_hp    ;
@@ -989,6 +991,8 @@ import packet_def_pkg::*;
         .I_AXI_SLV_ID_MISMATCH_ERR_RP3_AXI_SLV_RID_MISMATCH_INFO        ( w_axi_slv_rid_mismatch_info[3]        ),
         .I_AXI_SLV_ID_MISMATCH_ERR_RP3_AXI_SLV_BID_MISMATCH_ERR_SET     ( w_axi_slv_bid_mismatch_err_set[3]     ),
         .I_AXI_SLV_ID_MISMATCH_ERR_RP3_AXI_SLV_RID_MISMATCH_ERR_SET     ( w_axi_slv_rid_mismatch_err_set[3]     ),
+        .I_DEST_RP_DUP                                                  ( w_dest_rp_dup                         ),
+        .I_DEST_RP_LOCK                                                 ( w_dest_rp_lock                        ),
         .O_DEST_RP_RP3_DEST                                             ( w_rp_dest_rp[3]                       ),
         .O_DEST_RP_RP2_DEST                                             ( w_rp_dest_rp[2]                       ),
         .O_DEST_RP_RP1_DEST                                             ( w_rp_dest_rp[1]                       ),
@@ -1345,13 +1349,26 @@ import packet_def_pkg::*;
     assign w_slv_req_accept = (|(I_AOU_TX_AXI_S_AWVALID & O_AOU_TX_AXI_S_AWREADY))
                             | (|(I_AOU_TX_AXI_S_ARVALID & O_AOU_TX_AXI_S_ARREADY));
 
+    // Two lanes with the same DEST_RP value would share one TX credit counter that counts
+    // the spend of the higher lane only (AOU_TX_CRD_CTRL), also when that lane is idle.
+    // The activation does not start while any two lanes of the build have the same value;
+    // ACTIVATE_START stays set, so it starts once software has corrected DEST_RP.
+    always_comb begin
+        w_dest_rp_dup = 1'b0;
+        for (int unsigned i = 0; i < RP_COUNT; i++) begin
+            for (int unsigned j = i + 1; j < RP_COUNT; j++) begin
+                if (w_rp_dest_rp[i] == w_rp_dest_rp[j]) w_dest_rp_dup = 1'b1;
+            end
+        end
+    end
+
     AOU_ACTIVATION_CTRL u_aou_activation_ctrl
     (
         .I_CLK                             ( I_CLK                          ),
         .I_RESETN                          ( I_RESETN                       ),
 
         .I_UCIE_INIT_DONE                  ( I_INT_FSM_IN_ACTIVE            ),
-        .I_ACTIVATE_START                  ( w_activate_start               ),
+        .I_ACTIVATE_START                  ( w_activate_start & ~w_dest_rp_dup ),
 
         .I_ACTMSG_ACTIVATION_OP            ( w_rxcore_activation_op         ),
         .I_ACTMSG_PROPERTYREQ              ( w_rxcore_activation_prop_req   ),
@@ -1394,6 +1411,7 @@ import packet_def_pkg::*;
 
 
         .O_STATUS_DISABLED                 ( w_status_disabled              ),
+        .O_RP_MAP_LOCK                     ( w_dest_rp_lock                 ),
         .O_STATUS_ENABLED                  ( O_AOU_ACTIVATE_ST_ENABLED      ),
         .O_STATUS_DEACTIVATE               ( w_status_deactivate            ),
 

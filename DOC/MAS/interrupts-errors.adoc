@@ -44,9 +44,9 @@ An interrupt that occurs when deactivation of the AoU Protocol layer is required
 
 * *INT_SI0_ID_MISMATCH*
 
-An interrupt that occurs on the AXI Subordinate Interface when a B or R channel response is received with an ID that was not previously issued as a request. Each RP's checker is enabled by [.monospaced]#++AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN++#. With that bit clear, the RP does not raise this interrupt. Program the enable only while the activation FSM is DISABLED and no AXI traffic is outstanding on that RP. For details, see xref:{aou-software-xref}#aou-axi-id-mismatch-error[AXI ID Mismatch Error].
+An interrupt that occurs on the AXI Subordinate Interface when a B or R channel response is received with an ID that was not previously issued as a request. Each RP's checker is enabled by [.monospaced]#++AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN++#. With that bit clear, the RP does not raise this interrupt. Change the enable only while the activation FSM is DISABLED and no AXI traffic is outstanding on that RP. For details, see xref:{aou-software-xref}#aou-axi-id-mismatch-error[AXI ID Mismatch Error].
 
-Software can check the mismatched AXI ID by reading [.monospaced]#++AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn++#. The interrupt can be cleared by writing pass:[']1pass:['] to [.monospaced]#++AXI_SLV_BID_MISMATCH_ERR++# or [.monospaced]#++AXI_SLV_RID_MISMATCH_ERR++#. AOU_CORE drops the mismatched response and does not present it on the subordinate port. The write of pass:[']1pass:['] clears only the status bit and its captured ID; software recovers the port with the reset sequence in xref:{aou-software-xref}#aou-axi-id-mismatch-error[AXI ID Mismatch Error].
+Software can check the mismatched AXI ID by reading [.monospaced]#++AOU_CORE.AXI_SLV_ID_MISMATCH_ERR_RPn++#. The interrupt can be cleared by writing pass:[']1pass:['] to [.monospaced]#++AXI_SLV_BID_MISMATCH_ERR++# or [.monospaced]#++AXI_SLV_RID_MISMATCH_ERR++#. AOU_CORE drops the mismatched response and does not present it on the subordinate port. If the write keeps [.monospaced]#++AXI_SLV_ID_MISMATCH_EN++# at its programmed value, it clears only the status bit and its captured ID; software recovers the port with the reset sequence in xref:{aou-software-xref}#aou-axi-id-mismatch-error[AXI ID Mismatch Error].
 
 * *INT_MI0_ID_MISMATCH*
 
