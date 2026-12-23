@@ -14,6 +14,9 @@ typedef class aou_split_test;   // pick_rps()
 // FLEX = USER[15:0] in the Basic Profile; DP-R08) and that the USER its ports
 // present for the remote die's messages is their FLEX (DP-R12), the
 // scoreboard the data, and xfer_cov.attr_cg shows every value was carried.
+// Bursts are 1 to 16 beats and the split lengths come from the feature draw,
+// so Non-modifiable bursts (AxCACHE[1]=0) of up to 16 beats meet
+// short split lengths, which must not cut them (AXI4 A4.3.1, aou_t1_mshape_chk).
 // +attr_user=1 (plan 4.30) lowers MAX_AxBURSTLEN to 4 beats on every RP, then
 // runs the USER rounds of
 // aou_attr_vseq first: all ones, a walking bit, random values and 0 on every
@@ -56,7 +59,12 @@ class aou_attr_test extends aou_dp_base_test;
     void'($value$plusargs("attr_user=%d", user));
     k.dir = AOU_T1_BOTH_DIRS;
     k.attr_sweep = 1'b1;
-    k.lens = '{0, 1, 3, 7};
+    // The sweep walks AxCACHE and this list together, a cycle of 20 requests.
+    // With 7 entries in this order each Non-modifiable AxCACHE gets a 16-beat
+    // write and a 16-beat read within the 48 requests of each manager, unless
+    // the seed's narrow-request draw replaces that request or the M-port burst
+    // cap (aou_t1_env_cfg::cap_m_lens()) shortens it.
+    k.lens = '{0, 15, 7, 3, 1, 2, 15};
     k.n = 48;
     // 4-beat splits for the USER rounds.
     if (user != 0) begin

@@ -311,8 +311,8 @@ class aou_t1_attr_chk extends uvm_component;
                                  longint unsigned have);
     aou_axi_txn v = link_view(n);
     if (p == 1 && mshape != null &&
-        32'(got.size()) < mshape.n_bursts(local_rp(n.rp), n.dir == AOU_AXI_RD, n.lock, v.addr,
-                                          32'(v.size), v.beats())) return 1'b0;
+        32'(got.size()) < mshape.n_bursts(local_rp(n.rp), n.dir == AOU_AXI_RD, n.lock, n.cache,
+                                          v.addr, 32'(v.size), v.beats())) return 1'b0;
     return (v.burst == AOU_AXI_INCR) ? covers(v, got) : (have >= span(v));
   endfunction
 

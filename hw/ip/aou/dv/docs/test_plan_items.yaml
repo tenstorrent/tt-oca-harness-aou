@@ -2507,11 +2507,11 @@
 - id: '15.2'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: 'A write burst that is not exclusive, longer than the RP''s split limit and at most twice as long, counted in beats of the RP''s width, leaves the M port as 2 bursts, at each limit from 1 to 128 beats (MAS 3.6)'
+  title: 'A write burst that is neither exclusive nor Non-modifiable with 16 beats or fewer, longer than the RP''s split limit and at most twice as long, counted in beats of the RP''s width, leaves the M port as 2 bursts, at each limit from 1 to 128 beats (MAS 3.6)'
   priority: P1
   old_test: aou_wr_split_2_test
   old_title: Long write split into 2 sub-bursts
-  note: 'Judged per burst by FEAT-R02; evidence: env.cg_split x_split wr,*,two, a bin per limit. A limit of 256 beats splits nothing, and an exclusive access or one to the debug address is never split (MAS 3.6). Only limits of 2^n beats are legal; MAX_AWBURSTLEN stores any other value as 0xF (20.9). 15.6 and 15.8, one limit each, are merged here.'
+  note: 'Judged per burst by FEAT-R02; evidence: env.cg_split x_split wr,*,two, a bin per limit. A limit of 256 beats splits nothing, and an exclusive access, a Non-modifiable one of 16 beats or fewer or one to the debug address is never split (MAS 3.6). Only limits of 2^n beats are legal; MAX_AWBURSTLEN stores any other value as 0xF (20.9). 15.6 and 15.8, one limit each, are merged here.'
 
 - id: '15.3'
   section: '2.15'
@@ -2525,11 +2525,11 @@
 - id: '15.4'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: 'A read burst that is not exclusive, longer than the RP''s split limit and at most twice as long, counted in beats of the RP''s width, leaves the M port as 2 bursts, at each limit from 1 to 128 beats (MAS 3.6)'
+  title: 'A read burst that is neither exclusive nor Non-modifiable with 16 beats or fewer, longer than the RP''s split limit and at most twice as long, counted in beats of the RP''s width, leaves the M port as 2 bursts, at each limit from 1 to 128 beats (MAS 3.6)'
   priority: P1
   old_test: aou_rd_split_2_test
   old_title: Long read split into 2 sub-bursts
-  note: 'Judged per burst by FEAT-R02; evidence: env.cg_split x_split rd,*,two, a bin per limit. A limit of 256 beats splits nothing, and an exclusive access or one to the debug address is never split (MAS 3.6). Only limits of 2^n beats are legal; MAX_ARBURSTLEN stores any other value as 0xF (20.9). 15.7 and 15.9, one limit each, are merged here.'
+  note: 'Judged per burst by FEAT-R02; evidence: env.cg_split x_split rd,*,two, a bin per limit. A limit of 256 beats splits nothing, and an exclusive access, a Non-modifiable one of 16 beats or fewer or one to the debug address is never split (MAS 3.6). Only limits of 2^n beats are legal; MAX_ARBURSTLEN stores any other value as 0xF (20.9). 15.7 and 15.9, one limit each, are merged here.'
 
 - id: '15.5'
   section: '2.15'

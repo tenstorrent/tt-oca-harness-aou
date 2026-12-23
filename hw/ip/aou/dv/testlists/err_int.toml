@@ -391,7 +391,8 @@ args = ["+side=sub", "+kind=b", "+mask=1"]
 
 # Stray response while traffic is outstanding on the port: detection must compare
 # IDs (plan 9.9-9.12). On the M port, +split=1 has the DUT split every in-flight
-# burst into two-beat sub-bursts and +split=31 sets the 32-beat limit, which
+# burst into two-beat sub-bursts, except a Non-modifiable one of 16 beats, which
+# it keeps whole (AXI4 A4.3.1), and +split=31 sets the 32-beat limit, which
 # leaves them whole unless the remote die is wider than the RP; on the S port
 # each seed draws the limit. On the M port, the RP's port and its in-flight
 # traffic are not judged from the stray to the reset that ends the scenario:

@@ -69,9 +69,6 @@ drafted):
 . *Dies with different RP counts* (tenstorrent/tt-oca-harness-aou#196). The
   mapping between them is implementation-defined in AoU v0.8; the larger die
   still advertises credit for the RPs the other die lacks.
-. *Splitting of non-modifiable bursts* (tenstorrent/tt-oca-harness-aou#231). The
-  splitter also divides non-modifiable bursts of 16 beats or fewer, which AXI4
-  A4.3.1 does not allow.
 . *Documentation* (tenstorrent/tt-oca-harness-aou#205). Proposed text for the MAS,
   the integration guide, the RDL and the AoU specification waits for the owners'
   confirmation; where it covers a behaviour the bench checks, the expectation is
@@ -124,7 +121,6 @@ handful of bench additions, and coverage closure.
 | Item | What it takes | Depends on
 | Requests in an ActivateAck's flit | Rerun `aou_act_flit_test` on the fix | The fix for #127
 | Invalid Activation messages | Rerun the `aou_invalid_actmsg_test` scenarios on the fix | The fix for #204
-| Splitting of non-modifiable bursts | Judge the bursts at the M port against AxCACHE[1], then rerun | The fix for #231
 |===
 
 [[aou-vplan-deferred]]
