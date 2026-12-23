@@ -87,6 +87,8 @@ module AOU_CORE_SFR #(
     input       [3:0]       I_LP_LINKRESET_INVALID_ACTMSG_INFO,
     input                   I_LP_LINKRESET_INVALID_ACTMSG_ERR_SET,
     input                   I_LP_LINKRESET_MSGCREDIT_ERR_SET,
+    input                   I_DEST_RP_DUP,      // two lanes have the same DEST_RP value
+    input                   I_DEST_RP_LOCK,     // DEST_RP is in use: a write is ignored
     output      [1:0]       O_DEST_RP_RP3_DEST,
     output      [1:0]       O_DEST_RP_RP2_DEST,
     output      [1:0]       O_DEST_RP_RP1_DEST,
@@ -722,7 +724,7 @@ end
 always @(posedge I_PCLK or negedge I_PRESETN) begin
     if (!I_PRESETN) begin
         r_dest_rp_rp3_dest <= 2'h3;
-    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR)) begin
+    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR) & ~I_DEST_RP_LOCK) begin
         r_dest_rp_rp3_dest <= I_PWDATA[13:12];
     end
 end
@@ -730,7 +732,7 @@ end
 always @(posedge I_PCLK or negedge I_PRESETN) begin
     if (!I_PRESETN) begin
         r_dest_rp_rp2_dest <= 2'h2;
-    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR)) begin
+    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR) & ~I_DEST_RP_LOCK) begin
         r_dest_rp_rp2_dest <= I_PWDATA[9:8];
     end
 end
@@ -738,7 +740,7 @@ end
 always @(posedge I_PCLK or negedge I_PRESETN) begin
     if (!I_PRESETN) begin
         r_dest_rp_rp1_dest <= 2'h1;
-    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR)) begin
+    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR) & ~I_DEST_RP_LOCK) begin
         r_dest_rp_rp1_dest <= I_PWDATA[5:4];
     end
 end
@@ -746,7 +748,7 @@ end
 always @(posedge I_PCLK or negedge I_PRESETN) begin
     if (!I_PRESETN) begin
         r_dest_rp_rp0_dest <= 2'h0;
-    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR)) begin
+    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_DEST_RP_ADDR) & ~I_DEST_RP_LOCK) begin
         r_dest_rp_rp0_dest <= I_PWDATA[1:0];
     end
 end
@@ -1644,7 +1646,7 @@ always @(posedge I_PCLK or negedge I_PRESETN) begin
         SFR_LP_LINKRESET_ADDR : 
             r_rdata <= { 18'd0, r_lp_linkreset_ack_time_out_value, r_lp_linkreset_msgcredit_time_out_value, r_lp_linkreset_act_ack_err, r_lp_linkreset_deact_ack_err, r_lp_linkreset_invalid_actmsg_info, r_lp_linkreset_invalid_actmsg_err, r_lp_linkreset_msgcredit_err};
         SFR_DEST_RP_ADDR : 
-            r_rdata <= { 18'd0, r_dest_rp_rp3_dest,  2'd0, r_dest_rp_rp2_dest,  2'd0, r_dest_rp_rp1_dest,  2'd0, r_dest_rp_rp0_dest};
+            r_rdata <= { I_DEST_RP_DUP, 17'd0, r_dest_rp_rp3_dest,  2'd0, r_dest_rp_rp2_dest,  2'd0, r_dest_rp_rp1_dest,  2'd0, r_dest_rp_rp0_dest};
         SFR_PRIOR_RP_AXI_ADDR : 
             r_rdata <= {4'd0, r_prior_rp_axi_axi_qos_to_np, r_prior_rp_axi_axi_qos_to_hp,  2'd0, r_prior_rp_axi_rp3_prior,  2'd0, r_prior_rp_axi_rp2_prior,  2'd0, r_prior_rp_axi_rp1_prior,  2'd0, r_prior_rp_axi_rp0_prior,  2'd0, r_prior_rp_axi_arb_mode};
         SFR_PRIOR_TIMER_ADDR : 

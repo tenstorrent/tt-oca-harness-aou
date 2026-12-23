@@ -6,7 +6,7 @@
 // therefore skips. Expected after a reset with no traffic and the FDI link
 // down, from MAS software-operation 7.1 Table 7 and the text under it:
 // MST_TR_COMPLETE, SLV_TR_COMPLETE and ACTIVATE_STATE_DISABLED 1,
-// ACTIVATE_STATE_ENABLED and INT_DEACTIVATE_PROPERTY 0, WRITE_RESP_DONE 1 on
+// ACTIVATE_STATE_ENABLED, INT_DEACTIVATE_PROPERTY and DEST_RP_DUP 0, WRITE_RESP_DONE 1 on
 // an RP the build has and 0 on one it does not, every *_INFO field 0.
 //  REG-R23: each such field reads that value. A field missing from the list
 //           is reported, so a new one gets an expectation.
@@ -31,7 +31,7 @@ class aou_reg_status_reset_seq extends aou_reg_base_seq;
     string n = f.get_name();
     int rp = rp_of(f.get_parent());
     if (n inside {"mst_tr_complete", "slv_tr_complete", "activate_state_disabled"}) return 1;
-    if (n inside {"activate_state_enabled", "int_deactivate_property"}) return 0;
+    if (n inside {"activate_state_enabled", "int_deactivate_property", "dest_rp_dup"}) return 0;
     if (n == "write_resp_done") return (rp >= 0 && rp < int'(rp_count)) ? 1 : 0;
     if (n.len() > 5 && n.substr(n.len() - 5, n.len() - 1) == "_info") return 0;
     return -1;

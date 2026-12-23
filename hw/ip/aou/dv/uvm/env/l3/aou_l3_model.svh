@@ -643,11 +643,7 @@ class aou_l3_model extends uvm_object;
     if (!crd.rx_receive(int'(r), c, len)) begin
       viol("AOU-R16", $sformatf("DUT %s on RP%0d at flit#%0d G%0d needs %0d credits, has %0d",
                                 aou_cc_name(c), r, f.seq, pos, len, have));
-      // An overflow the test expects is no coverage event. A test that
-      // programs a duplicate DEST_RP on purpose gets silent credit
-      // accounting errors (MAS 3.10.3), so the DUT may send beyond its
-      // credit there; the illegal bin stays for every other test.
-      if (cov != null && !chk.is_expected("AOU-R16"))
+      if (cov != null)
         cov.sample_credit(aou_l3_cov::EV_OVERFLOW, c, AOU_L3_RX);
     end else if (cov != null) begin
       cov.sample_credit(aou_l3_cov::EV_CONSUME, c, AOU_L3_RX);
