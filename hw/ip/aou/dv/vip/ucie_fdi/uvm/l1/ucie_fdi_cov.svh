@@ -39,6 +39,14 @@ interface class ucie_fdi_cov;
   // one). On a 256 B FDI only an RX flit can be partial: one in its cancel
   // cycle or between a cancel and its replay.
   pure virtual function void sample_abandon(bit rx);
+
+  // An RX NOP flit (Protocol ID 00b, r3.0 Table 3-5) kept from the Protocol
+  // Layer: cancelled 0 when the Adapter presented it whole without
+  // pl_flit_cancel and the Protocol Layer discards it (a NOP lane of a wider
+  // transfer included), 1 when the Adapter cancelled a first half (or
+  // transfer) of NOPs only (Table 10-3 pl_flit_cancel). One call per flit,
+  // and per such cancel.
+  pure virtual function void sample_nop(bit cancelled);
 endclass
 
 // A collector with every method of ucie_fdi_cov doing nothing: extend it and
@@ -57,5 +65,7 @@ virtual class ucie_fdi_cov_base extends uvm_object implements ucie_fdi_cov;
   virtual function void sample_stall(int unsigned lat, int unsigned hold, bit mid, bit trdy0);
   endfunction
   virtual function void sample_abandon(bit rx);
+  endfunction
+  virtual function void sample_nop(bit cancelled);
   endfunction
 endclass

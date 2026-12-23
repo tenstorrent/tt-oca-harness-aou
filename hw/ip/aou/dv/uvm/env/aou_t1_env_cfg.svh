@@ -352,11 +352,9 @@ class aou_t1_env_cfg extends uvm_object;
   //   narrow  requests narrower than 32 bytes in random traffic
   //   idchk   the check of the remote die's response IDs
   //           (AXI_SLV_ID_MISMATCH_EN, on every RP)
-  // The draw's rules still apply: the write split stays within 16 beats on an
-  // RP with the aggregator on (so split:on can leave its write split at 16
-  // there), the remote die's exclusives stay off RPs that split below 16
-  // beats or aggregate (excl_rules()), and DEST_RP is left at reset on a 1-RP
-  // DUT or when the remote die has fewer RPs. A test
+  // The draw's rules still apply: the remote die's exclusives stay off RPs
+  // that split below 16 beats or aggregate (excl_rules()), and DEST_RP is left
+  // at reset on a 1-RP DUT or when the remote die has fewer RPs. A test
   // that sets a feature itself still wins (pin()), and so do the plusargs of a
   // feature's own test (+agg_en, +early_en, +lp_mode, ...).
   function void set_feat(string s);
@@ -750,18 +748,7 @@ class aou_t1_env_cfg extends uvm_object;
 
   // A test sets these features itself: they leave the draw (and, if already
   // drawn, are dropped from it). Setting any QoS, low-power or time-out field
-  // takes its whole group out. The aggregator sends an aggregated write on
-  // only once its 16-entry W FIFO can hold the whole promoted burst, and the
-  // FIFO must exceed the longest burst the local bus issues (MAS 3.8.2;
-  // integration guide, RPn_AGG_WCH_FIFO_DEPTH). Neither says how that limit
-  // relates to MAX_AWBURSTLEN, so until the owners say whether a longer split
-  // is legal with the aggregator on, the bench keeps the two apart on each RP:
-  // a write split longer than 16 beats turns the drawn aggregator off, and an
-  // aggregator the test enables resets a drawn split longer than 16 beats to
-  // its reset value.
-  // That holds whether the test pins before the draw (draw_features() sees
-  // the pin) or after it, at run time before program_features() writes the
-  // draw. A test that sets both itself gets both.
+  // takes its whole group out.
   function void pin(aou_t1_feature_cfg f);
     if (f == null) return;
     for (int unsigned r = 0; r < 4; r++) begin
@@ -773,9 +760,6 @@ class aou_t1_env_cfg extends uvm_object;
       pin1(f.dest_rp[r], pinned.dest_rp[r], feat.dest_rp[r]);
       pin1(f.rp_prior[r], pinned.rp_prior[r], feat.rp_prior[r]);
       pin1(f.slv_id_chk[r], pinned.slv_id_chk[r], feat.slv_id_chk[r]);
-      if (f.split_aw[r] > 15 && pinned.aggregator[r] < 0) feat.aggregator[r] = -1;
-      if (f.aggregator[r] == 1 && pinned.split_aw[r] < 0 && feat.split_aw[r] > 15)
-        feat.split_aw[r] = -1;
       if (f.early_resp[r] >= 0 && pinned.early_always[r] < 0) feat.early_always[r] = -1;
     end
     pin1(f.arb_mode, pinned.arb_mode, feat.arb_mode);
@@ -824,19 +808,17 @@ class aou_t1_env_cfg extends uvm_object;
   // The feature group of the profile (aou_t1_feat_wts_t), for this test and
   // seed, after draw_remote() (DEST_RP is drawn there, before the widths). Per
   // RP: MAX_AWBURSTLEN and MAX_ARBURSTLEN from split_wt; the aggregator; early
-  // response and, with it, EARLY_ALWAYS_EN. With the aggregator on, the write
-  // split is capped at 16 beats (MAX_AWBURSTLEN 15) so an aggregated burst fits
-  // the aggregator's 16-entry W FIFO (MAS 3.8.2; integration guide
-  // AGG_WCH_FIFO_DEPTH): an interim default until the owners say whether a
-  // longer one is legal. Short splits stay drawn with it, so sub-bursts pass
-  // the aggregator back to back. Per seed: QoS (mode 0-3, priorities, the
-  // AXI QoS boundaries at the ends of their range or next to each other, and
-  // starvation timers that promote within 240 cycles, the reset values' order,
-  // so the per-RP progress bound T1-C43 still holds), low-power mode with a
-  // short threshold most of the time, the time-out values (any; the shortest
-  // LinkReset time-out is 2^18 cycles, MAS 7.1), and the random traffic's shape.
-  // Exclusive accesses are kept off the remote managers whose RP splits bursts
-  // shorter than 16 beats or aggregates (excl_rules()).
+  // response and, with it, EARLY_ALWAYS_EN. The split and the aggregator are
+  // drawn independently: the aggregator issues a merged AW as soon as it is
+  // accepted and never holds a whole burst (MAS, Write Aggregation), so any
+  // split works with it, and short splits pass it back to back. Per seed: QoS
+  // (mode 0-3, priorities, the AXI QoS boundaries at the ends of their range or
+  // next to each other, and starvation timers that promote within 240 cycles,
+  // the reset values' order, so the per-RP progress bound T1-C43 still holds),
+  // low-power mode with a short threshold most of the time, the time-out values
+  // (any; the shortest LinkReset time-out is 2^18 cycles, MAS 7.1), and the
+  // random traffic's shape. Exclusive accesses are kept off the remote managers
+  // whose RP splits bursts shorter than 16 beats or aggregates (excl_rules()).
   function void draw_features();
     aou_t1_feat_wts_t w = prof.feat;
     int lgl[9] = '{0, 1, 3, 7, 15, 31, 63, 127, 255};
@@ -875,12 +857,7 @@ class aou_t1_env_cfg extends uvm_object;
       for (int unsigned r = 0; r < n_rp; r++) begin
         int aw = lgl[aou_t1_pick9(w.split_wt, aw_w[r])];
         int ar = lgl[aou_t1_pick9(w.split_wt, ar_w[r])];
-        bit agg = agg_d[r];
-        if (pinned.aggregator[r] < 0) begin
-          if (eff(pinned.split_aw[r], -1, 15) > 15) agg = 1'b0;
-          feat.aggregator[r] = agg ? 1 : -1;
-        end
-        if (eff(pinned.aggregator[r], feat.aggregator[r], 0) == 1 && aw > 15) aw = 15;
+        if (pinned.aggregator[r] < 0) feat.aggregator[r] = agg_d[r] ? 1 : -1;
         if (pinned.split_aw[r] < 0 && aw != 15) feat.split_aw[r] = aw;
         if (pinned.split_ar[r] < 0 && ar != 15) feat.split_ar[r] = ar;
         if (pinned.early_resp[r] < 0 && early_d[r]) begin

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// RX per-message latency (fdi-rx-plan 13), report only, from the DUT's ports:
+// RX per-message latency, report only, from the DUT's ports:
 // no internal probe, so the same monitor measures any RTL. For every AXI
 // message the remote die sends, in DUT clock cycles:
 //   T_first / T_last  the FDI beat carrying the message's first / last granule

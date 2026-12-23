@@ -424,6 +424,8 @@ directions at once (+dp_dir=both; D41). +dp_profile picks a profile
 | `aou_dp_random_test.dp_dir-both.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-60.fdi_stall_trdy_free-1` | `+dp_dir=both +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=60 +fdi_stall_trdy_free=1` | 1-3 |  | 18.22
 | `aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2` | `+dp_dir=both +fdi_stall_pct=10 +fdi_stall_hold_min=0 +fdi_stall_hold_max=2` | 1 |  | 18.22
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1` | 1-3 |  | 18.24
+| `aou_dp_random_test.dp_dir-both.ucie_nop_pct-20` | `+dp_dir=both +ucie_nop_pct=20` | 1-2 |  | 18.27
+| `aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1` | `+dp_dir=both +ucie_nop_pct=20 +l1_cancel_pct=40 +l1_cancel_mix=1` | 1 |  | 18.27,18.24
 | `aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1` | `+dp_dir=both +l1_cancel_pct=40 +l1_cancel_mix=1 +fdi_trdy=holes +fdi_stall_pct=8 +fdi_stall_mid_pct=50 +fdi_stall_trdy_free=1` | 1-2 |  | 18.22,18.24
 | `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2xmix-tp64_128` | 18.25,18.5
 | `aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64` | `+dp_dir=both +active_phy=1 +park_idle_phy=1 +fdi_trdy=holes +fdi_stall_pct=5 +fdi_stall_mid_pct=50` | 1-2 | `2x512-tp32_64` | 18.25,18.4
@@ -1203,6 +1205,16 @@ regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
 that promotion
 (17.3: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
 
+----
++split_aw/+split_ar set each RP's split as in aou_split_test (a value, sweep,
+----
+
+illegal or per_rp); unset, the split is drawn. With a long write split and
+
+----
++dp_len above 16 beats, the aggregator merges bursts longer than 16 beats.
+----
+
 *Procedure.* The base class's virtual sequence `aou_dp_vseq`, configured by this class and its arguments.
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
@@ -1219,6 +1231,10 @@ that promotion
 | `aou_aggregator_test.agg_en-per_rp.4x512-sp64` | `+agg_en=per_rp` | 1-3 | `4x512-sp64` | 17.13
 | `aou_aggregator_test.agg_en-per_rp.4xmix4211-sp128` | `+agg_en=per_rp` | 1-3 | `4xmix4211-sp128` | 17.13
 | `aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64` | `+agg_en=per_rp +feat=split:off +remote_wts=0,0,0,1,0` | 1 | `3x512-sp64` | 17.13
+| `aou_aggregator_test.agg_en-1.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64` | `+agg_en=1 +split_aw=63 +split_ar=63 +dp_len=31,63 +remote_wts=0,0,1,0,0` | 1 | `3x512-sp64` | 17.2
+| `aou_aggregator_test.agg_en-1.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64` | `+agg_en=1 +split_aw=63 +split_ar=63 +dp_len=31,63 +remote_wts=0,0,0,1,0` | 1 | `3x512-sp64` | 17.2
+| `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64` | `+agg_en=per_rp +split_aw=63 +split_ar=63 +dp_len=31,63 +remote_wts=0,0,1,0,0` | 1 | `3x512-sp64` | 17.13
+| `aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64` | `+agg_en=per_rp +split_aw=63 +split_ar=63 +dp_len=31,63 +remote_wts=0,0,0,1,0` | 1 | `3x512-sp64` | 17.13
 | `aou_aggregator_test.agg_en-1.rtl_asserts-1` | `+agg_en=1 +rtl_asserts=1` | 1-2 | `1x512-sp64-assert` | 11.18
 | `aou_aggregator_test.agg_en-1.dp_size-5.agg_need-32_128.rtl_asserts-1` | `+agg_en=1 +dp_size=5 +agg_need=32:128 +rtl_asserts=1` | 1 | `4xmix4211-sp128-assert` | 11.18
 |===
@@ -1552,11 +1568,11 @@ edge       the first message of every flit to the DUT starts at granule
 ----
 
 the last of the flit): data messages straddle the half-flit
-boundary at every width (fdi-rx-plan 8: tagger carry, store
-writes split across halves)
+boundary at every width (a message's granules arrive
+in both halves and must be joined)
 wreq8      remote writes only, WriteReqs held back in windows and then
 released as a backlog: halves holding the spec maximum of 8
-WriteReq starts (fdi-rx-plan 8: request lanes per half flit)
+WriteReq starts
 
 *Procedure.* Virtual sequence `aou_pack_vseq` (`uvm/seq_lib/stress/aou_pack_vseq.svh`):
 
@@ -1702,7 +1718,11 @@ the test);
 mid: a walk over six TIMER_THRESHOLD and
 TIMER_RESOLUTION pairs inside the run (12 rounds by
 default; +qos_rounds above 12 repeats the last
-pair), each with (THRESHOLD - 1) x
+pair; fewer use only the first pairs), in a
+shuffled order that is neither all rising nor all
+falling, so 12 rounds both raise and lower
+TIMER_RESOLUTION at least once, each with
+(THRESHOLD - 1) x
 (RESOLUTION + 1) of 160 cycles or more; rounds
 judging that a Low request is not promoted before
 its count can reach the threshold (plan 13.9,
@@ -1767,12 +1787,15 @@ the threshold boundaries (AXI_QOS_TO_HP on High, HP - 1 and AXI_QOS_TO_NP on
 Normal, NP - 1 on Low) and walks the thresholds: round 0 at reset, odd
 rounds at a drawn pair, even rounds back at reset. +qos_timer=mid walks
 TIMER_THRESHOLD and TIMER_RESOLUTION over six pairs, one per two rounds,
-that together reach every target bucket, and never lowers
-TIMER_RESOLUTION within a run (rounds past the twelfth keep the last
-pair): the RTL's prescaler keeps its count while its buffer is empty, so
-after a decrease its next tick can come up to 65536 cycles late (taken
-from the RTL; reported as tenstorrent/tt-oca-harness-aou#214). It
-alternates two round kinds on
+that together reach every target bucket (rounds past the twelfth keep the
+last pair). The pairs' resolution ranges rise with their index and the walk
+takes them in a shuffled order that is neither all rising nor all falling,
+so with the default 12 rounds every run both raises and lowers
+TIMER_RESOLUTION between rounds at least once: the promotion window must
+hold after a change either way (MAS 3.2.1 lets software change PRIOR_TIMER
+in mission mode). Fewer rounds (+qos_rounds) use only the first pairs of
+the order, so they may change the resolution one way only. Each round's log line
+gives the pair in effect. It alternates two round kinds on
 a High and a Low RP: "before" issues the High backlog, then the Low one,
 then a late High burst on a fourth RP, and releases 40 to 64 cycles before
 the Low requests can first be promoted, so the High requests must still win
@@ -3103,11 +3126,12 @@ The stimulus is illegal on purpose: AXI4 forbids a response with nothing
 outstanding, and the AoU spec defines no reaction to one from the remote
 die. Only what MAS 7.2.2 defines is checked: detection and reporting
 (status, captured ID, interrupt, mask) and, on the manager side, the
-write-1 clear and the TX hold. Everything else on the affected port is
-undefined until its reset, so each injection gives up on that
-RP's port (aou_t1_env::give_up(): every check that watches the port only
-logs until the next core reset) and ends with that reset, after which new
-traffic on every RP must complete correctly with no mismatch reported.
+write-1 clear and the TX hold, and on the subordinate side the containment
+MAS 7.2.2 gives (below). Everything else on the affected port is
+undefined until its reset, so each injection that is not contained gives up
+on that RP's port (aou_t1_env::give_up(): every check that watches the port
+only logs until the next core reset) and ends with that reset, after which
+new traffic on every RP must complete correctly with no mismatch reported.
 Every other path stays judged throughout.
 mgr: with nothing outstanding, the local subordinate on RP r's M port
 returns a B, then a one-beat R, whose ID matches no request. The DUT must
@@ -3127,11 +3151,19 @@ RP r. AXI_SLV_ID_MISMATCH_EN is set while the activation FSM is still
 DISABLED (MAS 7.2.2). The DUT must set AXI_SLV_BID/RID_MISMATCH_ERR with the
 ID and raise INT_SI0_ID_MISMATCH. Software does not clear it before the
 reset here; the interrupt test judges the write-1 clear (aou_int_vseq,
-modes multi and all). What
-becomes of the stray response itself (presented on the S port or dropped,
-counted against SLV_TR_COMPLETE or not) is undefined until the reset: the
-scenario ends with AOU_SW_RESET with the local agents' reset, after which
-the status must read clear. MAS 7.2.2 names no recovery for this case.
+modes multi and all). With the check on and the port on a direct route,
+MAS 7.2.2 has the DUT drop the stray (a stray ReadData without waiting for
+RREADY), never present it on the S port and count no request as completed
+by it, so the S port stays judged throughout: no response the manager did
+not ask for, and the traffic in flight completes correctly (s_contained()).
+On a port in a merge group of the asymmetric RP mapping the port's ID remap
+table still takes the stray as a completion, which MAS 7.2.2 leaves
+uncontained, and with the
+check off nothing is checked: there the bench gives up on the S port until
+the reset. The test keeps the mapping off (aou_id_mismatch_test), so every
+S-port injection in the lists is contained. The scenario ends with
+AOU_SW_RESET with the local agents' reset, the recovery MAS 7.2.2 gives,
+after which the status must read clear.
 MAS 7.3.6 says AOU_SW_RESET resets every configuration register and the
 AXI port logic of every RP, as I_RESETN does;
 the bench takes that to include the subordinate-side ID checker, its status
@@ -3174,20 +3206,25 @@ port, whose subordinate holds back its responses until at least one write and
 one read wait for theirs; the orphan's ID is one the in-flight traffic never
 uses (stray_id()). sub: the local manager on RP r issues writes and reads to
 the remote die, which holds back its responses until at least one of each
-waits. Just before the stray the bench ends that traffic as aborted
-(stop_traffic(); it is the only traffic running then): what becomes of it is
-undefined until the reset. After the detection checks the held responses go
-to the DUT, unjudged. +blk_hold cycles later the scenario ends with
+waits. A contained stray leaves that traffic running: after the detection
+checks the held responses go to the DUT and every request must complete
+correctly before the reset. Otherwise, just before the stray the bench ends
+that traffic as aborted (stop_traffic(); it is the only traffic running
+then), and after the detection checks the held responses go to the DUT,
+unjudged. +blk_hold cycles later the scenario ends with
 AOU_SW_RESET and the local agents' reset, or, on the M port when the DUT has
 not taken the orphan, with I_RESETN and I_PRESETN.
 With +rready_low=1 (+side=sub with +inflight=1) the local manager on RP r keeps
 RREADY low from before each stray ReadData for the usual detection window, so
 the stray reaches the head of the RP's read path while the manager stalls it, a
-case random ready timing reaches only rarely. Nothing is judged while RREADY is
-low: the DUT may report the mismatch then or at the RVALID/RREADY handshake.
-The manager then lets RREADY go, and after the same window the mismatch must be
-reported (status, captured ID, interrupt): a stray stalled behind a low RREADY
-is not lost. What becomes of the stray itself is not checked.
+case random ready timing reaches only rarely. With the check on and a direct
+route the S port stays judged throughout: MAS 7.2.2 has the DUT drop the stray
+ReadData without waiting for RREADY and count no request as completed by it, so
+it must never appear on the port, and the reads in flight must still complete
+correctly. The manager then lets RREADY go, and after the same window the
+mismatch must be reported (status, captured ID, interrupt): a stray stalled
+behind a low RREADY is not lost. With a merged route or the check off the S port
+is given up as above, so what becomes of the stray there is not checked.
 Four DUT behaviours are seen in the M-port window: after the held responses
 are released the DUT reports a second ID mismatch on the RP (the interrupt
 rises again, although every released response answers a real request);
@@ -3682,8 +3719,8 @@ Class `aou_mrp_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_mrp_test.
 *Purpose.* Multi-RP traffic (plan 2.12): aou_mrp_vseq's scenarios with aou_mrp_chk's
 per-RP accounting (T1-M01, the per-RP statistics of 12.19), arbitration
 (T1-M02) and independence (T1-M03) checks. Both directions, every size up
-to each side's width, 1-16 beats. +mrp_scn=crd_rr opens round-robin credit
-windows for the env's aou_t1_crd_rr_chk (T1-C03).
+to each side's width, 1-16 beats. +mrp_scn=crd_rr opens credit-return
+windows for the env's aou_t1_crd_rr_chk (T1-C03; grant order is coverage).
 
 *Procedure.* Virtual sequence `aou_mrp_vseq` (`uvm/seq_lib/matrix/aou_mrp_vseq.svh`):
 
@@ -3702,7 +3739,8 @@ crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
 on a random subset of the listed RPs the remote die has (all of
 them in round 0) leave the DUT owing each of them credit; on
 release a window opened on the env's aou_t1_crd_rr_chk has it
-check the MsgCredit order (round robin, 3.19)
+check that every owed RP gets its credit back and record the
+order of the MsgCredits as coverage (3.19)
 With a remote die of fewer RPs, an RP may have no route to it in one direction
 or both (aou_base_test_seq l2r_reach / r2l_reach). The test keeps every RP
 named in +mrp_rps routed, so solo, seq and interleave report a stimulus
@@ -3912,9 +3950,9 @@ Class `aou_perf_test` extends `aou_dp_base_test` (`uvm/tests/matrix/aou_perf_tes
 
 perf.json (docs/PERF_JSON.md) in the run directory. +perf_mode=rxlat adds
 aou_rx_lat_mon: per-message RX latency from the FDI pins to the AXI
-handshake (fdi-rx-plan 13) and aou_tx_lat_mon: per-message TX latency from the AXI
-handshake to the FDI beat carrying the message's first granule, report only, rxlat.*
-and txlat.* lines in perf.txt.
+handshake and aou_tx_lat_mon: per-message TX latency from the AXI handshake to the
+FDI beat carrying the message's first granule, report only, rxlat.* and txlat.*
+lines in perf.txt.
 
 ----
 +perf_l3_one_msg=1 makes the remote die pack one message per flit, at G0 (a WriteReq
@@ -3989,7 +4027,7 @@ bw     S1's both-sides windows bw_wr, bw_rd, bw_mix; with +perf_dir=l2r|r2l
 S1's one-sided windows of that side instead.
 drain  the remote die advertises no ReadReq credit; local reads queue in
 the DUT; then one grant per RP releases them (10.7)
-rxlat  RX per-message latency windows for aou_rx_lat_mon (fdi-rx-plan 13),
+rxlat  RX per-message latency windows for aou_rx_lat_mon,
 on RP0 unless said: idle_* one transaction at a time, each
 direction and each data size the RP allows (every RX message
 class: WriteReq/WriteData r2l, ReadReq r2l, WriteResp l2r, ReadData

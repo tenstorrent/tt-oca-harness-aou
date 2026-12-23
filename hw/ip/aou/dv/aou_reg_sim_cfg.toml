@@ -159,7 +159,7 @@ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1", "AOU_RX_FIFO_ALT"]
 
 [targets.1x1024-sp128]
-description = "One 1024-bit RP on a 128-byte FDI (RX latency reference, fdi-rx-plan 13)"
+description = "One 1024-bit RP on a 128-byte FDI (RX latency reference)"
 build_dir = "hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
 work_dir = "hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",

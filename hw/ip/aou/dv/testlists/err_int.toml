@@ -376,10 +376,15 @@ args = ["+side=sub", "+kind=b", "+mask=1"]
 # IDs (plan 9.9-9.12). On the M port, +split=1 has the DUT split every in-flight
 # burst into two-beat sub-bursts and +split=31 sets the 32-beat limit, which
 # leaves them whole unless the remote die is wider than the RP; on the S port
-# each seed draws the limit. The RP's port and its in-flight traffic are not
-# judged from the stray to the reset that ends the scenario: I_RESETN and I_PRESETN
-# when the DUT has not taken the stray (MAS 7.2.2), or AOU_SW_RESET with the local
-# agents' reset when it has (decision D22, aou_id_mismatch_vseq).
+# each seed draws the limit. On the M port, the RP's port and its in-flight
+# traffic are not judged from the stray to the reset that ends the scenario:
+# I_RESETN and I_PRESETN when the DUT has not taken the stray (MAS 7.2.2), or
+# AOU_SW_RESET with the local agents' reset when it has (decision D22,
+# aou_id_mismatch_vseq). On the S port, with the check on and a direct route,
+# the port is judged throughout: MAS 7.2.2 has the DUT drop the stray (a ReadData
+# without waiting for RREADY) and count no request as completed by it, so the
+# traffic in flight must complete correctly before AOU_SW_RESET; only a merged
+# route or the check off leaves the port unjudged until that reset.
 [[tests]]
 name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1"
 module = { uvm = "aou_id_mismatch_test" }
@@ -436,9 +441,11 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=1"]
 
-# On the S port only the detection of the stray is judged before the reset: what
-# the DUT presents there in that window (tenstorrent/tt-oca-harness-aou#208) is
-# logged, not reported.
+# On the S port the stray is detected and contained (MAS 7.2.2: with the check on
+# and the port on a direct route, the DUT drops it and counts no request done by
+# it), so the S port stays judged up to the reset: no response the manager did
+# not ask for, and the traffic in flight completes correctly. The test keeps the
+# asymmetric RP mapping off, so every route here is direct.
 [[tests]]
 name = "aou_id_mismatch_test.side-sub.kind-b.inflight-1"
 module = { uvm = "aou_id_mismatch_test" }

@@ -722,8 +722,11 @@ twice.
   stimulus reaches is not among them (below).
 - **Dead code is excluded item by item at report time.** Line and branch items
   that no stimulus can reach, because a higher-priority arm always takes the
-  case, and FSM transitions the FDI never makes (the bring-up controller's L1 to
-  Reset: the UCIe Adapter leaves L1 through Retrain), go in
+  case or because a `default:` arm follows arms for every value its select can
+  hold (a one-hot state register that only loads named states, a fully decoded
+  AxSIZE), and FSM transitions the FDI never makes (the bring-up controller's L1 to
+  Reset: the UCIe Adapter leaves L1 through Retrain, with its next-state line
+  and branch), go in
   `cov/config/vcs/cov_exclude.el`, which `make cov_report` passes to
   `urg -elfile` (`COV_EL=` reports without it). Each item carries its reason;
   URG's checksums drop an item whose RTL has changed, so it is reviewed again.
@@ -1401,12 +1404,18 @@ expectation changes to match it and cites the source.
   - a stray response from the remote die towards an S port (the same test's
     subordinate side, the subordinate-side ID-mismatch test, and the interrupt test's
     all-sources part): the affected path is that RP's S port. MAS 7.2.2 names the
-    detection and the write-1 clear for this case, but no containment or recovery. The
+    detection, the write-1 clear and a containment: with the subordinate-side check on
+    and the port outside a merge group of the asymmetric RP mapping, the DUT drops the
+    stray, never presents it and counts no request as completed by it. Where that
+    holds, the ID-mismatch test does not give the S port up: it stays judged through
+    the stray, and the traffic in flight must complete correctly before the reset.
+    On a merged route, which MAS 7.2.2 leaves uncontained, or with the check off, the
+    port is given up. The other two tests still give it up. The
     bench ends the window with AOU_SW_RESET and the local agents' reset. MAS 7.3.6 says
     AOU_SW_RESET resets every configuration register and the AXI port logic of every RP,
     as I_RESETN does; the bench takes that to include the
-    subordinate-side ID checker, its status, captured ID and outstanding counts.
-    The owners have not yet confirmed this recovery. These tests check the mismatch
+    subordinate-side ID checker, its status, captured ID and outstanding counts, and
+    MAS 7.2.2 names this reset as the recovery. These tests check the mismatch
     status, captured ID and interrupt after the stray. The write-1 clear of
     AXI_SLV_BID/RID_MISMATCH_ERR that MAS 7.2.2 defines is part of that documented
     report, so it is still judged inside the window, in the interrupt test: the bit
@@ -1492,9 +1501,10 @@ expectation changes to match it and cites the source.
 7.2.2: status, captured ID, interrupt and, on the manager side, the TX hold; MAS 7.2.3:
 INVALID_ACTMSG and the LinkReset request) and, for the manager side and activation
 messages, name a reset as the recovery (MAS 7.2.2: I_RESETN and I_PRESETN; MAS 7.2.3:
-the LinkReset sequence's AOU_SW_RESET). For a stray response towards an S port they name
-none, and the bench uses AOU_SW_RESET (MAS 7.3.6). They do not say what becomes of the
-affected path's transactions or state in between. Any expectation there would be the
+the LinkReset sequence's AOU_SW_RESET; for a stray response towards an S port,
+AOU_SW_RESET or I_RESETN). For an S port on a direct route with the check on, MAS 7.2.2
+also says what becomes of the stray, so the bench judges that port throughout. Elsewhere
+they do not say what becomes of the affected path's transactions or state in between. Any expectation there would be the
 bench's own invention, and a failure on it would not be a DUT bug. Judging the rest of
 the DUT through the error, and the path again after the reset, keeps every check the
 documents support. One mechanism keeps the window the same for every checker that

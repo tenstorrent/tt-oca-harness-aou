@@ -787,7 +787,8 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+mrp_scn=crd_rr"]
 
-# Header MsgCredit round-robin with two and three RPs owed.
+# Header MsgCredit return with two and three RPs owed: each owed RP must get a
+# header credit back in the window; the order of the grants is coverage.
 [[tests]]
 name = "aou_mrp_test.mrp_scn-crd_rr.2x512-tp32_64"
 module = { uvm = "aou_mrp_test" }
@@ -939,7 +940,7 @@ tags = ["matrix"]
 run_modes = ["matrix"]
 args = ["+st_bp=all"]
 
-# 1x1024-sp128: the single-RP 128 B latency reference (docs/fdi-rx-plan.md 13.2);
+# 1x1024-sp128: the single-RP 128 B RX latency reference;
 # the latency and drain perf windows alongside 4xmix4211-sp128's.
 [[tests]]
 name = "aou_perf_test.perf_mode-lat.1x1024-sp128"
@@ -982,7 +983,7 @@ run_modes = ["matrix"]
 args = ["+perf_mode=rxlat", "+perf_l3_one_msg=1", "+perf_w_before_aw=1", "+aou_config=1x1024-sp128"]
 
 # 256 B FDI (FDI_CONFIG 5): one flit per cycle into the RX decoder (48 granules),
-# whole-flit cancel, the one-message-per-cycle TX packer (docs/fdi-rx-plan.md 7).
+# whole-flit cancel, the one-message-per-cycle TX packer.
 # Packing across flits, cancels, random traffic both ways, back-pressure, the
 # perf windows, mixed widths with every remote width, credit round-robin, and the
 # -rxf depths (credit math in granules, partial SRAM words).

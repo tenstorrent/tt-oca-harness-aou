@@ -22,11 +22,11 @@
 //   edge       the first message of every flit to the DUT starts at granule
 //              +pk_start (default 23, the last granule of the first half; 47,
 //              the last of the flit): data messages straddle the half-flit
-//              boundary at every width (fdi-rx-plan 8: tagger carry, store
-//              writes split across halves)
+//              boundary at every width (a message's granules arrive
+//              in both halves and must be joined)
 //   wreq8      remote writes only, WriteReqs held back in windows and then
 //              released as a backlog: halves holding the spec maximum of 8
-//              WriteReq starts (fdi-rx-plan 8: request lanes per half flit)
+//              WriteReq starts
 class aou_pack_test extends aou_dp_base_test;
   `uvm_component_utils(aou_pack_test)
 

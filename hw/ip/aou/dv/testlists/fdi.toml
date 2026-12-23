@@ -79,6 +79,31 @@ tags = ["fdi"]
 run_modes = ["fdi"]
 args = ["+dp_dir=both", "+l1_cancel_pct=40", "+l1_cancel_mix=1"]
 
+# NOP flits on the RX side (18.27; UCIe r3.0 Table 3-5, Table 10-3 pl_flit_cancel): the
+# Adapter forwards a NOP before a fifth of the flits, uncancelled, cancelled and
+# replayed, or cancelled and never replayed, only at flit boundaries. The DUT must
+# discard each one and deliver the traffic around it unchanged
+# (tenstorrent/tt-oca-harness-aou#203); l1.cg_fdi_nop shows both kinds were reached.
+# The second adds the cancel mix, so NOPs meet second-half and repeated cancels of the
+# flits around them; one seed per build, as the cancel mix alone already runs on many.
+# No target: every FDI width runs them.
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20"
+module = { uvm = "aou_dp_random_test" }
+seed = 1
+reseed = 2
+tags = ["fdi"]
+run_modes = ["fdi"]
+args = ["+dp_dir=both", "+ucie_nop_pct=20"]
+
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1"
+module = { uvm = "aou_dp_random_test" }
+seed = 1
+tags = ["fdi"]
+run_modes = ["fdi"]
+args = ["+dp_dir=both", "+ucie_nop_pct=20", "+l1_cancel_pct=40", "+l1_cancel_mix=1"]
+
 [[tests]]
 name = "aou_dp_packing_test.dp_pack-crossflit.l1_cancel_pct-50.l1_cancel_mix-1"
 module = { uvm = "aou_dp_packing_test" }
@@ -277,7 +302,7 @@ args = ["+event=retrain", "+active_phy=1", "+park_idle_phy=1"]
 
 [[groups]]
 name = "fdi"
-expected_count = 24
+expected_count = 26
 tests = [
   "aou_dp_random_test.dp_dir-both.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-60.fdi_stall_trdy_free-1",
   "aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2",
@@ -285,6 +310,8 @@ tests = [
   "aou_lp_mode_test.lp_mode-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
   "aou_lp_mode_test.lp_mode-1.lp_thr-0.fdi_trdy-random.fdi_stall_pct-5.fdi_stall_mid_pct-90.fdi_stall_trdy_free-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1",
+  "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20",
+  "aou_dp_random_test.dp_dir-both.ucie_nop_pct-20.l1_cancel_pct-40.l1_cancel_mix-1",
   "aou_dp_packing_test.dp_pack-crossflit.l1_cancel_pct-50.l1_cancel_mix-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1",
   "aou_fdi_t1_link_stress_test",

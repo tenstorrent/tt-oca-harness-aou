@@ -1056,8 +1056,9 @@ args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
 # the split test pins every RP's split, +feat=agg:on turns the aggregator on on
 # every RP, the aggregator test's per_rp on some, and +remote_wts the kind of
 # remote die (weights of a matched die, other widths, fewer RPs, more RPs,
-# both). Splits of 64 beats keep the aggregator off (its write split stays
-# within 16 beats).
+# both). The split test's 64-beat splits run with the aggregator off; the
+# aggregator test's run with it on, every RP or some, on remote bursts of 32
+# and 64 beats, so merged bursts longer than 16 beats are judged.
 [[tests]]
 name = "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64"
 module = { uvm = "aou_split_test" }
@@ -1111,6 +1112,42 @@ seed = 1
 tags = ["stress"]
 run_modes = ["stress"]
 args = ["+agg_en=per_rp", "+feat=split:off", "+remote_wts=0,0,0,1,0"]
+
+[[tests]]
+name = "aou_aggregator_test.agg_en-1.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_aggregator_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+agg_en=1", "+split_aw=63", "+split_ar=63", "+dp_len=31,63", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_aggregator_test.agg_en-1.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_aggregator_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+agg_en=1", "+split_aw=63", "+split_ar=63", "+dp_len=31,63", "+remote_wts=0,0,0,1,0"]
+
+[[tests]]
+name = "aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_aggregator_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+agg_en=per_rp", "+split_aw=63", "+split_ar=63", "+dp_len=31,63", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_aggregator_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+agg_en=per_rp", "+split_aw=63", "+split_ar=63", "+dp_len=31,63", "+remote_wts=0,0,0,1,0"]
 
 # Deactivations after one-way traffic with features the draw rarely combines
 # with them (env.cg_feat x_early_event, x_lp_event): the zero-credit test's
@@ -1211,7 +1248,7 @@ args = ["+feat=idchk:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 115
+expected_count = 119
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -1318,6 +1355,10 @@ tests = [
   "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
   "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
   "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-1.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-1.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-per_rp.split_aw-63.split_ar-63.dp_len-31_63.remote_wts-0_0_0_1_0.3x512-sp64",
   "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long",
   "aou_zero_credit_test.credit-rdata.feat-tmo_on",
   "aou_deact_ctrl_test.mode-tov.feat-lp_long",

@@ -454,14 +454,13 @@ The profile stays the main steer; two plusargs refine it:
     `default` (two in five in `stress`, never in `perf`), so random traffic runs with the check on
     as well as off; a conforming remote die never trips it.
 
-  The draw's safety rules still apply: on an RP with the aggregator on, the write split stays
-  within 16 beats, so `split:on` can leave that RP's write split at 16; the remote die's
-  exclusives stay off DUT RPs that split below 16 beats and, until GitHub issue #193 (the read
-  aggregator promotes narrow exclusive reads into illegal exclusive bursts) is fixed, off DUT RPs
-  with the aggregator on (`+excl_with_agg=1` lifts that, to reproduce #193 or validate its fix;
-  `aou_attr_test +attr_excl=1` keeps the aggregator off unless it is given); the remote die's bursts are capped on RPs that split below 16 beats
-  (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die
-  has fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
+  The draw's safety rules still apply: the remote die's exclusives stay off DUT RPs that split
+  below 16 beats and, until GitHub issue #193 (the read aggregator promotes narrow exclusive reads
+  into illegal exclusive bursts) is fixed, off DUT RPs with the aggregator on (`+excl_with_agg=1`
+  lifts that, to reproduce #193 or validate its fix; `aou_attr_test +attr_excl=1` keeps the
+  aggregator off unless it is given); the remote die's bursts are capped on RPs that split below
+  16 beats (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die has
+  fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
 
 Same seed, one thing changed: an override changes only what it names. Every knob group, and
 inside the feature group every feature, draws from a random stream of its own, seeded from the
@@ -613,6 +612,9 @@ inside a DUT TX flit, `+fdi_stall_trdy_free=1` lets `pl_trdy` drop between
 `+fdi_stall_hold_max=N` the cycles `pl_stallreq` stays high after `lp_stallack` (default
 1..8; 0 drops it as soon as the ack is seen), `+l1_cancel_pct=N` and
 `+l1_cancel_mix=1` (second-half, both-halves and repeated flit cancels),
+`+ucie_nop_pct=N` (the Adapter forwards a NOP flit before N% of the RX flits: uncancelled,
+cancelled and replayed, or cancelled and never replayed, UCIe r3.0 Table 10-3; 0, the
+default, sends none; `l1.cg_fdi_nop` shows they were reached),
 `+le_mid_flit_pct=N` (Adapter LinkErrors entered mid-flit, UCIe r3.0 §10.3.3.7),
 `+ucie_le_react_min=N +ucie_le_react_max=N` (the Adapter stays Active, still passing
 flits, for a drawn number of clocks in that range after the DUT's `lp_linkerror` before

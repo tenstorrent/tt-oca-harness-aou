@@ -85,15 +85,17 @@
     latency from a handshake to the arbiter or from a promotion to a grant, so
     the bench allows a fixed interim margin and judges the window to within
     the time from a grant to the FDI; the test walks the threshold and
-    resolution inside each run, keeping the wait before the earliest promotion
-    at 160 cycles or more. Coverage (env.cg_qos_timer) records the first half:
+    resolution inside each run, both raising and lowering the resolution at
+    least once with the default 12 rounds (fewer rounds use only the first
+    pairs of the walk), and keeping the wait before the earliest promotion at
+    160 cycles or more. Coverage (env.cg_qos_timer) records the first half:
     decisions where a request was not promoted early. The second half, a
     request that must be High not held behind Normal or Low traffic, is
     checked in the timer rounds that release after the promotion;
-    env.cg_qos_judge timer_promoted records that the check was armed (a
-    Normal or Low request High for sure through the timer was granted while
-    another RP's request of the same or a higher tier, not yet promotable, was
-    at the arbiter; on four RPs).
+    env.cg_qos_judge timer_promoted records that the check was armed (a Normal
+    or Low request High for sure through the timer was granted while another
+    RP's request of the same or a higher tier, not yet promotable, was at the
+    arbiter; on four RPs).
 - id: '13.10'
   title: 'Various `timer_resolution` values: the same window as 13.9'
   note: 'As for 13.9.'
@@ -597,6 +599,11 @@
   priority: P2
   title: 'Flit header fields: protocol ID, other header bits and CRC bytes are zero'
   note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+- id: '18.27'
+  added: 'UCIe r3.0 3.1, Table 3-5, Table 10-3'
+  priority: P1
+  title: 'RX discards NOP flits that the Adapter forwards without pl_flit_cancel, and keeps the flits around them correct'
+  note: 'Added when the RX was found to decode an uncancelled NOP flit (Protocol ID 00b) as the rest of a message (tenstorrent/tt-oca-harness-aou#203); the integration guide''s NOP-flit section states what the core accepts. The stimulus is +ucie_nop_pct: NOPs only at flit boundaries, uncancelled, cancelled and replayed, or cancelled and never replayed. Evidence: the scoreboard and the RX flit-framing and granule checks (a NOP taken as data credits a flit nobody sent or replaces data with zeros), and l1.cg_fdi_nop.'
 - id: '22.6'
   added: 'integration guide 6.6'
   priority: P2
@@ -870,6 +877,9 @@
 - id: '17.14'
   merged_into: '17.2'
   note: 'Was "rp*_axi_aggregator_en=1; narrow to full width", the same behaviour as 17.2 (its read side is 17.7).'
+- id: '3.19'
+  title: With several RPs owed credit, each gets a header MsgCredit back; the order across RPs (round robin in the MAS) is covered, not checked
+  note: 'Was "advertised in round-robin manner". AoU v0.8 (Resource Planes Support, implementation note) leaves the priority of credit grants implementation defined, and MAS 3.9 only describes round robin. The order is coverage (env.cg_crd_order); the check is that every owed RP gets its credit within the window.'
 
 # Item counts that came from old test names: the behaviour is the class, not
 # the number.
@@ -879,3 +889,11 @@
 - id: '15.5'
   title: 'Long read split into 3 or 4 sub-bursts, so at least one sub-burst is neither the first nor the last'
   note: 'Was "split into 4 sub-bursts", after the old test aou_rd_split_4_test. As 15.3, for reads (env.cg_split x_split rd,*,few).'
+
+# Titles the bench's evidence contradicts.
+- id: '9.3'
+  title: 'Receive a flit with an undefined msg_type: the testbench reports it and software recovers (the DUT reaction is undefined)'
+  note: 'Was "Receive flit with undefined msg_type", which did not say what is judged. aou_rx_msg_error_test sends a message with a reserved MSGTYPE (0111b to 1111b); the testbench''s own decode must report it (AOU-R3), which shows it reached the wire. AoU v0.8 defines the MSGTYPE encodings but no receiver reaction to a reserved one (8.3.3 leaves error detection and notification implementation-defined), so nothing is expected of the DUT beyond recovery: software recovers (LinkError, AOU_SW_RESET, re-activation) and checked traffic must then complete. As for 9.4.'
+- id: '14.13'
+  title: 'Verify WLAST correct through the upsizer (the upsizer does not merge beats)'
+  note: 'Was "Verify WLAST correct after upsizer merges beats". The upsizer does not merge W beats: it places each message in its lane of one wider beat (MAS, data width converter, USER signals and the FLEX field), and with the aggregator off a write from a narrower remote die reaches the M port with its own size and length (FEAT-R04). The MAS width-adaptation paths text still says the upsizer packs narrow beats and recalculates AWLEN; the USER-signal text of the same chapter and the runs say it does not. Merging narrow beats is the aggregator''s (section 17). Evidence: AXI-R06 (AWLEN+1 beats, WLAST on the last only) on every M-port burst, and xfer.mwr_cg x_mwr for a remote die narrower than the RP with multi-beat bursts.'

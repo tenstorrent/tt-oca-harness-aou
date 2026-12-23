@@ -511,6 +511,7 @@ class ucie_fdi_monitor extends uvm_monitor;
         // resets the counts.
         if (rx_beat == 0 && all_nop()) begin
           n_rx_nop_cancels++;
+          if (cov != null) cov.sample_nop(1'b1);
           rx_cur.delete();
         end
       end
@@ -579,6 +580,7 @@ class ucie_fdi_monitor extends uvm_monitor;
       ucie_flit_item f = rx_cur[l];
       if (f.is_nop()) begin
         n_nop++;
+        if (cov != null) cov.sample_nop(1'b0);
         continue;
       end
       f.t_end = $time;

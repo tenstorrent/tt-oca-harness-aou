@@ -12,6 +12,10 @@
 // fullexclude_module.<metric> there, listing every item of every module with its current
 // checksums, commented out. Copy the module's CHECKSUM line and each item's line from it, keep
 // the annotations, and rerun until urg reports no UCAPI-EL warning.
+// Modules whose shape depends on a parameter (AOU_AGGREGATOR, the asymmetric-RP arbiters,
+// AOU_TX_AXI_BUFFER) carry one block per variant. A build without that variant, or without the
+// module, reports its blocks as an unknown module or a checksum mismatch; that is expected, and
+// only a warning for a variant the build does have needs review.
 // Format Version: 2
 // ExclMode: default
 //==================================================
@@ -23,6 +27,8 @@
 // counters clear in the same cycle as their flag falls (the awaited message, an abort, or
 // a time-out, which aborts), so their "flag low, counter still non-zero" self-clear arm is
 // dead too. Behaviour is unaffected; the RTL could drop the six arms.
+// The default arms of the state decode and of the invalid-message decode are dead as well: the
+// state register is one-hot, resets to DISABLED and only loads one of the four named states.
 CHECKSUM: "4264263455 1265494517"
 ANNOTATION: "ModuleName: AOU_ACTIVATION_CTRL"
 MODULE: AOU_ACTIVATION_CTRL
@@ -38,6 +44,10 @@ ANNOTATION: "Dead since #108: a MsgCredit time-out also aborts, and the abort ar
 Block 218 "2997847847" "r_act_ack_receive <= 1'b0;"
 ANNOTATION: "Dead since #108: the MsgCredit wait counter clears whenever its flag falls"
 Block 227 "4241821381" "r_act_act_to_msgcredit_cnt <= 'b0;"
+ANNOTATION: "Dead default: the one-hot state register only ever holds DISABLED, ACTIVATE, ENABLED or DEACTIVATE, and each has its own arm"
+Block 135 "3821426905" "w_nxt_st = DISABLED;"
+ANNOTATION: "Dead default: the one-hot state register only ever holds the four named states, and each has its own arm"
+Block 208 "1321379311" "w_invalid_msgtype = 1'b0;"
 CHECKSUM: "4264263455 25840806"
 ANNOTATION: "ModuleName: AOU_ACTIVATION_CTRL"
 MODULE: AOU_ACTIVATION_CTRL
@@ -53,18 +63,47 @@ ANNOTATION: "Dead since #108: a MsgCredit time-out also aborts, and the abort ar
 Branch 26 "4237687588" "(~I_RESETN)" (4) "(~I_RESETN) 0,0,0,0,1"
 ANNOTATION: "Dead since #108: the MsgCredit wait counter clears whenever its flag falls"
 Branch 27 "2125709549" "(~I_RESETN)" (3) "(~I_RESETN) 0,0,0,1"
+ANNOTATION: "Dead default: the one-hot state register only ever holds DISABLED, ACTIVATE, ENABLED or DEACTIVATE, and each has its own arm"
+Branch 19 "3260371066" "r_cur_st" (12) "r_cur_st default,-,-,-,-,-,-,-,-"
+ANNOTATION: "Dead default: the one-hot state register only ever holds the four named states, and each has its own arm"
+Branch 25 "4223081920" "r_cur_st" (12) "r_cur_st default,-,-,-,-,-,-,-,-"
 //
 // AOU_FDI_BRINGUP_CTRL: the bring-up FSM's L1 to Reset transition. The UCIe Adapter
 // leaves L1 only through Retrain (UCIe r3.0 §10.2.6, Figure 10-19; §10.2.9 states it as "L1
 // exit transitions the state machine through Retrain to Active", and only L2 exits through
 // Reset), so pl_state_sts never goes from L1 straight to Reset. A link loss in L1 goes to
 // LinkError, LinkReset or Disabled, which the FSM's other arms take.
+// The same arc is excluded as the line and branch of its next-state arm. The default arms of
+// the next-state, lp_state_req and FSM-state decodes are dead: the state register is one-hot,
+// resets to ST_RESET and only loads one of its eleven named states.
 CHECKSUM: "3229915601 3559343899"
 ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
 MODULE: AOU_FDI_BRINGUP_CTRL
 Fsm r_cur_st "3559343899"
 ANNOTATION: "UCIe has no direct L1 to Reset: the Adapter leaves L1 through Retrain"
 Transition ST_L1->ST_RESET "256->1"
+CHECKSUM: "521564011 385869554"
+ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
+MODULE: AOU_FDI_BRINGUP_CTRL
+ANNOTATION: "UCIe has no direct L1 to Reset: the Adapter leaves L1 through Retrain"
+Block 81 "3796241963" "w_nxt_st = ST_RESET;"
+ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
+Block 93 "356631463" "w_nxt_st = ST_RESET;"
+ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
+Block 109 "252000244" "O_LP_STATE_REQ = FDI_REQ_NOP;"
+ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
+Block 154 "2049785804" "O_FSM_STATE = FDI_ST_RESET;"
+CHECKSUM: "521564011 1878485751"
+ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
+MODULE: AOU_FDI_BRINGUP_CTRL
+ANNOTATION: "UCIe has no direct L1 to Reset: the Adapter leaves L1 through Retrain"
+Branch 2 "2175375376" "r_cur_st" (38) "r_cur_st ST_L1 ,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,0,0,0,0,1,-,-,-,-"
+ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
+Branch 2 "2175375376" "r_cur_st" (46) "r_cur_st default,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-"
+ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
+Branch 4 "888130055" "r_cur_st" (12) "r_cur_st default,-"
+ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
+Branch 12 "2376160075" "r_cur_st" (12) "r_cur_st default,-"
 //
 // AOU_ERROR_INFO: the debug error-info window, a four-entry FIFO of error responses read
 // and popped over AXI through the RP's 1xN mux. Two conditions and one branch arm are
@@ -88,3 +127,167 @@ ANNOTATION: "ModuleName: AOU_ERROR_INFO"
 MODULE: AOU_ERROR_INFO
 ANNOTATION: "A full FIFO makes the both-errors test true, so its other arm never sees a full FIFO"
 Branch 6 "2008515303" "(!I_RESETN)" (4) "(!I_RESETN) 0,1,0,-,0"
+//
+// AOU_AGGREGATOR: the default arms of the AWSIZE decode and of the 1024-bit ARSIZE decode, which
+// list all eight AxSIZE values. (On narrower ports the ARSIZE default takes sizes wider than the
+// port: only illegal AXI reaches it, so it stays a hole.) Each port width builds a different
+// module variant, hence one block per checksum.
+CHECKSUM: "3654962034 259691037"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR"
+MODULE: AOU_AGGREGATOR
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
+Block 54 "601155572" "size_in_bytes = 8'b0;"
+CHECKSUM: "3654962034 3578177191"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR"
+MODULE: AOU_AGGREGATOR
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
+Block 60 "601155572" "size_in_bytes = 8'b0;"
+ANNOTATION: "Dead default: on a 1024-bit port the eight arms cover every value of the 3-bit ARSIZE"
+Block 102 "2520560086" "w_aggregator_araddr_align = '0;"
+CHECKSUM: "3654962034 3914879922"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR"
+MODULE: AOU_AGGREGATOR
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
+Block 57 "601155572" "size_in_bytes = 8'b0;"
+CHECKSUM: "3654962034 2207599589"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR"
+MODULE: AOU_AGGREGATOR
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
+Branch 43 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
+CHECKSUM: "3654962034 2545029942"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR"
+MODULE: AOU_AGGREGATOR
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
+Branch 139 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
+ANNOTATION: "Dead default: on a 1024-bit port the eight arms cover every value of the 3-bit ARSIZE"
+Branch 148 "1803434087" "I_S_ARSIZE" (8) "I_S_ARSIZE default"
+CHECKSUM: "3654962034 4179065932"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR"
+MODULE: AOU_AGGREGATOR
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
+Branch 75 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
+//
+// AOU_ASYMMETRIC_QOS_CURRENT_ARBITER: the default arm of the grant decode, for 4, 3 and 2 RPs.
+// The arbiter's grant register resets one-hot and loads only when a request is present. Both
+// next-grant sources are then one-hot: the round-robin arbiter grants a requester, and every
+// request carries priority 1, 2 or 3 (AOU_ASYMMETRIC_RP_PROC maps both modes to non-zero), so the
+// QoS candidate set is never empty. The grant is never zero or multi-hot.
+CHECKSUM: "736606284 2446201115"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER"
+MODULE: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER
+ANNOTATION: "Dead default: the grant register is one-hot from reset and only loads a one-hot next grant (requests always carry a non-zero priority)"
+Block 12 "2703009158" "O_GRANT_NEXT = '0;"
+CHECKSUM: "736606284 2684059434"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER"
+MODULE: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER
+ANNOTATION: "Dead default: the grant register is one-hot from reset and only loads a one-hot next grant (requests always carry a non-zero priority)"
+Block 38 "2703009158" "O_GRANT_NEXT = '0;"
+CHECKSUM: "736606284 806516894"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER"
+MODULE: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER
+ANNOTATION: "Dead default: the grant register is one-hot from reset and only loads a one-hot next grant (requests always carry a non-zero priority)"
+Block 23 "2703009158" "O_GRANT_NEXT = '0;"
+CHECKSUM: "736606284 1343970128"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER"
+MODULE: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER
+ANNOTATION: "Dead default: the grant register is one-hot from reset and only loads a one-hot next grant (requests always carry a non-zero priority)"
+Branch 0 "3240979033" "I_GRANT" (6) "I_GRANT default,-,-,-,-"
+CHECKSUM: "736606284 405080759"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER"
+MODULE: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER
+ANNOTATION: "Dead default: the grant register is one-hot from reset and only loads a one-hot next grant (requests always carry a non-zero priority)"
+Branch 0 "461547397" "I_GRANT" (20) "I_GRANT default,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-"
+CHECKSUM: "736606284 429941022"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER"
+MODULE: AOU_ASYMMETRIC_QOS_CURRENT_ARBITER
+ANNOTATION: "Dead default: the grant register is one-hot from reset and only loads a one-hot next grant (requests always carry a non-zero priority)"
+Branch 0 "190393680" "I_GRANT" (12) "I_GRANT default,-,-,-,-,-,-,-,-,-"
+//
+// AOU_ASYMMETRIC_RP_QOS_ARBITER: the arbitration-mode decode lists all four 2-bit values.
+CHECKSUM: "4248439016 1140450374"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_RP_QOS_ARBITER"
+MODULE: AOU_ASYMMETRIC_RP_QOS_ARBITER
+ANNOTATION: "Dead default: the four arms cover every value of the 2-bit arbitration mode"
+Block 11 "1818418654" "w_grant_next = w_grant_rr_next;"
+CHECKSUM: "4248439016 1821847017"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_RP_QOS_ARBITER"
+MODULE: AOU_ASYMMETRIC_RP_QOS_ARBITER
+ANNOTATION: "Dead default: the four arms cover every value of the 2-bit arbitration mode"
+Block 11 "1818418654" "w_grant_next = w_grant_rr_next;"
+CHECKSUM: "4248439016 2936347676"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_RP_QOS_ARBITER"
+MODULE: AOU_ASYMMETRIC_RP_QOS_ARBITER
+ANNOTATION: "Dead default: the four arms cover every value of the 2-bit arbitration mode"
+Block 11 "1818418654" "w_grant_next = w_grant_rr_next;"
+CHECKSUM: "4248439016 4232280309"
+ANNOTATION: "ModuleName: AOU_ASYMMETRIC_RP_QOS_ARBITER"
+MODULE: AOU_ASYMMETRIC_RP_QOS_ARBITER
+ANNOTATION: "Dead default: the four arms cover every value of the 2-bit arbitration mode"
+Branch 3 "1581080027" "I_ARB_MODE" (4) "I_ARB_MODE default"
+//
+// AOU_AXI_SPLIT_ADDRGEN: both AxSIZE decodes list all eight 3-bit values; the 'x default only
+// catches an X or Z select. (The 64 B and 128 B arms on narrower ports are structural and stay.)
+CHECKSUM: "1768642071 84001526"
+ANNOTATION: "ModuleName: AOU_AXI_SPLIT_ADDRGEN"
+MODULE: AOU_AXI_SPLIT_ADDRGEN
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AxSIZE"
+Block 10 "909379551" "r_addr_offset = {12 {1'bx}};"
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AxSIZE"
+Block 20 "2641737667" "O_AXI_AXADDR = {12 {1'bx}};"
+CHECKSUM: "1768642071 3894811643"
+ANNOTATION: "ModuleName: AOU_AXI_SPLIT_ADDRGEN"
+MODULE: AOU_AXI_SPLIT_ADDRGEN
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AxSIZE"
+Branch 0 "3378938686" "I_AXI_AXSIZE" (8) "I_AXI_AXSIZE default"
+ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AxSIZE"
+Branch 1 "345280681" "I_AXI_AXSIZE" (8) "I_AXI_AXSIZE default"
+//
+// AOU_TX_AXI_BUFFER: the ReadData message builder of the extra R lanes (TX_R_LANES > 1). Its
+// RDLEN is the one the RP's 3-to-1 AXI mux (AOU_AXI4MUX_3X1_TOP) drives with each ReadData beat:
+// 00, 01 or 10 only. One block per checksum, as the lane count differs by build.
+CHECKSUM: "3561481949 254782162"
+ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
+MODULE: AOU_TX_AXI_BUFFER
+ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
+Block 91 "857683678" "raw = '0;"
+CHECKSUM: "3561481949 4176701010"
+ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
+MODULE: AOU_TX_AXI_BUFFER
+ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
+Block 81 "857683678" "raw = '0;"
+CHECKSUM: "3561481949 3293090883"
+ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
+MODULE: AOU_TX_AXI_BUFFER
+ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
+Branch 10 "450750142" "rdlen" (3) "rdlen default"
+CHECKSUM: "3561481949 3369705473"
+ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
+MODULE: AOU_TX_AXI_BUFFER
+ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
+Branch 12 "450750142" "rdlen" (3) "rdlen default"
+//
+// AOU_WRITE_TRANS_WDT: the timer's casez on {clear, increment} covers 1?, 01 and 00, every value.
+CHECKSUM: "2555470165 4112139111"
+ANNOTATION: "ModuleName: AOU_WRITE_TRANS_WDT"
+MODULE: AOU_WRITE_TRANS_WDT
+ANNOTATION: "Dead default: the three arms cover every value of the 2-bit {clear, increment} selector"
+Block 7 "594931631" "r_tmr_cnt <= 'x;"
+CHECKSUM: "2555470165 2130799301"
+ANNOTATION: "ModuleName: AOU_WRITE_TRANS_WDT"
+MODULE: AOU_WRITE_TRANS_WDT
+ANNOTATION: "Dead default: the three arms cover every value of the 2-bit {clear, increment} selector"
+Branch 0 "1920796487" "(!I_RESETN_ACLK)" (4) "(!I_RESETN_ACLK) 0,default"
+//
+// ASYNC_APB_BRIDGE_SI: the APB bridge's subordinate-side FSM has four states in a 2-bit register,
+// each with its own arm. (The manager-side FSM's default is hit at time zero, before reset, so it
+// is not excluded.)
+CHECKSUM: "1960868684 426701055"
+ANNOTATION: "ModuleName: ASYNC_APB_BRIDGE_SI"
+MODULE: ASYNC_APB_BRIDGE_SI
+ANNOTATION: "Dead default: the four arms cover every value of the 2-bit state register"
+Block 17 "1804852461" "si_nxt_st = ST_S_IDLE;"
+CHECKSUM: "1960868684 2478846714"
+ANNOTATION: "ModuleName: ASYNC_APB_BRIDGE_SI"
+MODULE: ASYNC_APB_BRIDGE_SI
+ANNOTATION: "Dead default: the four arms cover every value of the 2-bit state register"
+Branch 1 "849670951" "r_si_crt_st" (8) "r_si_crt_st default,-,-,-,-"

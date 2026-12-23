@@ -46,7 +46,9 @@
 // or MsgCredit time-out a read of LP_LINKRESET first shows set: its source,
 // the time-out value read with it and its mask bit. When it fired is judged
 // by the time-out sequence (T1-L17); this group shows which values and masks
-// were run.
+// were run. cg_actmsg_irq (plan 19.10) records, at each read of LP_LINKRESET
+// showing INVALID_ACTMSG_ERR set, whether its mask bit was set and the
+// interrupt pin then: masked with the pin low is the interrupt masked.
 class aou_t1_irq_chk extends uvm_component;
   `uvm_component_utils(aou_t1_irq_chk)
 
@@ -94,9 +96,16 @@ class aou_t1_irq_chk extends uvm_component;
     x_val: cross cp_src, cp_val;
     x_mask: cross cp_src, cp_mask;
   endgroup
+  int unsigned a_state;
+  covergroup cg_actmsg_irq;
+    cp_irq: coverpoint a_state {
+      `AOU_T1_ACTMSG_FC_IRQ(AOU_FC_CG)
+    }
+  endgroup
   aou_fc_group fc_irq;
   aou_fc_group fc_w1c;
   aou_fc_group fc_tmo;
+  aou_fc_group fc_actmsg;
 
   protected virtual aou_wdt_if vif;
 
@@ -116,6 +125,8 @@ class aou_t1_irq_chk extends uvm_component;
   protected int unsigned tmo_bit[3];
   protected int unsigned tmo_val[3];
   protected int unsigned tmo_msk[3];
+  protected int unsigned actmsg_bit;     // LP_LINKRESET INVALID_ACTMSG_ERR
+  protected int unsigned actmsg_msk;     // its AOU_INTERRUPT_MASK bit
 
   protected bit          in_rst = 1'b1;
   protected bit [31:0]   mask;                 // AOU_INTERRUPT_MASK as the SFR holds it
@@ -148,6 +159,7 @@ class aou_t1_irq_chk extends uvm_component;
     cg_irq = new();
     cg_irq_w1c = new();
     cg_tmo = new();
+    cg_actmsg_irq = new();
     db = aou_fc_db::get();
     fc_irq = db.group("env.cg_irq", fresh);
     if (fresh) begin
@@ -206,6 +218,11 @@ class aou_t1_irq_chk extends uvm_component;
       fc_tmo.plan("2.6", "x_val", "deact_ack,*");
       fc_tmo.plan("3.18", "x_val", "msgcredit,*");
       fc_tmo.plan("19.10", "x_mask", "*,masked");
+    end
+    fc_actmsg = db.group("env.cg_actmsg_irq", fresh);
+    if (fresh) begin
+      p = fc_actmsg.cp("cp_irq"); `AOU_T1_ACTMSG_FC_IRQ(AOU_FC_REG)
+      fc_actmsg.plan("19.10", "cp_irq", "masked");
     end
   endfunction
 
@@ -270,6 +287,8 @@ class aou_t1_irq_chk extends uvm_component;
       tmo_msk[0] = field_pos(mr, "int_req_linkreset_act_ack_mask");
       tmo_msk[1] = field_pos(mr, "int_req_linkreset_deact_ack_mask");
       tmo_msk[2] = field_pos(mr, "int_req_linkreset_msgcredit_timeout_mask");
+      actmsg_bit = field_pos(lr, "invalid_actmsg_err");
+      actmsg_msk = field_pos(mr, "int_req_linkreset_invalid_actmsg_mask");
     end
     add_slot(0, "lp_linkreset", -1, "act_ack_err", "int_req_linkreset_act_ack_mask",
              "deact_ack_err", "int_req_linkreset_deact_ack_mask",
@@ -358,6 +377,17 @@ class aou_t1_irq_chk extends uvm_component;
     end
   endfunction
 
+  // An LP_LINKRESET read showing INVALID_ACTMSG_ERR set: its mask bit and the
+  // pin. Also while a test has given up on the activation handshake: the
+  // status and the interrupt are the documented report of the invalid message
+  // (MAS 7.2.3), judged throughout (REG-R12 to R15).
+  protected function void sample_actmsg(bit [31:0] d);
+    if (!d[actmsg_bit]) return;
+    a_state = 32'({rd_mask[actmsg_msk], rd_pins[0]});
+    cg_actmsg_irq.sample();
+    fc_actmsg.sample(int'(a_state));
+  endfunction
+
   // A read of register a returned d; rd_* hold its setup cycle.
   protected function void judge_read(bit [15:0] a, bit [31:0] d);
     for (int unsigned s = 0; s < n_slot; s++) begin
@@ -371,7 +401,10 @@ class aou_t1_irq_chk extends uvm_component;
       if (st != 0) m = um == 0 && irq_masks[i] != 0;
       else m = (irq_masks[i] & rd_mask) != 0;
       sample_state(i, 32'({st != 0, m, rd_pins[i]}));
-      if (a == lr_addr && i == 0) sample_tmo(d, known_set[s]);
+      if (a == lr_addr && i == 0) begin
+        sample_tmo(d, known_set[s]);
+        sample_actmsg(d);
+      end
       known_set[s] = st;
       if (i == WDT) continue;
       aou_rule_log::check("REG-R12", get_type_name());

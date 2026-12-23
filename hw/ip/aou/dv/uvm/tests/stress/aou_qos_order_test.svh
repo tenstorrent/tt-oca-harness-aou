@@ -19,7 +19,11 @@
 //                        mid: a walk over six TIMER_THRESHOLD and
 //                        TIMER_RESOLUTION pairs inside the run (12 rounds by
 //                        default; +qos_rounds above 12 repeats the last
-//                        pair), each with (THRESHOLD - 1) x
+//                        pair; fewer use only the first pairs), in a
+//                        shuffled order that is neither all rising nor all
+//                        falling, so 12 rounds both raise and lower
+//                        TIMER_RESOLUTION at least once, each with
+//                        (THRESHOLD - 1) x
 //                        (RESOLUTION + 1) of 160 cycles or more; rounds
 //                        judging that a Low request is not promoted before
 //                        its count can reach the threshold (plan 13.9,
