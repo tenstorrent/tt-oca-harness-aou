@@ -225,6 +225,7 @@ package aou_t1_env_pkg;
   `include "aou_t1_rx_fifo_chk.svh"
   `include "aou_t1_force_deact_chk.svh"
   `include "aou_t1_rx_align_chk.svh"
+  `include "aou_t1_tx_drain_chk.svh"
   `include "aou_t1_rx_granule_chk.svh"
   `include "aou_t1_stim_fc_bins.svh"
   `include "aou_t1_stim_ctl.svh"

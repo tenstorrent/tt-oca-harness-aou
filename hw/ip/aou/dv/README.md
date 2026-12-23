@@ -93,7 +93,7 @@ What it does, in steps (`STEPS=build,run,summary`, plus `cov` with `COV=1`):
 2. **run**: one `scripts/run_list.py` per build, with `--per-list`: T1 runs every
    testlist `all.toml` includes except `assertions.toml`, which runs on the `-assert`
    builds; the register bench runs `registers.toml` and the unit benches their own
-   lists. That is about 11,000 runs on VCS (10,614 T1, 357 register, 54 assertion, 22 unit).
+   lists. That is about 11,000 runs on VCS (10,830 T1, 357 register, 54 assertion, 22 unit).
 3. **cov** (`COV=1` only): `make cov_report` per configuration for this RID's
    passing runs, the register bench's folded in, then the union over the
    configurations in `out/regress/<RID>/union/`: code coverage (`urg -map AOU_CORE_TOP`
@@ -333,10 +333,11 @@ write comes from the test itself, a random number of cycles after
 `O_FDI_FSM_STATE` reports LinkError; `+sw_reset_delay_max=N` bounds the delay
 (default 300). The lifecycle tests reset through `recover()` as before.
 
-Software may write that reset before the D2D Adapter has reported the LinkError
-the DUT asked for: UCIe r3.0 Table 10-3 (`lp_linkerror`) has the Adapter pass the
-request on and report LinkError afterwards, with no time given, and it keeps
-delivering flits meanwhile. `aou_linkerror_reset_test` covers it under traffic:
+The test also writes the reset before the Adapter reports LinkError to stress
+recovery. The register description requires the FDI link to be down. UCIe r3.0
+Table 10-3 (`lp_linkerror`) has the Adapter pass the request on and report
+LinkError afterwards, with no time given, and it keeps delivering flits
+meanwhile. `aou_linkerror_reset_test` covers it under traffic:
 the Adapter model stays Active for `+le_react=N` clocks after `lp_linkerror`
 (drawn per loop otherwise; the model's `le_react_min`/`le_react_max`, which
 `+ucie_le_react_min=N +ucie_le_react_max=N` set in any test), and the reset takes
@@ -349,7 +350,37 @@ of them per loop). `+cause=inject|linkreset|adapter|rand` picks who takes the
 link down: software's `I_SW_LINKERROR_INJECT`, the DUT's own
 `O_AOU_REQ_LINKRESET` (the remote die sends an ActivateReq in ENABLED), or the
 Adapter itself inside a flit, where the reset always follows its report.
-`+loops=N` repeats it. Each loop ends with the link restarted, the DUT
+`+stall_held=1` (with `inject` or `linkreset`, and `inside`, `half` or `start`)
+holds an FDI stall handshake across the reset: `pl_stallreq` and `lp_stallack`
+are both high when the core reset takes effect, and the stall ends some clocks
+later. `lp_stallack` may fall only once `pl_stallreq` is low (FDI-R09, UCIe r3.0
+§10.3.2). Without it the model's random stand-alone stalls are off around the reset.
+`+le_drain=before|during|after|rand` (with `+cause=adapter`) has the Adapter enter
+LinkError between two beats of a DUT TX flit, with `pl_stallreq` high and not yet
+acknowledged, and drain that flit there with `pl_trdy` (UCIe r3.0 §10.3.3.7); the
+reset takes effect before the first drained beat, part-way (`before` on a 128 B FDI,
+which has one beat left), or after the last with `lp_stallack` still high. `rand`
+takes the three in turn, so `+loops=3` requests all three. On a 256 B FDI a flit is one
+beat, so the reset only meets an acknowledged stall in LinkError. T1-C48 counts TX
+transfers in LinkError. It rejects more transfers than the interrupted flit had left
+and an acknowledge before those beats finish. Core reset cancels the remaining beats.
+The bench progress limit counts eligible clocks without progress within one request,
+not total request duration (`+tx_drain_limit=N`, default 100, 0 off). The count does not check beat contents.
+`+le_withdraw=reset|last_beat|both` (with `+cause=adapter`) times the request's fall
+around a software reset or the end of a drain. At 256 B there is no partial flit and the
+stall is already acknowledged. `+withdraw_at=N` is the offset in clocks (default -1, 0 and
+1 in turn). Offset 0 is the first reset clock or the clock after the last transfer. At
+negative offsets the planned last transfer does not occur. At +1 the acknowledge can rise
+as the request falls: the request was high in the preceding clock. The Adapter model
+permits withdrawal in LinkError or on exit to Reset (`+withdraw_in=exit|linkerror|both`).
+This mode sets its own loop count; for reset timing use a PCLK period that is a whole
+number of core clocks. `lp_stallack` may not rise for a request that is gone (FDI-R09).
+A run that interrupts no TX flit where it needs one fails with "scenario not reached".
+`+stall_held`, `+le_drain` and `+le_withdraw` start a stand-alone stall in Active. This
+is stress beyond UCIe Flit mode. The optional drain in LinkError is a separate UCIe
+behavior. With `+stall_held=1` the reset follows an acknowledged stall and cuts no TX
+flit. Otherwise a software reset while the Adapter is Active can still cut a TX flit.
+`+loops=N` repeats the other modes. Each loop ends with the link restarted, the DUT
 reprogrammed and activated, and checked traffic both ways; the RX flit framing
 check (T1-C42) judges the first flit of the new link, and leaves out the flits
 the Adapter delivers while `O_FDI_FSM_STATE` reports LinkError, which the DUT

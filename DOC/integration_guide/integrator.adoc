@@ -161,8 +161,11 @@ are only tagged with their RP, class and message start and handed to the
 granule stores of AOU_FIFO_RP. Received credits go to AOU_CRD_CTRL.
 ** AOU_TX_FDI_IF This block takes the FDI-width beats from AOU_TX_CORE,
 handshakes with the UCIe controller's FDI interface (pl_trdy, lp_valid,
-lp_irdy) and acknowledges a stall request only on a flit boundary, so
-the beats of one flit are sent together to the remote chiplet.
+lp_irdy) and sends the beats of one flit together to the remote chiplet.
+In normal operation the TX path acknowledges a stall only at a flit
+boundary. A software reset clears the TX position without waiting for a
+flit boundary, so it is used only with the FDI link down
+(xref:aou-ig-reset-domains[]).
 ** AOU_ACT_CTRL This block manages activation and deactivation control
 of the AOU bridge. It initiates activate and deactivate messages to
 remote AOU bridge when configured via APB.
@@ -507,6 +510,14 @@ configuration register returns to its reset value, the
 write-only and self-clearing and the reset lasts one
 [.monospaced]#++I_CLK++# cycle. Scan muxing of that path is described in
 xref:aou-ig-tiel_dft_modescan-usage[].
+The one exception in AOU_CORE is the FDI stall handshake: the registered
+[.monospaced]#++pl_stallreq++# and [.monospaced]#++lp_stallack++# of each PHY are reset by
+[.monospaced]#++I_RESETN++# only, because [.monospaced]#++AOU_SW_RESET++# does not reset the D2D
+Adapter. An acknowledged stall stays acknowledged across
+[.monospaced]#++AOU_SW_RESET++# while the Adapter keeps [.monospaced]#++pl_stallreq++# high.
+Software writes [.monospaced]#++AOU_SW_RESET++# only with the FDI link down, and restarts
+the link afterwards. The hardware relies on this order: it does not hold the
+reset back for a TX flit in flight.
 
 *AXI transactions across a reset.* Either reset loses every AXI
 transaction in flight or queued in AOU_CORE: requests accepted on the S
@@ -1114,15 +1125,23 @@ Active (xref:aou-ig-supported-state-transitions[]).
 * [.monospaced]#++O_SW_RESET++# is asserted while
 [.monospaced]#++AOU_CON0.AOU_SW_RESET++# holds AOU_CORE in reset. An external FDI
 state machine should use it the way [.monospaced]#++AOU_FDI_BRINGUP_CTRL++# does
-(xref:aou-ig-supported-state-transitions[]): after a LinkError,
-AOU_CORE's TX FDI data path keeps the position of the flit the LinkError
-interrupted, and a message received in part stays in the RX stores, until
-this reset, so the link must not return to Active before it has been
-applied. (The RX flit position itself is returned to the start of a flit by
-the FDI RX flush above.)
+(xref:aou-ig-supported-state-transitions[]): after a LinkError, the link
+must not return to Active before this reset has been applied. The TX path
+retains its position between transfers. In LinkError the Adapter may drain
+the interrupted flit under a stall handshake ([.monospaced]#++pl_stallreq++# and
+[.monospaced]#++pl_trdy++# high). Each accepted beat advances the position. No new TX
+flit starts there. If the request remains high, AOU_CORE acknowledges it
+after the last beat. [.monospaced]#++AOU_SW_RESET++# discards any remaining beats and
+clears partially received messages. Software must apply it before
+restarting the link even if the drain completed. (The RX flit position
+itself is returned to the start of a flit by the FDI RX flush above.)
 
 [[aou-ig-dft]]
 === DFT
+
+In this DFT section, core reset means the muxed reset. Each PHY's
+registered stall request and acknowledge use [.monospaced]#++I_RESETN++# directly, even
+during shift and capture.
 
 [width="100%",cols="<25%,<25%,<25%,<25%",options="header",]
 |=======================================================================
@@ -1171,8 +1190,10 @@ falls, and the software reset then takes effect.
 
 The flops outside the mux take [.monospaced]#++I_RESETN++# directly, whatever the pin
 does: [.monospaced]#++r_sw_reset++#, the [.monospaced]#++I_CLK++# side of the APB bridge and, on
-[.monospaced]#++AOU_TOP++#, the FDI bringup controller; and the two flops of the FDI
-RX flush in [.monospaced]#++AOU_CORE_TOP++#.
+[.monospaced]#++AOU_TOP++#, the FDI bringup controller; the two flops of the FDI
+RX flush in [.monospaced]#++AOU_CORE_TOP++#; and, in [.monospaced]#++AOU_CORE++#, the two flops of the
+FDI stall handshake of each PHY (the registered [.monospaced]#++pl_stallreq++# and
+[.monospaced]#++lp_stallack++#).
 
 *Driving the pin in scan.* Which scan signal drives
 [.monospaced]#++TIEL_DFT_MODESCAN++# is the integratorpass:[']s choice. The hardware is the
@@ -1259,7 +1280,8 @@ scan-mode bypass. The integrator must add external DFT muxes (or
 equivalent) on both resets so they can be held inactive (high) during
 scan shift and capture. Without this, all flip-flops using these resets
 will be uncontrollable during ATPG. With the whole-scan override,
-[.monospaced]#++I_RESETN++# does not reach [.monospaced]#++AOU_CORE++# and [.monospaced]#++AOU_FIFO_RP++# in scan.
+[.monospaced]#++I_RESETN++# does not reach [.monospaced]#++AOU_CORE++# and [.monospaced]#++AOU_FIFO_RP++# in scan,
+except the FDI stall flops of [.monospaced]#++AOU_CORE++#.
 With the shift-only override it reaches them in capture, where a pattern
 that tests the reset drives it low.
 
@@ -1966,10 +1988,14 @@ status until the PL withdraws it.
 *LinkError recovery.* A LinkError may take the Adapter out of ACTIVE in
 the middle of a flit in either direction. The RX flit position returns to
 the start of a flit by itself (the FDI RX flush of
-xref:aou-ig-ucie-external-control-and-status[]), but AOU_CORE's TX FDI data path keeps
-the position of that flit and a message received in part stays in the RX
-stores, and only [.monospaced]#++AOU_CON0.AOU_SW_RESET++# clears those, so the FSM
-holds the link down in LINKERROR
+xref:aou-ig-ucie-external-control-and-status[]). The TX path retains its
+position between transfers. In LinkError the Adapter may drain the
+interrupted flit under a stall handshake. Each accepted beat advances the
+position. No new TX flit starts there. If the request remains high,
+AOU_CORE acknowledges it after the last beat.
+[.monospaced]#++AOU_CON0.AOU_SW_RESET++# discards any remaining beats and clears
+partially received messages. Software must apply it before restarting the
+link even if the drain completed, so the FSM holds the link down in LINKERROR
 ([.monospaced]#++lp_state_req = NOP++#, [.monospaced]#++O_FDI_FSM_STATE = LinkError++#,
 [.monospaced]#++O_FDI_LINK_UP = 0++#) until software has applied that reset, whether
 the LinkError came from the Adapter, from [.monospaced]#++O_AOU_REQ_LINKRESET++# or
@@ -1983,7 +2009,8 @@ LinkReset sequence (PM entry / LinkReset / LinkDisabled sequence in
 software observes [.monospaced]#++O_FDI_FSM_STATE = LinkError++# (or
 [.monospaced]#++INT_REQ_LINKRESET++#, when AOU_CORE raised the error, or
 [.monospaced]#++INT_FDI_LINK_DOWN++#, when the Adapter took the link down with AoU
-in use), writes
+in use), confirms on the UCIe controller that the Adapter has reported
+LinkError, writes
 [.monospaced]#++AOU_SW_RESET++#, reprograms the configuration registers, restarts
 the link on the UCIe controller, and re-activates AOU with an activation
 request. The FSM leaves LINKERROR once [.monospaced]#++pl_state_sts = RESET++# and
@@ -1997,11 +2024,16 @@ FDI link down. The RX path tolerates a reset written earlier, in that time:
 from the clock after the FSM enters LINKERROR until the Adapter reports
 LinkError it drops every flit the Adapter delivers (the FDI RX flush), so the
 reset cannot leave it in the middle of a flit. Those flits belong to the link
-that has been given up. On the TX path such a reset acts at once:
-[.monospaced]#++lp_stallack++# falls even while [.monospaced]#++pl_stallreq++# is high, and a
-TX flit in flight is cut. Software that needs the TX side of the FDI to stay
-within the handshake rules while the Adapter is Active writes the reset after
-the Adapter has reported LinkError.
+that has been given up. The TX path has no such protection. A reset written
+while the Adapter is Active can cut a TX flit, and a stall request that
+remains high is then acknowledged without the missing beats. A stall already
+acknowledged is not disturbed:
+[.monospaced]#++lp_stallack++# stays high until [.monospaced]#++pl_stallreq++# falls.
+Software must therefore write the reset only after the Adapter has reported
+LinkError. [.monospaced]#++O_FDI_FSM_STATE++# reading LINKERROR does not show this by
+itself, because the FSM enters LINKERROR on its own request before the Adapter
+does. The link is restarted after the reset in every case, so a TX flit cut by
+an early reset is not recovered in hardware.
 
 [[aou-ig-phy-type-mux]]
 ==== PHY Type Mux
@@ -2394,6 +2426,9 @@ mux.
 * *AXI Master inputs* (R/B data, READY feedback): Combinational -- feeds
 control logic and FIFO write. R/B valid and ID also reach the
 ID-mismatch error capture and the TX credit block.
+* *FDI TX inputs* (TRDY, STALLREQ, STATE_STS): Combinational, 50% internal and
+50% external. STALLREQ also feeds a register directly, but its live value
+qualifies the next stall acknowledge.
 * *FDI TX outputs* (DATA, VALID, IRDY): Combinational. STALLACK outputs
 are registered. With [.monospaced]#++TX_NXT_PACKING_EN = 1++# the DATA output is driven from
 a register in [.monospaced]#++AOU_TX_CORE++# through the FDI output mux only, except

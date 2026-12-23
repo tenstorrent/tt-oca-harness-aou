@@ -111,7 +111,7 @@ Don't override. Generated from: aou_core
 
 #### aou_sw_reset field
 
-<p>Software reset of AOU_CORE. Writing 1 resets AOU_CORE the way I_RESETN does: every SFR (this bit included) returns to its reset value, the activation FSM returns to DISABLED, the RX FIFOs of every RP are emptied and the AXI port logic is cleared; a transaction in flight or queued is lost and gets no response. Write-only; reads return 0 (the reset clears the bit itself, so the reset lasts one I_CLK cycle). Use it only with the FDI link down, as part of the LinkReset handling sequence (MAS 7.3.6) or of the recovery after a subordinate-side AXI ID mismatch, which uses the same sequence (MAS 7.2.2): in LinkError (the AOU_TOP bringup controller holds the link there until this reset is written), LinkReset, Disabled or Reset, never Active.</p>
+<p>Software reset of AOU_CORE. Writing 1 resets AOU_CORE except for each PHY's registered stall request and acknowledge, which only I_RESETN resets: every SFR (this bit included) returns to its reset value, the activation FSM returns to DISABLED, the RX FIFOs of every RP are emptied and the AXI port logic is cleared; a transaction in flight or queued is lost and gets no response. Write-only; reads return 0 (the reset clears the bit itself, so the reset lasts one I_CLK cycle). Use it only with the FDI link down, as part of the LinkReset handling sequence (MAS 7.3.6) or of the recovery after a subordinate-side AXI ID mismatch, which uses the same sequence (MAS 7.2.2): in LinkError (the AOU_TOP bringup controller holds the link there until this reset is written), LinkReset, Disabled or Reset, never Active.</p>
 
 #### tx_lp_mode field
 

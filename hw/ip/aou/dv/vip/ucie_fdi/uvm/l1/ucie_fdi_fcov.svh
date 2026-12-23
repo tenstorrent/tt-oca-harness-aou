@@ -116,6 +116,7 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
     // lp_stallack lasts at least 2 cycles: it may not fall while pl_stallreq is
     // high (FDI-R09), and pl_stallreq falls only after it saw lp_stallack
     // (FDI-R08). The shortest the model makes (stall_hold_min 0) is 2 or 3.
+    // These bounds assume a complete handshake without abandonment or reset.
     cp_hold: coverpoint s_hold {
       bins short = {[2:3]};
       bins few = {[4:7]};

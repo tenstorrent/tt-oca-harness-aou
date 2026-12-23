@@ -35,8 +35,8 @@ tests = [
 # RTL-limit bins, nothing only one scenario reaches) per CPU second, per build. A few
 # are kept by hand: one cheap case of each error-detection mechanism (AXI error
 # response, unsolicited remote response, invalid activation message, write watchdog),
-# a software reset around a LinkError that software injects, a link-down by LinkReset
-# and a core reset during traffic, retrain and L1 with traffic, and DEST_RP mapping.
+# a software reset around a LinkError that software injects, also under an FDI stall,
+# a TX flit drained in LinkError, a link-down by LinkReset and a core reset during traffic, retrain and L1 with traffic, and DEST_RP mapping.
 # The workflow runs one seed of each (--reseed 1) on the default target and on two
 # multi-RP builds (four mixed-width RPs on a 128 B FDI, two RPs on a two-PHY 32/64 B
 # FDI): no bug the regressions have found so far showed on the default build.
@@ -46,7 +46,7 @@ tests = [
 # (BUGS/NNN) until the issue is filed.
 [[groups]]
 name = "ci"
-expected_count = 74
+expected_count = 76
 tests = [
   "aou_sanity_test",
   "aou_fdi_t1_bringup_test",
@@ -65,6 +65,8 @@ tests = [
   "aou_link_event_test.event-inband_drop",
   "aou_lp_mode_traffic_test",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-after",
   "aou_aggregator_test.agg_en-1",
   "aou_dest_rp_test",
   "aou_wdt_test.wdt_thr-0.wdt_reset-sw",
@@ -131,7 +133,7 @@ tests = [
 # Functional areas (no stress, matrix, perf or assertion builds)
 [[groups]]
 name = "functional"
-expected_count = 333
+expected_count = 351
 tests = [
   "aou_t1_slice_test",
   "aou_t1_deact_test",
@@ -442,6 +444,24 @@ tests = [
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1",
+  "aou_linkerror_reset_test.cause-linkreset.reset_at-start.stall_held-1",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-after",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-reset",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-last_beat",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",
@@ -471,7 +491,7 @@ tests = [
 # Every runnable T1 scenario; run_list.py skips entries whose target differs
 [[groups]]
 name = "all"
-expected_count = 671
+expected_count = 689
 tests = [
   "aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128",
   "aou_small_size_test",
@@ -884,6 +904,24 @@ tests = [
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1",
+  "aou_linkerror_reset_test.cause-linkreset.reset_at-start.stall_held-1",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-after",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-reset",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-last_beat",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",
