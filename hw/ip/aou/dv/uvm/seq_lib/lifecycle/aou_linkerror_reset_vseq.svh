@@ -452,10 +452,14 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
 
   // pl_trdy high for one clock, with the model's policy held at "never"
   // (trdy_pct 0): the Adapter takes one beat if the DUT presents one. Returns
-  // once env.tx_drain has counted it.
+  // once env.tx_drain has counted it. The model reads trdy_pct on the clock
+  // edge, so both changes are made after it has run on theirs: the pulse is
+  // one clock whatever the order of the processes.
   protected task trdy_pulse(ucie_fdi_cfg fc);
+    uvm_wait_for_nba_region();
     fc.trdy_pct = 100;
     wait_cycles(1);
+    uvm_wait_for_nba_region();
     fc.trdy_pct = 0;
     wait_cycles(3);
   endtask
