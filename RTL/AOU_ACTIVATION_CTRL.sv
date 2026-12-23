@@ -80,6 +80,7 @@ module AOU_ACTIVATION_CTRL
     output          O_TX_RSP_CREDITED_MESSAGE_EN    ,
 
     output          O_STATUS_DISABLED               ,
+    output          O_RP_MAP_LOCK                   ,
     output          O_STATUS_ENABLED                ,
     output          O_STATUS_DEACTIVATE             ,    
 
@@ -534,6 +535,14 @@ assign O_TX_RSP_CREDITED_MESSAGE_EN = ((r_cur_st == ACTIVATE) & (r_tx_activate_r
                                   | ((r_cur_st == DEACTIVATE) & (~(r_rx_deactivate_req | ((I_ACTMSG_ACTIVATION_OP == DEACTIVATE_REQ) & I_ACTMSG_VALID))));
 
 assign O_STATUS_DISABLED        = (r_cur_st == DISABLED);
+
+//DEST_RP must not change from the cycle this die asks to activate until the FSM is
+//back in DISABLED and ACTIVATE_START is 0. An ActivateReq from the peer alone does not lock it, although it
+//moves the FSM to ACTIVATE: software may still have to correct DEST_RP before this
+//die can send its own ActivateReq. I_ACTIVATE_START is already 0 while DEST_RP is invalid.
+assign O_RP_MAP_LOCK            = I_ACTIVATE_START | r_tx_activate_req
+                                | ((O_ACTMSG_ACTIVATION_OP == ACTIVATE_REQ) & O_ACTMSG_VALID)
+                                | (r_cur_st == ENABLED) | (r_cur_st == DEACTIVATE);
 assign O_STATUS_ENABLED         = (r_cur_st == ENABLED);
 assign O_STATUS_DEACTIVATE      = (r_cur_st == DEACTIVATE);
 

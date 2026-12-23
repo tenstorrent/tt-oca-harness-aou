@@ -742,11 +742,11 @@ AOU_CORE maps its Resource Planes (RPs) in two stages. The first stage, the asym
 [[aou-configuration-rules]]
 ==== Configuration Rules
 
-A local TX lane carries the traffic of one remote RP. The [.monospaced]#++DEST_RP++# SFR assigns a remote RP to each lane: [.monospaced]#++RP0_DEST++# to lane 0, [.monospaced]#++RP1_DEST++# to lane 1, and so on. The values of the lanes in use must be unique, and for every remote RP in use the configuration of the two dies must agree: the remote RP a local lane sends to must send its own requests back to a local RP that is in use, so that the responses of the two dies find their requests.
+A local TX lane carries the traffic of one remote RP. The [.monospaced]#++DEST_RP++# SFR assigns a remote RP to each lane: [.monospaced]#++RP0_DEST++# to lane 0, [.monospaced]#++RP1_DEST++# to lane 1, and so on. The values of all lanes below [.monospaced]#++RP_COUNT++# must be unique, and for every remote RP in use the configuration of the two dies must agree: the remote RP a local lane sends to must send its own requests back to a local RP that is in use, so that the responses of the two dies find their requests.
 
 Which local ports feed a lane is decided by [.monospaced]#++ASYMMETRIC_RP_PROC_CON++# (xref:{aou-software-xref}#aou-sfr-setting[SFR setting]). With [.monospaced]#++ASYMMETRIC_RP_EN++# = 0, port n feeds lane n and nothing else does, so the mapping is one-to-one and the number of lanes in use is the number of ports with traffic. With [.monospaced]#++ASYMMETRIC_RP_EN++# = 1, port n feeds lane [.monospaced]#++RPn_TX_RP_SEL++#; ports that select the same lane are merged onto it (xref:aou-asymmetric-rp-mapping[]), and the number of lanes in use, hence of remote RPs the local die needs, is the number of distinct lanes selected. This is how a die with more RPs than its link partner uses them all: a local die with [.monospaced]#++RP_COUNT++# = 4 facing a remote die with one RP merges its four ports onto one lane, and that lane's [.monospaced]#++DEST_RP++# is the remote RP.
 
-Both registers are static configuration. Program them while the activation FSM is DISABLED and no AXI traffic is outstanding on the subordinate ports (before [.monospaced]#++AOU_INIT.ACTIVATE_START++#, or after a deactivation has completed), and leave them unchanged until the next such window: a mapping changed with a request or a response in flight sends that transaction's remaining beats, or returns its response, on the wrong route. The lanes that no port selects need no [.monospaced]#++DEST_RP++# value, but the value should not duplicate one in use (xref:aou-misconfiguration-behavior[]).
+Both registers are static configuration. Program them while the activation FSM is DISABLED and no AXI traffic is outstanding on the subordinate ports (before [.monospaced]#++AOU_INIT.ACTIVATE_START++#, or after a deactivation has completed), and leave them unchanged until the next such window: a mapping changed with a request or a response in flight sends that transaction's remaining beats, or returns its response, on the wrong route. A lane that no port selects carries no traffic, but its [.monospaced]#++DEST_RP++# value must not duplicate that of another lane either: AOU_CORE does not activate with a duplicate (xref:aou-misconfiguration-behavior[]).
 
 [caption=""]
 .Figure 17. Resource Plane Remapping
@@ -765,11 +765,21 @@ For credit grant messages, [.monospaced]#++AOU_TX_CRD_CTRL++# encodes the _local
 [[aou-misconfiguration-behavior]]
 ==== Misconfiguration Behavior
 
-No hardware duplicate-detection logic exists for the [.monospaced]#++DEST_RP++# register. If two lanes have the same [.monospaced]#++DEST_RP++# value, both lanes read the credit counter of that remote RP, and [.monospaced]#++AOU_TX_CRD_CTRL++# counts, in each cycle, only the credit spent by the lane with the higher index; the spend of the other lane is lost, even when the lane with the higher index is idle. The counter then overstates the credit that is left, and AOU_CORE can send messages without credit. This results in silent credit accounting errors rather than a flagged interrupt or error condition. Sharing a remote RP between local ports is done with [.monospaced]#++ASYMMETRIC_RP_PROC_CON++#, which merges the ports onto one lane, never by giving two lanes the same [.monospaced]#++DEST_RP++# value.
+Two TX lanes must never have the same [.monospaced]#++DEST_RP++# value. They would share the credit counter of that remote RP, and [.monospaced]#++AOU_TX_CRD_CTRL++# counts, in each cycle, only the credit spent by the lane with the higher index, even when that lane is idle. The spend of the other lane would be lost, and AOU_CORE could send messages without credit. Sharing a remote RP between local ports is done with [.monospaced]#++ASYMMETRIC_RP_PROC_CON++#, which merges the ports onto one lane.
+
+AOU_CORE therefore compares the [.monospaced]#++DEST_RP++# values of all lanes below [.monospaced]#++RP_COUNT++#, the lanes without traffic included. While two of them are equal:
+
+* [.monospaced]#++DEST_RP.DEST_RP_DUP++# reads 1. No interrupt is raised for it.
+* The activation does not start: AOU_CORE sends no ActivateReq and does not become ENABLED, also when the remote die sends its ActivateReq first. [.monospaced]#++AOU_INIT.ACTIVATE_START++# stays set, and the activation starts once software has corrected [.monospaced]#++DEST_RP++#.
+* [.monospaced]#++INT_ACTIVATE_START++# treats [.monospaced]#++ACTIVATE_START++# as 0, so a waiting request or a received ActivateReq keeps raising it.
+
+[.monospaced]#++DEST_RP++# is also locked while it is in use. From the time [.monospaced]#++ACTIVATE_START++# is set with valid values until the activation FSM is DISABLED again and [.monospaced]#++ACTIVATE_START++# is 0, a write to [.monospaced]#++DEST_RP++# is ignored without an error response. [.monospaced]#++ACTIVATE_START++# clears itself only on ENABLED: after an activation that failed, software writes 0 to it, or resets AOU_CORE, before it changes [.monospaced]#++DEST_RP++#. A received ActivateReq alone does not lock it, so software can still correct the values then.
+
+The fields of lanes at or above [.monospaced]#++RP_COUNT++# are not compared.
 
 [.monospaced]#++ASYMMETRIC_RP_PROC_CON++# has one checked error. On an [.monospaced]#++RP_COUNT++# = 2 or 3 build, a [.monospaced]#++RPn_TX_RP_SEL++# value of [.monospaced]#++RP_COUNT++# or above with [.monospaced]#++ASYMMETRIC_RP_EN++# = 1 is an invalid configuration: [.monospaced]#++AOU_ASYMMETRIC_RP_PROC++# then holds AWREADY, WREADY and ARREADY low on every subordinate port and drives no read data, so no request is accepted until the register is corrected. No status bit or interrupt reports it. On an [.monospaced]#++RP_COUNT++# = 4 build every value is a lane; on an [.monospaced]#++RP_COUNT++# = 1 build the register has no effect.
 
-Software is responsible for ensuring uniqueness and symmetry of the [.monospaced]#++DEST_RP++# configuration on both link partners before initiating activation.
+The hardware does not check that the [.monospaced]#++DEST_RP++# values of the two dies agree. Software must ensure that before it starts the activation.
 
 [[aou-asymmetric-rp-mapping]]
 ==== Asymmetric RP Mapping

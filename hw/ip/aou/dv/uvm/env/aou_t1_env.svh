@@ -129,7 +129,6 @@ class aou_t1_env extends uvm_env;
       `uvm_fatal(get_type_name(), "no aou_bringup in config_db")
 
     expects = aou_t1_expect::type_id::create("expects", this);
-    expects.l3_chk = cfg.l3_cfg.chk;
     rst = aou_t1_reset_agent::type_id::create("rst", this);
     rst.apb_cfg = cfg.apb_cfg;
 

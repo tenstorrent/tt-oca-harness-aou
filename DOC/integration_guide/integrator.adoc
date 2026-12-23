@@ -1606,7 +1606,11 @@ Activation START (via SFR AOU_INIT.ACTIVATE_START SFR)
 * Program the RP mapping (DEST_RP and ASYMMETRIC_RP_PROC_CON) and the
 arbitration registers (PRIOR_RP_AXI, PRIOR_TIMER) before ACTIVATE_START,
 with no AXI traffic outstanding on the slave ports, and keep them until the
-next deactivation has completed. The two dies' mappings must agree on the
+next deactivation has completed. The DEST_RP values of all lanes below
+RP_COUNT must be different, unused lanes included: while two are equal,
+DEST_RP.DEST_RP_DUP reads 1 and the activation does not start. A DEST_RP
+write after ACTIVATE_START is ignored until the activation FSM is DISABLED
+again and ACTIVATE_START is 0. The two dies' mappings must agree on the
 remote RPs in use. The mapping is not changed by a deactivation or a
 LinkReset request; AOU_CON0.AOU_SW_RESET returns it, with the other
 configuration registers, to one-to-one with the asymmetric mapping disabled
@@ -1696,12 +1700,13 @@ no backpressure must occur on the local die's MI AW/AR/W channels.
 [width="100%",cols="50%,50%",options="header",]
 |=======================================================================
 |Interrupt |Description
-|INT_ACTIVATE_START |When this interrupt is detected, either the
-AOU_INIT.ACTIVATE_START SFR must be set to 1. When
-AOU_INIT.ACTIVATE_STATE_ENABLED becomes 1, you must write 1 to the
-AOU_INIT.INT_ACTIVATE_START W1C SFR must be set to 1. An interrupt
-occurs when the following conditions are met while both
-AOU_INIT.ACTIVATE_START SFR is not set. There is a message to send: a
+|INT_ACTIVATE_START |When this interrupt is detected, the
+AOU_INIT.ACTIVATE_START SFR must be set to 1. If it is 1 already, DEST_RP
+holds a duplicate value: correct DEST_RP. When
+AOU_INIT.ACTIVATE_STATE_ENABLED becomes 1, write 1 to clear the
+AOU_INIT.INT_ACTIVATE_START W1C SFR. An interrupt occurs when any of the
+following conditions is met while the AOU_INIT.ACTIVATE_START SFR is not
+set, or has no effect because DEST_RP.DEST_RP_DUP is 1. There is a message to send: a
 local manager issued a request after the local DeactivateReq. There is
 a response to be received (AOU_INIT.SLV_TR_COMPLETE == 0). An ActivateReq
 message is received from the remote die while the activation handshake

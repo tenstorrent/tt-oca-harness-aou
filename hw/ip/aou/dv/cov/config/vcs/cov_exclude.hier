@@ -71,7 +71,7 @@
 
 // AOU_CORE, AOU_CORE_TOP: The SFR ties PREADY to 1 and PSLVERR to 0, and the bridge forwards the
 // synchronised PSLVERR, so both are constant.
-// RTL/AOU_CORE_SFR.v:1625-1626; RTL/AOU_CORE.sv:840-841; RTL/AOU_CORE_TOP.sv:542-543
+// RTL/AOU_CORE_SFR.v:1627-1628; RTL/AOU_CORE.sv:840-841; RTL/AOU_CORE_TOP.sv:542-543
 -node tb_top.u_dut.*.u_aou_core.O_AOU_APB_SI0_PREADY
 -node tb_top.u_dut.*.u_aou_core.O_AOU_APB_SI0_PSLVERR
 -node tb_top.u_dut.u_aou_core_top.O_AOU_APB_SI0_PSLVERR
@@ -82,7 +82,7 @@
 -node tb_top.u_dut.*.u_aou_core.w_early_bresp_ctrl_wdlen
 
 // AOU_CORE: O_PROFILE_CFG is tied to 0 (Basic Profile for every RP).
-// RTL/AOU_CORE_SFR.v:1623
+// RTL/AOU_CORE_SFR.v:1625
 -node tb_top.u_dut.*.u_aou_core.w_sfr_profile_cfg
 
 // AOU_CORE: Declared and never driven or read.
@@ -111,12 +111,12 @@
 -node tb_top.u_dut.*.u_aou_core_rp.w_err_info_rresp
 
 // AOU_CORE_SFR: Assigned constants 1 and 0.
-// RTL/AOU_CORE_SFR.v:1625-1626
+// RTL/AOU_CORE_SFR.v:1627-1628
 -node tb_top.u_dut.*.u_aou_core_sfr.O_PREADY
 -node tb_top.u_dut.*.u_aou_core_sfr.O_PSLVERR
 
 // AOU_CORE_SFR: Assigned the constant 0 (Basic Profile for every RP).
-// RTL/AOU_CORE_SFR.v:1623
+// RTL/AOU_CORE_SFR.v:1625
 -node tb_top.u_dut.*.u_aou_core_sfr.O_PROFILE_CFG
 
 // AOU_CORE_TOP: The M-side burst type is the constant INCR (2'b01) fed to every mux input; the
@@ -155,7 +155,7 @@
 -node tb_top.u_dut.*.u_aou_tx_axi_buffer.w_writedata_message_dlen
 
 // AOU_TX_CORE: PROFILE_CFG is tied to 0 in the SFR (Basic Profile only).
-// RTL/AOU_CORE_SFR.v:1623; RTL/AOU_CORE.sv:925,1563
+// RTL/AOU_CORE_SFR.v:1625; RTL/AOU_CORE.sv:925,1563
 -node tb_top.u_dut.*.u_aou_tx_core.I_AOU_PROFILE_CFG
 -node tb_top.u_dut.*.u_aou_tx_core.w_profile_cfg
 
@@ -195,7 +195,7 @@
 // ASYNC_APB_BRIDGE, ASYNC_APB_BRIDGE_MI, ASYNC_APB_BRIDGE_SI: The only bridge instance
 // (AOU_CORE_TOP) gets PREADY=1 and PSLVERR=0 from the SFR, so ready and slverr are constant on
 // both sides.
-// RTL/AOU_CORE_SFR.v:1625-1626; RTL/AOU_CORE_TOP.sv:515-545
+// RTL/AOU_CORE_SFR.v:1627-1628; RTL/AOU_CORE_TOP.sv:515-545
 -node tb_top.u_dut.*.u_async_apb_bridge.I_M_PREADY
 -node tb_top.u_dut.*.u_async_apb_bridge.I_M_PSLVERR
 -node tb_top.u_dut.*.u_async_apb_bridge.O_S_PSLVERR

@@ -1953,9 +1953,11 @@
 - id: '12.12'
   section: '2.12'
   section_title: Multi-Resource Plane Tests
-  title: '[NEG] Configure duplicate `dest_rp` values; verify behavior'
+  title: '[NEG] Duplicate DEST_RP values: DEST_RP_DUP reads 1 and the activation does not start, whichever die asks first, until software corrects DEST_RP; a DEST_RP write is ignored from the start of the activation until DISABLED'
   priority: P2
   old_test: aou_rp_remap_dup_test
+  old_title: '[NEG] Configure duplicate `dest_rp` values; verify behavior'
+  note: 'Was "configure duplicate dest_rp values; verify behavior". The hardware now blocks the activation (MAS 3.10.3), so traffic never runs with a duplicate. The test also gives a lane the build lacks a duplicate value, which must have no effect.'
 
 - id: '12.13'
   section: '2.12'

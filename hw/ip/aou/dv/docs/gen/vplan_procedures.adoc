@@ -3778,20 +3778,32 @@ indep and crd_rr choose among the listed RPs that carry traffic.
 ===== 66. `aou_dest_rp_dup_test`
 Class `aou_dest_rp_dup_test` extends `aou_dest_rp_test` (`uvm/tests/matrix/aou_dest_rp_dup_test.svh`).
 
-*Purpose.* [NEG] Duplicate DEST_RP values (plan 12.12, MAS 3.10.3): RP1 is mapped to
-the same remote plane as RP0, the remote die's map is the identity. The MAS
-says nothing detects it: no interrupt or error is flagged, and credits for a
-remote plane no local RP maps to fall to RP0's view (silent credit
-accounting errors). Traffic both ways on every RP but RP1 (idle: its
-responses could not reach it). Checked: AXI messages carry the programmed
-DEST_RP (FEAT-R09, so RP0 and RP1 share a plane), data end to end, no
-interrupt; a DUT message beyond its credit (AOU-R16) is allowed, as the MAS
-describes. Needs 2 or more RPs: RP1 always shares RP0's plane, every other
-RP keeps its own.
+*Purpose.* [NEG] Duplicate DEST_RP values (plan 12.12, FEAT-R38, MAS 3.10.3): the DUT
+reports them in DEST_RP_DUP and does not activate until software has
+corrected DEST_RP, whichever die starts, and it ignores a DEST_RP write from
+then until DISABLED (aou_dest_rp_dup_vseq). The corrected mapping is the permutation of
+aou_dest_rp_test, whose checks judge the traffic. Needs 2 or more RPs.
 
-*Procedure.* The class's own `run_phase` (see the file).
+*Procedure.* Virtual sequence `aou_dest_rp_dup_vseq` (`uvm/seq_lib/matrix/aou_dest_rp_dup_vseq.svh`):
 
-*Rules named.* `AOU-R16`, `FEAT-R09`
+Duplicate DEST_RP values (plan 12.12, FEAT-R38, MAS 3.10.3). Two activations
+in a random order, one started by the DUT's software and one by the remote
+die, whose ActivateReq the software model answers with ACTIVATE_START. Each:
+- one lane, picked at random, gets another lane's DEST_RP value. DEST_RP_DUP
+must read 1. For HOLD cycles after the start the DUT must send no
+ActivateReq and must not become ENABLED, and ACTIVATE_START must stay set;
+- the lane gets its own value back. DEST_RP_DUP must read 0 and the
+activation must complete with no further write. With the remote die first
+the DUT is already in ACTIVATE here, so DEST_RP must still be writable;
+- from then until DISABLED a write of another value must leave DEST_RP
+unchanged. It is tried in ACTIVATE and in DEACTIVATE, where holding the
+DUT's TX keeps the FSM, and in ENABLED, before the traffic;
+- INT_ACTIVATE_START must rise when the remote die asks and ACTIVATE_START
+is set but has no effect.
+On a build with fewer than 4 RPs the first lane the build lacks starts with
+lane 0's value, which must neither set DEST_RP_DUP nor stop anything.
+
+*Rules named.* `FEAT-R38`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 

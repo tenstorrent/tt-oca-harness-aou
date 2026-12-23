@@ -412,8 +412,7 @@ stimulus. `aou_qos_order_test` keeps the remote die fixed and the mapping
 disabled, except under `+qos_merge=1`, which merges every port onto one lane
 so that its order checks judge the merge group's arbiter with no other lane
 carrying traffic; the arbitration between a merged lane and the other lanes is
-not judged. The duplicate-DEST_RP test keeps the mapping disabled and the
-remote die fixed, and the subordinate ID-mismatch injections keep the mapping
+not judged. The subordinate ID-mismatch injections keep the mapping
 disabled, since their outcome on a merged lane the documents leave open.
 `cg_rp_map_req` and `cg_rp_map_cfg` cover the mapping, `cg_rp_map_dest` every
 DEST_RP permutation (`aou_dest_rp_test` walks them by `+dest_perm` or seed),

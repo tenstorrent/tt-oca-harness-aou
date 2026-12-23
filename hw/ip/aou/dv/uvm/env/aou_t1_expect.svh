@@ -6,9 +6,6 @@ class aou_t1_expect extends uvm_component;
   `uvm_component_utils(aou_t1_expect)
 
   aou_t1_expect_catcher catcher;
-  // The L3 rule checker, told which rules are expected so the remote-die
-  // model knows a finding is no DUT bug in this run (set by the env).
-  aou_l3_rule_chk l3_chk;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -25,7 +22,6 @@ class aou_t1_expect extends uvm_component;
     catcher.min_cnt[id] = min;
     catcher.max_cnt[id] = max;
     if (!catcher.hits.exists(id)) catcher.hits[id] = 0;
-    if (l3_chk != null) l3_chk.t1_expected[id] = 1'b1;
     `uvm_info(get_type_name(), $sformatf("expecting %s %0d..%0s times", id, min,
                                          max == 0 ? "any" : $sformatf("%0d", max)), UVM_LOW)
   endfunction
@@ -35,7 +31,6 @@ class aou_t1_expect extends uvm_component;
       catcher.min_cnt.delete(id);
       catcher.max_cnt.delete(id);
     end
-    if (l3_chk != null && l3_chk.t1_expected.exists(id)) l3_chk.t1_expected.delete(id);
   endfunction
 
   function int unsigned count(string id);

@@ -121,8 +121,9 @@ addrmap aou_core {
     reg {
         regwidth = 32;
         name = "Destination RP";
-        desc = "Destination Resource Plane mapping for outgoing messages on each RP.";
-        field { sw = r; } reserved_31_14[31:14] = 0;
+        desc = "Destination Resource Plane mapping for outgoing messages on each RP. The values of RP0 to RP(RP_COUNT-1) must all be different, lanes without traffic included. A write is ignored from ACTIVATE_START with a valid mapping until the activation FSM is DISABLED again and ACTIVATE_START is 0.";
+        field { sw = r; hw = w; desc = "Two of the fields RP0 to RP(RP_COUNT-1) have the same value. AOU_CORE does not start the activation while this bit is 1. ACTIVATE_START stays set, and the activation starts once the values are different. Read-only, driven by HW."; } dest_rp_dup[31:31];
+        field { sw = r; } reserved_30_14[30:14] = 0;
         field { sw = rw; desc = "Destination Resource Plane mapping for RP3."; } rp3_dest[13:12] = 0x3;
         field { sw = r; } reserved_11_10[11:10] = 0;
         field { sw = rw; desc = "Destination Resource Plane mapping for RP2."; } rp2_dest[9:8] = 0x2;

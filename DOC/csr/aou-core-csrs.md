@@ -331,7 +331,7 @@ Don't override. Generated from: aou_core
 - Base Offset: 0x14
 - Size: 0x4
 
-<p>Destination Resource Plane mapping for outgoing messages on each RP.</p>
+<p>Destination Resource Plane mapping for outgoing messages on each RP. The values of RP0 to RP(RP_COUNT-1) must all be different, lanes without traffic included. A write is ignored from ACTIVATE_START with a valid mapping until the activation FSM is DISABLED again and ACTIVATE_START is 0.</p>
 
 | Bits|  Identifier  |Access|Reset|Name|
 |-----|--------------|------|-----|----|
@@ -342,7 +342,8 @@ Don't override. Generated from: aou_core
 | 9:8 |   rp2_dest   |  rw  | 0x2 |  — |
 |11:10|reserved_11_10|   r  | 0x0 |  — |
 |13:12|   rp3_dest   |  rw  | 0x3 |  — |
-|31:14|reserved_31_14|   r  | 0x0 |  — |
+|30:14|reserved_30_14|   r  | 0x0 |  — |
+|  31 |  dest_rp_dup |   r  |  —  |  — |
 
 #### rp0_dest field
 
@@ -359,6 +360,10 @@ Don't override. Generated from: aou_core
 #### rp3_dest field
 
 <p>Destination Resource Plane mapping for RP3.</p>
+
+#### dest_rp_dup field
+
+<p>Two of the fields RP0 to RP(RP_COUNT-1) have the same value. AOU_CORE does not start the activation while this bit is 1. ACTIVATE_START stays set, and the activation starts once the values are different. Read-only, driven by HW.</p>
 
 ### prior_rp_axi register
 

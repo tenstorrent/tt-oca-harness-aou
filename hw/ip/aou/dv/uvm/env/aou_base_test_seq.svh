@@ -210,6 +210,11 @@ class aou_base_test_seq extends ocah_sequence;
       default: dut_activate(who);
     endcase
     env.l3.model.kick();
+    wait_activated();
+  endtask
+
+  // Waits until both sides report ENABLED after a start.
+  task wait_activated();
     fork
       wait_l3(AOU_LS_ENABLED, cfg.act_timeout);
       env.status.wait_act_state(1'b1, cfg.act_timeout);
