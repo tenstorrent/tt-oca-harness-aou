@@ -252,7 +252,12 @@ class aou_t1_crd_flow_chk extends uvm_component;
   // Each AW in aw_pend already answered on the S port: with EARLY_BRESP_EN
   // the B may come before the write is sent (MAS 3.7). The write stays
   // pending until its WriteReq goes out, which then has no B left to wait for.
+  // Whether its B may be an early one is decided by the setting when its AW
+  // was accepted (aw_pend_at; aw_pend_attr {AWLOCK, AWCACHE[0]}), not by the
+  // mirror at the B (aou_early_bresp_chk::may_be_early()).
   protected bit          aw_pend_early[AOU_RP_MAX][$];
+  protected time         aw_pend_at[AOU_RP_MAX][$];
+  protected bit [1:0]    aw_pend_attr[AOU_RP_MAX][$];
   protected int unsigned pend_beats[AOU_RP_MAX];
   protected bit          sent[AOU_CC_NUM];
   protected longint unsigned cyc;
@@ -654,6 +659,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
     aw_pend[x].delete();
     aw_pend_beats[x].delete();
     aw_pend_early[x].delete();
+    aw_pend_at[x].delete();
+    aw_pend_attr[x].delete();
     aw_pend_qos[x].delete();
     aw_pend_t[x].delete();
     pend_beats[x] = 0;
@@ -671,16 +678,22 @@ class aou_t1_crd_flow_chk extends uvm_component;
     foreach (aw_pend[x][i]) begin
       if (aw_pend[x][i] == id) begin
         answered = aw_pend_early[x][i];
-        pend_beats[x] -= aw_pend_beats[x][i];
-        aw_pend[x].delete(i);
-        aw_pend_beats[x].delete(i);
-        aw_pend_early[x].delete(i);
-        aw_pend_qos[x].delete(i);
-        aw_pend_t[x].delete(i);
+        del_aw(x, i);
         return 1'b1;
       end
     end
     return 1'b0;
+  endfunction
+
+  protected function void del_aw(int unsigned x, int unsigned i);
+    pend_beats[x] -= aw_pend_beats[x][i];
+    aw_pend[x].delete(i);
+    aw_pend_beats[x].delete(i);
+    aw_pend_early[x].delete(i);
+    aw_pend_at[x].delete(i);
+    aw_pend_attr[x].delete(i);
+    aw_pend_qos[x].delete(i);
+    aw_pend_t[x].delete(i);
   endfunction
 
   // Drops x's oldest AR of this ID waiting to be sent.
@@ -696,18 +709,19 @@ class aou_t1_crd_flow_chk extends uvm_component;
     return 1'b0;
   endfunction
 
-  // An S-port B for a write of x not yet sent: with EARLY_BRESP_EN the DUT
-  // answered it early and still holds it, so the oldest such write of the ID
-  // is marked answered and stays pending. Otherwise the write is gone.
+  // An S-port B for a write of x not yet sent: it belongs to the oldest
+  // write of the ID not yet answered (same-ID Bs come in order). If the DUT
+  // may have answered that write early, by the setting when its AW was
+  // accepted, it still holds it: the write is marked answered and stays
+  // pending. Otherwise the DUT answered it itself and the write is gone.
   protected function void answer_aw(int unsigned x, bit [9:0] id);
-    bit answered;
-    if (early == null || !early.early_en(x)) begin
-      void'(drop_aw(x, id, answered));
-      return;
-    end
     foreach (aw_pend[x][i])
       if (aw_pend[x][i] == id && !aw_pend_early[x][i]) begin
-        aw_pend_early[x][i] = 1'b1;
+        if (early != null && early.may_be_early(x, aw_pend_at[x][i], aw_pend_attr[x][i][0],
+                                                aw_pend_attr[x][i][1]))
+          aw_pend_early[x][i] = 1'b1;
+        else
+          del_aw(x, i);
         return;
       end
   endfunction
@@ -764,6 +778,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
       aw_pend[x].push_back(s_vif[x].mon_cb.awid);
       aw_pend_beats[x].push_back(int'(s_vif[x].mon_cb.awlen) + 1);
       aw_pend_early[x].push_back(1'b0);
+      aw_pend_at[x].push_back($time);
+      aw_pend_attr[x].push_back({s_vif[x].mon_cb.awlock, s_vif[x].mon_cb.awcache[0]});
       aw_pend_qos[x].push_back(s_vif[x].mon_cb.awqos);
       aw_pend_t[x].push_back(cyc);
       pend_beats[x] += int'(s_vif[x].mon_cb.awlen) + 1;

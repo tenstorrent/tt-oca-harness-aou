@@ -150,9 +150,10 @@ run_modes = ["fdi"]
 args = ["+le_mid_flit_pct=100"]
 
 # RX flits before Active (18.19): once rx_active req and sts are both 1 the Receiver is
-# Active even in Reset (UCIe r3.0 10.2.7 rule 3), so a legal Adapter forwards flits there
-# when the remote die went Active first. +fdi_rx_early=40 opens the RX mainband for 40
-# cycles of every Active entry from Reset; the DUT must keep those flits (scoreboard), with
+# Active even in Reset and Retrain (UCIe r3.0 10.2.7 rule 3), so a legal Adapter forwards
+# flits there when the remote die went Active first. +fdi_rx_early=40 opens the RX mainband
+# 0 to 40 cycles early on every Active entry from Reset or Retrain (the default and stress
+# profiles do it on a share of seeds); the DUT must keep those flits (scoreboard), with
 # and without mid-flit LinkErrors before them. On every target: the SP_32B and two-PHY
 # builds pair PHY beats before the decoder.
 [[tests]]
@@ -219,6 +220,21 @@ reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
 args = ["+event=sw_disable"]
+
+# The same with a half message cut by the link down: the remote die's late request credit,
+# sent after its DeactivateReq, goes in a CrdtGrant at G47 whose continuation is never
+# sent. The Adapter's Disabled drops it, and with no AOU_SW_RESET (MAS "Link down with AoU
+# DISABLED") the DUT decodes the next link from G0 and activates. One build: the
+# straddle state is cleared the same way on every FDI width.
+[[tests]]
+name = "aou_link_event_test.event-sw_disable.cut_late_grant-1.l3_late_adv_hold-60"
+module = { uvm = "aou_link_event_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["fdi"]
+run_modes = ["fdi"]
+args = ["+event=sw_disable", "+cut_late_grant=1", "+l3_late_adv_hold=60"]
 
 # Two-PHY with PHY1 active (18.25): +park_idle_phy keeps PHY0 in Reset with its
 # mainband closed, so the DUT must follow PHY1's pl_state_sts (the bringup model,
@@ -302,7 +318,7 @@ args = ["+event=retrain", "+active_phy=1", "+park_idle_phy=1"]
 
 [[groups]]
 name = "fdi"
-expected_count = 26
+expected_count = 27
 tests = [
   "aou_dp_random_test.dp_dir-both.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-60.fdi_stall_trdy_free-1",
   "aou_dp_random_test.dp_dir-both.fdi_stall_pct-10.fdi_stall_hold_min-0.fdi_stall_hold_max-2",
@@ -322,6 +338,7 @@ tests = [
   "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",
+  "aou_link_event_test.event-sw_disable.cut_late_grant-1.l3_late_adv_hold-60",
   "aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128",
   "aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2xmix-tp64_128",

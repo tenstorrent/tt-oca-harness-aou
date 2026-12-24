@@ -156,7 +156,7 @@ class aou_l3_model extends uvm_object;
   function void recover();
     pk.flush();
     if (cov != null) cov.reset_wr_order();
-    pk.carry_g.delete();
+    pk.drop_carry();
     tx_sent_q.delete();
     tx_flit_q.delete();
     rx_q.delete();
@@ -176,6 +176,35 @@ class aou_l3_model extends uvm_object;
     rx_unp.reset();
     tx_unp.reset();
     kick();
+  endfunction
+
+  // The FDI link went down (LinkReset, LinkError, Disabled): no message
+  // continues across it, in either direction. The half of a message we have
+  // not sent yet is dropped and both unpackers start the next link at G0.
+  // Everything else waits for the reset the link loss may call for
+  // (recover()); a link down with both dies DISABLED needs none.
+  function void link_down();
+    aou_msg_crdtgrant g;
+    // A cut the DUT saw: the flit with the grant's first half reached it (a
+    // flit the L1 pump or the PL driver still holds when the link goes is
+    // dropped, never seen: aou_t1_l1_pump_seq::observe()).
+    if (cov != null && pk.hold_carry && pk.cut_sent && $cast(g, pk.carry_msg)) begin
+      int c = 0;
+      for (int k = AOU_CC_NUM - 1; k >= 0; k--)
+        for (int unsigned r = 0; r < AOU_RP_MAX; r++) if (g.enc[r][k] != 0) c = k;
+      cov.sample_credit(aou_l3_cov::EV_CUT_GRANT, aou_cred_class_e'(c), AOU_L3_TX);
+    end
+    pk.drop_carry();
+    rx_unp.reset();
+    tx_unp.reset();
+    kick();
+  endfunction
+
+  // A flit reached the DUT (the FDI monitor's RX flit, decoded): the one
+  // carrying a held CrdtGrant's first half marks the cut as seen (link_down()).
+  function void flit_delivered(aou_flit f);
+    if (!pk.hold_carry || pk.cut_sent || pk.cut_flit == null) return;
+    if (f.g == pk.cut_flit.g && f.msg_start == pk.cut_flit.msg_start) pk.cut_sent = 1'b1;
   endfunction
 
   function int unsigned our_requests_outstanding();
@@ -375,13 +404,11 @@ class aou_l3_model extends uvm_object;
     end
   endfunction
 
-  // A flit of ours that may reach the DUT after it is DISABLED: both our
-  // DeactivateReq and our DeactivateAck went out in earlier flits and the
-  // DUT's DeactivateAck, which it may already have sent, has not arrived.
+  // A flit of ours that may reach the DUT after it is DISABLED
+  // (lnk.late_window(), our DeactivateReq and DeactivateAck in earlier flits).
   function bit late_adv_flit(aou_flit f);
     aou_msg_act a;
-    if (lnk.state != AOU_LS_DEACTIVATE || !lnk.dreq_sent || !lnk.dack_sent || lnk.dack_rcvd)
-      return 1'b0;
+    if (!lnk.late_window()) return 1'b0;
     foreach (f.msgs[i]) if ($cast(a, f.msgs[i])) return 1'b0;
     return 1'b1;
   endfunction

@@ -96,6 +96,12 @@ class aou_l3_cfg extends uvm_object;
   // released when our DeactivateReq goes out, so that credit-only flits follow
   // it while the DUT's final DeactivateAck may already be on its way. 0: none.
   int unsigned       late_adv_hold;
+  // Stimulus: the first flit with late request credit (late_adv_hold) puts it
+  // in a CrdtGrant at G47, and the flit that would continue it in G0 is not
+  // sent: nothing more goes to the DUT until a link down drops that half
+  // message (aou_l3_model::link_down()). The test must take the link down
+  // after the deactivation, or the next activation waits forever.
+  bit                cut_late_grant;
 
   // Checks on the DUT.
   bit                chk_deact_quiesce = 1'b1;   // AOU-R33

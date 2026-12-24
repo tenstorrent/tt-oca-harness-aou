@@ -3,17 +3,26 @@
 
 // Early-response table backpressure (MAS 3.7.5/3.7.6, plan 16.11/16.12), on
 // every RP whose EARLY_BRESP_EN is set (register mirror), in every test. Every
-// write, bufferable or not, holds a table entry from its WLAST until the
-// DUT has received and consumed the remote die's actual B; with wr_mo_cnt
-// entries held the DUT accepts no AW. The DUT consumes that B only once any
-// early B it is offering on the S port has been taken, so an S-port manager
-// holding BREADY low keeps the entry held; where the asymmetric RP mapping
-// merges ports onto one lane, the remote B for one port also waits behind
-// another port's. The checker counts an entry from the S-port WLAST handshake
-// until the remote die sends the WriteResp, a lower bound of the occupancy
-// (the WriteResp is still on its way to the DUT). A WriteResp frees the entry
+// write accepted with EARLY_BRESP_EN set, bufferable or not, holds a table
+// entry from its WLAST until the DUT has received and consumed the remote
+// die's actual B; with wr_mo_cnt entries held the DUT accepts no AW. Whether
+// the setting applied to a write is aou_early_bresp_chk's call, by the
+// setting when its AW was accepted (en_applied()): a write accepted with it
+// clear, or where a change may or may not apply yet, is not counted, nor is
+// its WriteResp, so the count stays a lower bound across a change. A test
+// that does not declare early response (aou_t1_env_cfg::early_used()) builds
+// no aou_early_bresp_chk, and nothing then knows which writes are answered
+// early: an AW accepted with EARLY_BRESP_EN set in the mirror is then fatal.
+// The DUT consumes that B only once any early B it is offering on the S port
+// has been taken, so an S-port manager holding BREADY low keeps the entry
+// held; where the asymmetric RP mapping merges ports onto one lane, the
+// remote B for one port also waits behind another port's. The checker
+// counts an entry from the S-port WLAST handshake until the remote die sends
+// the WriteResp, a lower bound of the occupancy (the WriteResp is still on
+// its way to the DUT). A WriteResp frees the entry
 // of a WriteReq of the DUT's still unanswered with its ID from the local port
-// it returns to. One that matches none, even when another port has that ID
+// it returns to (the oldest write of that ID: same-ID responses come in
+// order, AXI A5.2). One that matches none, even when another port has that ID
 // open (a stray the remote die sends on purpose), frees no entry: with the
 // subordinate ID check on, the DUT drops it (MAS 7.2.2), and the S port stays
 // judged.
@@ -49,6 +58,15 @@
 // response test's overlap mode does.
 `uvm_analysis_imp_decl(_etb_dut)
 
+typedef class aou_early_bresp_chk;
+
+// An S-port write aou_t1_early_tbl_chk follows: its AW time and, from its
+// WLAST, whether it took an early-table entry, which its WriteResp frees.
+class aou_t1_early_tbl_wr;
+  time t;
+  bit  took;
+endclass
+
 class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   `uvm_component_utils(aou_t1_early_tbl_chk)
 
@@ -59,6 +77,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   aou_core       rm;
   aou_t1_rp_map_chk rp_map;   // the port a WriteResp is for; null: the RP it names
   aou_scoreboard sb;          // asked at each local AR (early_overlap()); null: no reads skipped
+  aou_early_bresp_chk bresp;  // the setting each write was accepted under; null: not built
   aou_axi_vif_t  vif[];
   int unsigned   wr_mo_cnt = AOU_T1_S_MO_CNT;   // S_WR_MO_CNT
   int unsigned   free_bound = 1000;
@@ -72,8 +91,23 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   endgroup
   aou_fc_group fc_early_tbl;
 
+  // Entries taken (WLAST of a write accepted with EARLY_BRESP_EN set) and
+  // freed (its WriteResp), per RP.
   protected int unsigned wlast[AOU_RP_MAX];
   protected int unsigned freed[AOU_RP_MAX];
+  // Per RP: the writes whose WLAST has not come, and WLASTs that came before
+  // their AW (W ahead of AW); per {port, S-port ID}: the writes the remote die
+  // has not answered, oldest first. Whether a write takes an entry is asked
+  // once, one cycle after its WLAST (aw_t, wl), once aou_early_bresp_chk has
+  // taken that cycle in, and kept: its WriteResp frees what it took, even if
+  // a later change in the same window makes its setting uncertain.
+  protected aou_t1_early_tbl_wr aw_q[AOU_RP_MAX][$];
+  protected int unsigned w_ahead[AOU_RP_MAX];
+  protected aou_t1_early_tbl_wr own_q[bit [11:0]][$];
+  protected time         aw_t[AOU_RP_MAX];
+  protected bit [9:0]    aw_id[AOU_RP_MAX];
+  protected bit          aw_new[AOU_RP_MAX];
+  protected bit          wl[AOU_RP_MAX];
   // The DUT's WriteReqs not yet answered by the remote die, by local port and
   // wire ID ({port, ID}).
   protected int unsigned wr_open[bit [11:0]];
@@ -129,11 +163,51 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     return rg != null && rg.get_field_by_name("early_always_en").get_mirrored_value() != 0;
   endfunction
 
-  // Entries RP r's early table holds (a lower bound, see the header); 0 while
-  // EARLY_BRESP_EN is clear, when the table is a pass-through (MAS 3.7.5).
+  // Entries RP r's early table holds (a lower bound, see the header): only
+  // writes accepted with EARLY_BRESP_EN set take one (MAS 3.7.5).
   function int unsigned held(int unsigned r);
-    if (r >= AOU_RP_MAX || !early_en(r)) return 0;
+    if (r >= AOU_RP_MAX) return 0;
     return (wlast[r] > freed[r]) ? wlast[r] - freed[r] : 0;
+  endfunction
+
+  // A write RP r accepted at t took an early-table entry (header).
+  protected function bit took(int unsigned r, time t);
+    return bresp != null && bresp.en_applied(r, t) == 1;
+  endfunction
+
+  // A write RP r accepted at t (AWCACHE[0]: bufferable, AWLOCK: excl) may
+  // have been answered early (aou_early_bresp_chk::may_be_early()); never
+  // without that checker.
+  function bit may_be_early(int unsigned r, time t, bit bufferable, bit excl);
+    return bresp != null && bresp.may_be_early(r, t, bufferable, excl);
+  endfunction
+
+  // RP r's write w has had its WLAST: it takes an entry if EARLY_BRESP_EN
+  // applied to it, decided now for good.
+  protected function void take_entry(int unsigned r, aou_t1_early_tbl_wr w);
+    w.took = took(r, w.t);
+    if (w.took) wlast[r]++;
+  endfunction
+
+  // The handshakes RP r had last cycle: an AW (aw_new) and a WLAST (wl).
+  protected function void take_hs(int unsigned r);
+    if (aw_new[r]) begin
+      aou_t1_early_tbl_wr w = new();
+      w.t = aw_t[r];
+      own_q[{2'(r), aw_id[r]}].push_back(w);
+      if (w_ahead[r] > 0) begin
+        w_ahead[r]--;
+        take_entry(r, w);
+      end else begin
+        aw_q[r].push_back(w);
+      end
+    end
+    if (wl[r]) begin
+      if (aw_q[r].size() == 0) w_ahead[r]++;
+      else take_entry(r, aw_q[r].pop_front());
+    end
+    aw_new[r] = 1'b0;
+    wl[r] = 1'b0;
   endfunction
 
   // aou_sb_rd_filter: local read t overlapped, at its AR, a write answered
@@ -186,7 +260,10 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     k = {2'(x), b.id};
     if (!wr_open.exists(k)) return;
     if (--wr_open[k] == 0) wr_open.delete(k);
-    freed[x]++;
+    k = {2'(x), (rp_map == null) ? b.id : rp_map.orig_id(x, 1'b0, b.id)};
+    if (!own_q.exists(k) || own_q[k].size() == 0) return;
+    if (own_q[k].pop_front().took) freed[x]++;
+    if (own_q[k].size() == 0) own_q.delete(k);
   endfunction
 
   // A message of the DUT, decoded: count its WriteReqs by port and wire ID.
@@ -202,9 +279,14 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   // flight end; the scoreboard makes the bytes of unlanded writes unknown.
   function void reset_flush();
     wr_open.delete();
+    own_q.delete();
     foreach (wlast[r]) begin
       wlast[r] = 0;
       freed[r] = 0;
+      aw_q[r].delete();
+      w_ahead[r] = 0;
+      aw_new[r] = 1'b0;
+      wl[r] = 1'b0;
       ovl_id[r].delete();
       ovl_addr[r].delete();
       ovl_t[r].delete();
@@ -257,7 +339,26 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       if (sb != null && sb.track_landing && vif[r].mon_cb.resetn === 1'b1 &&
           vif[r].mon_cb.arvalid === 1'b1 && vif[r].mon_cb.arready === 1'b1)
         note_ar(r);
-      if (vif[r].mon_cb.resetn !== 1'b1 || !en) begin
+      if (vif[r].mon_cb.resetn !== 1'b1) begin
+        aw_new[r] = 1'b0;
+        wl[r] = 1'b0;
+        stalled = 1'b0;
+        continue;
+      end
+      take_hs(r);
+      if (vif[r].mon_cb.awvalid === 1'b1 && vif[r].mon_cb.awready === 1'b1) begin
+        if (en && bresp == null)
+          `uvm_fatal(get_type_name(), $sformatf({"RP%0d accepted an AW with EARLY_BRESP_EN set ",
+              "in a test that does not declare early response (feat.early_resp, ",
+              "aou_t1_env_cfg::early_used()): aou_early_bresp_chk was not built, so nothing ",
+              "knows which writes are answered early"}, r))
+        aw_new[r] = 1'b1;
+        aw_t[r] = $time;
+        aw_id[r] = vif[r].mon_cb.awid;
+      end
+      wl[r] = vif[r].mon_cb.wvalid === 1'b1 && vif[r].mon_cb.wready === 1'b1 &&
+              vif[r].mon_cb.wlast === 1'b1;
+      if (!en) begin
         stalled = 1'b0;
         continue;
       end
@@ -268,9 +369,6 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
         freed_since = 1'b1;
         since_free = 0;
       end
-      if (vif[r].mon_cb.wvalid === 1'b1 && vif[r].mon_cb.wready === 1'b1 &&
-          vif[r].mon_cb.wlast === 1'b1)
-        wlast[r]++;
       if (vif[r].mon_cb.awvalid !== 1'b1) begin
         stalled = 1'b0;
         continue;
@@ -312,7 +410,8 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     foreach (vif[r])
       if (n_full[r] != 0 || occ_max[r] != 0 || n_rd_nodata[r] != 0)
         `uvm_info(get_type_name(), $sformatf(
-            {"RP%0d early table: %0d writes, at most %0d held, %0d full stalls, %0d resumed, ",
+            {"RP%0d early table: %0d entries taken, at most %0d held, %0d full stalls, ",
+             "%0d resumed, ",
              "%0d AW cycles waited at the limit (INT_EARLY_WDT_ERR high for %0d of them); ",
              "%0d reads' data not compared"}, r, wlast[r], occ_max[r], n_full[r], n_resumed[r],
             n_attempt[r], n_wdt[r], n_rd_nodata[r]), UVM_LOW)

@@ -8,8 +8,8 @@
 // leaving Active it closes the mainband (L1) gates (flit boundary in both directions,
 // and, except for LinkError, a stand-alone stall handshake under way
 // finished: pl_trdy is high only in Active, or in LinkError to drain the
-// Protocol Layer under a stall handshake with ucie_fdi_cfg::le_stall_drain,
-// r3.0 Table 10-3) and lowers
+// Protocol Layer under a stall handshake carried into it, r3.0 Table 10-3)
+// and lowers
 // rx_active (FDI-R29); every entry to Active repeats the rx_active handshake
 // (FDI-R34). Reset aborts the current event.
 //
@@ -935,15 +935,14 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // close_gates waits for it again. Without stall_wait (LinkError, which
   // §10.3.3.7 lets enter with the handshake incomplete) pl_trdy only
   // finishes a started flit from now on (gate.stall_cut), and the handshake
-  // ends in LinkError: abandoned a clock after the status changes to
-  // LinkError, or with ucie_fdi_cfg::le_stall_drain completed by lp_stallack
-  // while the TX responder drains the Protocol Layer, or abandoned on the
-  // exit (drop_stalls). On the way to
-  // an Adapter LinkError, or to the answer to lp_linkerror, no request stops
-  // the job once this has run (req_loop), so stall_cut then holds only on
-  // that way and in LinkError. A Retrain that ends in LinkError may still be
-  // stopped, but its gates closed with stall_wait on entry to Retrain, so no
-  // stall handshake is left for stall_cut to cut. active_entry clears it.
+  // goes on in LinkError: the TX responder drains the Protocol Layer until
+  // lp_stallack, and the exit to Reset waits for the handshake's end
+  // (stalls_done). On the way to an Adapter LinkError, or to the answer to
+  // lp_linkerror, no request stops the job once this has run (req_loop), so
+  // stall_cut then holds only on that way and in LinkError. A Retrain that
+  // ends in LinkError may still be stopped, but its gates closed with
+  // stall_wait on entry to Retrain, so no stall handshake is left for
+  // stall_cut to cut. active_entry clears it.
   local task close_gates(bit stall_wait = 1'b1);
     int unsigned n;
     link_active = 1'b0;
@@ -966,39 +965,39 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   endtask
 
   // A stall handshake carried into LinkError (close_gates without stall_wait)
-  // and still open when the Adapter leaves it (with the drain,
-  // ucie_fdi_cfg::le_stall_drain) is abandoned with the move to Reset: r3.0
-  // §10.3.3.7 needs no completed handshake ("It is not required to complete
-  // the stallreq/ack handshake before entering this state") and
-  // requires the Protocol Layer to clean up its data path "even if pl_trdy
-  // is not asserted", not to acknowledge. The TX responder drops pl_stallreq
-  // and ends the drain on the clock after drop_stall(), the clock the status
-  // changes on.
-  local task drop_stalls();
+  // is finished before the Adapter leaves LinkError for Reset: pl_stallreq may
+  // fall only once lp_stallack is high, or in a reset of the interface (r3.0
+  // §10.3.2 rule 3), and the move to Reset is no such reset. The Adapter may
+  // stay in LinkError for it (§10.3.3.7: it leaves when "no internal
+  // condition ... requires the lower layer to remain in LinkError"). The wait
+  // has no bound of its own: a Protocol Layer that never acknowledges keeps
+  // the link there, which the monitor reports (FDI-R57).
+  local task stalls_done();
     bit open;
     foreach (gate[i]) open |= gate[i].stall_busy;
     if (!open) return;
-    `uvm_info(get_type_name(), "LinkError -> Reset: stall handshake abandoned", UVM_MEDIUM)
-    foreach (gate[i]) gate[i].drop_stall();
-    @(lsm_vif.drv_cb);
+    `uvm_info(get_type_name(), "LinkError: waiting for the stall handshake to finish", UVM_MEDIUM)
+    foreach (gate[i]) while (gate[i].stall_busy) @(lsm_vif.drv_cb);
   endtask
 
-  // With cfg.rx_early the RX mainband opens once rx_active req and sts are
-  // both 1, while pl_state_sts is still Reset (UCIe r3.0 §10.2.7 rule 3). An
+  // With cfg.rx_early_pct the RX mainband may open once rx_active req and sts
+  // are both 1, while pl_state_sts is still Reset or Retrain (UCIe r3.0
+  // §10.2.7 rules 3 and 5, §10.2.8 steps 4 and 5): on that share of the
+  // entries it opens 0 to rx_early cycles, plus lat(), before Active. An
   // rx_active handshake already started (remote_first) is only completed.
   local task active_entry();
     wait_cycles(cfg.lat());
     if (rx_req_q) wait_pl_out("lp_rx_active_sts", 4'h1, "FDI-R26");
     else rx_active(1'b1);
-    if (cfg.rx_early > 0 && state == LSM_RESET) begin
+    if (cfg.rx_early > 0 && state inside {LSM_RESET, LSM_RETRAIN} &&
+        $urandom_range(99) < cfg.rx_early_pct) begin
       foreach (gate[i]) gate[i].abort = 1'b0;
       foreach (gate[i]) gate[i].rx_early = !parked(i);
-      wait_cycles(cfg.rx_early);
+      wait_cycles($urandom_range(cfg.rx_early));
     end
     wait_cycles(cfg.lat());
     set_state(LSM_ACTIVE);
     foreach (gate[i]) gate[i].abort = 1'b0;
-    foreach (gate[i]) gate[i].stall_drop = 1'b0;
     foreach (gate[i]) gate[i].stall_cut = 1'b0;
     foreach (gate[i]) gate[i].open = !parked(i);
     foreach (gate[i]) gate[i].rx_early = 1'b0;
@@ -1111,14 +1110,12 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
 
   // LinkError mid-flit (r3.0 §10.3.3.7): wait (bounded) until a flit is in
   // flight in either direction, then leave Active at once. The mainband (L1)
-  // abandons both flits, and the Protocol Layer must drop its partial ones. LinkError needs
-  // no completed stall handshake (§10.3.3.7), so a stand-alone stall may be
-  // under way: pl_trdy drops with the abort, and the TX responder abandons
-  // the handshake a clock after the status changes to LinkError, or with
-  // ucie_fdi_cfg::le_stall_drain drains the Protocol Layer there until
-  // lp_stallack (§10.3.3.7: "must provide pl_trdy to the upper layer to drain
-  // the packets") and abandons it on the exit (drop_stalls). The Adapter never
-  // waits for lp_stallack in LinkError: a Protocol Layer may clean up instead.
+  // abandons both flits, and the Protocol Layer must drop its partial ones.
+  // LinkError needs no completed stall handshake (§10.3.3.7), so a
+  // stand-alone stall may be under way: pl_trdy drops with the abort, and in
+  // LinkError the TX responder drains the Protocol Layer until lp_stallack
+  // (§10.3.3.7: "must provide pl_trdy to the upper layer to drain the
+  // packets"); the exit to Reset waits for the handshake (stalls_done).
   local task abort_mid_flit();
     int unsigned n;
     bit tx;
@@ -1180,8 +1177,9 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // dwell, or the Protocol Layer's Active request with lp_linkerror 0 once
   // cfg.linkerror_min_res clocks have passed (the scaled stand-in for the 16
   // ms minimum residency), seen from the second clock of the stay on. Either
-  // way never while lp_linkerror is 1 (leave_linkerror). pl_clk_req, if
-  // high, is released first.
+  // way never while lp_linkerror is 1, nor before a stall handshake carried
+  // into LinkError has finished (leave_linkerror). pl_clk_req, if high, is
+  // released first.
   local task linkerror_stay(int unsigned dwell);
     int unsigned n;
     forever begin
@@ -1231,8 +1229,11 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // in LinkError "as long as lp_linkerror=1", and the Protocol Layer may hold
   // it as long as it likes, so the wait has no bound and no error (the monitor
   // checks the exit, FDI-R49). cfg.linkerror_hold_report only reports it.
+  // A stall handshake still open is let finish first (stalls_done); none
+  // starts in LinkError.
   local task leave_linkerror();
     int unsigned n;
+    stalls_done();
     while (lsm_vif.drv_cb.lp_linkerror === 1'b1) begin
       @(lsm_vif.drv_cb);
       n++;
@@ -1243,7 +1244,6 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     end
     if (n != 0)
       `uvm_info(get_type_name(), $sformatf("lp_linkerror released (+%0d cycles)", n), UVM_MEDIUM)
-    drop_stalls();
     set_state(LSM_RESET);
   endtask
 

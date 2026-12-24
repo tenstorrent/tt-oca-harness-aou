@@ -107,18 +107,14 @@
 //    (lp_valid, lp_irdy) from where it stood, rather than withdrawn at once:
 //    r3.0 §10.3.3.7 has the Protocol Layer clean up its data path in
 //    LinkError but sets no time for it, and Table 10-3 lp_irdy allows it
-//    there. With a stall handshake open an Adapter that drains it ("must
-//    provide pl_trdy to the upper layer to drain the packets", §10.3.3.7)
-//    lets the stub finish the flit and acknowledge at its boundary (§10.3.2
-//    rule 4); otherwise it waits until Reset. A flit whose last transfer is
-//    in LinkError was drained and dropped, not delivered, so it too is sent
-//    again later (n_drained counts them).
-//  - With `le_ignore` the stub does the same but takes no pl_trdy outside
-//    Active (its transfers count only there) and never acknowledges in
-//    LinkError: r3.0 §10.3.3.7 requires the upper layer there to clean up its
-//    data path "even if pl_trdy is not asserted", not to acknowledge, and
-//    LinkError needs no completed handshake. The Adapter must not wait for it.
-//    n_stall_unacked counts pl_stallreq falling before the stub acknowledged.
+//    there. With a stall handshake open the Adapter drains it ("must
+//    provide pl_trdy to the upper layer to drain the packets", §10.3.3.7),
+//    so the stub finishes the flit and acknowledges at its boundary (§10.3.2
+//    rule 4); without one it waits until Reset. A flit whose last transfer
+//    is in LinkError was drained and dropped, not delivered, so it too is sent
+//    again later (n_drained counts them). Without `keep_partial` the stub
+//    drops the cut flit at once (it cleans up its data path) and, with a
+//    stall handshake open, acknowledges in LinkError.
 //  - With `early_present` a queued flit is presented (lp_valid, lp_irdy)
 //    without waiting for pl_trdy, in Active and through Retrain and LinkError,
 //    and for the first `down_present` clocks of LinkReset or Disabled (r3.0
@@ -196,8 +192,6 @@ class ucie_pl_stub extends uvm_component;
   int unsigned n_drained;    // flits whose last transfer was in LinkError, sent again
   int unsigned n_cut_stalled; // flits cut by LinkError with pl_stallreq up and unacknowledged
   bit          keep_partial; // keep a flit cut off by LinkError presented (see above)
-  bit          le_ignore;    // ... take no pl_trdy outside Active, no lp_stallack in LinkError
-  int unsigned n_stall_unacked; // pl_stallreq fell before the stub's lp_stallack
   int unsigned n_fill;       // empty flits sent to fill a wide transfer
   int unsigned tx_nop_pct;   // chance a TX transfer starts with a NOP flit (see above)
   int unsigned n_tx_nop;     // NOP flits sent
@@ -271,7 +265,6 @@ class ucie_pl_stub extends uvm_component;
   local bit            kept;       // hold_present: the flit presented was kept through pl_stallreq
   local bit            stallack;
   local bit            sa_armed;   // pl_stallreq seen at a flit boundary, lp_stallack due
-  local bit            sr_q;       // pl_stallreq as last seen
   local int unsigned   sa_left;    // ... in this many clocks
   local bit            nop_seen;
   local ucie_lsm_state_e st;       // pl_state_sts as last seen
@@ -379,7 +372,6 @@ class ucie_pl_stub extends uvm_component;
     kept = 1'b0;
     stallack = 1'b0;
     sa_armed = 1'b0;
-    sr_q = 1'b0;
     nop_seen = 1'b0;
     bad_done = 1'b0;
     st = LSM_RESET;
@@ -867,10 +859,8 @@ class ucie_pl_stub extends uvm_component;
     if (st == LSM_LINKERROR && st_from == LSM_ACTIVE && st_cycles == 0 && beat != 0 && stallreq &&
         !stallack)
       n_cut_stalled++;
-    if (sr_q && !stallreq && !stallack) n_stall_unacked++;
-    sr_q = stallreq;
     if (hold_present && presenting && beat == 0 && stallreq) kept = 1'b1;
-    if (presenting && trdy && !(le_ignore && !active)) begin
+    if (presenting && trdy) begin
       beat++;
       if (beat == bpf) begin
         beat = 0;
@@ -885,7 +875,7 @@ class ucie_pl_stub extends uvm_component;
         end
       end
     end
-    if (!active && beat != 0 && !((keep_partial || le_ignore) && sts == FDI_STS_LINKERROR)) begin
+    if (!active && beat != 0 && !(keep_partial && sts == FDI_STS_LINKERROR)) begin
       // Cut off mid-flit (a LinkError): send the whole flit again later.
       n_restarted++;
       beat = 0;
@@ -894,8 +884,7 @@ class ucie_pl_stub extends uvm_component;
     // stays up, and lp_stallack waits for it (see the header).
     keep = hold_present && presenting && !done && beat == 0 && active;
     if (!presenting || done || !active) kept = 1'b0;
-    if (stallreq && !stallack && beat == 0 && !keep &&
-        !(le_ignore && sts == FDI_STS_LINKERROR)) begin
+    if (stallreq && !stallack && beat == 0 && !keep) begin
       if (!sa_armed) begin
         sa_armed = 1'b1;
         sa_left = stall_ack_rand ? $urandom_range(stall_ack_delay) : stall_ack_delay;

@@ -16,29 +16,29 @@
 //   raises it again). A Protocol Layer that presented a flit may keep it up
 //   until it transfers (§10.2.4) and may not acknowledge before (rule 6), so
 //   without this the handshake might never end (FDI-R11).
-// - LinkError does not wait for the handshake (§10.3.3.7; gate.stall_cut, or
-//   gate.abort mid-flit): until the status is LinkError, trdy only finishes a
-//   started flit (none after an abort, where the partial flit is abandoned).
-//   In LinkError the handshake need not complete, and by default
-//   (cfg.le_stall_drain 0) the model does not perform it there: pl_stallreq
-//   falls on the first clock it samples LinkError, with pl_trdy low, and the
-//   Protocol Layer cleans up its data path (§10.3.3.7). With le_stall_drain
-//   the model performs it ("If the lower layer decides to perform a
-//   pl_stallreq/lp_stallack handshake, it must provide pl_trdy to the upper
-//   layer to drain the packets", §10.3.3.7; rule 7; Table 10-3 pl_trdy
-//   allows it): until lp_stallack it drains the Protocol Layer, trdy
-//   as in a stall above (held high, or by policy with stall_trdy_free), and
-//   drops what it takes ("these packets could be dropped and not transmitted
-//   on the Link"). Through the drain tx_beat keeps the Protocol Layer's place
-//   in a flit an abort cut, so one that holds its partial flit may finish it
-//   and acknowledge at its boundary (rule 4); one that stops presenting has
-//   cleaned up its data path (§10.3.3.7), and tx_beat restarts. Nothing
-//   requires the Protocol Layer to take pl_trdy or to acknowledge in
-//   LinkError ("It is required for the upper layer to internally clean up
-//   the data path, even if pl_trdy is not asserted"), so the model never
-//   waits for it: a handshake still open when L2 leaves LinkError is
-//   abandoned with the move to Reset (gate.stall_dropped()), pl_stallreq
-//   falling and pl_trdy low with the status change. LinkError is read from
+// - LinkError does not wait for the handshake (§10.3.3.7: "It is not
+//   required to complete the stallreq/ack handshake before entering this
+//   state"; gate.stall_cut, or gate.abort mid-flit): until the status is
+//   LinkError, trdy only finishes a started flit (none after an abort, where
+//   the partial flit is abandoned). It does not end the handshake either:
+//   pl_stallreq falls only once lp_stallack is high, or in a reset (rule 3:
+//   "A falling edge on pl_stallreq must only occur when lp_stallack is
+//   asserted or when the domain is in reset"; the move from LinkError to
+//   Reset is a state change, not that reset). So in LinkError the model
+//   performs the handshake and drains the Protocol Layer until lp_stallack
+//   ("If the lower layer decides to perform a pl_stallreq/lp_stallack
+//   handshake, it must provide pl_trdy to the upper layer to drain the
+//   packets", §10.3.3.7; rule 7; Table 10-3 pl_trdy allows it): trdy as in a
+//   stall above (held high, or by policy with stall_trdy_free), and it drops
+//   what it takes ("these packets could be dropped and not transmitted on the
+//   Link"). Through the drain tx_beat keeps the Protocol Layer's place in a
+//   flit an abort cut, so one that holds its partial flit may finish it and
+//   acknowledge at its boundary (rule 4); one that stops presenting has
+//   cleaned up its data path (§10.3.3.7, "even if pl_trdy is not asserted"),
+//   and tx_beat restarts. L2 leaves LinkError for Reset only once the
+//   handshake has finished, all four phases (gate.stall_busy low); a
+//   Protocol Layer that never acknowledges there keeps the link in LinkError,
+//   a progress failure the monitor reports (FDI-R57). LinkError is read from
 //   pl_state_sts as sampled (the status of the clock before), so the drain
 //   starts a clock after the status changes.
 // - Stand-alone stalls (cfg.stall_pct) start only while the gate is open, at
@@ -57,13 +57,13 @@
 //   end, all four phases, before L2 changes the status (gate.stall_busy,
 //   quiet()), so pl_trdy is never high outside Active (Table 10-3 pl_trdy);
 //   one already raised when L2 leaves for LinkError is carried into it
-//   (below). A PM entry's stall, which L2 starts after closing the gate, is
+//   (above). A PM entry's stall, which L2 starts after closing the gate, is
 //   never withdrawn and ends with lp_stallack before L2 leaves Active.
 // - pl_stallreq rises only with lp_stallack low and falls only with it high
-//   (rules 2 and 3, FDI-R08). Reset drops it (rule 3 allows that) and ends
-//   any handshake in progress, so neither a stand-alone stall nor the stall
-//   of a PM entry that a reset stopped is resumed afterwards; so does the
-//   exit from LinkError to Reset (above).
+//   (rules 2 and 3, FDI-R08). Reset (rst_n, the interface's own reset) drops
+//   it (rule 3 allows that) and ends any handshake in progress, so neither a
+//   stand-alone stall nor the stall of a PM entry that a reset stopped is
+//   resumed afterwards. Nothing else ends a handshake early.
 class ucie_fdi_tx_responder extends uvm_component;
   `uvm_component_utils(ucie_fdi_tx_responder)
 
@@ -74,8 +74,8 @@ class ucie_fdi_tx_responder extends uvm_component;
   local bit          stallreq_q;
   local bit          stall_want;
   local bit          stall_solo;  // the stall wanted is a stand-alone one (random_stalls)
-  // Resets and LinkError exits that ended a handshake under way, and
-  // stand-alone stalls withdrawn before pl_stallreq rose.
+  // Resets that ended a handshake under way, and stand-alone stalls
+  // withdrawn before pl_stallreq rose.
   local int unsigned n_resets;
   local int unsigned tx_beat;
   local bit          run_val;
@@ -124,17 +124,6 @@ class ucie_fdi_tx_responder extends uvm_component;
       stall_want = 1'b0;
       cfg.gate.stall_busy = 1'b0;
     end
-    // LinkError abandons an open handshake, at once or, with the drain, on its
-    // exit (see the header).
-    if ((le && !cfg.le_stall_drain || cfg.gate.stall_dropped()) &&
-        (stall_want || stallreq_q || cfg.gate.stall_busy)) begin
-      n_resets++;
-      stall_want = 1'b0;
-      stallreq_q = 1'b0;
-      cfg.gate.stall_busy = 1'b0;
-      tx_beat = 0;
-      hs = 1'b0;
-    end
     if (trdy_q && pres) tx_beat = (tx_beat + 1) % cfg.bpf();
     // LinkError mid-flit: the partial TX flit is abandoned, never accepted;
     // with a stall handshake open its place is kept for the drain, until the
@@ -178,9 +167,10 @@ class ucie_fdi_tx_responder extends uvm_component;
 
   // Raise pl_stallreq and return once lp_stallack is high. Used by L2 before
   // a PM entry and by the random stalls (solo); callers take turns. Returns
-  // early if a reset or the exit from LinkError ends the handshake, or if a
-  // stand-alone stall is withdrawn before pl_stallreq rises because L2 closed
-  // the gate (the caller then skips stall_end).
+  // early if a reset ends the handshake, or if a stand-alone stall is
+  // withdrawn before pl_stallreq rises because L2 closed the gate (the caller
+  // then skips stall_end). A caller may call stall_end before this returns:
+  // pl_stallreq then still waits for lp_stallack before it falls.
   task stall_begin(bit solo = 1'b0);
     int unsigned r;
     while (cfg.gate.stall_busy) @(vif.drv_cb);

@@ -23,6 +23,12 @@ class aou_credit_return_vseq extends aou_link_base_vseq;
 
   protected bit osc_on;
 
+  // Granules each of the DUT's TX credit counters holds, per RP and class: the
+  // RTL's RPn_TX_*_MAX_CREDIT default (the MAS gives no figure; taken from the
+  // RTL). AOU_FDI_CHECKER's shadow counters hold as many (CRD_CAPACITY), so a
+  // buffer of this depth is no over-grant there either.
+  localparam int unsigned DUT_TX_CRED_MAX = 2048;
+
   function new(string name = "aou_credit_return_vseq");
     super.new(name);
   endfunction
@@ -80,7 +86,11 @@ class aou_credit_return_vseq extends aou_link_base_vseq;
     if (d != 0) return (d < min_depth(c)) ? min_depth(c) : d;
     for (int unsigned e = 0; e < ((c == AOU_CC_WRESP) ? 4 : 8); e++)
       if (aou_cred_dec3(3'(e)) >= min_depth(c)) legal.push_back(aou_cred_dec3(3'(e)));
-    // One in four epochs: a depth no single field encodes.
+    // One in eight epochs: a buffer exactly as deep as the DUT's TX credit
+    // counter can count (DUT_TX_CRED_MAX), so the counter fills to its maximum
+    // and takes its saturating arm without losing credit (AoU v0.8 6.4).
+    if ($urandom_range(7) == 0) return DUT_TX_CRED_MAX;
+    // One in four of the others: a depth no single field encodes.
     if ($urandom_range(3) == 0) return min_depth(c) + $urandom_range(200);
     return legal[$urandom_range(legal.size() - 1)];
   endfunction

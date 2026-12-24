@@ -43,12 +43,17 @@
 // Requests a port's pins accepted leave the pending list when their message
 // is matched, when the port's response arrives first with no early write
 // response possible (a request the DUT answered itself), or on a reset.
+// Whether a write may have been answered early is the early response
+// checker's call, by the setting when its AW was accepted
+// (aou_early_bresp_chk::may_be_early()), not the mirror at its B.
 //
 // Coverage: cg_rp_map_req per request, cg_rp_map_cfg per mapping that carried
 // traffic, cg_rp_map_dest per DEST_RP permutation that carried traffic on every
 // lane, cg_rp_map_wdata per half-flit with a WriteData longer than its lane's
 // own width (aou_t1_rp_map_fc_bins.svh).
 `uvm_analysis_imp_decl(_rpm_dut)
+
+typedef class aou_early_bresp_chk;
 
 class aou_t1_rp_map_chk extends uvm_component;
   `uvm_component_utils(aou_t1_rp_map_chk)
@@ -57,6 +62,7 @@ class aou_t1_rp_map_chk extends uvm_component;
   uvm_analysis_imp #(aou_msg, aou_t1_rp_map_chk)         rem_msg_imp;   // L3 ap_tx_msg
 
   aou_core       rm;
+  aou_early_bresp_chk early;       // whether a write may be answered early; null: never
   aou_axi_vif_t  s_vif[];
   // An invalid lane select is judged only with the APB idle (FEAT-R32).
   virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)) apb_vif;
@@ -68,8 +74,11 @@ class aou_t1_rp_map_chk extends uvm_component;
 
   typedef struct {
     bit [9:0]  id;
-    bit [63:0] lo;      // size-aligned first byte
-    bit [64:0] hi;      // one past the last byte (65 bits: the map's top)
+    bit [63:0] lo;           // size-aligned first byte
+    bit [64:0] hi;           // one past the last byte (65 bits: the map's top)
+    time       t;            // accepted at the pins
+    bit        bufferable;   // a write's AWCACHE[0]
+    bit        excl;         // a write's AWLOCK
   } req_t;
   protected req_t pend[AOU_RP_MAX][2][$];          // [port][rd] accepted, not yet sent
   // Wire ID -> the port's own ID, and the requests outstanding on it.
@@ -428,26 +437,24 @@ class aou_t1_rp_map_chk extends uvm_component;
     if (w_cnt[x][rd][int'(wid)] > 0) w_cnt[x][rd][int'(wid)]--;
   endfunction
 
-  protected function bit early_en(int unsigned x);
-    uvm_reg rg;
-    if (rm == null) return 1'b0;
-    rg = rm.get_reg_by_name($sformatf("write_early_response_rp%0d", x));
-    return rg != null && rg.get_field_by_name("early_bresp_en").get_mirrored_value() != 0;
-  endfunction
-
   // The response to port x's oldest request of the ID: one already sent, or
-  // else one the DUT answered itself, which will not be sent. An early write
-  // response (EARLY_BRESP_EN) may come before the write is sent: then the
-  // write stays pending.
+  // else one the DUT answered itself, which will not be sent (the early
+  // checker then stops waiting for its remote WriteResp). An early write
+  // response may come before the write is sent: a write the DUT may have
+  // answered early stays pending.
   protected function void answered(int unsigned x, bit rd, bit [9:0] id);
     if (sent[x][rd].exists(int'(id)) && sent[x][rd][int'(id)] > 0) begin
       sent[x][rd][int'(id)]--;
       return;
     end
-    if (!rd && early_en(x)) return;
     foreach (pend[x][rd][i]) begin
       if (pend[x][rd][i].id == id) begin
+        if (!rd && early != null &&
+            early.may_be_early(x, pend[x][rd][i].t, pend[x][rd][i].bufferable,
+                               pend[x][rd][i].excl))
+          return;
         pend[x][rd].delete(i);
+        if (!rd && early != null) early.answered_locally(x);
         return;
       end
     end
@@ -456,6 +463,7 @@ class aou_t1_rp_map_chk extends uvm_component;
   protected function req_t req_of(bit [9:0] id, bit [63:0] addr, bit [7:0] len, bit [2:0] size);
     req_t r;
     r.id = id;
+    r.t = $time;
     r.lo = addr & ~((64'd1 << size) - 64'd1);
     r.hi = 65'(r.lo) + ((65'(len) + 65'd1) << size);
     return r;
@@ -478,9 +486,13 @@ class aou_t1_rp_map_chk extends uvm_component;
         continue;
       end
       check_invalid(x);
-      if (s_vif[x].mon_cb.awvalid === 1'b1 && s_vif[x].mon_cb.awready === 1'b1)
-        pend[x][0].push_back(req_of(s_vif[x].mon_cb.awid, s_vif[x].mon_cb.awaddr,
-                                    s_vif[x].mon_cb.awlen, s_vif[x].mon_cb.awsize));
+      if (s_vif[x].mon_cb.awvalid === 1'b1 && s_vif[x].mon_cb.awready === 1'b1) begin
+        req_t q = req_of(s_vif[x].mon_cb.awid, s_vif[x].mon_cb.awaddr, s_vif[x].mon_cb.awlen,
+                         s_vif[x].mon_cb.awsize);
+        q.bufferable = s_vif[x].mon_cb.awcache[0];
+        q.excl = s_vif[x].mon_cb.awlock;
+        pend[x][0].push_back(q);
+      end
       if (s_vif[x].mon_cb.arvalid === 1'b1 && s_vif[x].mon_cb.arready === 1'b1)
         pend[x][1].push_back(req_of(s_vif[x].mon_cb.arid, s_vif[x].mon_cb.araddr,
                                     s_vif[x].mon_cb.arlen, s_vif[x].mon_cb.arsize));

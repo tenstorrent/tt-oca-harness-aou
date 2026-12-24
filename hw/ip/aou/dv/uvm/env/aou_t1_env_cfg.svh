@@ -1393,10 +1393,16 @@ class aou_t1_env_cfg extends uvm_object;
   // can also be low at a flit boundary), and stall_pct add stand-alone stalls
   // at a boundary or mid-flit, with pl_trdy held high or left to its policy
   // during the handshake. +fdi_trdy and the +fdi_stall_* plusargs override
-  // this.
+  // this. On rx_early_pct of the seeds, drawn from a stream of its own so that
+  // no other knob's per-seed value moves, half of the link's Active entries
+  // from Reset or Retrain let the remote die's flits arrive up to 40 cycles
+  // before pl_state_sts reads Active, once the receiver handshake is complete
+  // (UCIe r3.0 §10.2.7 rule 3); +fdi_rx_early and +fdi_rx_early_pct override
+  // it.
   function void fdi_knobs();
     aou_t1_fdi_wts_t f = prof.fdi;
     aou_t1_draw    d = new("fdi");
+    aou_t1_draw    de = new("fdi.rx_early");
     ucie_fdi_trdy_e pol = f.trdy_ideal ? UCIE_TRDY_ALWAYS : UCIE_TRDY_HOLES;
     bit            stalls = d.pct(f.stall_pct);
     int unsigned   pct = d.in_range(5, 1);
@@ -1409,6 +1415,10 @@ class aou_t1_env_cfg extends uvm_object;
     l1_cancel_pct = f.cancel_pct;
     l1_bubble_pct = f.bubble_pct;
     l1_gap_pct = f.gap_pct;
+    if (de.pct(f.rx_early_pct)) begin
+      lsm_cfg.rx_early = 40;
+      lsm_cfg.rx_early_pct = 50;
+    end
     foreach (fdi_cfg[p]) begin
       fdi_cfg[p].trdy_policy = pol;
       fdi_cfg[p].stall_pct = 0;
@@ -1432,13 +1442,14 @@ class aou_t1_env_cfg extends uvm_object;
       aa = {$sformatf("%0d", s_mgr_cfg[r].timing.aw_ahead), aa};
     end
     return $sformatf({"profile=%s phases=%0b | fdi: trdy=%s stall=%0d%% ",
-                      "cancel/bubble/gap=%0d/%0d/%0d%% ",
+                      "cancel/bubble/gap=%0d/%0d/%0d%% rx_early=%0d%%/%0d ",
                       "| axi: timing=%s fill_hold b/r=%4b/%4b w_before_aw=%0b ilv=%0b ",
                       "aw_ahead=%s ",
                       "| remote: %s rp_map=%0h | resp: lat<=%0d fork=%0b wdata_first=%0d%% ",
                       "wresp_batch=%0d user=%s profiles=%0b%s"}, prof.id.name(), phases_en,
                      fdi_cfg[0].trdy_policy.name(), fdi_cfg[0].stall_pct, l1_cancel_pct,
-                     l1_bubble_pct, l1_gap_pct, local_timing.name(), bh, rh,
+                     l1_bubble_pct, l1_gap_pct, lsm_cfg.rx_early_pct, lsm_cfg.rx_early,
+                     local_timing.name(), bh, rh,
                      s_mgr_cfg[0].w_before_aw_en, m_sub_cfg[0].r_interleave_en,
                      aa, remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
                      l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch, r_user, remote_profile_on,

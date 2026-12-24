@@ -48,6 +48,17 @@
 // in play, a request judged not promoted before its count could reach
 // TIMER_THRESHOLD or a timer_promoted decision. Only groups of three or four
 // ports show a decision (aou_qos_order_vseq).
+// lane_*: a decision of the TX core between lanes where one lane of the pair
+// carries a merge group (+qos_merge=2, MAS 3.10.4), sampled instead of the
+// bins above: a rank decision in Port QoS (lane_port_rank), one of them where
+// the source ports' own priorities would not have put the granted request
+// first, so the lane's RPx_PRIOR decided (lane_port_by_lane), a rank
+// decision in AXI QoS (lane_axi_rank), and with the timer in play any of
+// these or a timer_promoted decision (lane_timer). lane_group_promoted: such
+// a decision with the timer in play where the waiting request on the merged
+// lane, below High in its group on its own, was promoted to High there for
+// sure before its lane accepted it, so the group's promotion was shown not
+// to carry to the TX core.
 `define AOU_QOS_JUDGE_FC_KIND(B) \
   `B``_BIN(port_rank_high_normal, 0, 0) `B``_BIN(port_rank_normal_low, 1, 1) \
   `B``_BIN(port_rank_high_low, 2, 2) \
@@ -58,7 +69,10 @@
   `B``_BIN(rr_rp0_rp1, 11, 11) `B``_BIN(rr_2rps, 12, 12) `B``_BIN(rr_3rps, 13, 13) \
   `B``_BIN(rr_4rps, 14, 14) `B``_BIN(timer_promoted, 15, 15) \
   `B``_BIN(merged_port_rank, 16, 16) `B``_BIN(merged_axi_rank, 17, 17) \
-  `B``_BIN(merged_rr, 18, 18) `B``_BIN(merged_timer, 19, 19)
+  `B``_BIN(merged_rr, 18, 18) `B``_BIN(merged_timer, 19, 19) \
+  `B``_BIN(lane_port_rank, 20, 20) `B``_BIN(lane_port_by_lane, 21, 21) \
+  `B``_BIN(lane_axi_rank, 22, 22) `B``_BIN(lane_group_promoted, 23, 23) \
+  `B``_BIN(lane_timer, 24, 24)
 
 // Bins tables of aou_qos_order_chk's cg_qos_timer: the PRIOR_TIMER values in
 // effect when FEAT-R35 judged that a request was not promoted early (a

@@ -136,11 +136,14 @@
   `B``_BIN(dut_zero_stall, EV_DUT_ZERO_STALL, EV_DUT_ZERO_STALL) \
   `B``_BIN(dut_saturate, EV_DUT_SATURATE, EV_DUT_SATURATE) \
   `B``_IGN(inj_overflow, EV_INJ_OVERFLOW, EV_INJ_OVERFLOW) \
-  `B``_BIN(late_adv, EV_LATE_ADV, EV_LATE_ADV)
+  `B``_BIN(late_adv, EV_LATE_ADV, EV_LATE_ADV) \
+  `B``_BIN(cut_grant, EV_CUT_GRANT, EV_CUT_GRANT)
 // Each event has one direction: the model stalls on DUT credit (tx), the DUT
 // waits for ours (rx), our over-grant (tx), our late advertisement (tx). Only
-// request credits go on past our DeactivateReq.
+// request credits go on past our DeactivateReq. A cut grant is sampled once,
+// with the first class it carries: the event alone is the target.
 `define AOU_L3_FC_X_CREDIT(B) \
+  `B``_XIGN("cut_grant,*,*") \
   `B``_XIGN("zero_stall,*,rx") \
   `B``_XIGN("dut_zero_stall,*,tx") \
   `B``_XIGN("dut_saturate,*,rx") \

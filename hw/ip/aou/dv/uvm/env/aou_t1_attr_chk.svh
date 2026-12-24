@@ -71,11 +71,13 @@ endclass
 //   its FLEX as AWUSER/ARUSER; each M-port W beat carries as WUSER the FLEX of
 //   the first WriteData beat whose bytes it holds (one to one at equal width,
 //   repeated on every narrow beat the DUT's downsizer makes of a wide
-//   WriteData beat, the first merged beat's when its upsizer joins several;
+//   WriteData beat, the first merged beat's when the write aggregator joins several;
 //   AOU_AXI_DOWN/AOU_AGGREGATOR); the S-port B of a local write carries the
 //   remote WriteResp's FLEX as BUSER, unless the DUT answered it early (then 0,
 //   AOU_EARLY_BRESP_CTRL_AWCACHE: EARLY_BRESP_EN set on the RP, bufferable or
-//   EARLY_ALWAYS_EN, not exclusive); each S-port R beat carries its ReadData
+//   EARLY_ALWAYS_EN, not exclusive; the setting that applied to the write,
+//   either one while a change of it may or may not apply yet, from
+//   aou_early_bresp_chk::may_be_early()); each S-port R beat carries its ReadData
 //   beat's FLEX as RUSER. The remote die's values come from the remote
 //   manager's AXI USER (aou_t1_remote_mgr_driver, which keeps the link view of
 //   a write it repacked in link_size/link_len/link_wuser) and the remote
@@ -83,6 +85,8 @@ endclass
 //   aou_t1_l4a_adapter: the first sub-burst's BUSER, the RUSER of the native
 //   beat holding each ReadData beat's first byte). An early B whose BUSER is 0
 //   is not compared (it may or may not have been the DUT's own).
+typedef class aou_early_bresp_chk;
+
 class aou_t1_attr_chk extends uvm_component;
   `uvm_component_utils(aou_t1_attr_chk)
 
@@ -94,7 +98,7 @@ class aou_t1_attr_chk extends uvm_component;
 
   aou_t1_xfer_cov      cov;
   aou_l3_cfg           l3_cfg;   // dest_rp: the remote die's plane -> the DUT's RP
-  aou_t1_early_tbl_chk early;    // EARLY_BRESP_EN/EARLY_ALWAYS_EN mirror; null: never early
+  aou_early_bresp_chk  early;    // the early setting each write had; null: never early
   aou_t1_rp_map_chk    rp_map;   // a DUT request's port and own ID; null: the RP and ID it carries
 
   protected aou_axi_txn far_q[2][string][$];    // [path 0 L2R, 1 R2L][rp/dir/id]
@@ -538,10 +542,10 @@ class aou_t1_attr_chk extends uvm_component;
     end
   endfunction
 
-  // A write the DUT answered early carries BUSER 0 (the header's DP-R12).
+  // A write the DUT answered early carries BUSER 0 (the header's DP-R12),
+  // judged by the setting when its AW was accepted, not the mirror at its B.
   protected function bit may_be_early(aou_axi_txn n);
-    if (early == null || n.lock || !early.early_en(n.rp)) return 1'b0;
-    return n.cache[0] || early.always_en(n.rp);
+    return early != null && early.may_be_early(n.rp, n.t_addr, n.cache[0], n.lock);
   endfunction
 
   // The remote WriteResp's FLEX on the S port's B: the lowest-addressed

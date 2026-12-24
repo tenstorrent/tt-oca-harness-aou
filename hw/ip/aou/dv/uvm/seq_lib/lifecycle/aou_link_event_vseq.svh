@@ -36,6 +36,13 @@
 //                      the link until software restarts it (the model's NOP
 //                      in LINKDOWN and RESET), and the activation then runs
 //                      on the interrupt once the link is up.
+//                      With +cut_late_grant=1 (and +l3_late_adv_hold=N) the
+//                      remote die's late request credit, sent after its
+//                      DeactivateReq, goes in a CrdtGrant at G47 whose
+//                      continuation in G0 of the next flit is never sent: the
+//                      Disabled drops the half message, and the DUT must
+//                      decode the next link from G0 with no AOU_SW_RESET in
+//                      between (MAS "Link down with AoU DISABLED").
 //   l1_act             software deactivates, the adapter enters L1, and
 //                      software writes ACTIVATE_START while the link is in
 //                      L1: the link stays in L1 (the write wakes nothing),
@@ -70,7 +77,7 @@
 // Knobs: +event=retrain|clk_wake|l1|linkerror|link_reset|inband_drop|disabled|
 // sw_disable|l1_act|retrain_act|l1_traffic|rand (rand never picks disabled,
 // sw_disable, l1_act, retrain_act or l1_traffic) +event_at +link_down_mask +loops
-// +early_down_pct +T1_TXN.
+// +early_down_pct +cut_late_grant +T1_TXN.
 class aou_link_event_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_link_event_vseq)
 
@@ -186,16 +193,24 @@ class aou_link_event_vseq extends aou_link_base_vseq;
 
   task sw_disable();
     bit keep = cfg.lsm_cfg.rebringup_after_down;
+    bit cut = arg_int("cut_late_grant", 0) != 0;
     check_traffic(num_txns);
+    cfg.l3_cfg.cut_late_grant = cut;
     sw_deactivate(AOU_T1_BY_APB);
     if (!link_is_up())
       `uvm_error(get_type_name(), "T1-L04: the FDI link left Active on an AoU deactivation")
+    // The cut grant's first half reaches the DUT's RX before the link goes.
+    if (cut) begin
+      wait (!env.pump.busy);
+      wait_cycles(50);
+    end
     // Software's Link Disable on the UCIe controller. Both dies are cleanly
     // DISABLED, so no system reset is due (D18) and the Adapter alone brings
     // the link back, after its software restart delay.
     cfg.lsm_cfg.rebringup_after_down = 1'b0;
     link_event(LSM_EV_DISABLED);
     cfg.lsm_cfg.rebringup_after_down = keep;
+    cfg.l3_cfg.cut_late_grant = 1'b0;
     traffic_nb(AOU_T1_L2R, num_txns);
     wait_cycles($urandom_range(200, 20));
     link_event(LSM_EV_BRINGUP);

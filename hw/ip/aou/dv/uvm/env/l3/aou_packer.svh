@@ -43,6 +43,13 @@ class aou_packer extends uvm_object;
 
   aou_granule_t  carry_g[$];
   aou_msg        carry_msg;
+  // The carry is a late CrdtGrant cut on purpose (cfg.cut_late_grant): no
+  // flit goes until a link down drops it (drop_carry()). cut_flit is the flit
+  // that carries its first half; cut_sent: that flit reached the DUT
+  // (aou_l3_model::flit_delivered()).
+  bit            hold_carry;
+  aou_flit       cut_flit;
+  bit            cut_sent;
   int unsigned   flit_cnt;
   int unsigned   credit_stalls;
   // The bulk data message placed last was a ReadData (pol.data_alternate).
@@ -144,6 +151,15 @@ class aou_packer extends uvm_object;
     last_data_rd = 1'b0;
   endfunction
 
+  // The half of a message not yet sent goes with the link (or a reset).
+  function void drop_carry();
+    carry_g.delete();
+    carry_msg = null;
+    hold_carry = 1'b0;
+    cut_flit = null;
+    cut_sent = 1'b0;
+  endfunction
+
   function bit eligible(aou_msg m);
     aou_cred_class_e c = m.cred_class();
     if (m.cred_class() == AOU_CC_NONE)
@@ -159,6 +175,7 @@ class aou_packer extends uvm_object;
 
   // Whether build() has anything to put in a flit.
   function bit has_work();
+    if (hold_carry) return 1'b0;
     if (inj_empty) return 1'b1;
     // ERROR transmits nothing (v0.8 8.3.3).
     if (lnk.state == AOU_LS_ERROR) return 1'b0;
@@ -344,6 +361,7 @@ class aou_packer extends uvm_object;
     bit first_new = 1'b1;
     int last_wreq_rp = -1;   // RP of a WriteReq just placed, else -1
     bit span_grant;     // this flit's CrdtGrant goes at G47 (pol.grant_span_pct)
+    bit cut;            // ... and is late credit whose continuation is held (cfg.cut_late_grant)
     bit spread;         // this flit's credit goes in CrdtGrants over both halves
     int unsigned spread_left[2];   // ... still to place in each half
     aou_cred_method_e meth = cfg.pol.cred_method;
@@ -390,12 +408,15 @@ class aou_packer extends uvm_object;
     end
 
     if (meth == AOU_CRM_MIXED) meth = aou_cred_method_e'($urandom_range(0, 2));
-    span_grant = cfg.pol.grant_span_pct != 0 && !alone &&
-                 $urandom_range(0, 99) < int'(cfg.pol.grant_span_pct);
+    // All of the late credit goes in the one CrdtGrant at G47, none in the header.
+    cut = cfg.cut_late_grant && !alone && lnk.late_window();
+    if (cut) meth = AOU_CRM_GRANT;
+    span_grant = cut || (cfg.pol.grant_span_pct != 0 && !alone &&
+                         $urandom_range(0, 99) < int'(cfg.pol.grant_span_pct));
     // Spread flits only once the initial CrdtGrant has gone (it stays one
     // message), and only with credit due; the random draws are made only then,
     // so a seed without the policy builds its flits as before.
-    if (cfg.pol.grant_spread_pct > 0 && !alone && !lnk.grant_due && adv_any() &&
+    if (cfg.pol.grant_spread_pct > 0 && !alone && !cut && !lnk.grant_due && adv_any() &&
         crd.rx_has_pending(lnk.can_advertise(1'b0), lnk.can_advertise(1'b1)) &&
         $urandom_range(0, 99) < cfg.pol.grant_spread_pct) begin
       int unsigned room0 = cfg.pol.misc_per_half_max;
@@ -514,6 +535,29 @@ class aou_packer extends uvm_object;
         gp = at + 2;
       end
     end
+    // Empty CrdtGrants go before the spanning one below, so the last half-flit can carry
+    // an empty grant and then the grant at G47 as its second Misc message (AoU v0.8
+    // allows two Misc messages per half-flit). When a spanning grant will follow (credit to
+    // advertise), they start in the second half, after empty granules, so the pair shares a half.
+    if (span_grant && cfg.pol.zero_grants > 0 && gp < AOU_HALF_G && !alone && adv_any() &&
+        !lnk.grant_due && carry_g.size() == 0 &&
+        crd.rx_has_pending(lnk.can_advertise(1'b0), lnk.can_advertise(1'b1)))
+      gp = AOU_HALF_G;
+    for (int unsigned z = 0; z < cfg.pol.zero_grants; z++) begin
+      aou_msg_crdtgrant zg;
+      // A CrdtGrant, even an empty one, only once we may advertise (AOU-R29).
+      if (alone || !adv_any() || lnk.grant_due || carry_g.size() > 0 || gp + 2 > AOU_GRANULES ||
+          misc_at(misc_half, gp, 2) >= cfg.pol.misc_per_half_max) break;
+      // Leave G47 free for the spanning grant, and a Misc slot of the second
+      // half (the empty grants start there when it comes).
+      if (span_grant && (gp + 2 > AOU_GRANULES - 1 ||
+                         misc_half[1] + 1 >= cfg.pol.misc_per_half_max))
+        break;
+      zg = aou_msg_crdtgrant::type_id::create("zg");
+      add_misc(misc_half, gp, 2);
+      place(f, zg, gp);
+      gp += 2;
+    end
     // The flit's CrdtGrant at G47, continuing in G0 of the next flit.
     if (span_grant && adv_any() && !lnk.grant_due && carry_g.size() == 0 &&
         gp < AOU_GRANULES && misc_half[1] < cfg.pol.misc_per_half_max) begin
@@ -523,17 +567,12 @@ class aou_packer extends uvm_object;
         place(f, g, AOU_GRANULES - 1);
         gp = AOU_GRANULES;
         nmsgs++;
+        hold_carry = cut;
+        if (cut) begin
+          cut_flit = f;
+          `uvm_info(get_type_name(), "late CrdtGrant at G47, its continuation held", UVM_LOW)
+        end
       end
-    end
-    for (int unsigned z = 0; z < cfg.pol.zero_grants; z++) begin
-      aou_msg_crdtgrant zg;
-      // A CrdtGrant, even an empty one, only once we may advertise (AOU-R29).
-      if (alone || !adv_any() || lnk.grant_due || carry_g.size() > 0 || gp + 2 > AOU_GRANULES ||
-          misc_at(misc_half, gp, 2) >= cfg.pol.misc_per_half_max) break;
-      zg = aou_msg_crdtgrant::type_id::create("zg");
-      add_misc(misc_half, gp, 2);
-      place(f, zg, gp);
-      gp += 2;
     end
     apply_inj(f);
     return f;

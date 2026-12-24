@@ -260,6 +260,8 @@ class aou_t1_env extends uvm_env;
     end
     fdi_layer.attach(lsm);
     bridge.ap.connect(l3.rx_flit_imp);
+    fdi[cfg.lsm_cfg.active_phy].mon.ap_rx.connect(bridge.dlv_imp);
+    bridge.model = l3.model;
     l3.ap_rx_msg.connect(rmgr.rx_imp);
     foreach (rmgr.drv[r]) begin
       rmgr.drv[r].clk_vif = s_mgr[0].cfg.vif;
@@ -331,7 +333,6 @@ class aou_t1_env extends uvm_env;
     // data-checked (the scoreboard's early response rule).
     sb.rd_filter = early_tbl;
     early_tbl.sb = sb;
-    if (attr_chk != null) attr_chk.early = early_tbl;
     wdt_chk.rm = regs.model;
     irq_chk.rm = regs.model;
     tr_chk.rm = regs.model;
@@ -372,8 +373,17 @@ class aou_t1_env extends uvm_env;
     l3.ap_tx_msg.connect(dw.tb_fifo.analysis_export);
     if (early != null) begin
       foreach (s_mgr[r]) s_mgr[r].ap.connect(early.s_fifo.analysis_export);
+      l3.ap_tx_msg.connect(early.rsp_imp);
       l4a.early = early;
       early.rp_map = rp_map;
+      // Whether a write may be answered early, by the setting it was accepted
+      // under (aou_early_bresp_chk::may_be_early()), and whether it took an
+      // early-table entry (en_applied()). Without this checker they treat no
+      // write as answered early, and aou_t1_early_tbl_chk stops the test at
+      // the first AW accepted with EARLY_BRESP_EN set.
+      rp_map.early = early;
+      if (attr_chk != null) attr_chk.early = early;
+      early_tbl.bresp = early;
       early.rm = regs.model;
       early.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
       // Writes answered early may be lost by a core reset (MAS 7.3.6): the
@@ -482,6 +492,7 @@ class aou_t1_env extends uvm_env;
     pump.gap_pct = cfg.l1_gap_pct;
     pump.cancel_mix = cfg.l1_cancel_mix;
     pump.fdi = fdi[cfg.lsm_cfg.active_phy];
+    lsm.mon.add_observer(pump);
     status.pump = pump;
     tr_chk.pump = pump;
     stim = aou_t1_stim_ctl::type_id::create("stim");

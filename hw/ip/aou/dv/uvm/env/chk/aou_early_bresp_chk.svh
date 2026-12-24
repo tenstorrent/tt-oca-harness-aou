@@ -30,15 +30,60 @@
 // ID the last write published (the same-ID ordering checks below).
 // The enables are per RP and may change between traffic phases (plan 16.14,
 // 16.15): the checker follows the register mirror each cycle and records each
-// change, and a write is judged by its RP's setting when its AW was accepted
-// (software changes it only with no write pending, WRITE_RESP_DONE = 1, MAS
-// 3.7.8).
+// change, and a write is judged by its RP's setting when its AW was accepted.
+// Software writes EARLY_BRESP_EN only after reading WRITE_RESP_DONE = 1 on
+// the RP (MAS 3.7.8 "Enable/Disable Procedure"), but traffic need not stop:
+// a write whose AW comes between that read and the register write is still
+// in flight when the value changes, and the DUT applies the new value only
+// once no write is awaiting its remote completion (WRITE_RESP_DONE = 1; a
+// write answered early still awaits it after its B) and no AW is accepted
+// (the documented deferral). The DUT's register takes the value during the
+// APB write, before the mirror (updated when the write completes). From the
+// setup cycle of that APB write, a write the RP accepts
+// - while an earlier write of the RP is still waiting for the remote die's
+//   WriteResp (L3 ap_tx_msg, rsp_imp) gets the old setting: the DUT cannot
+//   have seen the RP drained yet;
+// - after that, until the RP has drained (every write it accepted has had
+//   its B and the remote die's WriteResp) and then +early_switch_settle slack
+//   cycles (default 32, counted as for +early_err_slack below) have passed
+//   with no AW, may get either setting (or any value written meanwhile):
+//   where those differ for it (n_either), an OKAY B fits both, so its timing
+//   (FEAT-R05/R06) is not judged here, and no such write gets the same-ID
+//   order check, whatever its B. A SLVERR or DECERR B fits only the normal
+//   setting (an early B is always OKAY, MAS 3.7), so it must still come after
+//   the remote completion (FEAT-R06, n_either_err). The next same-ID write
+//   skips only its order check against any such write (n_prev_either). The
+//   settle time bounds how long the DUT takes to receive the last WriteResp
+//   after the remote die sent it, a latency no document gives;
+// - later gets the new setting.
+// So a DUT that applies a change at once, with writes in flight, fails
+// FEAT-R05 or FEAT-R06 on a write of the first kind, and one that never
+// applies it on a write of the last, wherever the two settings give that
+// write different B timing. A change not known to apply by the end of the
+// test is reported (info). aou_t1_attr_chk (an early B's BUSER),
+// aou_t1_rp_map_chk (a B before its write is sent) and aou_t1_crd_flow_chk
+// ask may_be_early(), and aou_t1_early_tbl_chk asks en_applied(), so they
+// too judge a write by the setting that applied to it, any of them in such a
+// window, not by the mirror when its B arrives. The old-setting rule covers
+// EARLY_ALWAYS_EN too, though a DUT may apply that bit at once: MAS 3.7.8 has
+// software change it only while WRITE_RESP_DONE = 1, and the bench's
+// sequences change it only with the RP quiet, so no write is in flight for
+// the rule to judge then.
+// Coverage: cg_early_switch, at each APB write that changes EARLY_BRESP_EN,
+// set or clear, with 0, 1 or several writes outstanding on the RP at its
+// setup cycle (awaiting their B or their remote completion, whichever is
+// more), and once more when an AW is accepted while that write is in
+// progress, which is when the DUT's register takes the value
+// (aou_early_bresp_fc_bins.svh, plan 16.14).
 // Each pairing also tells the scoreboard the write landed at the remote die,
 // so a later core reset no longer counts it as possibly lost (MAS 7.3.6), and
 // each remote execution releases the S-port manager's reservation of the
 // write's page (aou_axi_landing).
 // The scoreboard asks it which writes were answered early (aou_sb_early_resp):
-// those get OKAY on B even where the remote region gives an error.
+// those get OKAY on B even where the remote region gives an error. A write
+// that may get either setting and whose remote response is an error was
+// answered early exactly when its B is OKAY; the error prediction below
+// follows the same answer.
 //
 // Remote errors after an early response (MAS 3.7.3; interrupts-errors
 // INT_EARLY_RESP_ERR; RDL WRITE_EARLY_RESPONSE_RPn). When the remote die answers
@@ -183,6 +228,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
 
   uvm_tlm_analysis_fifo #(aou_axi_txn) s_fifo;       // local manager monitor (S port)
   uvm_tlm_analysis_fifo #(aou_axi_txn) remote_fifo;  // WriteReqs the remote die executed
+  uvm_analysis_imp #(aou_msg, aou_early_bresp_chk) rsp_imp;   // L3 ap_tx_msg: its WriteResps
 
   int unsigned n_rp = 1;
   aou_core     rm;
@@ -196,6 +242,10 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   int unsigned n_early;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
   int unsigned n_normal;
+  int unsigned n_either;       // accepted while a change may apply, settings differ
+  int unsigned n_either_err;   // of those, error Bs checked to come after the remote completion
+  int unsigned n_prev_either;  // judged, but not for order against such a same-ID predecessor
+  int unsigned n_old;          // accepted before a change could apply, settings differ: old one
   int unsigned n_held_timed;   // held early Bs whose release FEAT-R34 judged
   // The most B-idle S-port cycles from an older same-ID write's B handshake to
   // a held early B's BVALID rise (a log value, not judged).
@@ -229,6 +279,33 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   protected aou_axi_vif_t vif[4];
   protected time         en_t[4][$];   // mirror changes: times and {always, enable}, per RP
   protected bit [1:0]    en_v[4][$];
+  // Per RP: writes accepted and not yet given their B (pins); writes accepted
+  // whose WriteResp the remote die has not yet sent; the slack count (act) when
+  // the RP last had either or an AW, if it has had one since the last reset
+  // (busy_seen); the windows in which a change of the
+  // enables may or may not apply yet: start, end (0 while open), every
+  // setting a write accepted in it may get ({always, enable} as a bit mask),
+  // the setting last written, the setting before it, and the first S-port
+  // cycle in it with no write awaiting the remote die's WriteResp (0: none
+  // yet; a write accepted before then gets the setting before); and, while
+  // an APB write that changes EARLY_BRESP_EN is in progress, its
+  // cg_early_switch value for an AW accepted meanwhile (sw_on).
+  protected int unsigned n_out[4];
+  protected int unsigned n_rem[4];
+  protected longint unsigned busy_act[4];
+  protected bit          busy_seen[4];
+  protected bit          sw_on[4];
+  protected int          sw_aw[4];
+  protected time         und_t0[4][$];
+  protected time         und_t1[4][$];
+  protected bit [3:0]    und_set[4][$];
+  protected bit [1:0]    und_new[4][$];
+  protected bit [1:0]    und_old[4][$];
+  protected time         und_idle[4][$];
+  // Slack cycles (act) after the RP's last write completed at the remote die
+  // before a change is taken as applied (+early_switch_settle). It bounds the
+  // DUT's delay in receiving that WriteResp, which no document gives.
+  longint unsigned       switch_settle = 32;
   protected uvm_reg_field f_en[4];
   protected uvm_reg_field f_alw[4];
 
@@ -300,6 +377,14 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endgroup
   aou_fc_group fc_order;
 
+  protected int cv_switch;
+  covergroup cg_early_switch;
+    cp_switch: coverpoint cv_switch {
+      `AOU_EARLY_BRESP_FC_SWITCH(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_switch;
+
   function new(string name, uvm_component parent);
     aou_fc_db db;
     aou_fc_point p;
@@ -307,6 +392,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     super.new(name, parent);
     s_fifo      = new("s_fifo", this);
     remote_fifo = new("remote_fifo", this);
+    rsp_imp     = new("rsp_imp", this);
     cg_early_err_proof = new();
     db = aou_fc_db::get();
     fc_proof = db.group("env.cg_early_err_proof", fresh);
@@ -320,6 +406,12 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       p = fc_order.cp("cp_order"); `AOU_EARLY_BRESP_FC_ORDER(AOU_FC_REG)
       fc_order.plan("16.9", "cp_order", "buf_then_nonbuf_*");
       fc_order.plan("16.10", "cp_order", "nonbuf_then_buf_*");
+    end
+    cg_early_switch = new();
+    fc_switch = db.group("env.cg_early_switch", fresh);
+    if (fresh) begin
+      p = fc_switch.cp("cp_switch"); `AOU_EARLY_BRESP_FC_SWITCH(AOU_FC_REG)
+      fc_switch.plan("16.14");
     end
   endfunction
 
@@ -341,6 +433,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     if (!uvm_config_db #(virtual aou_wdt_if)::get(this, "", "wdt", apb))
       `uvm_fatal(get_type_name(), "no aou_wdt_if under config_db key wdt")
     void'($value$plusargs("early_err_slack=%d", err_slack));
+    void'($value$plusargs("early_switch_settle=%d", switch_settle));
     void'($value$plusargs("early_held_margin=%d", early_held_margin));
   endfunction
 
@@ -368,8 +461,10 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endfunction
 
   // aou_sb_early_resp: the scoreboard's question, at the write's B.
+  // Accepted where either setting may apply (either()), a write whose remote
+  // response is an error was answered early exactly when its B is OKAY.
   virtual function bit answered_early(aou_axi_txn t);
-    return expect_early(t);
+    return either(t) ? t.bresp == AOU_AXI_OKAY : expect_early(t);
   endfunction
 
   // A prediction still within the slack: the DUT may not have its response yet.
@@ -550,6 +645,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     end
     can_judge = pin_shows();
     for (int unsigned r = 0; r < n_rp; r++) begin
+      if (a == ewr_addr[r]) en_write(r, d);
       if (a != ewr_addr[r] || !d[pos_err]) continue;
       keep.delete();
       clr_cyc[r] = cyc;
@@ -631,6 +727,10 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       end
       if (apb.mon_cb.ints[aou_t1_status::INT_EARLY_RESP] === 1'b1 && !pin_q && !msk) pin_rise();
       pin_q = apb.mon_cb.ints[aou_t1_status::INT_EARLY_RESP] === 1'b1;
+      if (apb.mon_cb.psel === 1'b1 && apb.mon_cb.penable === 1'b1 &&
+          apb.mon_cb.pready === 1'b1)
+        for (int unsigned r = 0; r < n_rp; r++)
+          if (apb.mon_cb.paddr == ewr_addr[r]) sw_on[r] = 1'b0;
       if (rd_pend && apb.mon_cb.psel === 1'b1 && apb.mon_cb.penable === 1'b1 &&
           apb.mon_cb.pready === 1'b1) begin
         rd_pend = 1'b0;
@@ -659,9 +759,77 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     return v;
   endfunction
 
-  // Records a change of RP r's enables in the mirror.
-  protected function void follow(int unsigned r);
+  protected function bit und_open(int unsigned r);
+    return und_t1[r].size() != 0 && und_t1[r][$] == 0;
+  endfunction
+
+  protected function void switch_cov(int v);
+    cv_switch = v;
+    cg_early_switch.sample();
+    fc_switch.sample(cv_switch);
+  endfunction
+
+  // Software writes d to RP r's WRITE_EARLY_RESPONSE register (setup cycle).
+  // The DUT's register takes the value during this APB write and the mirror
+  // only once it completes, so a window in which the change may or may not
+  // apply opens here (header); follow() closes it.
+  protected function void en_write(int unsigned r, bit [31:0] d);
+    bit [1:0] nv = {d[f_alw[r].get_lsb_pos()], d[f_en[r].get_lsb_pos()]};
+    bit [1:0] cur;
+    int unsigned busy;
+    if (en_v[r].size() == 0) return;
+    cur = und_open(r) ? und_new[r][$] : en_v[r][$];
+    if (nv == cur) return;
+    if (und_open(r)) begin
+      und_set[r][$][nv] = 1'b1;
+      und_new[r][$] = nv;
+    end else begin
+      bit [3:0] m = '0;
+      m[cur] = 1'b1;
+      m[nv] = 1'b1;
+      und_t0[r].push_back($time);
+      und_t1[r].push_back(0);
+      und_set[r].push_back(m);
+      und_new[r].push_back(nv);
+      und_old[r].push_back(cur);
+      und_idle[r].push_back((n_rem[r] == 0) ? $time : 0);
+    end
+    if (nv[0] == cur[0]) return;
+    // Writes outstanding: awaiting their B, or their remote completion (with
+    // early response on, a write answered early still awaits the latter).
+    busy = (n_rem[r] > n_out[r]) ? n_rem[r] : n_out[r];
+    switch_cov((nv[0] ? 0 : 4) + ((busy > 2) ? 2 : int'(busy)));
+    sw_on[r] = 1'b1;
+    sw_aw[r] = nv[0] ? 3 : 7;
+  endfunction
+
+  // Records a change of RP r's enables in the mirror, once per S-port cycle,
+  // with aw set when an AW is accepted in this cycle. An open window closes
+  // once the mirror shows the setting last written, no write accepted on the
+  // RP is still waiting for its B or for the remote die's WriteResp, and
+  // switch_settle slack cycles (act) have passed since the last of them
+  // completed with no AW accepted (with a settle of 0, at the first cycle the
+  // RP is drained and accepts no AW): the DUT applies the change only with no
+  // write awaiting its remote completion (WRITE_RESP_DONE = 1, MAS 3.7.8), and
+  // it receives that WriteResp some time after the remote die sent it. Before
+  // this cycle's AW is counted, it also records the first cycle in the window
+  // with no write awaiting the remote die's WriteResp: until then the DUT has
+  // not drained, so it keeps the old setting.
+  protected function void follow(int unsigned r, bit aw);
     bit [1:0] v = {f_alw[r].get_mirrored_value() != 0, f_en[r].get_mirrored_value() != 0};
+    bit busy = n_out[r] != 0 || n_rem[r] != 0 || aw;
+    if (und_open(r) && und_idle[r][$] == 0 && n_rem[r] == 0) und_idle[r][$] = $time;
+    if (busy) begin
+      busy_act[r] = act;
+      busy_seen[r] = 1'b1;
+    end
+    if (und_open(r) && v == und_new[r][$] && !busy &&
+        (!busy_seen[r] || act - busy_act[r] >= switch_settle))
+      und_t1[r][$] = $time;
+    if (sw_on[r] && aw) begin
+      switch_cov(sw_aw[r]);
+      sw_on[r] = 1'b0;
+    end
     if (en_v[r].size() != 0 && en_v[r][$] == v) return;
     en_t[r].push_back($time);
     en_v[r].push_back(v);
@@ -682,7 +850,18 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       @(vif[r].mon_cb);
       if (clk_per == 0 && t_prev != 0) clk_per = $time - t_prev;
       t_prev = $time;
-      follow(r);
+      if (vif[r].mon_cb.resetn !== 1'b1) begin
+        n_out[r] = 0;
+        n_rem[r] = 0;
+        busy_seen[r] = 1'b0;
+      end
+      follow(r, vif[r].mon_cb.awvalid === 1'b1 && vif[r].mon_cb.awready === 1'b1);
+      if (vif[r].mon_cb.awvalid === 1'b1 && vif[r].mon_cb.awready === 1'b1) begin
+        n_out[r]++;
+        n_rem[r]++;
+      end
+      if (vif[r].mon_cb.bvalid === 1'b1 && vif[r].mon_cb.bready === 1'b1 && n_out[r] > 0)
+        n_out[r]--;
       b_held[r] = vif[r].mon_cb.bvalid === 1'b1 && vif[r].mon_cb.bready !== 1'b1;
       if (vif[r].mon_cb.bvalid !== 1'b1) begin
         in_b = 1'b0;
@@ -735,14 +914,88 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     return $sformatf("%0h:%0h", s_id(t, is_s), t.addr);
   endfunction
 
+  // Enables v answer a write early: one that is bufferable or with
+  // EARLY_ALWAYS_EN, and not exclusive (excl).
+  static function bit early_by(bit [1:0] v, bit bufferable, bit excl);
+    return v[0] && (bufferable || v[1]) && !excl;
+  endfunction
+
+  static function bit early_with(bit [1:0] v, aou_axi_txn s);
+    return early_by(v, s.cache[0], s.lock);
+  endfunction
+
   function bit expect_early(aou_axi_txn s);
-    bit [1:0] v = en_at(s.rp, s.t_addr);
-    return v[0] && (s.cache[0] || v[1]) && !s.lock;
+    return early_with(set_at(s.rp, s.t_addr), s);
+  endfunction
+
+  // The window (follow) in which a change of RP r's enables may or may not
+  // apply yet to a write accepted at t, or -1.
+  protected function int und_at(int unsigned r, time t);
+    foreach (und_t0[r][i])
+      if (und_t0[r][i] <= t && (und_t1[r][i] == 0 || t < und_t1[r][i])) return i;
+    return -1;
+  endfunction
+
+  // t is in RP r's window i before the RP first had no write awaiting the
+  // remote die's WriteResp: the change does not apply yet (header).
+  protected function bit und_old_at(int unsigned r, int i, time t);
+    return i >= 0 && (und_idle[r][i] == 0 || t < und_idle[r][i]);
+  endfunction
+
+  // {EARLY_ALWAYS_EN, EARLY_BRESP_EN} of RP r for a write accepted at t: the
+  // setting before a window's change until the RP first drained in it, else
+  // the mirror's (one of the settings the window allows, see either()).
+  function bit [1:0] set_at(int unsigned r, time t);
+    int i = und_at(r, t);
+    return und_old_at(r, i, t) ? und_old[r][i] : en_at(r, t);
+  endfunction
+
+  // Over the settings in mask m: {one answers the write early, one does not}.
+  static function bit [1:0] early_of(bit [3:0] m, bit bufferable, bit excl);
+    bit [1:0] o = '0;
+    for (int v = 0; v < 4; v++)
+      if (m[v]) o[early_by(2'(v), bufferable, excl) ? 1 : 0] = 1'b1;
+    return o;
+  endfunction
+
+  // s was accepted in such a window, and the settings it may get there give
+  // it different B timing.
+  function bit either(aou_axi_txn s);
+    int i = und_at(s.rp, s.t_addr);
+    return i >= 0 && !und_old_at(s.rp, i, s.t_addr) &&
+           early_of(und_set[s.rp][i], s.cache[0], s.lock) == 2'b11;
+  endfunction
+
+  // A write RP r accepted at t (AWCACHE[0]: bufferable, AWLOCK: excl) may be
+  // answered early: by the setting at t, or by either setting when t is in a
+  // window where a change may or may not apply yet (header). Exact outside
+  // such windows. For the checkers that must know whether a B may be the
+  // DUT's own (aou_t1_attr_chk, aou_t1_rp_map_chk).
+  function bit may_be_early(int unsigned r, time t, bit bufferable, bit excl);
+    int i;
+    if (r >= 4) return 1'b0;
+    if (early_by(set_at(r, t), bufferable, excl)) return 1'b1;
+    i = und_at(r, t);
+    return i >= 0 && !und_old_at(r, i, t) && early_of(und_set[r][i], bufferable, excl)[1];
+  endfunction
+
+  // EARLY_BRESP_EN for a write RP r accepted at t: 1 or 0, or -1 where a
+  // change may or may not apply to it yet and the settings differ on it.
+  // With it set the write takes an early-table entry (aou_t1_early_tbl_chk).
+  function int en_applied(int unsigned r, time t);
+    int i;
+    bit [3:0] m;
+    if (r >= 4) return 0;
+    i = und_at(r, t);
+    if (i < 0 || und_old_at(r, i, t)) return int'(set_at(r, t)[0]);
+    m = und_set[r][i];
+    if ((m[1] || m[3]) && (m[0] || m[2])) return -1;
+    return int'(m[1] || m[3]);
   endfunction
 
   function void judge(aou_early_bresp_wr w, aou_axi_txn r);
     if (sb != null) sb.landed(w.s);
-    if (expect_early(w.s) && r.bresp[1]) predict(w.s, r);
+    if (answered_early(w.s) && r.bresp[1]) predict(w.s, r);
     w.r = r;
     if (w.timed) evaluate(w);
   endfunction
@@ -767,6 +1020,38 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     time        bt = w.timed ? w.rise : s.t_done;
     // Counted in the rule ledger only while the S port is judged (aou_unjudged).
     bit         uj = aou_unjudged::off(AOU_UJ_S, s.rp);
+    // Accepted where either setting may apply: an OKAY B fits both, so its
+    // timing goes unjudged; no write accepted here gets the same-ID order
+    // check. An error B was not answered early (an
+    // early B is always OKAY, as answered_early() says), so it is the remote
+    // die's own B and must come after the remote completion.
+    if (either(s)) begin
+      n_either++;
+      if (s.bresp != AOU_AXI_OKAY) begin
+        n_either_err++;
+        if (!uj) aou_rule_log::check("FEAT-R06", get_type_name());
+        if (!(bt > r.t_done)) begin
+          `AOU_UJ_RULE_ERROR("FEAT-R06", AOU_UJ_S, s.rp, $sformatf({
+              "FEAT-R06: error B (%0d) at %0t, of a write accepted while a change of the ",
+              "early-response setting may apply, is not after the remote completion at %0t: %s"},
+              s.bresp, bt, r.t_done, s.convert2string()))
+        end
+      end
+      w.prev = null;
+      return;
+    end
+    // A predecessor that may have had either setting leaves only the pair's
+    // ordering unjudged (mixed_order() needs its setting); this write's own B
+    // timing below does not depend on it.
+    if (w.prev != null && either(w.prev.s)) begin
+      n_prev_either++;
+      w.prev = null;
+    end
+    begin
+      int i = und_at(s.rp, s.t_addr);
+      if (und_old_at(s.rp, i, s.t_addr) && early_of(und_set[s.rp][i], s.cache[0], s.lock) == 2'b11)
+        n_old++;
+    end
     if (w.prev != null) mixed_order(w, w.prev);
     w.prev = null;
     if (expect_early(s) && (w.held || (w.timed && w.queued))) begin
@@ -810,8 +1095,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   // RP; p's B handshake is p.s.t_done.
   protected function void mixed_order(aou_early_bresp_wr w, aou_early_bresp_wr p);
     aou_axi_txn s = w.s;
-    bit [1:0] v = en_at(s.rp, s.t_addr);
-    bit [1:0] p_en = en_at(p.s.rp, p.s.t_addr);
+    bit [1:0] v = set_at(s.rp, s.t_addr);
+    bit [1:0] p_en = set_at(p.s.rp, p.s.t_addr);
     bit p_early = expect_early(p.s);
     bit w_early = expect_early(s);
     // Neither judged nor sampled on an S port a test has given up on until its
@@ -890,7 +1175,37 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       last_addr[r].delete();
       last_done[r].delete();
       last_w[r].delete();
+      // Writes in flight are aborted: a change waiting for them takes effect.
+      n_out[r] = 0;
+      n_rem[r] = 0;
+      busy_seen[r] = 1'b0;
+      sw_on[r] = 1'b0;
+      if (und_open(r)) begin
+        if (und_idle[r][$] == 0) und_idle[r][$] = $time;
+        und_t1[r][$] = $time;
+      end
     end
+  endfunction
+
+  // rsp_imp: a WriteResp the remote die put in a flit completes, at the
+  // remote die, the oldest write of its local port still waiting for one (the
+  // window's close, follow()). A stray one (a test's injected response) may
+  // close a window early; the bench does not judge an RP after one anyway.
+  function void write(aou_msg m);
+    aou_msg_wresp b;
+    int x;
+    if (m.msg_type != AOU_MT_WRESP || !$cast(b, m)) return;
+    x = (rp_map == null) ? int'(m.rp) : rp_map.rsp_port(int'(m.rp), b.id);
+    if (x < 0 || x >= 4) return;
+    if (n_rem[x] > 0) n_rem[x]--;
+    busy_act[x] = act;
+    busy_seen[x] = 1'b1;
+  endfunction
+
+  // aou_t1_rp_map_chk: a write on local port x was answered by the DUT itself
+  // and will never be sent, so no remote WriteResp will complete it.
+  function void answered_locally(int unsigned x);
+    if (x < 4 && n_rem[x] > 0) n_rem[x]--;
   endfunction
 
   // The remote die has executed every transaction of WriteReq t (the L4a
@@ -981,9 +1296,23 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endfunction
 
   function void report_phase(uvm_phase phase);
+    for (int unsigned r = 0; r < n_rp; r++)
+      if (und_open(r))
+        `uvm_info(get_type_name(), $sformatf({"RP%0d: the enables written at %0t were not ",
+            "known to apply by the end of the test (%0d writes awaiting their B, %0d their ",
+            "remote completion): %s"}, r, und_t0[r][$], n_out[r], n_rem[r],
+            (und_idle[r][$] == 0) ?
+                string'("the RP never drained, so later writes were judged by the old setting") :
+                $sformatf({"OKAY Bs of writes accepted since %0t were not timed where the ",
+                           "settings differ"}, und_idle[r][$])), UVM_LOW)
     `uvm_info(get_type_name(), $sformatf({
-        "%0d early, %0d early held (same-ID or B queue), %0d normal B; %0d remote ",
-        "errors after an early B; %0d held early Bs timed (most %0d B-idle cycles)"},
-        n_early, n_early_held, n_normal, n_err_pred, n_held_timed, held_gap_max), UVM_LOW)
+        "%0d early, %0d early held (same-ID or B queue), %0d normal B, %0d either (OKAY B ",
+        "timing not judged; %0d error Bs checked to come after the remote completion), %0d judged ",
+        "without the same-ID order check (the older write may have had either setting), ",
+        "%0d by the old setting before a change could apply; %0d remote errors ",
+        "after an early B; %0d held early Bs timed (most %0d B-idle cycles)"},
+        n_early, n_early_held, n_normal, n_either, n_either_err, n_prev_either, n_old, n_err_pred,
+        n_held_timed, held_gap_max),
+        UVM_LOW)
   endfunction
 endclass

@@ -230,8 +230,9 @@ Every random choice a T1 test makes per seed belongs to a knob group with a smal
 weights struct (`uvm/env/aou_t1_profile.svh`):
 
 * FDI timing (`aou_t1_fdi_wts_t`): the common `pl_trdy` policy, the share of seeds
-  with RANDOM or BURSTY `pl_trdy` and with stand-alone stalls, and the remote die's
-  flit cancel, bubble and gap rates;
+  with RANDOM or BURSTY `pl_trdy` and with stand-alone stalls, the remote die's
+  flit cancel, bubble and gap rates, and the share of seeds on which RX flits may
+  arrive in Reset or Retrain once the receiver handshake is done, before Active;
 * AXI port timing (`aou_t1_axi_wts_t`): weights of the agents' five timing profiles,
   BREADY/RREADY fill holds, W before AW, R interleave;
 * remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share), and

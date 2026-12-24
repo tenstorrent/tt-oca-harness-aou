@@ -60,6 +60,7 @@
 | `order_cg` | `axi.order_cg` | `aou_axi_monitor` | `uvm/env/axi/aou_axi_monitor.svh` | `cp_port`, `cp_dir`, `cp_order` | `x_order`
 | `cg_early_err_proof` | `env.cg_early_err_proof` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_proof` | -
 | `cg_early_order` | `env.cg_early_order` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_order` | -
+| `cg_early_switch` | `env.cg_early_switch` | `aou_early_bresp_chk` | `uvm/env/chk/aou_early_bresp_chk.svh` | `cp_switch` | -
 | `cg_qos_order` | `env.cg_qos_order` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_result` | -
 | `cg_qos_judge` | `env.cg_qos_judge` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_kind` | -
 | `cg_qos_timer` | `env.cg_qos_timer` | `aou_qos_order_chk` | `uvm/env/chk/aou_qos_order_chk.svh` | `cp_thr`, `cp_res` | -

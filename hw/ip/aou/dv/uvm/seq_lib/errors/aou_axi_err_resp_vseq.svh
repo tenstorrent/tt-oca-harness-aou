@@ -15,7 +15,7 @@
 //   - six errors in a row, four pops, one more error: the fifth and sixth
 //     (earlier on an RP narrower than the remote die) meet a full FIFO;
 //   - a B error and an R error issued 0..7 cycles apart, so some land in the
-//     same cycle (two pushes at once).
+//     same cycle (two pushes at once); +n_pairs repeats that sweep.
 // resp (every RP, both directions): single and burst writes and reads into
 // SLVERR/DECERR regions, bursts that run from one region into the other or
 // into OKAY memory; every beat's response must reach the requester unchanged.
@@ -61,6 +61,9 @@
 //                   entry carries the address aligned down to AWSIZE. With
 //                   +max_arburstlen below +err_len the failing reads are
 //                   split as well: each sub-burst is aggregated on its own.
+//                   A failing transaction (err_len+1 beats of the remote
+//                   die's width) must fit in the 512 bytes of the error
+//                   regions: up to 16, 8 or 4 beats of 32, 64 or 128 bytes.
 //   +rdata_crd=N +crd_delay=T +flood=F +flood_len=L +pair_gap=G  the remote
 //                   die grants N ReadData credits and returns each T ticks
 //                   after use, F OKAY reads of L+1 beats are issued just
@@ -75,6 +78,24 @@
 //                   With +err_len=7 and an RP four times the remote die's
 //                   width, a failing read is two M-port error beats, each
 //                   re-expanded into four entries.
+//   +n_pairs=N      B/R pairs (1 to 64, default 8); pair p's read waits
+//                   p mod 8 cycles, so more pairs repeat the 0..7 sweep and
+//                   give the two pushes more chances to meet in one cycle.
+//   +pair_fill=N[,N...]  before each B/R pair, failing writes like the
+//                   pair's, one at a time, until the FIFO holds at least N
+//                   entries (each 0 to 4, default 0), so the pair meets a
+//                   part-full FIFO: with N = 2 a B and an R error that land
+//                   in the same cycle fill it, with N = 3 they find one free
+//                   entry, which one takes while the other is lost (the RTL
+//                   keeps the B), and with N = 4 both are lost. With several
+//                   values each round of eight pairs takes the next one in
+//                   turn. Every entry is taken after the pair, as before.
+//   +pair_jitter=1  the RP's M-port subordinate answers the pairs with the
+//                   random AXI timing (every ready and response delay 0 to 3
+//                   cycles) and goes back to the seed's timing after them.
+//                   With the seed's timing fixed (zero delays, say) the B and
+//                   R pushes keep the same spacing pair after pair and may
+//                   never meet in one cycle; small random delays move them.
 //   +take_overlap=G +take_flood=L  each debug pop is issued G cycles after
 //                   the debug read without waiting for the read's data
 //                   (default: after it), and an OKAY read of L+1 beats just
@@ -125,12 +146,14 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   int unsigned flood = 0;         // fifo part: OKAY reads ahead of each B/R pair
   int unsigned pair_gap = 0;      // fifo part: cycles the pair's write waits
   int unsigned pair_writes = 1;   // fifo part: failing writes per pair
+  int unsigned pair_fill[$];      // fifo part: entries held before a pair, per round of 8
   int unsigned flood_len = 15;    // fifo part: AxLEN of the flood's reads
   int          take_overlap = -1; // fifo part: cycles from debug read to pop (-1: after the data)
   int          take_flood = -1;   // fifo part: AxLEN of an OKAY read before a debug read (-1: none)
   int          pop_lead = -1;     // fifo part: cycles from debug pop to read (-1: read first)
   bit          read_after_pop;    // fifo part: a second debug read once the pop has completed
   bit          take_pair;         // fifo part: two takes at once where two or more are due
+  bit          pair_jitter;       // fifo part: random M-port timing during the pairs
   int unsigned take_group = 2;    // fifo part: with take_pair, up to this many takes at once
   int unsigned take_wflood = 0;   // fifo part: OKAY writes ahead of each take_pair group
   int unsigned err_len = 0;       // fifo part: AxLEN of the failing transactions
@@ -237,6 +260,16 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       `uvm_fatal(get_type_name(), $sformatf("+take_wflood=%0d: 0 to 16", take_wflood))
     if (pair_writes < 1 || pair_writes > 8)
       `uvm_fatal(get_type_name(), $sformatf("+pair_writes=%0d: 1 to 8", pair_writes))
+    n_pairs = arg_int("n_pairs", 8);
+    pair_jitter = arg_int("pair_jitter", 0) != 0;
+    if (n_pairs < 1 || n_pairs > 64)
+      `uvm_fatal(get_type_name(), $sformatf("+n_pairs=%0d: 1 to 64", n_pairs))
+    if (aou_dp_knobs::parse_list(arg_str("pair_fill", "0"), pair_fill) == 0)
+      `uvm_fatal(get_type_name(), "+pair_fill: no value given")
+    foreach (pair_fill[i])
+      if (pair_fill[i] > env.dbg_chk.depth)
+        `uvm_fatal(get_type_name(), $sformatf("+pair_fill=%0d: 0 to %0d", pair_fill[i],
+                                              env.dbg_chk.depth))
     flood_len = arg_int("flood_len", 15);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       if (!reached(r)) begin
@@ -314,8 +347,32 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     return mk(1'b1, rp, dir, id, addr + err_off, err_len, c);
   endfunction
 
+  // Offset from the error base of a failing write that runs at the same time
+  // as a failing read from a higher offset (the B/R pairs, and the two errors
+  // pushed together with +read_after_pop): wr, unless err_len+1 remote beats
+  // from there would run past the error regions into OKAY memory, which the
+  // read would also cover; it could then return the data from before or after
+  // the write. The write then moves down to end at the regions' top, where it
+  // writes nothing and the read cannot race it. Where that would start it
+  // below the error base (its span and +err_off over the regions' 512 bytes),
+  // the run stops.
+  function bit [63:0] pair_wr_off(int unsigned rp, bit [63:0] wr);
+    bit [63:0] rb = 64'(rbytes(rp));
+    bit [63:0] span = 64'(err_len + 1) * rb;
+    bit [63:0] top = 64'h200;  // the end of the DECERR region
+    bit [64:0] off = 65'(err_off & ~(rb - 64'd1));
+    if (((wr + err_off) & ~(rb - 64'd1)) + span <= top) return wr;
+    if (65'(span) + off > 65'(top))
+      `uvm_fatal(get_type_name(), $sformatf(
+          {"+err_len=%0d +err_off=%0h: %0d beats of %0d bytes on RP%0d from offset %0h do not ",
+           "fit in the 512 bytes of the error regions"}, err_len, err_off, err_len + 1, rb, rp,
+          off))
+    return top - span - (err_off & ~(rb - 64'd1));
+  endfunction
+
   task fifo_part(int unsigned rp);
     bit [63:0] b = err_base(1'b0, rp);
+    bit [63:0] pair_wr = b + pair_wr_off(rp, 64'h80);
     aou_axi_txn e[$];
     `uvm_info(get_type_name(), $sformatf("RP%0d: debug FIFO at %0h", rp, dbg_addr(rp)), UVM_LOW)
     // One of each kind.
@@ -336,7 +393,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     if (read_after_pop) begin
       // Two errors together (either may enter first), a third well after.
       fork
-        run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h0A0, b + 64'h40));
+        run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h0A0, b + pair_wr_off(rp, 64'h40)));
         run_one(1'b1, rp, err(rp, AOU_AXI_RD, 10'h0A1, b + 64'h140));
       join
       wait_cycles(64);
@@ -345,8 +402,19 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     end
     // B and R errors close together (behind a flood of read data, if asked).
     // Each pair is taken whole, so the FIFO is empty before the next one.
-    for (int unsigned d = 0; d < n_pairs; d++) begin
+    if (pair_jitter) cfg.m_sub_cfg[rp].timing.apply(AOU_AXI_TIMING_RANDOM);
+    for (int unsigned p = 0; p < n_pairs; p++) begin
       aou_axi_txn pt[$];
+      int unsigned d = p % 8;    // the read's delay
+      int unsigned di = p % 16;  // in the pair's IDs
+      int unsigned fill = pair_fill[(p / 8) % pair_fill.size()];
+      // Entries left in the FIFO for the pair to meet (pair_fill), each write
+      // completed before the next, so they enter in order.
+      for (int unsigned w = 0; pair_entries(rp, pt) < fill; w++) begin
+        aou_axi_txn t = err(rp, AOU_AXI_WR, 10'h2C0 + 10'(w), b);
+        run_one(1'b1, rp, t);
+        pt.push_back(t);
+      end
       if (flood != 0) begin
         aou_txn_list_seq fl = aou_txn_list_seq::type_id::create("flood");
         for (int unsigned i = 0; i < flood; i++)
@@ -361,13 +429,13 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
         begin
           wait_cycles(pair_gap);
           for (int unsigned w = 0; w < pair_writes; w++) begin
-            aou_axi_txn t = err(rp, AOU_AXI_WR, 10'h200 + 10'(d) + 10'(w) * 10'h10, b + 64'h80);
+            aou_axi_txn t = err(rp, AOU_AXI_WR, 10'h200 + 10'(di) + 10'(w) * 10'h10, pair_wr);
             pt.push_back(t);
             run_one(1'b1, rp, t);
           end
         end
         begin
-          aou_axi_txn t = err(rp, AOU_AXI_RD, 10'h280 + 10'(d), b + 64'h180);
+          aou_axi_txn t = err(rp, AOU_AXI_RD, 10'h280 + 10'(di), b + 64'h180);
           pt.push_back(t);
           wait_cycles(d);
           run_one(1'b1, rp, t);
@@ -376,6 +444,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       wait fork;  // the flood, before the debug reads queue behind its data
       fifo_takes(rp, pair_entries(rp, pt));
     end
+    if (pair_jitter) cfg.m_sub_cfg[rp].timing.apply(cfg.local_timing);
   endtask
 
   // Debug-FIFO entries a B/R pair pushed, from its responses. A failing

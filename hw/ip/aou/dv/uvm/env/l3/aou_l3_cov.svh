@@ -35,6 +35,11 @@ class aou_l3_cov extends uvm_object;
   // and the DUT's DeactivateAck not yet received: it may reach a DUT that is
   // already DISABLED (late_adv).
   localparam int EV_LATE_ADV       = 10;
+  // A late CrdtGrant we started at G47 and held the rest of on purpose
+  // (aou_l3_cfg::cut_late_grant) was cut by the link going down after the
+  // flit with its first half reached the DUT: the DUT must drop the half
+  // message (cut_grant).
+  localparam int EV_CUT_GRANT      = 11;
 
   // Sampled values; each covergroup samples the members it names.
   int unsigned s_prev, s_cur, s_op, s_dir, s_kind, s_rp, s_start, s_size, s_nmsgs;
@@ -593,6 +598,7 @@ class aou_l3_cov extends uvm_object;
       fc_credit.plan("3.8 3.13 3.14", "cp_ev", "dut_zero_stall");
       fc_credit.plan("3.22", "cp_ev", "dut_saturate");
       fc_credit.plan("2.11", "cp_ev", "late_adv");
+      fc_credit.plan("2.11", "cp_ev", "cut_grant");
       fc_credit.plan("3.2 6.17", "x_ev_cls_dir", "hdr_grant,*,*");
       fc_credit.plan("3.1", "x_ev_cls_dir", "crdt_grant,*,*");
       fc_credit.plan("3.21", "x_ev_cls_dir", "both,*,*");

@@ -918,6 +918,56 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
 
+# Two-stage arbitration (MAS 3.10.4): two ports merged onto the lane of one of
+# them beside lanes of their own, so the merge group and then the TX core
+# between the lanes are judged, the second at the lane's level. The timer
+# rounds make the group promote requests that then enter their Low lane, where
+# the promotion must not carry. They run on a build that sends one request per
+# cycle: a second request slot sends lower lanes beside the High one, so the
+# checker can rarely show that a promoted request met another lane. The
+# Port QoS rank rounds draw on half the seeds an arrangement whose High
+# requests meet the other lanes at their lane's Low level; +qos_by_lane=1
+# takes it on every seed, so the regression's own seed reaches that decision.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-2"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=2"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-2.qos_by_lane-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=2", "+qos_by_lane=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-2"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1", "+qos_merge=2"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-2"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 3
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_timer=mid", "+qos_n=24", "+qos_merge=2"]
+
 # Two RPs on the high tier and one on the low tier, on the build whose TX core
 # sends two requests per cycle (MAS 3.2): the second request beside a granted
 # high-tier one must be the other high-tier RP's while the low tier waits.
@@ -1278,7 +1328,7 @@ args = ["+feat=idchk:on"]
 
 [[groups]]
 name = "stress"
-expected_count = 122
+expected_count = 126
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -1371,6 +1421,10 @@ tests = [
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1",
   "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-2",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-2.qos_by_lane-1",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-2",
+  "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-2",
   "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
   "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",

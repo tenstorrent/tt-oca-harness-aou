@@ -421,7 +421,8 @@ run_modes = ["features"]
 
 # 16.14: EARLY_BRESP_EN inverted on every RP between two phases, once every write
 # is done and WRITE_RESP_DONE reads 1 (MAS 3.7.8), on every build (per_rp: on
-# a 4-RP build).
+# a 4-RP build). Before that, rounds each invert it with traffic running, once
+# WRITE_RESP_DONE reads 1 on the RP.
 [[tests]]
 name = "aou_early_bresp_test.early_en-1.early_toggle-1.dp_buf_pct-50"
 module = { uvm = "aou_early_bresp_test" }

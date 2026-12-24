@@ -385,7 +385,9 @@ endclass
 // The smoke test's traffic with errors both ways, on a link whose protocol
 // includes CXL.cachemem (CXL.2, stream 03h): the Adapter flags framing errors
 // on pl_error, then cancels the half and retrains before the replay, and the
-// stub asks for corrupted CRCs on lp_corrupt_crc.
+// stub asks for corrupted CRCs on lp_corrupt_crc. Half of the Active entries
+// open the receiver up to 20 clocks before Active (ucie_lsm_cfg rx_early), so
+// some errors land on flits sent while the status reads Reset or Retrain.
 class ucie_fdi_error_test extends ucie_fdi_smoke_test;
   `uvm_component_utils(ucie_fdi_error_test)
 
@@ -396,6 +398,8 @@ class ucie_fdi_error_test extends ucie_fdi_smoke_test;
   function void configure();
     env.fdi_cfg.error_pct = 10;
     env.fdi_cfg.stream = 8'h03;
+    env.lsm_cfg.rx_early = 20;
+    env.lsm_cfg.rx_early_pct = 50;
     env.lsm_cfg.protocol = UCIE_PROTO_CXL2;
   endfunction
 
@@ -1249,36 +1253,29 @@ endclass
 //            policy: a flit is two beats there, and a pl_trdy held high ends it
 //            on the stall's first clock, before a LinkError can cut it): up to 40
 //            tries, until 3 catch the stub inside a flit with pl_stallreq up;
-//            at least one must. +le_stall_drain=1 (any mode) sets the model's
-//            le_stall_drain: the Adapter performs the handshake in LinkError
-//            and drains the Protocol Layer (§10.3.3.7: "must provide pl_trdy
-//            to the upper layer to drain the packets"), abandoning it on the
-//            exit to Reset; by default it abandons it on entry. With
-//            +keep_partial=1 (any mode) the stub keeps such a flit presented
-//            in LinkError, as a Protocol Layer may that cleans up its data
-//            path later (§10.3.3.7 sets no time); with the drain it finishes
-//            the flit there and acknowledges at its boundary (rule 4), and
-//            le_mid fails unless a flit was drained so. With +le_ignore=1
-//            (any mode) it keeps the flit presented but takes no pl_trdy
-//            outside Active and never acknowledges in LinkError, which r3.0
-//            allows (§10.3.3.7 requires the upper layer to clean up "even if
-//            pl_trdy is not asserted", not to acknowledge). With le_ignore,
-//            or without the drain, le_mid fails unless a handshake was
-//            abandoned (pl_stallreq fell unacknowledged);
+//            at least one must. The Adapter performs the handshake in
+//            LinkError and drains the Protocol Layer (§10.3.3.7: "must
+//            provide pl_trdy to the upper layer to drain the packets"); by
+//            default the stub drops the cut flit (it cleans up its data path)
+//            and acknowledges there. With +keep_partial=1 (any mode) the stub
+//            keeps such a flit presented in LinkError, as a Protocol Layer
+//            may that cleans up its data path later (§10.3.3.7 sets no time):
+//            it finishes the flit in the drain and acknowledges at its
+//            boundary (rule 4), and le_mid fails unless a flit was drained
+//            so;
 //  random    nothing of its own.
 // Each mode then runs the cov test's events. Besides the monitor's FDI-R43
-// (pl_trdy outside Active) the test checks that the status leaves Active for
-// Retrain, LinkReset or Disabled only with the handshake done (pl_stallreq and
-// lp_stallack low), that pl_stallreq is low once LinkError has gone to Reset
-// (the exit abandons an open handshake), and that the model
+// (pl_trdy outside Active) and FDI-R08 (pl_stallreq falls only after
+// lp_stallack, in LinkError too) the test checks that the status leaves Active
+// for Retrain, LinkReset or Disabled, and LinkError for Reset, only with the
+// handshake done (pl_stallreq and lp_stallack low), and that the model
 // raises pl_trdy in LinkError only to drain, while pl_stallreq is high and
 // lp_stallack was still low a clock before. With +stall_ack=20 or more it also checks
 // that a LinkError (the Adapter's at a flit boundary, or the answer to
 // lp_linkerror) is entered without waiting for lp_stallack (r3.0 §10.3.3.7,
 // Table 10-3 lp_linkerror). With +trdy_le_stall=1 the top forces pl_trdy high
 // for a clock in LinkError during a stall handshake, which r3.0 allows and
-// FDI-R43 must accept (the pl_trdy check in LinkError is then off; it implies
-// +le_stall_drain=1, so the handshake runs on in LinkError).
+// FDI-R43 must accept (the pl_trdy check in LinkError is then off).
 class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
   `uvm_component_utils(ucie_fdi_stall_exit_test)
 
@@ -1287,8 +1284,6 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
   bit              trdy_forced;
   bit              hold;
   bit              keep;        // +keep_partial: the stub keeps a cut flit up in LinkError
-  bit              ignore;      // +le_ignore: ... and takes no pl_trdy or stall there
-  bit              drain;       // +le_stall_drain: the model's le_stall_drain
   int unsigned     n_hit;       // events and requests started while a stall waited for its ack
   int unsigned     n_le_stall;  // LinkErrors entered with pl_stallreq high
   int unsigned     n_le_drop_held;  // le_drop cases started with a flit held at pl_trdy low
@@ -1311,10 +1306,6 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
     void'($value$plusargs("trdy_le_stall=%b", trdy_forced));
     void'($value$plusargs("hold_present=%b", hold));
     void'($value$plusargs("keep_partial=%b", keep));
-    void'($value$plusargs("le_ignore=%b", ignore));
-    void'($value$plusargs("le_stall_drain=%b", drain));
-    drain |= trdy_forced;
-    env.fdi_cfg.le_stall_drain = drain;
     env.fdi_cfg.stall_pct = 25;
     if (mode == "le_mid") env.fdi_cfg.stall_mid_pct = 90;
     if ($value$plusargs("stall_pct=%d", v)) env.fdi_cfg.stall_pct = v;
@@ -1331,10 +1322,9 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
     env.pl.stall_ack_rand = mode == "random";
     env.pl.hold_present = hold;
     env.pl.keep_partial = keep;
-    env.pl.le_ignore = ignore;
     `uvm_info(get_type_name(), $sformatf(
-              "stall_exit %s: stall_ack %0d, hold_present %0b, keep_partial %0b, le_ignore %0b, %s",
-              mode, stall_ack, hold, keep, ignore, env.fdi_cfg.convert2string()), UVM_NONE)
+              "stall_exit %s: stall_ack %0d, hold_present %0b, keep_partial %0b, %s", mode,
+              stall_ack, hold, keep, env.fdi_cfg.convert2string()), UVM_NONE)
   endfunction
 
   // The test's own checks (see the header), every clock.
@@ -1367,8 +1357,9 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
                      "(pl_stallreq %0b, lp_stallack %0b)"}, s.name(), sr, sa))
         if (s == LSM_LINKERROR && sr) n_le_stall++;
       end
-      if (prev == LSM_LINKERROR && s == LSM_RESET && sr)
-        `uvm_error(get_type_name(), "LinkError -> Reset with pl_stallreq still high")
+      if (prev == LSM_LINKERROR && s == LSM_RESET && (sr || sa))
+        `uvm_error(get_type_name(), $sformatf({"LinkError -> Reset with the stall handshake ",
+                   "unfinished (pl_stallreq %0b, lp_stallack %0b)"}, sr, sa))
       // The drain: pl_trdy follows a lp_stallack still low (sampled a clock
       // before) with pl_stallreq high.
       if (s == LSM_LINKERROR && !trdy_forced && env.pl.mb.mon_cb.pl_trdy === 1'b1 &&
@@ -1614,10 +1605,8 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
       `uvm_error(get_type_name(), "no flit presented at pl_stallreq was kept up and accepted")
     if (mode == "le_mid" && env.pl.n_cut_stalled == 0)
       `uvm_error(get_type_name(), "no LinkError cut a TX flit with pl_stallreq up")
-    if (mode == "le_mid" && drain && keep && !ignore && env.pl.n_drained == 0)
+    if (mode == "le_mid" && keep && env.pl.n_drained == 0)
       `uvm_error(get_type_name(), "no flit cut by LinkError was drained to its end")
-    if (mode == "le_mid" && (ignore || !drain) && env.pl.n_stall_unacked == 0)
-      `uvm_error(get_type_name(), "no stall handshake was abandoned in LinkError")
   endfunction
 
   function void report_phase(uvm_phase phase);
@@ -1626,10 +1615,9 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
               "within 10 clocks of a stall's end %0d, LinkErrors entered during one %0d, ",
               "stalls %0d, flits kept up through pl_stallreq and accepted %0d, lp_linkerror ",
               "dropped before LinkError %0d (%0d with a flit held), TX flits cut by LinkError ",
-              "with pl_stallreq up %0d, flits drained in LinkError %0d, stalls ended ",
-              "unacknowledged %0d"}, n_exits, n_hit, n_after, n_le_stall, env.fdi.mon.n_stalls,
-              env.pl.n_kept, env.pl.n_le_dropped, n_le_drop_held, env.pl.n_cut_stalled,
-              env.pl.n_drained, env.pl.n_stall_unacked), UVM_NONE)
+              "with pl_stallreq up %0d, flits drained in LinkError %0d"}, n_exits, n_hit,
+              n_after, n_le_stall, env.fdi.mon.n_stalls, env.pl.n_kept, env.pl.n_le_dropped,
+              n_le_drop_held, env.pl.n_cut_stalled, env.pl.n_drained), UVM_NONE)
   endfunction
 endclass
 

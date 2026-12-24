@@ -725,7 +725,9 @@ twice.
   that no stimulus can reach, because a higher-priority arm always takes the
   case or because a `default:` arm follows arms for every value its select can
   hold (a one-hot state register that only loads named states, a fully decoded
-  AxSIZE), and FSM transitions the FDI never makes (the bring-up controller's L1 to
+  AxSIZE), condition rows the design's wiring rules out (a READY that
+  includes the signal the row needs low, a function called only where one of
+  its terms is true), and FSM transitions the FDI never makes (the bring-up controller's L1 to
   Reset: the UCIe Adapter leaves L1 through Retrain, with its next-state line
   and branch), go in
   `cov/config/vcs/cov_exclude.el`, which `make cov_report` passes to
