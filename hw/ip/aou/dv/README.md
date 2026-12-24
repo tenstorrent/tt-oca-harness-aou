@@ -527,7 +527,8 @@ Traffic and remote-die knobs (run time, any T1 test):
   remote die sent it; no document bounds that delay, so this is the bench's bound. A write
   accepted while an earlier one still waits for the remote die's WriteResp gets the old setting;
   one accepted after that and before the settle time ends may get either and is not judged for
-  B timing where the two differ.
+  B timing where the two differ, except that an error B must still come after the remote
+  completion.
 - `+early_held_margin=N` (default 64): S-port cycles the remote completion of a bufferable write
   held behind an older same-ID non-bufferable write must come after the older write's B, the
   younger write's WLAST and the B handshake just before the held write's own, for FEAT-R34 to

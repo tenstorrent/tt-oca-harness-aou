@@ -47,11 +47,14 @@
 //   its B and the remote die's WriteResp) and then +early_switch_settle slack
 //   cycles (default 32, counted as for +early_err_slack below) have passed
 //   with no AW, may get either setting (or any value written meanwhile):
-//   where those differ for it, its B timing (FEAT-R05/R06) and same-ID
-//   ordering are not judged here (n_either); the next same-ID write then
-//   skips only its order check against it (n_prev_either). The settle time
-//   bounds how long the DUT takes to receive the last WriteResp after the
-//   remote die sent it, a latency no document gives;
+//   where those differ for it (n_either), an OKAY B fits both, so its timing
+//   (FEAT-R05/R06) is not judged here, and no such write gets the same-ID
+//   order check, whatever its B. A SLVERR or DECERR B fits only the normal
+//   setting (an early B is always OKAY, MAS 3.7), so it must still come after
+//   the remote completion (FEAT-R06, n_either_err). The next same-ID write
+//   skips only its order check against any such write (n_prev_either). The
+//   settle time bounds how long the DUT takes to receive the last WriteResp
+//   after the remote die sent it, a latency no document gives;
 // - later gets the new setting.
 // So a DUT that applies a change at once, with writes in flight, fails
 // FEAT-R05 or FEAT-R06 on a write of the first kind, and one that never
@@ -239,7 +242,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   int unsigned n_early;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
   int unsigned n_normal;
-  int unsigned n_either;       // accepted while a change may apply, settings differ: not judged
+  int unsigned n_either;       // accepted while a change may apply, settings differ
+  int unsigned n_either_err;   // of those, error Bs checked to come after the remote completion
   int unsigned n_prev_either;  // judged, but not for order against such a same-ID predecessor
   int unsigned n_old;          // accepted before a change could apply, settings differ: old one
   int unsigned n_held_timed;   // held early Bs whose release FEAT-R34 judged
@@ -1016,8 +1020,23 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     time        bt = w.timed ? w.rise : s.t_done;
     // Counted in the rule ledger only while the S port is judged (aou_unjudged).
     bit         uj = aou_unjudged::off(AOU_UJ_S, s.rp);
+    // Accepted where either setting may apply: an OKAY B fits both, so its
+    // timing goes unjudged; no write accepted here gets the same-ID order
+    // check. An error B was not answered early (an
+    // early B is always OKAY, as answered_early() says), so it is the remote
+    // die's own B and must come after the remote completion.
     if (either(s)) begin
       n_either++;
+      if (s.bresp != AOU_AXI_OKAY) begin
+        n_either_err++;
+        if (!uj) aou_rule_log::check("FEAT-R06", get_type_name());
+        if (!(bt > r.t_done)) begin
+          `AOU_UJ_RULE_ERROR("FEAT-R06", AOU_UJ_S, s.rp, $sformatf({
+              "FEAT-R06: error B (%0d) at %0t, of a write accepted while a change of the ",
+              "early-response setting may apply, is not after the remote completion at %0t: %s"},
+              s.bresp, bt, r.t_done, s.convert2string()))
+        end
+      end
       w.prev = null;
       return;
     end
@@ -1284,15 +1303,15 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
             "remote completion): %s"}, r, und_t0[r][$], n_out[r], n_rem[r],
             (und_idle[r][$] == 0) ?
                 string'("the RP never drained, so later writes were judged by the old setting") :
-                $sformatf("writes accepted since %0t were not judged where the settings differ",
-                          und_idle[r][$])), UVM_LOW)
+                $sformatf({"OKAY Bs of writes accepted since %0t were not timed where the ",
+                           "settings differ"}, und_idle[r][$])), UVM_LOW)
     `uvm_info(get_type_name(), $sformatf({
-        "%0d early, %0d early held (same-ID or B queue), %0d normal B, %0d either (not ",
-        "judged), %0d judged without the same-ID order check (the older write may have ",
-        "had either setting), ",
+        "%0d early, %0d early held (same-ID or B queue), %0d normal B, %0d either (OKAY B ",
+        "timing not judged; %0d error Bs checked to come after the remote completion), %0d judged ",
+        "without the same-ID order check (the older write may have had either setting), ",
         "%0d by the old setting before a change could apply; %0d remote errors ",
         "after an early B; %0d held early Bs timed (most %0d B-idle cycles)"},
-        n_early, n_early_held, n_normal, n_either, n_prev_either, n_old, n_err_pred,
+        n_early, n_early_held, n_normal, n_either, n_either_err, n_prev_either, n_old, n_err_pred,
         n_held_timed, held_gap_max),
         UVM_LOW)
   endfunction
