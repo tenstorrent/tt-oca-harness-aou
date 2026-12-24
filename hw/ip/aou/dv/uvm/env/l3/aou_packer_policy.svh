@@ -99,7 +99,9 @@ class aou_packer_policy extends uvm_object;
   // fill to exactly G47.
   bit               best_fit;
   // Zero-credit CrdtGrant messages added to a flit, up to misc_per_half_max
-  // per half (legal Misc no DUT sends).
+  // per half (legal Misc no DUT sends). They go before a CrdtGrant at G47
+  // (grant_span_pct), so that grant can be the second Misc of its half; they
+  // leave it a Misc slot there.
   int unsigned      zero_grants;
   // Percent of flits whose CrdtGrant (when credit is due) starts at G47 and
   // ends in G0 of the next flit, after empty granules, instead of going early

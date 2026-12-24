@@ -22,7 +22,7 @@ class ucie_fdi_cfg extends uvm_object;
   // Protocol Layer may take pl_stallreq as the start of a PM entry. 0 (the
   // default): none, only the stall of a PM entry. A stall under way when the
   // link leaves Active is finished first, except on the way to LinkError,
-  // where it runs on (ucie_fdi_tx_responder).
+  // where it runs on and is finished there (ucie_fdi_tx_responder).
   int unsigned   stall_pct = 0;
   // Cycles a stand-alone stall holds pl_stallreq high after lp_stallack, from
   // stall_hold_min to stall_hold_max. 0 drops it as soon as the ack is seen
@@ -41,20 +41,8 @@ class ucie_fdi_cfg extends uvm_object;
   // (rule 7); every policy raises it again (RANDOM needs trdy_pct > 0).
   int unsigned   stall_mid_pct = 0;
   bit            stall_trdy_free = 1'b0;
-  // A stall handshake open when the link enters LinkError (r3.0 §10.3.3.7:
-  // "It is not required to complete the stallreq/ack handshake before
-  // entering this state"). 0: the Adapter does not perform it there:
-  // pl_stallreq stays high in the first clock that shows LinkError and falls
-  // on the next (a clock after the status changes), and pl_trdy stays low.
-  // 1: it does ("If the lower layer decides to perform a pl_stallreq/
-  // lp_stallack handshake, it must provide pl_trdy to the upper layer to
-  // drain the packets"): pl_trdy drains the Protocol Layer until lp_stallack,
-  // and a handshake still open when the link leaves LinkError is abandoned
-  // with the move to Reset. Either way the Adapter never waits for
-  // lp_stallack in LinkError: the upper layer must clean up its data path
-  // there "even if pl_trdy is not asserted", and need not acknowledge.
-  bit            le_stall_drain = 1'b0;
-  // FDI-R57: lp_stallack must answer pl_stallreq within this many cycles.
+  // FDI-R57: lp_stallack must answer pl_stallreq within this many cycles, in
+  // LinkError too.
   int unsigned   stall_timeout = 2000;
   // Back-pressure hold: pl_trdy low from the next flit boundary while set.
   bit            tx_hold = 1'b0;
@@ -108,7 +96,9 @@ class ucie_fdi_cfg extends uvm_object;
   // error the Adapter detects. pl_error pulses with pl_valid on one transfer
   // of a 128B half (from 256 B up, of the transfer); the Adapter finishes that
   // half, cancels it, retrains the link (the link-state agent runs a Retrain)
-  // and only then replays it. Only in Active. 0 (default): never.
+  // and only then replays it. Only while the Receiver is active: in Active,
+  // or in Reset or Retrain before it (ucie_lsm_cfg rx_early), where the
+  // Retrain follows once the link is Active. 0 (default): never.
   int unsigned   error_pct = 0;
   // Cycles the PL driver waits for that Retrain before it reports an error and
   // replays anyway (no active link-state agent).
@@ -147,9 +137,9 @@ class ucie_fdi_cfg extends uvm_object;
 
   function string convert2string();
     return $sformatf({"phy=%0d beat_bytes=%0d active=%0b trdy=%s stall_pct=%0d mid=%0d ",
-                      "stall_hold=%0d..%0d trdy_free=%0b le_drain=%0b hold=%0b stream=%02h ",
+                      "stall_hold=%0d..%0d trdy_free=%0b hold=%0b stream=%02h ",
                       "nop=%0d"}, phy, beat_bytes, is_active, trdy_policy.name(), stall_pct,
                      stall_mid_pct, stall_hold_min, stall_hold_max, stall_trdy_free,
-                     le_stall_drain, tx_hold, stream, nop_pct);
+                     tx_hold, stream, nop_pct);
   endfunction
 endclass

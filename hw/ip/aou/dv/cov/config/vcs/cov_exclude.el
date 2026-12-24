@@ -13,9 +13,13 @@
 // checksums, commented out. Copy the module's CHECKSUM line and each item's line from it, keep
 // the annotations, and rerun until urg reports no UCAPI-EL warning.
 // Modules whose shape depends on a parameter (AOU_AGGREGATOR, the asymmetric-RP arbiters,
-// AOU_TX_AXI_BUFFER) carry one block per variant. A build without that variant, or without the
-// module, reports its blocks as an unknown module or a checksum mismatch; that is expected, and
-// only a warning for a variant the build does have needs review.
+// AOU_ID_REMAPPER, AOU_RX_CORE, AOU_TX_AXI_BUFFER) carry one block per variant. A build without
+// that variant, or without the module, reports its blocks as an unknown module or a checksum
+// mismatch; that is expected, and only a warning for a variant the build does have needs review.
+// A condition item is matched by its number alone. A merge of several configurations by module
+// definition (urg -flex_merge code_union) numbers the merged module's conditions its own way, so
+// a condition goes in only where its number is the same in every variant; otherwise that merge
+// excludes unrelated rows without a warning.
 // Format Version: 2
 // ExclMode: default
 //==================================================
@@ -241,6 +245,112 @@ ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AxSIZE"
 Branch 0 "3378938686" "I_AXI_AXSIZE" (8) "I_AXI_AXSIZE default"
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AxSIZE"
 Branch 1 "345280681" "I_AXI_AXSIZE" (8) "I_AXI_AXSIZE default"
+//
+// AOU_ID_REMAPPER: two rows of the "request accepted" test (valid, map ready and READY) of the
+// two reservation flags. "Valid, map ready, READY low" is the condition of the `if` just before
+// it, which always takes it. "Valid, map not ready, READY high" can't occur: AOU_ASYMMETRIC_RP_PROC
+// gives the remapper a VALID only on a merged port, and drives that port's READY as the mux's
+// READY ANDed with the map's ready. One block per variant (two RPs; three or four RPs).
+CHECKSUM: "1824310969 3940501065"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER"
+MODULE: AOU_ID_REMAPPER
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 1309103559"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER"
+MODULE: AOU_ID_REMAPPER
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+//
+// AOU_RX_CORE: two message-decoding conditions whose missing rows can't occur.
+// - The ActivateReq length test (f_is_act_req) is called only from the Misc arm of the
+//   message-length decode, so its message-type term is always true.
+// - The Activation output reads the first Misc of the first half flit (lane 1). That lane is
+//   always valid unless its message is a CrdtGrant in the last granule, so "Activation, lane not
+//   valid" can't occur.
+// Also dead but not listed: CrdtGrant-valid of Misc lane 0 with another Misc operation (lane 0
+// replays the saved granule of a straddling Misc, and only a CrdtGrant straddles): its condition
+// number differs between variants (see the header).
+// Not excluded, because illegal input reaches them (D10): a Misc other than a CrdtGrant in the
+// last granule or in the second half flit (an Activation message goes only at G0, AoU v0.8
+// 4.4), and a straddled ReadReq left over by a link down that software follows with no
+// AOU_SW_RESET.
+// One block per variant (FDI width and RP count).
+CHECKSUM: "2229309469 2003248612"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
+CHECKSUM: "2229309469 2259058489"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
+CHECKSUM: "2229309469 3083895113"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
+CHECKSUM: "2229309469 2208370394"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
+CHECKSUM: "2229309469 1641974669"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
+CHECKSUM: "2229309469 3653494039"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
+CHECKSUM: "2229309469 2106901319"
+ANNOTATION: "ModuleName: AOU_RX_CORE"
+MODULE: AOU_RX_CORE
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 1 "3002353940" "((g[7:4] == packet_def_pkg::MSG_MISC) & (g[3:1] == MISC_OP_ACTIVATION) & ({g[0], g[15:13]} == packet_def_pkg::ACTOP_ACTIVATE_REQ)) 1 -1" (1 "011")
+ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
+Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
+ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
+Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
 //
 // AOU_TX_AXI_BUFFER: the ReadData message builder of the extra R lanes (TX_R_LANES > 1). Its
 // RDLEN is the one the RP's 3-to-1 AXI mux (AOU_AXI4MUX_3X1_TOP) drives with each ReadData beat:

@@ -31,7 +31,9 @@
 // kept (see abandon()).
 // Errors (UCIe r3.0 Table 10-3, §10.3.1): a cancel unit that carried pl_error
 // must be cancelled and no RX data may follow until the link has left Active
-// (FDI-R06), and pl_error needs the Receiver active (FDI-R58); lp_corrupt_crc
+// to retrain (FDI-R06; after an error in Reset or Retrain, with the Receiver
+// already active, the link reaches Active first), or has gone down, and
+// pl_error needs the Receiver active (FDI-R58); lp_corrupt_crc
 // comes with lp_valid on the last transfer of a 128B half (FDI-R59), on both
 // halves if on the first (FDI-R60). At 512 B and up they, like
 // pl_flit_cancel, apply to every flit of the transfer.
@@ -57,7 +59,9 @@ class ucie_fdi_monitor extends uvm_monitor;
   int unsigned n_rx_cancel_rep;  // RX flits with one half cancelled more than once
   int unsigned n_tx_abandoned;   // partial flits abandoned on a mid-flit LinkError
   int unsigned n_rx_abandoned;
-  int unsigned n_rx_beats_reset; // RX beats in Reset with the Receiver Active (+ucie_rx_early)
+  // RX beats in Reset and in Retrain with the Receiver Active (+ucie_rx_early)
+  int unsigned n_rx_beats_reset;
+  int unsigned n_rx_beats_retrain;
   // Cycles in Active in which the Adapter would take a TX beat: pl_trdy
   // high and no stall handshake under way. A test judging how much the
   // Protocol Layer sends compares against this, not wall-clock cycles, so the pl_trdy policy
@@ -68,6 +72,7 @@ class ucie_fdi_monitor extends uvm_monitor;
   int unsigned n_tx_nops;        // TX NOP flits (Protocol ID 00b) where the stream allows them
   int unsigned n_rx_part;        // 512/1024 B: RX beats with fewer flits than lanes
   int unsigned n_rx_errors;      // RX cancel units flagged on pl_error
+  int unsigned n_rx_errors_early; // ... of them in Reset or Retrain (+ucie_rx_early)
   int unsigned n_tx_corrupt;     // TX transfers of flits with lp_corrupt_crc
 
   local ucie_flit_item tx_cur[$];  // the flits of the current beat(s), one per lane
@@ -406,17 +411,17 @@ class ucie_fdi_monitor extends uvm_monitor;
     end
   endfunction
 
-  // In LinkError the handshake need not complete (UCIe r3.0 §10.3.3.7: "It is
-  // not required to complete the stallreq/ack handshake before entering this
-  // state"), and the Protocol Layer there must clean up its data path "even
-  // if pl_trdy is not asserted" but need not acknowledge. So FDI-R57 does not
-  // run in LinkError, and pl_stallreq may fall unacknowledged in LinkError or
-  // with its exit to Reset, which abandons the handshake; FDI-R08 holds
-  // everywhere else.
+  // FDI-R08: pl_stallreq falls only once lp_stallack is high (UCIe r3.0
+  // §10.3.2 rule 3; the interface's own reset, when nothing is sampled, is
+  // the one exception). LinkError does not change that: §10.3.3.7 lets the
+  // link enter LinkError with the handshake incomplete, not end it there, and
+  // the move from LinkError to Reset is a state change, not a reset. FDI-R57
+  // runs in LinkError too: a Protocol Layer must acknowledge there as well
+  // (it cleans up its data path, §10.3.3.7, and then stands at a clean
+  // boundary, rule 4), or the handshake and the link never get out.
   local function void sample_stall(logic [3:0] sts);
     bit sr = vif.mon_cb.pl_stallreq === 1'b1;
     bit sa = vif.mon_cb.lp_stallack === 1'b1;
-    bit le = sts == FDI_STS_LINKERROR || prev_sts == FDI_STS_LINKERROR && sts == FDI_STS_RESET;
     if (sr != prev_sr) chk(R08);
     if (sa != prev_sa) chk(R09);
     if (sa && !prev_sa) begin
@@ -424,8 +429,8 @@ class ucie_fdi_monitor extends uvm_monitor;
       chk(R13);
     end
     if (sr && !prev_sr && prev_sa) err(R08, "pl_stallreq rose while lp_stallack was high");
-    if (!sr && prev_sr && !prev_sa && !le)
-      err(R08, "pl_stallreq fell before lp_stallack rose");
+    if (!sr && prev_sr && !prev_sa)
+      err(R08, $sformatf("pl_stallreq fell before lp_stallack rose (pl_state_sts=0x%0h)", sts));
     if (sa && !prev_sa && !prev_sr) begin
       if (sr) err(R12, "lp_stallack rose in the same cycle as pl_stallreq");
       else err(R09, "lp_stallack rose without pl_stallreq");
@@ -443,10 +448,10 @@ class ucie_fdi_monitor extends uvm_monitor;
     end
     if (sr && !sa) sr_cycles++;
     if (sa && !prev_sa) chk(R57);
-    if (sr && !sa && sr_cycles == cfg.stall_timeout && sts != FDI_STS_LINKERROR) begin
+    if (sr && !sa && sr_cycles == cfg.stall_timeout) begin
       chk(R57);
-      err(R57, $sformatf("no lp_stallack %0d cycles after pl_stallreq (TX beat %0d)",
-                               sr_cycles, tx_beat));
+      err(R57, $sformatf({"no lp_stallack %0d cycles after pl_stallreq (TX beat %0d, ",
+                          "pl_state_sts=0x%0h)"}, sr_cycles, tx_beat, sts));
     end
     if (sa && !prev_sa) sa_cycles = 0;
     if (sa) sa_cycles++;
@@ -466,14 +471,20 @@ class ucie_fdi_monitor extends uvm_monitor;
     if (e) chk(R58);
     if (e && vif.mon_cb.rx_active !== 1'b1) err(R58, "pl_error while the Receiver is not active");
     // FDI-R06: the unit that carried pl_error is cancelled in its cancel cycle,
-    // and then nothing comes until the link leaves Active (to retrain).
+    // and then nothing comes until the link leaves Active (to retrain). After
+    // an error in Reset or Retrain (the Receiver already active) the link
+    // reaches Active first and retrains from there, so the wait ends only
+    // when it leaves Active, or when the link goes down (LinkError, LinkReset,
+    // Disabled: any state but Reset, Retrain and Active).
     if (rx_half_done && rx_err_unit) begin
       chk(R06);
       if (!c) err(R06, "a 128B half (from 256 B up, a transfer) with pl_error was not cancelled");
       rx_err_unit = 1'b0;
       rx_err_wait = c;
     end
-    if (!fdi_sts_active(sts)) rx_err_wait = 1'b0;
+    if ((fdi_sts_active(prev_sts) && !fdi_sts_active(sts)) ||
+        !(sts inside {FDI_STS_RESET, FDI_STS_RETRAIN} || fdi_sts_active(sts)))
+      rx_err_wait = 1'b0;
     if (rx_err_wait && v) begin
       chk(R06);
       err(R06, "RX data after a pl_error before the link left Active to retrain");
@@ -523,11 +534,12 @@ class ucie_fdi_monitor extends uvm_monitor;
 
     // FDI-R35, UCIe r3.0 10.2.7: flits only while the Receiver is Active,
     // pl_rx_active_req and lp_rx_active_sts both 1 with pl_state_sts Reset,
-    // Retrain or Active (rule 3; Reset with +ucie_rx_early; Active includes
+    // Retrain or Active (rule 3; Reset and Retrain with +ucie_rx_early; Active includes
     // Active.PMNAK, 10.3). In Active with the request low no flit may be sent
     // either (rule 6).
     if (v) chk(R35);
     if (v && sts == FDI_STS_RESET) n_rx_beats_reset++;
+    if (v && sts == FDI_STS_RETRAIN) n_rx_beats_retrain++;
     if (v && !(vif.mon_cb.rx_active === 1'b1 &&
                (sts inside {FDI_STS_RESET, FDI_STS_RETRAIN} || fdi_sts_active(sts))))
       err(R35, $sformatf("pl_valid while pl_state_sts=0x%0h with the Receiver %s", sts,
@@ -551,6 +563,9 @@ class ucie_fdi_monitor extends uvm_monitor;
       end
       rx_gap = 0;
       rx_bubbles = 0;
+      // A flit started before the status reads Active (+ucie_rx_early).
+      if (fcov != null && sts inside {FDI_STS_RESET, FDI_STS_RETRAIN})
+        fcov.sample_rx_early(sts == FDI_STS_RETRAIN);
     end
     if (e && !rx_err_unit) begin
       int unsigned bph = cfg.bph();
@@ -560,6 +575,10 @@ class ucie_fdi_monitor extends uvm_monitor;
       rx_err_unit = 1'b1;
       n_rx_errors++;
       if (fcov != null) fcov.sample_error(unit, pos);
+      if (sts inside {FDI_STS_RESET, FDI_STS_RETRAIN}) begin
+        n_rx_errors_early++;
+        if (fcov != null) fcov.sample_rx_early(sts == FDI_STS_RETRAIN, 1'b1);
+      end
     end
     // A replay after a cancel rewrites every lane (fewer flits leave NOPs).
     foreach (rx_cur[l]) rx_cur[l].put_beat(cfg.beat_bytes, rx_beat, vif.mon_cb.pl_data, l);
@@ -608,15 +627,18 @@ class ucie_fdi_monitor extends uvm_monitor;
                                           "cancel, %0d with a repeated one), %0d stalls (%0d ",
                                           "mid-flit, %0d of them with pl_trdy low); %0d TX ",
                                           "and %0d RX flits abandoned mid-flit; %0d RX beats ",
-                                          "in Reset; %0d RX NOP flits discarded, %0d RX ",
-                                          "cancels of NOPs, %0d RX beats not full; %0d RX ",
-                                          "errors (pl_error), %0d TX transfers with ",
+                                          "in Reset, %0d in Retrain; %0d RX NOP flits ",
+                                          "discarded, %0d RX cancels of NOPs, %0d RX beats ",
+                                          "not full; %0d RX ",
+                                          "errors (pl_error; %0d before Active), %0d TX ",
+                                          "transfers with ",
                                           "lp_corrupt_crc, %0d TX NOP flits"}, cfg.phy,
                                          n_tx_flits, n_rx_flits, n_rx_cancels, n_cancels_stalled,
                                          n_rx_cancel_h1, n_rx_cancel_rep, n_stalls, n_stalls_mid,
                                          n_stalls_trdy0, n_tx_abandoned, n_rx_abandoned,
-                                         n_rx_beats_reset, n_rx_nops, n_rx_nop_cancels,
-                                         n_rx_part, n_rx_errors, n_tx_corrupt, n_tx_nops),
+                                         n_rx_beats_reset, n_rx_beats_retrain, n_rx_nops,
+                                         n_rx_nop_cancels, n_rx_part, n_rx_errors,
+                                         n_rx_errors_early, n_tx_corrupt, n_tx_nops),
               UVM_LOW)
   endfunction
 endclass

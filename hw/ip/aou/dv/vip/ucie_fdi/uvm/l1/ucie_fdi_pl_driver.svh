@@ -3,7 +3,7 @@
 
 // Drives flits into the Protocol Layer's RX (pl_valid/pl_data/pl_flit_cancel). A flit
 // starts only while the gate is open for RX (L2 reports Active, or the
-// Receiver is Active in Reset with +ucie_rx_early) and out of reset;
+// Receiver is Active in Reset or Retrain with +ucie_rx_early) and out of reset;
 // once started it runs to completion, cancels and replays included. A
 // cancel comes in the cycle after the last beat of its 128B half
 // (FDI-R05), either with pl_valid low or with the replay's first beat. On a
@@ -21,7 +21,7 @@
 // transfer of a cancel unit; the unit is finished and cancelled (with
 // pl_valid low: no replay can follow at once), the driver asks L2 for a
 // Retrain (gate.retrain_req) and replays the unit once the gate has closed and
-// opened again.
+// opened again for RX (with +ucie_rx_early that can be in Retrain).
 //
 // With cfg.nop_pct the driver forwards NOP flits of its own (Protocol ID 00b,
 // r3.0 Table 3-5) among the sequence's: a NOP transfer before a flit, and from
@@ -185,15 +185,18 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
   endtask
 
   // After a framing error: L2 retrains the link (it closes the gate, takes the
-  // link through Retrain and opens it again), then the replay goes on.
+  // link through Retrain and opens it again, for RX possibly while the status
+  // still reads Retrain), then the replay goes on. An error on a flit sent
+  // before Active (gate.rx_early) asks the same: L2 takes the request once the
+  // link is Active and retrains from there; no RX flit goes meanwhile.
   // ok 0: the flit was dropped (reset, LinkError or a link reset under the
   // layers above).
   local task wait_retrain(output bit ok);
     int unsigned n;
-    bit closed = !cfg.gate.open;
-    cfg.gate.retrain_req = cfg.gate.open;
+    bit closed = !cfg.gate.rx_open();
+    cfg.gate.retrain_req = cfg.gate.rx_open();
     cfg.gate.rx_busy = 1'b0;
-    while (!(closed && cfg.gate.open)) begin
+    while (!(closed && cfg.gate.rx_open())) begin
       if (vif.drv_cb.rst_n !== 1'b1 || cfg.gate.abort || epoch != cfg.gate.epoch) begin
         if (cfg.gate.abort) cfg.gate.n_abandoned += n_lane_flits();
         `uvm_info(get_type_name(), "link down while waiting to replay after pl_error; flit dropped",
@@ -206,7 +209,7 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
         break;
       end
       idle_cycle(1'b0);
-      closed |= !cfg.gate.open;
+      closed |= !cfg.gate.rx_open();
     end
     cfg.gate.rx_busy = 1'b1;
     ok = 1'b1;
@@ -271,9 +274,9 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
     end
 
     // A framing error replaces the plan: one unit is flagged and cancelled, then
-    // the flit goes through. Only while the link is Active (pl_error needs the
-    // Receiver active, r3.0 Table 10-3).
-    if (cfg.error_pct != 0 && !nop_drop && cfg.gate.open &&
+    // the flit goes through. Only while the Receiver is active (r3.0 Table 10-3
+    // pl_error): in Active, or in Reset or Retrain before it (gate.rx_early).
+    if (cfg.error_pct != 0 && !nop_drop && cfg.gate.rx_open() &&
         $urandom_range(99) < cfg.error_pct) begin
       int unsigned u = halves_per_flit(cfg.beat_bytes) == 1 ? 0 : $urandom_range(1);
       seg_half.delete();

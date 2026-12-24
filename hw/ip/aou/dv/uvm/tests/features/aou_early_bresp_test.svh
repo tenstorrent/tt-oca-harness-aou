@@ -24,6 +24,10 @@
 // +early_toggle=1 (16.14): two traffic phases; between them, with every write
 // done and WRITE_RESP_DONE = 1 on every RP (MAS 3.7.8), each RP's
 // EARLY_BRESP_EN is inverted, and the second phase must follow the new setting.
+// Before it, +early_toggle_rounds (default 4) rounds each invert
+// EARLY_BRESP_EN with traffic running, once WRITE_RESP_DONE reads 1 on the RP
+// (MAS 3.7.8), so writes issued after that read, bufferable or not, may still
+// be in flight (aou_early_bresp_vseq).
 // +early_overlap=1 (plan 16.1): after the traffic every RP writes and at once
 // reads back the same bytes without waiting for the write to land, while the
 // remote die completes each write +early_lat cycles (default 300) late, so

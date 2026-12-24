@@ -48,6 +48,10 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
   // 128B half only, 1 on both, 2 on the flit (256 B), 3 on every flit of a
   // wider transfer.
   int unsigned k_kind;
+  // cg_rx_early: with the Receiver already Active (UCIe r3.0 §10.2.7 rule 3)
+  // while pl_state_sts read Reset or Retrain, an RX flit started (0 Reset,
+  // 1 Retrain) or a pl_error came (2 Reset, 3 Retrain).
+  int unsigned r_code;
 
   covergroup cg_xfer;
     cp_dir: coverpoint x_rx {
@@ -180,6 +184,15 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
     }
   endgroup
 
+  covergroup cg_rx_early;
+    cp_state: coverpoint r_code {
+      bins reset = {0};
+      bins retrain = {1};
+      bins error_reset = {2};
+      bins error_retrain = {3};
+    }
+  endgroup
+
   function new(string name = "ucie_fdi_fcov");
     super.new(name);
     cg_xfer = new();
@@ -190,6 +203,7 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
     cg_trdy = new();
     cg_error = new();
     cg_corrupt = new();
+    cg_rx_early = new();
   endfunction
 
   virtual function void sample_xfer(ucie_fdi_dir_e dir, int unsigned beat_bytes,
@@ -257,6 +271,13 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
     cg_corrupt.sample();
   endfunction
 
+  // An RX flit started (error 0) or a pl_error came (error 1) before Active;
+  // retrain: pl_state_sts read Retrain (else Reset).
+  function void sample_rx_early(bit retrain, bit error = 1'b0);
+    r_code = int'(error) * 2 + int'(retrain);
+    cg_rx_early.sample();
+  endfunction
+
   // Each covergroup's coverage, for the end-of-test report (type scores).
   // Not asked of Verilator: 5.052 does not score covergroups, and asking it
   // leaves internal variables undriven (lint).
@@ -265,11 +286,12 @@ class ucie_fdi_fcov extends uvm_object implements ucie_fdi_cov;
     return "not scored by this simulator";
 `else
     return $sformatf({"xfer %0.1f%% cancel %0.1f%% stall %0.1f%% abandon %0.1f%% lanes %0.1f%% ",
-                      "trdy %0.1f%% error %0.1f%% corrupt %0.1f%%"}, cg_xfer.get_coverage(),
+                      "trdy %0.1f%% error %0.1f%% corrupt %0.1f%% rx_early %0.1f%%"},
+                     cg_xfer.get_coverage(),
                      cg_cancel.get_coverage(), cg_stall.get_coverage(),
                      cg_abandon.get_coverage(), cg_lanes.get_coverage(),
                      cg_trdy.get_coverage(), cg_error.get_coverage(),
-                     cg_corrupt.get_coverage());
+                     cg_corrupt.get_coverage(), cg_rx_early.get_coverage());
 `endif
   endfunction
 endclass

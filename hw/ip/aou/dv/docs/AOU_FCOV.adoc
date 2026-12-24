@@ -524,8 +524,19 @@ in Port QoS and in AXI QoS, a round-robin grant, and, with the timer in play,
 a request judged not promoted early or a `timer_promoted` decision (`merged_*`,
 plan 12.22). Only groups of
 three or four ports show a decision: in a group of two each port presents one
-request and the group decides at the handshake. The arbitration between a
-merged lane and the other lanes is not judged. Where a request
+request and the group decides at the handshake. With two ports merged onto
+one lane beside lanes of their own (`+qos_merge=2`) the same checks also judge
+the TX core's arbitration between the lanes, from each request's handshake (the
+group hands a request to its lane as the handshake completes) and at its
+lane's level: the lane's RPx_PRIOR under Port QoS, the request's AxQOS under
+AXI QoS. A promotion by the group's timer does not carry, so the TX core's
+timer counts from that handshake (MAS 3.10.4). Its decisions with a merged lane
+in the pair go to the `lane_*` bins (plan 12.22): a rank decision in Port QoS,
+one of them where the source ports' own priorities would not have ranked the
+pair that way, a rank decision in AXI QoS, a decision with the timer in play,
+and `lane_group_promoted`, a decision with the timer in play where the waiting
+request on the merged lane was High in its group for sure before its lane
+accepted it. Where a request
 promoted by the starvation timer joins the High round-robin is not recorded:
 MAS 3.2.1 treats it as High but gives no grant bound after promotion.
 `env.cg_qos_timer` records the threshold and resolution buckets in effect when

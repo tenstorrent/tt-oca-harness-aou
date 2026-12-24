@@ -120,15 +120,20 @@ class ucie_lsm_cfg extends uvm_object;
   // +ucie_le_react_min=N, +ucie_le_react_max=N.
   int unsigned  le_react_min = 0;
   int unsigned  le_react_max = 0;
-  // Cycles the Adapter forwards RX flits in Reset before Active. UCIe r3.0
+  // The Adapter forwards RX flits before pl_state_sts reads Active. UCIe r3.0
   // §10.2.7 rule 3: with pl_rx_active_req and lp_rx_active_sts both 1 the
   // Receiver is in Active state if pl_state_sts is Reset, Retrain or Active,
-  // as when the remote die went Active first and its Rsp.Active is still on
-  // the sideband. On every Active entry from Reset, after the rx_active
-  // handshake, the RX mainband opens for rx_early cycles before pl_state_sts
-  // moves to Active; TX still waits for Active. 0 (off) keeps RX flits to
-  // Active. +ucie_rx_early=N.
+  // as when the remote die went Active first and its flits arrive before the
+  // local status moves on. On rx_early_pct percent of the Active entries
+  // from Reset or Retrain, once the rx_active handshake is complete, the RX
+  // mainband opens a random 0 to rx_early cycles (plus the usual lat())
+  // before pl_state_sts moves to Active; TX still waits for Active, and a
+  // flit never starts with either rx_active signal low. rx_early 0 or
+  // rx_early_pct 0 (the default) keeps RX flits to Active.
+  // +ucie_rx_early=N sets rx_early and, unless +ucie_rx_early_pct=N is also
+  // given, rx_early_pct 100.
   int unsigned  rx_early = 0;
+  int unsigned  rx_early_pct = 0;
 
   // What the Adapter reports as negotiated and how the link runs (UCIe r3.0
   // Table 10-3). The format is always Format 6
@@ -209,13 +214,13 @@ class ucie_lsm_cfg extends uvm_object;
                       "clk_hold=%0b restart_on=%s sw_restart_delay=%0d ",
                       "remote_active_first_pct=%0d down_exit_on=%s linkerror_min_res=%0d ",
                       "remote_rsp_max=%0d linkdown_via_active_pct=%0d inband_drop_clk_lag=%0d ",
-                      "le_react=[%0d:%0d] ",
+                      "le_react=[%0d:%0d] rx_early=%0d%%/%0d ",
                       "protocol=%04b speedmode=%03b max_speedmode=%0b lnk_cfg=%03b recenter=%0b"},
                      n_phy, active_phy, lat_min, lat_max, auto_bringup,
                      clk_req_hold_bringup, restart_on.name(), sw_restart_delay,
                      remote_active_first_pct, down_exit_on.name(), linkerror_min_res,
                      remote_rsp_max, linkdown_via_active_pct, inband_drop_clk_lag,
-                     le_react_min, le_react_max, protocol,
+                     le_react_min, le_react_max, rx_early_pct, rx_early, protocol,
                      speedmode, max_speedmode, lnk_cfg, recenter_en);
   endfunction
 endclass

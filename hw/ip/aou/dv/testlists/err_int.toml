@@ -218,6 +218,23 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+part=fifo", "+err_len=7", "+agg_en=1", "+remote_bytes=32", "+pair_gap=64"]
 
+# A B error and an R error pushed in the same cycle into a part-full FIFO: before
+# each B/R pair, failing writes leave two entries (first round of eight pairs)
+# or three (next round), in turn, over 64 pairs. With two held the pair fills
+# the FIFO; with three one of them takes the last entry and the other is
+# dropped (MAS 7.2.4: a push into a full FIFO is lost; the RTL keeps the B).
+# Whether the two pushes meet in one cycle depends on the link's timing
+# and the M-port subordinate's response delays, so the 0..7-cycle sweep of the
+# read's delay repeats eight times, with the subordinate's delays drawn from
+# 0 to 3 cycles per response during the pairs.
+[[tests]]
+name = "aou_axi_err_resp_test.part-fifo.pair_jitter-1.n_pairs-64.pair_fill-2_3"
+module = { uvm = "aou_axi_err_resp_test" }
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+part=fifo", "+pair_jitter=1", "+n_pairs=64", "+pair_fill=2,3"]
+
 # Each debug pop issued four cycles after the debug read without waiting for
 # its data, a 16-beat OKAY read just ahead: the window samples the head when
 # the read becomes active and the pop then removes it, while the read's data
@@ -421,6 +438,19 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=31"]
 
+# The same with the read aggregator on and a 32-byte remote die: the M port's
+# reads pass the aggregator, which holds them in its own table and is the first
+# to see the stray ReadData, so the mismatch is reported from that table, with
+# the stray's ID (MAS 7.2.2). On a 256-bit RP the remote die is as wide as
+# the RP; the aggregator still checks the IDs there.
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31.feat-agg_on.remote_bytes-32"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=31", "+feat=agg:on", "+remote_bytes=32"]
+
 # The same on 4 RPs of 1024, 512, 256 and 256 bits on a 128 B FDI: the other RPs'
 # traffic runs and is judged while one RP is given up on.
 [[tests]]
@@ -622,7 +652,7 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 55
+expected_count = 57
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
@@ -637,6 +667,7 @@ tests = [
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.pair_writes-3.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-7.agg_en-1.remote_bytes-32.pair_gap-64.4xmix2144-sp64",
+  "aou_axi_err_resp_test.part-fifo.pair_jitter-1.n_pairs-64.pair_fill-2_3",
   "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.read_after_pop-1.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64",
@@ -660,6 +691,7 @@ tests = [
   "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31",
   "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1",
   "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31.feat-agg_on.remote_bytes-32",
   "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128",
   "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128",
   "aou_id_mismatch_test.side-sub.kind-b.inflight-1",

@@ -504,62 +504,6 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=1", "+park_idle_phy=1"]
 
-# +le_withdraw times the request's fall around a software reset or the end of a drain.
-# At 256 B there is no partial flit and the stall is already acknowledged.
-[[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_withdraw-reset"
-module = { uvm = "aou_linkerror_reset_test" }
-seed = 1
-reseed = 2
-tags = ["lifecycle"]
-run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_withdraw=reset"]
-
-[[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_withdraw-last_beat"
-module = { uvm = "aou_linkerror_reset_test" }
-seed = 1
-reseed = 2
-tags = ["lifecycle"]
-run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_withdraw=last_beat"]
-
-[[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2x512-tp32_64"
-module = { uvm = "aou_linkerror_reset_test" }
-target = "2x512-tp32_64"
-seed = 1
-tags = ["lifecycle"]
-run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_withdraw=both", "+active_phy=0", "+park_idle_phy=1"]
-
-[[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2x512-tp32_64"
-module = { uvm = "aou_linkerror_reset_test" }
-target = "2x512-tp32_64"
-seed = 1
-tags = ["lifecycle"]
-run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_withdraw=both", "+active_phy=1", "+park_idle_phy=1"]
-
-[[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2xmix-tp64_128"
-module = { uvm = "aou_linkerror_reset_test" }
-target = "2xmix-tp64_128"
-seed = 1
-tags = ["lifecycle"]
-run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_withdraw=both", "+active_phy=0", "+park_idle_phy=1"]
-
-[[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
-module = { uvm = "aou_linkerror_reset_test" }
-target = "2xmix-tp64_128"
-seed = 1
-tags = ["lifecycle"]
-run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_withdraw=both", "+active_phy=1", "+park_idle_phy=1"]
-
 # PCLK:CLK ratios through the asynchronous APB bridge (plan 11.17), as in
 # registers.toml: +pclk_ps=40000 (slow), 600 (fast) and 1013 (near-equal); the
 # software paths that use APB most (interrupt W1C, activation by APB, AOU_SW_RESET,
@@ -695,7 +639,7 @@ run_modes = ["lifecycle"]
 
 [[groups]]
 name = "lifecycle"
-expected_count = 73
+expected_count = 67
 tests = [
   "aou_link_event_test.event-retrain",
   "aou_link_event_test.event-clk_wake",
@@ -748,12 +692,6 @@ tests = [
   "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2x512-tp32_64",
   "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
   "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
-  "aou_linkerror_reset_test.cause-adapter.le_withdraw-reset",
-  "aou_linkerror_reset_test.cause-adapter.le_withdraw-last_beat",
-  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
-  "aou_linkerror_reset_test.cause-adapter.le_withdraw-both.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",

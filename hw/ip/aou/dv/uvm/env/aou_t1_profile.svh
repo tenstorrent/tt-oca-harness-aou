@@ -25,6 +25,10 @@ typedef struct {
   int unsigned cancel_pct;     // per flit the remote die sends
   int unsigned bubble_pct;
   int unsigned gap_pct;
+  // seeds on which the Adapter may forward RX flits before pl_state_sts reads
+  // Active, once the receiver handshake is complete (in Reset and Retrain,
+  // UCIe r3.0 §10.2.7 rule 3)
+  int unsigned rx_early_pct;
 } aou_t1_fdi_wts_t;
 
 // AXI port timing of the local agents: the weights of the five timing
@@ -181,7 +185,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
     "perf": begin
       p.id = AOU_T1_PROF_PERF;
       p.fdi = '{trdy_ideal: 1'b1, trdy_odd_pct: 0, stall_pct: 0, cancel_pct: 0, bubble_pct: 0,
-                gap_pct: 0};
+                gap_pct: 0, rx_early_pct: 0};
       p.axi = '{timing: '{1, 0, 0, 0, 0}, fill_hold_pct: 0, w_before_aw_pct: 100,
                 interleave_pct: 0, aw_ahead_pct: 0};
       p.rp_map_pct = 50;
@@ -198,7 +202,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
     "stress": begin
       p.id = AOU_T1_PROF_STRESS;
       p.fdi = '{trdy_ideal: 1'b0, trdy_odd_pct: 50, stall_pct: 50, cancel_pct: 20,
-                bubble_pct: 20, gap_pct: 20};
+                bubble_pct: 20, gap_pct: 20, rx_early_pct: 50};
       p.axi = '{timing: '{1, 1, 3, 2, 2}, fill_hold_pct: 30, w_before_aw_pct: 50,
                 interleave_pct: 50, aw_ahead_pct: 40};
       p.rp_map_pct = 70;
@@ -213,7 +217,7 @@ function automatic aou_t1_profile_t aou_t1_profile(string name);
     default: begin
       p.id = AOU_T1_PROF_DEFAULT;
       p.fdi = '{trdy_ideal: 1'b0, trdy_odd_pct: 20, stall_pct: 20, cancel_pct: 10,
-                bubble_pct: 10, gap_pct: 10};
+                bubble_pct: 10, gap_pct: 10, rx_early_pct: 20};
       p.axi = '{timing: '{1, 1, 1, 1, 1}, fill_hold_pct: 10, w_before_aw_pct: 50,
                 interleave_pct: 50, aw_ahead_pct: 15};
       p.rp_map_pct = 50;

@@ -73,6 +73,24 @@
 // where a request presented well after another one went ahead of it: the
 // rank rounds' later tiers and late burst give that, round-robin needs three
 // or more ports (+qos_rps=all), and a group of two ports shows none.
+// +qos_merge=2: two ports merged onto the lane of one of them, the others on
+// their own lanes (aou_qos_order_test). The rounds run unchanged; each is
+// judged twice, the merge group as above, and the TX core's arbitration
+// between the lanes from each request's handshake, at its lane's level (the
+// lane's RPx_PRIOR under Port QoS) (aou_qos_order_chk, ST_LANES). Timer
+// rounds (four RPs) give the Low role to the port that owns the group's lane
+// and leave the other port of the group idle, with no late burst, and the
+// Low RP issues +qos_n requests instead of eight: more than its lane holds
+// while the TX is held, so the rest wait at the port, the group's timer
+// promotes them in the "after" rounds, and after release each enters the
+// lane at the Low level with the TX core's timer starting then. The Normal
+// backlog, accepted before release, must still go first (FEAT-R35 judges
+// it). With no late burst, the High RP issues n_hi_add more requests in those
+// rounds, so after release it is still accepting requests `margin` cycles
+// after the first Low request entered its lane: a Normal request sent after
+// them shows black-box that the Low one was at the arbiter (cg_qos_judge
+// lane_group_promoted). In runs 24 High requests drained about 30 cycles
+// after release, too few.
 // +qos_tiers=hhl (Port QoS or AXI QoS, three or more RPs) puts two RPs on the
 // high tier and one on the low tier: the two high RPs wait together with a
 // lower one, which is where a TX core that sends two requests per cycle
@@ -93,12 +111,18 @@ class aou_qos_order_vseq extends aou_dp_vseq;
   bit          qedge;
   bit          timer_mid;
   bit          merged;
+  int unsigned merge_mode;   // +qos_merge: 0 none, 1 every port on one lane, 2 a pair
+  int          by_lane = -1; // +qos_by_lane: 1 by-lane rank rounds, 0 the shuffle, -1 drawn
+  int          grp_lane = -1; // the merge group's lane
   int          rp_lo = -1;   // timer rounds: the Low RP, the High RP, the Normal RP
   int          rp_hi = -1;
   int          rp_fill = -1;
   int          rp_late = -1;  // the late High burst's RP (-1: none)
   int unsigned n_late = 3;    // its requests per direction
   int unsigned n_lo = 8;      // timer rounds: the Low RP's requests per direction
+  // +qos_merge=2 "after" rounds: extra requests per direction on the High RP
+  // (header).
+  int unsigned n_hi_add = 24;
   // Timer "before" rounds: the release comes rel_lead cycles (drawn from the
   // range) before the first Low request's earliest promotion, and every
   // timer pair keeps that earliest promotion at least timer_floor cycles
@@ -154,13 +178,21 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     void'($value$plusargs("qos_rps=%s", rps_s));
     if ($value$plusargs("qos_n=%d", v_u)) n = v_u;
     if ($value$plusargs("qos_mix=%d", v_u)) mix = v_u != 0;
-    if ($value$plusargs("qos_merge=%d", v_u)) merged = v_u != 0;
-    if (merged) begin
-      for (int unsigned r = 0; r < cfg.n_rp; r++)
-        if (!cfg.rp_map_merged(r))
-          `uvm_fatal(get_type_name(), $sformatf("+qos_merge=1: RP%0d is not merged (rp_map %0h)",
-                                                r, cfg.rp_map))
+    if ($value$plusargs("qos_merge=%d", v_u)) merge_mode = v_u;
+    if ($value$plusargs("qos_by_lane=%d", v_u)) by_lane = int'(v_u != 0);
+    merged = merge_mode != 0;
+    if (merge_mode > 2) `uvm_fatal(get_type_name(), $sformatf("bad +qos_merge=%0d", merge_mode))
+    // Each port's lane for the checker; the merge group's lane.
+    foreach (chk.lane[r]) chk.lane[r] = (r < int'(cfg.n_rp)) ? int'(cfg.lane_of(r)) : -1;
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (merge_mode == 1 && !cfg.rp_map_merged(r))
+        `uvm_fatal(get_type_name(), $sformatf("+qos_merge=1: RP%0d is not merged (rp_map %0h)",
+                                              r, cfg.rp_map))
+      if (merged && cfg.rp_map_merged(r)) grp_lane = chk.lane[r];
     end
+    if (merged && grp_lane < 0)
+      `uvm_fatal(get_type_name(), $sformatf("+qos_merge: no port is merged (rp_map %0h)",
+                                            cfg.rp_map))
     timer_mid = timer == "mid";
     if (hhl && timer_mid)
       `uvm_fatal(get_type_name(), "+qos_tiers=hhl has no +qos_timer=mid rounds")
@@ -173,37 +205,73 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     // premise); check it here in granules, a request being 3 and a
     // full-width single-beat WriteData 8, 15 or 30 by the RP's width. An RP
     // carries up to +qos_n requests per direction, the late burst n_late and,
-    // in timer rounds, the Low RP n_lo. Merged ports share their lane's credit
-    // (MAS 3.10.4), so there the lane must hold every port's share at once.
+    // in timer rounds, the Low RP n_lo (+qos_n with +qos_merge=2, see below).
+    // Merged ports share their lane's credit (MAS 3.10.4), so there the lane
+    // must hold every port's share at once.
+    // In +qos_merge=2 timer rounds the High RP, alone on its lane, issues
+    // n_hi_add more.
+    if (merge_mode == 2 && timer_mid) n_lo = n;
     begin
       int unsigned nmax = (n > n_late) ? n : n_late;
-      int unsigned nreq;
-      int unsigned wd_lane = 0;
+      int unsigned nreq[4] = '{0, 0, 0, 0};
+      int unsigned wd_lane[4] = '{0, 0, 0, 0};
       if (timer_mid && n_lo > nmax) nmax = n_lo;
-      nreq = merged ? nmax * cfg.n_rp : nmax;
-      if (3 * nreq > cfg.l3_cfg.rx_depth[AOU_CC_RREQ] ||
-          3 * nreq > cfg.l3_cfg.rx_depth[AOU_CC_WREQ])
-        `uvm_fatal(get_type_name(), $sformatf(
-            "+qos_n=%0d: a round needs %0d request granules per class, over the credit",
-            n, 3 * nreq))
+      for (int r = 0; r < int'(cfg.n_rp); r++) begin
+        int unsigned nr = (merge_mode == 2 && timer_mid && !cfg.rp_map_merged(r)) ?
+                          n + n_hi_add : nmax;
+        nreq[chk.lane[r]] += nr;
+        wd_lane[chk.lane[r]] += nr * wdata_gran(r);
+      end
+      foreach (nreq[l]) begin
+        if (3 * nreq[l] > cfg.l3_cfg.rx_depth[AOU_CC_RREQ] ||
+            3 * nreq[l] > cfg.l3_cfg.rx_depth[AOU_CC_WREQ])
+          `uvm_fatal(get_type_name(), $sformatf(
+              {"+qos_n=%0d: a round needs %0d request granules per class on lane %0d, ",
+               "over the credit"}, n, 3 * nreq[l], l))
+        if (wd_lane[l] > cfg.l3_cfg.rx_depth[AOU_CC_WDATA])
+          `uvm_fatal(get_type_name(), $sformatf(
+              "+qos_n=%0d: a round needs %0d WriteData granules on lane %0d, over the credit",
+              n, wd_lane[l], l))
+      end
       if (merged && nmax > AOU_T1_S_MO_CNT)
         `uvm_fatal(get_type_name(), $sformatf(
             "+qos_n=%0d: over the merged ports' ID remap limit of %0d", n, AOU_T1_S_MO_CNT))
-      for (int r = 0; r < int'(cfg.n_rp); r++) begin
-        wd_lane += nmax * wdata_gran(r);
-        if ((merged ? wd_lane : nmax * wdata_gran(r)) > cfg.l3_cfg.rx_depth[AOU_CC_WDATA])
-          `uvm_fatal(get_type_name(), $sformatf(
-              "+qos_n=%0d: a round needs %0d WriteData granules on %s, over the credit",
-              n, merged ? wd_lane : nmax * wdata_gran(r),
-              merged ? "the merged lane" : $sformatf("RP%0d", r)))
-      end
     end
     for (int r = 0; r < int'(cfg.n_rp); r++) rps.push_back(r);
     if (rps_s != "all") rps.shuffle();
     // Timer rounds on four RPs: rps[0] High, rps[1] Low, rps[2] Normal,
-    // rps[3] late; keep the late RP first (header).
-    if (timer_mid && cfg.n_rp >= 4)
+    // rps[3] late; keep the late RP first (header). With +qos_merge=2 the Low
+    // RP is the port that owns the merge group's lane and rps[3] the other
+    // port of the group, which stays idle (header). Port QoS rank rounds with
+    // +qos_merge=2 do the same on half the seeds with the High and Low tiers
+    // (rps[0] the group's other port, rps[2] the lane's owner), so the other
+    // port's High requests compete between the lanes at the lane's Low level
+    // (cg_qos_judge lane_port_by_lane); the other seeds keep the shuffle.
+    // +qos_by_lane=1 or 0 takes one of the two instead of the draw.
+    if (merge_mode == 2) begin
+      int others[$];
+      int mate = -1;
+      for (int r = 0; r < int'(cfg.n_rp); r++) begin
+        if (r == grp_lane) continue;
+        if (chk.lane[r] == grp_lane) mate = r;
+        else others.push_back(r);
+      end
+      if (chk.lane[grp_lane] != grp_lane || mate < 0 || others.size() + 2 != cfg.n_rp)
+        `uvm_fatal(get_type_name(), $sformatf(
+            "+qos_merge=2: not a pair on its own lane (rp_map %0h)", cfg.rp_map))
+      others.shuffle();
+      if (timer_mid) begin
+        if (cfg.n_rp < 4) `uvm_fatal(get_type_name(), "+qos_timer=mid +qos_merge=2 needs four RPs")
+        rps = '{others[0], grp_lane, others[1], mate};
+      end else if (arb == 1 && ntier == 3 && (by_lane < 0 ? $urandom_range(1) : by_lane) == 1) begin
+        rps = '{mate, others[0], grp_lane};
+        if (others.size() > 1) rps.push_back(others[1]);
+      end
+    end else if (timer_mid && cfg.n_rp >= 4)
       while (!late_first(rps[0], rps[3], rps[1], int'(cfg.n_rp))) rps.shuffle();
+    if (by_lane >= 0 && (merge_mode != 2 || arb != 1 || ntier != 3 || timer_mid))
+      `uvm_fatal(get_type_name(),
+                 "+qos_by_lane needs +qos_merge=2 +arb_mode=1 +qos_tiers=3 rank rounds")
     if (rps_s != "" && rps_s != "all")
       `uvm_fatal(get_type_name(), {"+qos_rps=", rps_s, ": only all"})
     if (rps_s != "" && ntier != 1) `uvm_fatal(get_type_name(), "+qos_rps needs one tier")
@@ -335,7 +403,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     else exp = aou_qos_order_chk::QOS_ORDER;
     // The late High burst (header): the first RP the round leaves idle, in
     // tier-order rounds; in timer rounds the RP after the Normal one.
-    if (timer_mid) rp_late = (cfg.n_rp >= 4) ? rps[3] : -1;
+    if (timer_mid) rp_late = (cfg.n_rp >= 4 && merge_mode != 2) ? rps[3] : -1;
     else if (exp == aou_qos_order_chk::QOS_ORDER && n_in < int'(cfg.n_rp)) rp_late = rps[n_in];
     if (rp_late >= 0) begin
       k.feat.rp_prior[rp_late] = 3;
@@ -355,9 +423,13 @@ class aou_qos_order_vseq extends aou_dp_vseq;
               arb, tier, qos_of, k.feat.rp_prior, hp, np, k.feat.timer_threshold,
               k.feat.timer_resolution, exp.name(), mix ? " mixed AxQOS" : "",
               qedge ? " AxQOS on the boundaries" : "", n), UVM_LOW)
-    if (merged)
+    if (merge_mode == 1)
       `uvm_info(get_type_name(), $sformatf("every port merged onto one lane (rp_map %0h)",
                                            cfg.rp_map), UVM_LOW)
+    if (merge_mode == 2)
+      `uvm_info(get_type_name(), $sformatf(
+          "ports to lanes %p: a merge group on lane %0d (rp_map %0h)", chk.lane, grp_lane,
+          cfg.rp_map), UVM_LOW)
     if (rp_late >= 0)
       `uvm_info(get_type_name(), $sformatf("late High burst on RP%0d", rp_late), UVM_LOW)
   endfunction
@@ -473,26 +545,53 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     end
   endtask
 
-  // The round's requests for aou_qos_order_chk::judge(): handshake times,
-  // tier (RPn_PRIOR, or the AxQOS in AXI QoS) and AxQOS, by address.
-  function void collect(aou_burst_seq seqs[$], int tr[4],
+  // The round's requests for aou_qos_order_chk::judge() at stage st:
+  // handshake times, tier (RPn_PRIOR, or the AxQOS in AXI QoS) and AxQOS, by
+  // address.
+  function void collect(aou_burst_seq seqs[$], int tr[4], aou_qos_order_chk::stage_e st,
                         ref aou_qos_order_chk::req_t req[bit [63:0]]);
+    int prior[4];
+    foreach (prior[l]) prior[l] = int'(k.feat.rp_prior[l]);
     foreach (seqs[i]) foreach (seqs[i].done_q[k]) begin
       aou_axi_txn t = seqs[i].done_q[k];
       aou_qos_order_chk::req_t e;
       int rp = chk.local_rp(t.addr);
       e.ta = t.t_addr;
       e.tv = (seqs[i].dir == AOU_AXI_WR && t.t_wlast > t.t_addr) ? t.t_wlast : t.t_addr;
-      // Merged ports: presented, not accepted (header). An AW competes in its
-      // group without its W data: the group takes W only after granting it.
-      if (merged) begin
+      e.tp = t.t_valid;
+      // The merge group: presented, not accepted (header). An AW competes in
+      // its group without its W data: the group takes W only after granting it.
+      if (st == aou_qos_order_chk::ST_GROUP) begin
         e.ta = t.t_valid;
         e.tv = t.t_valid;
       end
       e.qos = t.qos;
       e.tier = jc.axi_mode ? qos_tier(t.qos) : (jc.rr_mode ? 2 : tr[rp]);
+      e.stier = e.tier;
+      // Between lanes under Port QoS a request has its lane's level, the
+      // lane's own RPx_PRIOR (PRIOR 0 reads as 1), not its port's (MAS 3.10.4).
+      if (st == aou_qos_order_chk::ST_LANES && !jc.axi_mode && !jc.rr_mode) begin
+        e.tier = (prior[chk.lane[rp]] == 0) ? 1 : prior[chk.lane[rp]];
+      end
       req[t.addr] = e;
     end
+  endfunction
+
+  // Hands a round to the checker: one stage without merged ports; with them
+  // the merge group, and with +qos_merge=2 the lanes too.
+  function void judge_round(aou_burst_seq seqs[$], int tr[4], time t_from, string tag);
+    aou_qos_order_chk::req_t req[bit [63:0]];
+    if (!merged) begin
+      collect(seqs, tr, aou_qos_order_chk::ST_CORE, req);
+      chk.judge(t_from, req, jc, tag);
+      return;
+    end
+    collect(seqs, tr, aou_qos_order_chk::ST_GROUP, req);
+    chk.judge(t_from, req, jc, {tag, ", merge group"}, aou_qos_order_chk::ST_GROUP, grp_lane);
+    if (merge_mode != 2) return;
+    req.delete();
+    collect(seqs, tr, aou_qos_order_chk::ST_LANES, req);
+    chk.judge(t_from, req, jc, {tag, ", lanes"}, aou_qos_order_chk::ST_LANES);
   endfunction
 
   // Cycles from t_rel to the first request of RP rp sent after one of RP
@@ -521,7 +620,6 @@ class aou_qos_order_vseq extends aou_dp_vseq;
   // Round r uses timer pair pair_order[min(r / 2, N_PAIRS - 1)] (see below).
   task run_timer_round(int unsigned r);
     aou_burst_seq seqs[$];
-    aou_qos_order_chk::req_t req[bit [63:0]];
     int  tr[4] = '{0, 0, 0, 0};
     time t_from;
     time t_rel;
@@ -574,7 +672,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
       // requests (the role draw makes that the first grant after release)
       // shows the Normal ones were at the arbiter at its grant, so the
       // checker can count it (cg_qos_judge timer_promoted).
-      issue(rp_hi, r, n, seqs);
+      issue(rp_hi, r, (merge_mode == 2) ? n + n_hi_add : n, seqs);
       wait_cycles(int'(chk.margin) + 8);
       issue(rp_lo, r, n_lo, seqs);
       wait_cycles(int'(pmax) + int'(chk.margin) + 8 + int'($urandom_range(16)));
@@ -588,14 +686,13 @@ class aou_qos_order_vseq extends aou_dp_vseq;
       release_tx();
     end
     wait fork;
-    collect(seqs, tr, req);
     `uvm_info(get_type_name(), $sformatf(
         "timer round %0d (%s): High RP%0d, Low RP%0d%s, threshold %0d resolution %0d%s", r,
         kind, rp_hi, rp_lo, after ? $sformatf(", Normal RP%0d", rp_fill) :
         "", jc.thr, jc.res, (!after && rp_late >= 0) ? $sformatf(
         "; RP%0d sent %0d cycles after release, after a late High request",
         rp_hi, late_meet(t_rel, rp_hi)) : ""), UVM_LOW)
-    chk.judge(t_from, req, jc, $sformatf("timer round %0d (%s)", r, kind));
+    judge_round(seqs, tr, t_from, $sformatf("timer round %0d (%s)", r, kind));
   endtask
 
   // +qos_bounds=edge: round 0 at the reset thresholds, then odd rounds at a
@@ -626,7 +723,6 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     bit           inq_w[bit [63:0]];
     time          t_from;
     time          t_rel;
-    aou_qos_order_chk::req_t req[bit [63:0]];
     int           tr[4] = tier;
     foreach (tier[p]) if (tier[p] != 0) order.push_back(p);
     if (qedge) edge_round(r);
@@ -680,7 +776,6 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     // request to the full lane before release, and each port has only its
     // presented head waiting (header); judge() needs neither assumption.
     if (!mix && !merged) chk.check_round(t_from, tier, inq, inq_w, exp, $sformatf("round %0d", r));
-    collect(seqs, tr, req);
-    chk.judge(t_from, req, jc, $sformatf("round %0d", r));
+    judge_round(seqs, tr, t_from, $sformatf("round %0d", r));
   endtask
 endclass

@@ -28,7 +28,11 @@
 // request, with the Adapter still Active and part-way through a flit, is the
 // case the FDI RX flush exists for (integration guide). The position comes
 // from the Adapter model, since it is a property of the stimulus: the beat
-// the model gives next, plus the one on the wires in that clock. Two limits.
+// the model gives next once that clock's beat is taken. The model moves its
+// count on at the same clock edge, so the count is read half a clock later,
+// when the model has done so whichever process ran first at the edge. At the
+// clock of a cancelled half, the position read is the start of its replay.
+// Two limits.
 // A cancel plan that gives the halves out of order (both halves cancelled,
 // or a good first half sent again after a cancelled second half: only with
 // +l1_cancel_mix=1 or the model's own cancelled NOPs, +ucie_nop_pct) makes
@@ -90,8 +94,8 @@ class aou_t1_sw_reset_chk extends uvm_component;
   endfunction
 
   // The first clock of a software reset: where the link and the Adapter's RX
-  // stream stand (see the header).
-  protected function void sample_link();
+  // stream stand (see the header). Returns half a clock after the edge.
+  protected task sample_link();
     logic [3:0] sts;
     int unsigned beat;
     int unsigned bph;
@@ -102,12 +106,14 @@ class aou_t1_sw_reset_chk extends uvm_component;
     else if (sts === FDI_STS_RESET) cv_link = 2;
     else cv_link = 0;
     bph = fdi_cfg.bph();
-    beat = fdi_cfg.gate.rx_idx + (mb_vif.mon_cb.pl_valid === 1'b1 ? 1 : 0);
+    // The model's count for after this edge, settled by the falling edge.
+    @(negedge mb_vif.clk);
+    beat = fdi_cfg.gate.rx_idx;
     if (beat >= fdi_cfg.bpf()) beat = 0;
     cv_pos = beat == 0 ? 0 : beat < bph ? 1 : beat == bph ? 2 : 3;
     cg_sw_reset_link.sample();
     fc_link.sample(cv_link, cv_pos);
-  endfunction
+  endtask
 
   task run_phase(uvm_phase phase);
     if (rst_vif == null) return;

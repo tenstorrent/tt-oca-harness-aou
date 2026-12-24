@@ -4,10 +4,14 @@
 // L3 -> L1: runs on the L1 sequencer for the whole test, pulling each flit L3
 // builds (tx_flit_export, blocks until L3 has one) and driving it with a
 // random cancel plan, gaps and bubbles. L1 drives only while L2 reports
-// Active (or, with +fdi_rx_early, an RX that is already Active in Reset). A flit L3 built before a reset (flush(), from the env's
+// Active (or, with +fdi_rx_early, an RX that is already Active in Reset or
+// Retrain). A flit L3 built before a reset (flush(), from the env's
 // reset_flush) is dropped rather than sent after the link recovers: it holds
-// stale credits and messages.
-class aou_t1_l1_pump_seq extends uvm_sequence #(ucie_flit_item);
+// stale credits and messages. As a link-state observer it tells L3 when the
+// link goes down, which ends the flit stream (aou_l3_model::link_down()), and
+// drops a flit it holds then the same way: no message continues across a
+// link down, and a held flit may start or continue one.
+class aou_t1_l1_pump_seq extends uvm_sequence #(ucie_flit_item) implements ucie_lsm_observer;
   `uvm_object_utils(aou_t1_l1_pump_seq)
 
   aou_l3_agent  l3;
@@ -29,6 +33,15 @@ class aou_t1_l1_pump_seq extends uvm_sequence #(ucie_flit_item);
     flush_gen++;
   endfunction
 
+  // ucie_lsm_observer: every clock.
+  virtual function void observe(ucie_lsm_obs_t cur, ucie_lsm_obs_t prev);
+    if (l3 != null && cur.sts inside {LSM_LINKRESET, LSM_LINKERROR, LSM_DISABLED} &&
+        !(prev.sts inside {LSM_LINKRESET, LSM_LINKERROR, LSM_DISABLED})) begin
+      flush();
+      l3.model.link_down();
+    end
+  endfunction
+
   task body();
     if (l3 == null || fdi == null) `uvm_fatal(get_type_name(), "l3 or fdi not set")
     forever begin
@@ -41,12 +54,13 @@ class aou_t1_l1_pump_seq extends uvm_sequence #(ucie_flit_item);
       busy = 1'b1;
       gen = flush_gen;   // L3 built the flit in this time step
       // Hand the flit to L1 only once the link can receive (Active, or Reset
-      // with +fdi_rx_early), so a reset while it waits can still cancel it.
+      // or Retrain with +fdi_rx_early), so a reset while it waits can still
+      // cancel it.
       while (!fdi.cfg.gate.rx_open() && gen == flush_gen) @(fdi.vif.mon_cb);
       if (gen != flush_gen) begin
         n_dropped++;
         busy = 1'b0;
-        `uvm_info(get_type_name(), "flit built before a reset dropped", UVM_MEDIUM)
+        `uvm_info(get_type_name(), "flit built before a reset or link down dropped", UVM_MEDIUM)
         continue;
       end
       it = ucie_flit_item::type_id::create("it");

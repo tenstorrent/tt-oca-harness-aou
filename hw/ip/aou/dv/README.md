@@ -366,19 +366,11 @@ transfers in LinkError. It rejects more transfers than the interrupted flit had 
 and an acknowledge before those beats finish. Core reset cancels the remaining beats.
 The bench progress limit counts eligible clocks without progress within one request,
 not total request duration (`+tx_drain_limit=N`, default 100, 0 off). The count does not check beat contents.
-`+le_withdraw=reset|last_beat|both` (with `+cause=adapter`) times the request's fall
-around a software reset or the end of a drain. At 256 B there is no partial flit and the
-stall is already acknowledged. `+withdraw_at=N` is the offset in clocks (default -1, 0 and
-1 in turn). Offset 0 is the first reset clock or the clock after the last transfer. At
-negative offsets the planned last transfer does not occur. At +1 the acknowledge can rise
-as the request falls: the request was high in the preceding clock. The Adapter model
-permits withdrawal in LinkError or on exit to Reset (`+withdraw_in=exit|linkerror|both`).
-This mode sets its own loop count; for reset timing use a PCLK period that is a whole
-number of core clocks. `lp_stallack` may not rise for a request that is gone (FDI-R09).
-A run that interrupts no TX flit where it needs one fails with "scenario not reached".
-`+stall_held`, `+le_drain` and `+le_withdraw` start a stand-alone stall in Active. This
-is stress beyond UCIe Flit mode. The optional drain in LinkError is a separate UCIe
-behavior. With `+stall_held=1` the reset follows an acknowledged stall and cuts no TX
+`+stall_held` and `+le_drain` start a stand-alone stall in Active. This
+is stress beyond UCIe Flit mode. The drain in LinkError is a separate UCIe
+behavior: the Adapter keeps `pl_stallreq` until the DUT acknowledges (UCIe r3.0 §10.3.2
+rule 3), drops it 0 to 40 clocks later, and leaves LinkError only once the handshake has
+ended. With `+stall_held=1` the reset follows an acknowledged stall and cuts no TX
 flit. Otherwise a software reset while the Adapter is Active can still cut a TX flit.
 `+loops=N` repeats the other modes. Each loop ends with the link restarted, the DUT
 reprogrammed and activated, and checked traffic both ways; the RX flit framing
@@ -527,6 +519,15 @@ Traffic and remote-die knobs (run time, any T1 test):
   credited messages held back, a long backlog ahead of the WriteResp) are counted, so a sequence
   that reads or clears `WRITE_EARLY_RESPONSE_RPn` while the remote die holds its responses
   drains first or raises the slack.
+- `+early_switch_settle=N` (default 32): after software changes `EARLY_BRESP_EN` with writes in
+  flight, how many core cycles, counted as for `+early_err_slack`, `aou_early_bresp_chk` waits once
+  every write the RP accepted has had its B and the remote die has sent its WriteResp, with no AW
+  meanwhile, before it takes the change as applied. The DUT applies it only with no write
+  awaiting its remote completion (MAS 3.7.8) and receives that WriteResp some cycles after the
+  remote die sent it; no document bounds that delay, so this is the bench's bound. A write
+  accepted while an earlier one still waits for the remote die's WriteResp gets the old setting;
+  one accepted after that and before the settle time ends may get either and is not judged for
+  B timing where the two differ.
 - `+early_held_margin=N` (default 64): S-port cycles the remote completion of a bufferable write
   held behind an older same-ID non-bufferable write must come after the older write's B, the
   younger write's WLAST and the B handshake just before the held write's own, for FEAT-R34 to
@@ -619,9 +620,12 @@ boundary),
 `+early_down_pct=N` (`aou_link_event_test`: N% of its L1 cycles, default 25, are an early
 link-down instead, the remote die taking the link down in the first clock of L1 or as the link
 trains again; 0 turns it off),
-`+fdi_rx_early=N` (on every Active entry from Reset the Adapter forwards RX flits for N
-cycles after the rx_active handshake while `pl_state_sts` is still Reset, as UCIe r3.0
-§10.2.7 rule 3 allows when the remote die went Active first; off by default) and, in
+`+fdi_rx_early=N` (on every Active entry from Reset or Retrain the Adapter may forward RX
+flits for 0 to N cycles, drawn per entry, after the rx_active handshake while `pl_state_sts`
+still reads Reset or Retrain, as UCIe r3.0 §10.2.7 rule 3 allows when the remote die went
+Active first; `+fdi_rx_early_pct=N` makes it N% of the entries. Without them the FDI profile
+group turns it on, at 40 cycles on half of the entries, for 20% of the seeds in `default`, 50%
+in `stress` and none in `perf`) and, in
 two-PHY builds, `+active_phy=1 +park_idle_phy=1` (the unselected PHY stays in Reset,
 so state and stalls must come from the selected one). The FDI link-stress test
 (`aou_fdi_t1_link_stress_test`) takes `+fdi_trdy` and the `+fdi_stall_*` knobs too,

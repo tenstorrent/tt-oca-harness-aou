@@ -89,23 +89,39 @@
 // lowest tier promoted, round-robin alternation) with the ARB_MODE in effect,
 // read from the register mirror (rm, set by the test). It records what the
 // FDI showed; it never predicts the arbiter's pick from internal state.
-// Merged ports (`merged`, set by the vseq under +qos_merge=1): every port is
-// merged onto one lane, the only lane carrying traffic, so the checks judge
-// the merge group's arbiter (MAS 3.10.4: the TX core's scheme, the source
-// ports' priorities, and timers of its own that count while the port presents
-// a request) through the lane's buffer, which keeps the group's grant order.
-// The group's arbiter sits at the ports, so a waiting request there has not
-// been accepted: the vseq gives each request's presentation (the cycle its
-// AWVALID or ARVALID was driven, held to the handshake by AXI) as both its
-// handshake and the time it can compete to judge(), whose checks are
-// otherwise unchanged; check_round() is not run (see aou_qos_order_vseq).
-// The timer bounds then count from presentation, as the group's timers do.
+// Merged ports (`merged`, set by the vseq under +qos_merge=1 or 2; `lane`
+// gives each port's TX lane). Arbitration is then two-stage (MAS 3.10.4,
+// "Arbitration within a merge group"; MAS 3.2.1): a request first wins its
+// lane in its merge group, then the lane competes with the other lanes in the
+// TX core. judge() judges one stage per call (stage_e):
+// - ST_GROUP, the merge group's arbiter (the TX core's scheme, the source
+//   ports' priorities, and timers of its own that count while the port
+//   presents a request), through the lane's buffer, which keeps the group's
+//   grant order: only the group's ports, indexed by port. The group's arbiter
+//   sits at the ports, so a waiting request there has not been accepted: the
+//   vseq gives each request's presentation (the cycle its AWVALID or ARVALID
+//   was driven, held to the handshake by AXI) as both its handshake and the
+//   time it can compete, and the timer bounds count from there, as the
+//   group's timers do. Coverage goes to the merged_* bins of cg_qos_judge
+//   (plan 12.22), not to the bins of the TX core's arbitration.
+// - ST_LANES, the TX core's arbitration between lanes (+qos_merge=2, a merge
+//   group beside other lanes): every request, indexed by its lane. The group
+//   hands a request to its lane in the cycle the port's handshake completes
+//   (the group's mux passes the lane's ready to the granted port), so the
+//   handshake is when the lane's TX request buffer accepts it, and the lane's
+//   buffer is in handshake order. The vseq gives each request the lane's
+//   level: the lane's own RPx_PRIOR under Port QoS, the tier its own AxQOS
+//   has under AXI QoS. A promotion by the group's timer applies only inside
+//   the group, and the TX core's timer counts from the lane's acceptance, so
+//   the timer bounds count from the handshake whatever the request waited at
+//   its port: a request the group promoted is still of the lane's level here
+//   until the TX core's own timer can have promoted it. Decisions that
+//   involve a merged lane go to the lane_* bins (plan 12.22); the others are
+//   the TX core's and go to its bins.
+// check_round() is not run on merged ports (see aou_qos_order_vseq).
 // Requests carry their port's address, and the group serialises writes onto
-// the one wire RP, so the k-th WriteData on it still belongs to the k-th
-// WriteReq. The arbitration between a merged lane and other lanes is
-// not judged (MAS 3.10.4 leaves open the second-stage tier of a request its
-// group promoted). Coverage then goes to the merged_* bins of cg_qos_judge
-// only (plan 12.22), not to the bins of the TX core's arbitration.
+// one wire RP, so the k-th WriteData on it still belongs to the k-th
+// WriteReq.
 class aou_qos_order_chk extends uvm_component;
   `uvm_component_utils(aou_qos_order_chk)
 
@@ -119,15 +135,21 @@ class aou_qos_order_chk extends uvm_component;
   } ent_t;
 
   typedef enum int {QOS_ORDER, QOS_PROMOTE, QOS_RR} expect_e;
+  // The arbitration stage judge() judges (see the header).
+  typedef enum int {ST_CORE, ST_GROUP, ST_LANES} stage_e;
 
   // A request of the round for judge(): handshake (ta), the time it can
   // compete (tv: with its W data in, for a write), tier (3 High, 2 Normal,
-  // 1 Low, from RPn_PRIOR or AxQOS) and AxQOS.
+  // 1 Low, from RPn_PRIOR or AxQOS) and AxQOS. For ST_LANES also its
+  // presentation at its port (tp) and its tier in its merge group (stier),
+  // for coverage only.
   typedef struct {
     time      ta;
     time      tv;
     int       tier;
     bit [3:0] qos;
+    time      tp;
+    int       stier;
   } req_t;
 
   // What judge() needs of the programming: the clock period, PRIOR_TIMER,
@@ -146,8 +168,10 @@ class aou_qos_order_chk extends uvm_component;
   // Cycles from a request's handshake to the arbiter seeing it at the latest
   // (the bench's interim choice, sized from the RTL; see the header).
   int unsigned margin = 32;
-  // Every port merged onto one lane (see the header).
+  // Ports merged onto lanes (see the header), and each local port's TX lane
+  // (-1: the build has no such port).
   bit          merged = 1'b0;
+  int          lane[4] = '{0, 1, 2, 3};
 
   uvm_tlm_analysis_fifo #(aou_msg) fifo;
   bit [63:0]   base = 64'h0000_0010_0000_0000;
@@ -216,6 +240,7 @@ class aou_qos_order_chk extends uvm_component;
       fc_judge.plan("13.14", "cp_kind", "axi_rank_*");
       fc_judge.plan("13.9 13.10", "cp_kind", "timer_promoted");
       fc_judge.plan("12.22", "cp_kind", "merged_*");
+      fc_judge.plan("12.22", "cp_kind", "lane_*");
     end
     fc_timer = db.group("env.cg_qos_timer", fresh);
     if (fresh) begin
@@ -475,11 +500,22 @@ class aou_qos_order_chk extends uvm_component;
     return t_in + time'(c) * jc.t_cyc;
   endfunction
 
+  // More than one port on TX lane l.
+  function bit lane_merged(int l);
+    int n = 0;
+    foreach (lane[p]) if (lane[p] == l) n++;
+    return n > 1;
+  endfunction
+
   // ReadReq and WriteReq of the round sent from t_from on, against req (the
-  // round's requests by address). See the header for FEAT-R35..R37.
-  function void judge(time t_from, req_t req[bit [63:0]], jcfg_t jc, string tag);
+  // round's requests by address), at stage st: ST_GROUP the merge group on
+  // lane grp. See the header for FEAT-R35..R37 and the stages; an "RP" in
+  // the code below is the arbiter's input (a port, or a lane for ST_LANES).
+  function void judge(time t_from, req_t req[bit [63:0]], jcfg_t jc, string tag,
+                      stage_e st = ST_CORE, int grp = -1);
     bit [3:0] classes[2] = '{AOU_MT_RREQ, AOU_MT_WREQ};
     time      mg = time'(margin) * jc.t_cyc;
+    string    unit = (st == ST_LANES) ? "lane" : "RP";
     flush();
     foreach (classes[c]) begin
       ent_t  s[$];
@@ -496,10 +532,14 @@ class aou_qos_order_chk extends uvm_component;
       bit    one_tier = 1'b1;
       time   pmin_all = '1;
       foreach (ents[i]) begin
-        if (ents[i].t < t_from || ents[i].mt != classes[c] || ents[i].rp < 0 ||
-            ents[i].rp > 3 || !req.exists(ents[i].addr)) continue;
-        s.push_back(ents[i]);
-        q.push_back(req[ents[i].addr]);
+        ent_t e = ents[i];
+        if (e.t < t_from || e.mt != classes[c] || e.rp < 0 || e.rp > 3 ||
+            !req.exists(e.addr)) continue;
+        if (st == ST_GROUP && lane[e.rp] != grp) continue;
+        if (st == ST_LANES) e.rp = lane[e.rp];
+        if (e.rp < 0 || e.rp > 3) continue;
+        s.push_back(e);
+        q.push_back(req[e.addr]);
       end
       if (s.size() < 2) continue;
       n_judged[c]++;
@@ -563,11 +603,11 @@ class aou_qos_order_chk extends uvm_component;
           else continue;
           aou_rule_log::fire(rule, get_type_name());
           `uvm_error(get_type_name(), $sformatf(
-              {"%s: %s %s: RP%0d's tier-%0d request %0h (AxQOS %0d) sent while RP%0d's ",
+              {"%s: %s %s: %s%0d's tier-%0d request %0h (AxQOS %0d) sent while %s%0d's ",
                "tier-%0d request %0h (AxQOS %0d), accepted at %0t, waited%s; the first could ",
                "not be promoted before %0t"},
-              rule, tag, cname(classes[c]), s[k].rp, q[k].tier, s[k].addr, q[k].qos, r,
-              q[h0].tier, s[h0].addr, q[h0].qos, q[h0].ta,
+              rule, tag, cname(classes[c]), unit, s[k].rp, q[k].tier, s[k].addr, q[k].qos, unit,
+              r, q[h0].tier, s[h0].addr, q[h0].qos, q[h0].ta,
               (rule == "FEAT-R37") ? $sformatf(" (High through the starvation timer by %0t)",
                                                e_hi[h0]) : "", pmin[k]))
           ok = 1'b0;
@@ -609,10 +649,10 @@ class aou_qos_order_chk extends uvm_component;
           if (j < s.size() && xn > j) begin
             aou_rule_log::fire("FEAT-R36", get_type_name());
             `uvm_error(get_type_name(), $sformatf(
-                {"FEAT-R36: %s %s: RP%0d granted twice (%0h, then %0h) while RP%0d's request %0h ",
+                {"FEAT-R36: %s %s: %s%0d granted twice (%0h, then %0h) while %s%0d's request %0h ",
                  "(tier %0d) waited for its round-robin turn"},
-                tag, cname(classes[c]), s[i].rp, s[i].addr, s[j].addr, x, s[hx].addr,
-                q[hx].tier))
+                tag, cname(classes[c]), unit, s[i].rp, s[i].addr, s[j].addr, unit, x,
+                s[hx].addr, q[hx].tier))
             ok = 1'b0;
             break;
           end
@@ -662,6 +702,32 @@ class aou_qos_order_chk extends uvm_component;
                 hol = 1'b0;
             end
             if (!hol) continue;
+            // The TX core between lanes, with a merged lane in the pair: the
+            // lane_* bins (aou_qos_order_fc_bins.svh) instead of the ones below.
+            if (st == ST_LANES && (lane_merged(s[k].rp) || lane_merged(s[m].rp))) begin
+              // A promoted decision counts only with the timer in play
+              // (lane_timer, below), as timer_promoted does.
+              if (!pro) begin
+                if (jc.axi_mode) seen[22] = 1'b1;
+                else begin
+                  seen[20] = 1'b1;
+                  if (q[m].stier <= q[k].stier) seen[21] = 1'b1;
+                end
+              end
+              if (jc.thr < 'h400) begin
+                seen[24] = 1'b1;
+                // k was promoted to High in its group for sure before its
+                // lane took it (not High there on its own; the group's timer
+                // counts from its presentation; `margin` of slack to the
+                // group's arbiter), yet a request of a higher level went
+                // first: the promotion did not carry.
+                if (!pro && lane_merged(s[k].rp) && q[k].stier < 3 &&
+                    q[k].tp + mg + time'(longint'(jc.thr) * (longint'(jc.res) + 1) + 2) * jc.t_cyc
+                    <= q[k].ta)
+                  seen[23] = 1'b1;
+              end
+              continue;
+            end
             if (pro) begin
               if (jc.thr < 'h400) seen[15] = 1'b1;
               continue;
@@ -689,11 +755,11 @@ class aou_qos_order_chk extends uvm_component;
           aou_rule_log::check("FEAT-R37", get_type_name());
         end
         aou_rule_log::check("FEAT-R36", get_type_name());
-        // Merged ports: the decision kinds fold into the merged_* bins
-        // (aou_qos_order_fc_bins.svh): rank in Port QoS, rank in AXI QoS,
-        // round-robin, and the timer judged with the timer in play (a request
-        // not promoted early, or a promoted one not held).
-        if (merged) begin
+        // The merge group's arbiter: the decision kinds fold into the merged_*
+        // bins (aou_qos_order_fc_bins.svh): rank in Port QoS, rank in AXI
+        // QoS, round-robin, and the timer judged with the timer in play (a
+        // request not promoted early, or a promoted one not held).
+        if (st == ST_GROUP) begin
           bit mk[int unsigned];
           foreach (seen[v])
             if (v <= 2) mk[16] = 1'b1;

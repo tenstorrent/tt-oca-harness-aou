@@ -125,6 +125,13 @@ class aou_link_ctrl extends uvm_object;
     return rsp_class ? !dreq_sent : (cfg.late_adv || !dack_sent);
   endfunction
 
+  // What we send now may reach the DUT after it is DISABLED: our DeactivateReq
+  // and DeactivateAck have gone and the DUT's DeactivateAck, which it may
+  // already have sent, has not arrived. Only late request credit goes then.
+  function bit late_window();
+    return state == AOU_LS_DEACTIVATE && dreq_sent && dack_sent && !dack_rcvd;
+  endfunction
+
   // An activation message of ours went out in a flit.
   function void on_sent(aou_msg_act m);
     // An injected message bypasses the state machine but is still covered,

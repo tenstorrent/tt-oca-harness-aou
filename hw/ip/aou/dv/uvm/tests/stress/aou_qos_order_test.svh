@@ -40,15 +40,29 @@
 //   +qos_rps=all         round-robin rounds on every RP
 //   +qos_n=N             requests per RP and direction in a round (8); timer
 //                        rounds put N on the High and Normal RPs, 8 on the
-//                        Low RP and 3 in the late burst; more than the DUT
-//                        buffers keeps requests arriving after release,
-//                        which the round-robin judgement needs
+//                        Low RP and 3 in the late burst (with
+//                        +qos_merge=2: N on the Low RP, N + 24 on the High
+//                        RP in the rounds that release after the promotion,
+//                        no late burst); more than the DUT buffers keeps
+//                        requests arriving after release, which the
+//                        round-robin judgement needs
 //   +qos_rounds=N
 //   +qos_merge=1         every port merged onto one lane (MAS 3.10.4), so the
 //                        round's requests meet at the merge group's arbiter
 //                        and only that lane carries traffic; judged from when
 //                        each request was presented (aou_qos_order_vseq); not
 //                        with +rp_map
+//   +qos_merge=2         three or more RPs: two ports merged onto the lane of
+//                        one of them, the others on their own lanes, so the
+//                        group's arbiter and then the TX core's arbitration
+//                        between the merged lane and the others are both
+//                        judged (MAS 3.10.4, two-stage); not with +rp_map
+//   +qos_by_lane=1|0     +qos_merge=2 Port QoS rank rounds (+arb_mode=1
+//                        +qos_tiers=3): 1 always puts the High tier on the
+//                        group's other port and the Low tier on the lane's
+//                        owner, so the High requests meet the other lanes
+//                        at the lane's Low level; 0 never does; by default
+//                        half the seeds do (aou_qos_order_vseq)
 class aou_qos_order_test extends aou_dp_base_test;
   `uvm_component_utils(aou_qos_order_test)
 
@@ -69,21 +83,33 @@ class aou_qos_order_test extends aou_dp_base_test;
   function void configure();
     super.configure();
     if (cfg.n_rp < 2) `uvm_fatal(get_type_name(), "needs a multi-RP CONFIG (4x512-sp64)")
-    // aou_qos_order_chk judges one arbitration stage. Ports merged onto a lane
-    // are arbitrated twice, first inside their group, then the lane against
-    // the other lanes (MAS 3.10.4), so the mapping is either disabled (the TX
-    // core's arbitration between lanes) or, with +qos_merge=1, every port is
-    // merged onto one lane: the other lanes are idle, the lane's buffer is in
-    // order, and the FDI order is the group arbiter's grant order. The lane is
-    // drawn among all ports, so on a mixed-width build the group may hold
-    // ports wider and narrower than its lane. The checker needs every lane on
-    // the remote die, so the remote die keeps the DUT's RP count and the
-    // bench's default width.
+    // Ports merged onto a lane are arbitrated twice, first inside their
+    // group, then the lane against the other lanes (MAS 3.10.4), and
+    // aou_qos_order_chk judges each stage on its own. The mapping is either
+    // disabled (the TX core's arbitration between lanes), or with
+    // +qos_merge=1 every port is merged onto one lane: the other lanes are
+    // idle, the lane's buffer is in order, and the FDI order is the group
+    // arbiter's grant order. The lane is drawn among all ports, so on a
+    // mixed-width build the group may hold ports wider and narrower than its
+    // lane. With +qos_merge=2 two ports drawn at random are merged onto the
+    // lane of one of them and the others keep their own lanes: the group's
+    // order is that of its lane on the FDI, and the lanes meet in the TX core.
+    // The checker needs every lane on the remote die, so the remote die keeps
+    // the DUT's RP count and the bench's default width.
     if ($value$plusargs("qos_merge=%d", merge) && merge != 0) begin
       bit [8:0] v = 9'h001;
       int unsigned lane = $urandom_range(cfg.n_rp - 1);
-      if (cfg.rp_map != -2) `uvm_fatal(get_type_name(), "+qos_merge=1 sets the mapping: no +rp_map")
-      for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(lane);
+      if (cfg.rp_map != -2) `uvm_fatal(get_type_name(), "+qos_merge sets the mapping: no +rp_map")
+      if (merge == 2) begin
+        int unsigned p[$];
+        if (cfg.n_rp < 3) `uvm_fatal(get_type_name(), "+qos_merge=2 needs three or more RPs")
+        for (int unsigned r = 0; r < cfg.n_rp; r++) p.push_back(r);
+        p.shuffle();
+        for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(r);
+        v[1 + 2 * p[1] +: 2] = 2'(p[0]);
+      end else begin
+        for (int unsigned r = 0; r < 4; r++) v[1 + 2 * r +: 2] = 2'(lane);
+      end
       cfg.rp_map = int'(v);
     end else begin
       cfg.rp_map_pct = 0;
