@@ -48,7 +48,8 @@ class ucie_fdi_gate extends uvm_object;
   // clears it whenever it closes the gate.
   bit retrain_req = 1'b0;
   // Bumped when the link is reset under the layers above (env reset
-  // contract): a flit the PL driver fetched before is dropped, not sent.
+  // contract, or a link down that ends every message in flight): a flit the
+  // PL driver fetched before is dropped, not sent.
   int unsigned epoch;
 
   function new(string name = "ucie_fdi_gate");

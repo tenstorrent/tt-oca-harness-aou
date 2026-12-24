@@ -48,9 +48,10 @@
 //   cycles (default 32, counted as for +early_err_slack below) have passed
 //   with no AW, may get either setting (or any value written meanwhile):
 //   where those differ for it, its B timing (FEAT-R05/R06) and same-ID
-//   ordering are not judged here (n_either). The settle time bounds how long
-//   the DUT takes to receive the last WriteResp after the remote die sent
-//   it, a latency no document gives;
+//   ordering are not judged here (n_either); the next same-ID write then
+//   skips only its order check against it (n_prev_either). The settle time
+//   bounds how long the DUT takes to receive the last WriteResp after the
+//   remote die sent it, a latency no document gives;
 // - later gets the new setting.
 // So a DUT that applies a change at once, with writes in flight, fails
 // FEAT-R05 or FEAT-R06 on a write of the first kind, and one that never
@@ -239,6 +240,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   int unsigned n_early_held;   // bufferable, behind an older same-ID write
   int unsigned n_normal;
   int unsigned n_either;       // accepted while a change may apply, settings differ: not judged
+  int unsigned n_prev_either;  // judged, but not for order against such a same-ID predecessor
   int unsigned n_old;          // accepted before a change could apply, settings differ: old one
   int unsigned n_held_timed;   // held early Bs whose release FEAT-R34 judged
   // The most B-idle S-port cycles from an older same-ID write's B handshake to
@@ -802,7 +804,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   // once the mirror shows the setting last written, no write accepted on the
   // RP is still waiting for its B or for the remote die's WriteResp, and
   // switch_settle slack cycles (act) have passed since the last of them
-  // completed with no AW accepted: the DUT applies the change only with no
+  // completed with no AW accepted (with a settle of 0, at the first cycle the
+  // RP is drained and accepts no AW): the DUT applies the change only with no
   // write awaiting its remote completion (WRITE_RESP_DONE = 1, MAS 3.7.8), and
   // it receives that WriteResp some time after the remote die sent it. Before
   // this cycle's AW is counted, it also records the first cycle in the window
@@ -810,12 +813,13 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   // not drained, so it keeps the old setting.
   protected function void follow(int unsigned r, bit aw);
     bit [1:0] v = {f_alw[r].get_mirrored_value() != 0, f_en[r].get_mirrored_value() != 0};
+    bit busy = n_out[r] != 0 || n_rem[r] != 0 || aw;
     if (und_open(r) && und_idle[r][$] == 0 && n_rem[r] == 0) und_idle[r][$] = $time;
-    if (n_out[r] != 0 || n_rem[r] != 0 || aw) begin
+    if (busy) begin
       busy_act[r] = act;
       busy_seen[r] = 1'b1;
     end
-    if (und_open(r) && v == und_new[r][$] &&
+    if (und_open(r) && v == und_new[r][$] && !busy &&
         (!busy_seen[r] || act - busy_act[r] >= switch_settle))
       und_t1[r][$] = $time;
     if (sw_on[r] && aw) begin
@@ -1012,10 +1016,17 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     time        bt = w.timed ? w.rise : s.t_done;
     // Counted in the rule ledger only while the S port is judged (aou_unjudged).
     bit         uj = aou_unjudged::off(AOU_UJ_S, s.rp);
-    if (either(s) || (w.prev != null && either(w.prev.s))) begin
+    if (either(s)) begin
       n_either++;
       w.prev = null;
       return;
+    end
+    // A predecessor that may have had either setting leaves only the pair's
+    // ordering unjudged (mixed_order() needs its setting); this write's own B
+    // timing below does not depend on it.
+    if (w.prev != null && either(w.prev.s)) begin
+      n_prev_either++;
+      w.prev = null;
     end
     begin
       int i = und_at(s.rp, s.t_addr);
@@ -1277,9 +1288,12 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
                           und_idle[r][$])), UVM_LOW)
     `uvm_info(get_type_name(), $sformatf({
         "%0d early, %0d early held (same-ID or B queue), %0d normal B, %0d either (not ",
-        "judged), %0d by the old setting before a change could apply; %0d remote errors ",
+        "judged), %0d judged without the same-ID order check (the older write may have ",
+        "had either setting), ",
+        "%0d by the old setting before a change could apply; %0d remote errors ",
         "after an early B; %0d held early Bs timed (most %0d B-idle cycles)"},
-        n_early, n_early_held, n_normal, n_either, n_old, n_err_pred, n_held_timed, held_gap_max),
+        n_early, n_early_held, n_normal, n_either, n_prev_either, n_old, n_err_pred,
+        n_held_timed, held_gap_max),
         UVM_LOW)
   endfunction
 endclass

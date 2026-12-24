@@ -186,7 +186,8 @@ class aou_l3_model extends uvm_object;
   function void link_down();
     aou_msg_crdtgrant g;
     // A cut the DUT saw: the flit with the grant's first half reached it (a
-    // flit the L1 pump still holds when the link goes is never seen).
+    // flit the L1 pump or the PL driver still holds when the link goes is
+    // dropped, never seen: aou_t1_l1_pump_seq::observe()).
     if (cov != null && pk.hold_carry && pk.cut_sent && $cast(g, pk.carry_msg)) begin
       int c = 0;
       for (int k = AOU_CC_NUM - 1; k >= 0; k--)

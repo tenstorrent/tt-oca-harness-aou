@@ -10,7 +10,9 @@
 // stale credits and messages. As a link-state observer it tells L3 when the
 // link goes down, which ends the flit stream (aou_l3_model::link_down()), and
 // drops a flit it holds then the same way: no message continues across a
-// link down, and a held flit may start or continue one.
+// link down, and a held flit may start or continue one. A flit it has already
+// handed to the PL driver, which waits there for the gate to open again, is
+// dropped too: the link down advances the gate's epoch, as a reset does.
 class aou_t1_l1_pump_seq extends uvm_sequence #(ucie_flit_item) implements ucie_lsm_observer;
   `uvm_object_utils(aou_t1_l1_pump_seq)
 
@@ -38,6 +40,7 @@ class aou_t1_l1_pump_seq extends uvm_sequence #(ucie_flit_item) implements ucie_
     if (l3 != null && cur.sts inside {LSM_LINKRESET, LSM_LINKERROR, LSM_DISABLED} &&
         !(prev.sts inside {LSM_LINKRESET, LSM_LINKERROR, LSM_DISABLED})) begin
       flush();
+      fdi.cfg.gate.epoch++;
       l3.model.link_down();
     end
   endfunction
