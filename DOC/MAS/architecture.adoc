@@ -32,7 +32,7 @@ xref:figure-2[] shows block diagram of current AOU_CORE. The AXI interface suppo
 
 Between the subordinate (TX) AXI ports and AOU_TX_CORE sits [.monospaced]#++AOU_ASYMMETRIC_RP_PROC++# (not drawn in xref:figure-2[]). It routes each subordinate port to a TX lane and can merge several ports onto one lane, so that a die with more RPs than its link partner can use them all; see xref:aou-rp-remapping[]. With the mapping disabled (the reset state) it is a wire from port n to lane n.
 
-Inside AXI4MUX_3X1_TOP, AXI aggregator is added for improving bus utilization. AXI aggregator combines narrow read & write data and send it to BUS. This functionality may modify AXI Len & Size. For example, AXI AR with 256-bit size & 16 burst length may transfer into 1024-bit size & 4 burst length. This operation can be controlled via SFR setting.
+Inside AXI4MUX_3X1_TOP, AXI aggregator is added for improving bus utilization. AXI aggregator combines narrow read & write data and send it to BUS. This functionality may modify AXI Len & Size. For example, AXI AR with 256-bit size & 16 burst length may transfer into 1024-bit size & 4 burst length. Only modifiable, non-exclusive bursts are combined (xref:aou-axi-aggregator[]). This operation can be controlled via SFR setting.
 
 AOU_CORE provides a parameterizable FDI interface; the data-path width is selected by [.monospaced]#++FDI_CONFIG++# ([.monospaced]#++FDI_CFG_SP_32B++# / [.monospaced]#++FDI_CFG_SP_64B++# / [.monospaced]#++FDI_CFG_SP_128B++# for single-PHY, [.monospaced]#++FDI_CFG_TP_32B_64B++# / [.monospaced]#++FDI_CFG_TP_64B_128B++# for two-PHY). See xref:{aou-integration-xref}#aou-ig-parameter-list[the Integrator Guide] for the full table of [.monospaced]#++FDI_CONFIG++# values and resulting per-PHY widths.
 
@@ -234,6 +234,21 @@ The upsizer ([.monospaced]#++AOU_AXI_UP++#) places each narrow beat in its byte 
 
 The downsizer ([.monospaced]#++AOU_AXI_DOWN++#) splits a transfer whose [.monospaced]#++AxSIZE++# is wider than the port: it reduces [.monospaced]#++AxSIZE++# to the port width, recalculates [.monospaced]#++AxLEN++#, and regenerates [.monospaced]#++WLAST++# with a beat counter against the recalculated length. On a read it merges the narrower R beats back into beats of the requested size. A write in a downsizer slot whose [.monospaced]#++AWSIZE++# is not wider than the port passes through with its [.monospaced]#++AWSIZE++# and [.monospaced]#++AWLEN++# unchanged; a read reaches a downsizer slot only when its [.monospaced]#++ARSIZE++# is wider than the port.
 
+The RRESP of a merged R beat is the worst response of the narrower beats it is made of: DECERR over SLVERR over the others. It is EXOKAY only when every one of them is EXOKAY.
+
+An exclusive access wider than the port is converted in the same way. Its address and its total size do not change, and the read and the write of a pair get the same shape, so the pair still matches in the local exclusive monitor (AXI4 A7.2.4). <<aou-exclusive-shape-table>> gives the shape at the manager port. The splitter and the aggregator leave an exclusive access as it is, so the shape does not depend on their settings.
+
+[[aou-exclusive-shape-table]]
+[cols=",,,",options="header",]
+.Shape of an exclusive access at the AXI manager port (beats x bytes per beat)
+|=======================================
+|Request from the remote die |1024-bit port |512-bit port |256-bit port
+|1 x 128 |1 x 128 |2 x 64 |4 x 32
+|2 x 64 |2 x 64 |2 x 64 |4 x 32
+|1 x 64 |1 x 64 |1 x 64 |2 x 32
+|Beats of 32 bytes or less |unchanged |unchanged |unchanged
+|=======================================
+
 Only the xref:aou-axi-aggregator[AXI Aggregator], when it is enabled, merges narrow beats into full-width beats on the manager port.
 
 [[aou-wlast-regeneration]]
@@ -293,7 +308,7 @@ The same rule as above applies wherever the manager-port width converter changes
 
 In the AoU specification, the AXI LEN field is fixed at 8 bits, allowing the remote die to issue burst transactions up to the maximum supported by an 8-bit AXI LEN. However, because the local diepass:[']s bus may not support the full 8-bit burst length, inbound AXI transactions must be split into bursts that the local bus can handle and then reassembled to match the original request.
 
-Even if the burst length increases as a result of data-width conversion, the AXI transactions are always split to ensure they do not exceed the maximum burst length supported by the local bus.
+Even if the burst length increases as a result of data-width conversion, the AXI transactions are always split to ensure they do not exceed the maximum burst length supported by the local bus. The exceptions are an exclusive access (xref:aou-burst-splitting[]) and an access to the R/B response error debug address (xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[R/B Response Error Debug FIFO]), which are never split.
 
 The splitter ([.monospaced]#++AOU_AXI_SPLIT_TR++#) sits between the 3:1 arbitration mux and the xref:aou-axi-aggregator[AXI Aggregator] inside [.monospaced]#++AOU_AXI4MUX_3X1_TOP++#. One instance exists per RP, and the maximum burst length can be configured independently for each RP through the [.monospaced]#++AOU_SPLIT_TR_RPn++# SFRs.
 
@@ -307,6 +322,8 @@ ________________________________________________________________________________
 The splitter uses internal address-generator submodules ([.monospaced]#++aou_axi_split_addrgen_ar++# for reads, [.monospaced]#++aou_axi_split_addrgen_aw++# for writes) to decompose a single long burst into multiple sub-bursts, each no longer than [.monospaced]#++MAX_AxBURSTLEN + 1++# beats. Addresses for each sub-burst are computed from the original base address, burst type, and size.
 
 The address generators recompute address bits [11:0] of each sub-burst; bits [ADDR_WD-1:12] are carried unchanged from the original request. This relies on the request not crossing a 4 KB boundary, which AXI4 guarantees (IHI 0022, A3.4.1). The splitter does not detect a request that crosses one; see xref:{aou-overview-xref}#aou-assumptions[Assumptions].
+
+*Exclusive accesses:* A request with [.monospaced]#++AxLOCK = 1++# is never split, whatever [.monospaced]#++MAX_AxBURSTLEN++# holds. The parts of a split exclusive write would each succeed or fail on their own, and one response could not report that (AXI4 A7.2.5). An exclusive access has at most 16 beats and 128 bytes (AXI4 A7.2.4), also after the data-width conversion, so with [.monospaced]#++MAX_AxBURSTLEN++# below 15 the manager port can issue an exclusive burst of up to 16 beats that is longer than [.monospaced]#++MAX_AxBURSTLEN + 1++#.
 
 The [.monospaced]#++MAX_AxBURSTLEN++# value must be of the form 2^n - 1. Legal values are:
 
@@ -338,7 +355,7 @@ and resulting beat counts.
 
 *Read path:* The [.monospaced]#++aou_split_tr_arch++# reorder buffer tracks the sub-burst sequence for each outstanding read. Slave-side [.monospaced]#++RLAST++# is asserted only when the final beat of the last sub-burst is received, reconstructing the original burst boundary. Intermediate [.monospaced]#++RLAST++# signals from the master side are consumed internally.
 
-*Write path:* B responses from sub-bursts are merged. The request's pending-ID table entry ([.monospaced]#++AOU_SPLIT_WR_PENDING_INFO++#) counts the sub-bursts still to be answered and accumulates their BRESP as a bitwise OR, and the splitter returns a single B response to the slave side once all sub-bursts have completed, carrying that accumulated BRESP. A sub-burst answered with SLVERR or DECERR therefore makes the merged response an error ([.monospaced]#++BRESP[1] = 1++#). Separately, [.monospaced]#++O_BRESP_ERR++# pulses for each manager-side B that carries an error ([.monospaced]#++|I_M_BRESP_RS++#), not once per merged response, so a request with several failing sub-bursts pushes one entry per failing sub-burst into the xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[R/B response error debug FIFO]. The merged response carries the BUSER of the first sub-burst's B as its FLEX value (xref:aou-user-signals-and-the-flex-field[]).
+*Write path:* B responses from sub-bursts are merged. The request's pending-ID table entry ([.monospaced]#++AOU_SPLIT_WR_PENDING_INFO++#) counts the sub-bursts still to be answered and accumulates their BRESP as a bitwise OR, and the splitter returns a single B response to the slave side once all sub-bursts have completed, carrying that accumulated BRESP. A sub-burst answered with SLVERR or DECERR therefore makes the merged response an error ([.monospaced]#++BRESP[1] = 1++#), and DECERR wins over SLVERR. EXOKAY never enters a merge, since an exclusive write is not split. Separately, [.monospaced]#++O_BRESP_ERR++# pulses for each manager-side B that carries SLVERR or DECERR ([.monospaced]#++I_M_BRESP_RS[1]++#; EXOKAY is not an error), not once per merged response, so a request with several failing sub-bursts pushes one entry per failing sub-burst into the xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[R/B response error debug FIFO]. The merged response carries the BUSER of the first sub-burst's B as its FLEX value (xref:aou-user-signals-and-the-flex-field[]).
 
 *ID mismatch detection:* The splitter exports [.monospaced]#++DEST_TABLE_RID_ERR++# and [.monospaced]#++DEST_TABLE_BID_ERR++# signals that flag responses with IDs not matching any outstanding transaction. These feed the xref:aou-4-interrupt[INT_MI0_ID_MISMATCH] interrupt source via [.monospaced]#++AOU_AXI4MUX_3X1_TOP++#. The splitter sees only responses that [.monospaced]#++AOU_AXIMUX_1XN_SS++# passes up, which it does only while a request is outstanding on the RP. A B or R presented on the AXI manager port while nothing is outstanding is flagged by [.monospaced]#++AOU_AXIMUX_1XN_SS++# itself ([.monospaced]#++O_STRAY_B_ERR++# / [.monospaced]#++O_STRAY_R_ERR++#, with the presented ID), and [.monospaced]#++AOU_CORE_RP++# merges those flags into the same error outputs.
 
@@ -578,7 +595,7 @@ See the xref:{aou-software-xref}#aou-sfr-setting[full register map] for the comp
 
 The AXI Aggregator ([.monospaced]#++AOU_AGGREGATOR++#) combines narrow read and write data into full-width bus beats to improve bus utilization. It sits downstream of the xref:aou-axi-transaction-splitter[AXI Transaction Splitter] and is the last processing stage before the AXI manager port inside [.monospaced]#++AOU_AXI4MUX_3X1_TOP++#. One instance exists per RP.
 
-When enabled, the aggregator promotes [.monospaced]#++AWSIZE++#/[.monospaced]#++ARSIZE++# to the full bus width and recalculates [.monospaced]#++AWLEN++#/[.monospaced]#++ARLEN++# accordingly. For example, an incoming AR with size 256 bits and burst length 16 is converted to size 1024 bits and burst length 4, then issued on the AXI manager interface. When R data returns, it is split to restore the original format. The same principle applies to writes.
+When enabled, the aggregator promotes [.monospaced]#++AWSIZE++#/[.monospaced]#++ARSIZE++# to the full bus width and recalculates [.monospaced]#++AWLEN++#/[.monospaced]#++ARLEN++# accordingly. For example, an incoming AR with size 256 bits and burst length 16 is converted to size 1024 bits and burst length 4, then issued on the AXI manager interface. Only a modifiable, non-exclusive burst of more than one beat is promoted, whether it is a read or a write; every other request keeps its size and length. When R data returns, it is split to restore the original format. The same principle applies to writes.
 
 When disabled via the per-RP [.monospaced]#++AOU_CON0.RPn_AXI_AGGREGATOR_EN++# SFR, all master-side signals bypass the aggregator entirely and flow directly to the AXI manager port without modification.
 
@@ -589,7 +606,7 @@ Write aggregation is activated when *all* of the following conditions are met:
 
 1.  [.monospaced]#++AWSIZE++# is narrower than the full bus width ([.monospaced]#++AXSIZE < $clog2(DATA_WD/8)++#).
 2.  [.monospaced]#++AWLEN++# is non-zero (multi-beat burst).
-3.  The write is *modifiable* ([.monospaced]#++AWCACHE[1] = 1++#) and not exclusive ([.monospaced]#++AWLOCK = 0++#). Non-modifiable and exclusive writes must reach the manager port with their original size and length (AXI4 A4.3.1), so they bypass aggregation.
+3.  The write is *modifiable* ([.monospaced]#++AWCACHE[1] = 1++#) and not exclusive ([.monospaced]#++AWLOCK = 0++#). Non-modifiable and exclusive writes must not be merged (AXI4 A4.3.1), so they bypass aggregation and reach the manager port with the size and length that the data width converter and the splitter gave them.
 4.  The write is not an access to the R/B response error debug address (xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[R/B Response Error Debug FIFO]). Such a write is not split either, and the debug window ignores its write data.
 
 When activated, the aggregator:
@@ -611,7 +628,7 @@ image::write-aggregation.svg[Figure 13. Write Aggregation -- Narrow-to-Wide Beat
 [[aou-read-aggregation]]
 ==== Read Aggregation
 
-Read aggregation follows the same size-promotion logic as writes. [.monospaced]#++ARSIZE++# and [.monospaced]#++ARLEN++# are promoted to the full bus width, and [.monospaced]#++ARBURST++# is passed through (the aggregator does not restrict burst type to INCR). Unlike the write side, read aggregation is not gated on [.monospaced]#++ARCACHE[1]++# or [.monospaced]#++ARLOCK++#; non-modifiable and exclusive reads are promoted like any other read.
+Read aggregation follows the same size-promotion logic as writes, under conditions 1 to 3 of the write path: a read is promoted only when it is narrower than the bus, has more than one beat, is *modifiable* ([.monospaced]#++ARCACHE[1] = 1++#) and is not exclusive ([.monospaced]#++ARLOCK = 0++#). Any other read reaches the manager port with the size and length that the data width converter and the splitter gave it, and its R beats are returned one to one. For a promoted read, [.monospaced]#++ARSIZE++# and [.monospaced]#++ARLEN++# are promoted to the full bus width, and [.monospaced]#++ARBURST++# is passed through (the aggregator does not restrict burst type to INCR).
 
 The [.monospaced]#++AOU_AGGREGATOR_INFO++# submodule tracks outstanding AR transactions. For each issued AR, it records the original burst geometry (size, length) so that when wide R data returns from the manager side, the module can regenerate the correct slave-side [.monospaced]#++RLAST++# at the original burst boundaries. Wide R beats are presented to the slave side multiple times (once per original narrow beat) with the appropriate byte-lane selection and the wide beat's RRESP on each; a failing wide beat therefore pushes one xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[error debug FIFO] entry per narrow beat.
 

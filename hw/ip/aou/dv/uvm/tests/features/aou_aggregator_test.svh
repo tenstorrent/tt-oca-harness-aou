@@ -6,7 +6,9 @@
 // random half of the RPs (at least one on and one off), each RP checked
 // against its own setting. Remote-originated narrow bursts
 // (and single beats and full-width bursts, which are never aggregated) with
-// random strobes, each read back; the env's aou_t1_mshape_chk checks the M-port
+// random strobes, about half of them modifiable (AxCACHE[1]) and so eligible,
+// the others to be passed through as they are, each read back with the write's
+// AxCACHE; the env's aou_t1_mshape_chk checks the M-port
 // shapes and the scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST
 // regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
 // that promotion

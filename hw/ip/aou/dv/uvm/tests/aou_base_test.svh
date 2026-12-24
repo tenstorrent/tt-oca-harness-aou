@@ -149,7 +149,6 @@ class aou_base_test extends ocah_test;
     if ($value$plusargs("remote_rp_count=%d", cfg.remote_rp_count)) cfg.remote_count_draw = 1'b0;
     void'($value$plusargs("rp_map_pct=%d", cfg.rp_map_pct));
     void'($value$plusargs("feat_draw=%d", cfg.feat_draw));
-    void'($value$plusargs("excl_with_agg=%d", cfg.excl_with_agg));
     void'($value$plusargs("rp_map=%h", cfg.rp_map));
     void'($value$plusargs("rp_map_bad=%d", cfg.rp_map_bad));
     if (cfg.rp_map_bad != 0 && !(cfg.n_rp inside {2, 3}))

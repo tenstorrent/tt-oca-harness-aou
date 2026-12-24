@@ -187,7 +187,7 @@
 | 4.22 | Verify BRESP = OKAY on successful write | P0 | `aou_dp_size_test.dp_size-0_1_2_3_4_5_6`, `aou_t1_slice_test`
 | 4.23 | Verify BRESP = SLVERR on slave error | P1 | `aou_axi_err_resp_test`, `aou_axi_err_resp_test.4x512-sp64`
 | 4.24 | Verify BRESP = DECERR on decode error | P1 | `aou_axi_err_resp_test`, `aou_axi_err_resp_test.4x512-sp64`
-| 4.25 | Exclusive access write transaction | P2 | `aou_attr_test.attr_excl-1`, `aou_attr_test.attr_excl-1.attr_early-1`, `aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128`
+| 4.25 | Exclusive access write transaction | P2 | `aou_attr_test.attr_excl-1`, `aou_attr_test.attr_excl-1.attr_early-1`, `aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128`, `aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128`, `aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128`, `aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128`
 | 4.26 | Various cache attributes (bufferable, cacheable) | P2 | `aou_attr_test`, `aou_attr_test.attr_excl-1`
 | 4.27 | Various protection levels | P2 | `aou_attr_test`, `aou_attr_test.attr_excl-1`
 | 4.28 | Quality of service values 0-15 | P2 | `aou_attr_test`, `aou_attr_test.attr_excl-1`
@@ -217,7 +217,7 @@
 | 5.20 | Verify RRESP = OKAY on successful read | P0 | `aou_dp_size_test.dp_size-0_1_2_3_4_5_6`, `aou_t1_slice_test`
 | 5.21 | Verify RRESP = SLVERR on slave error | P1 | `aou_axi_err_resp_test`, `aou_axi_err_resp_test.4x512-sp64`
 | 5.22 | Verify RRESP = DECERR on decode error | P1 | `aou_axi_err_resp_test`, `aou_axi_err_resp_test.4x512-sp64`
-| 5.23 | Exclusive access read transaction | P2 | `aou_attr_test.attr_excl-1`, `aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128`
+| 5.23 | Exclusive access read transaction | P2 | `aou_attr_test.attr_excl-1`, `aou_attr_test.attr_excl-1.remote_bytes-128.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128`, `aou_attr_test.attr_excl-1.remote_bytes-32.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128`, `aou_attr_test.attr_excl-1.remote_bytes-64.feat-agg_on.split_aw-0.split_ar-0.4xmix4211-sp128`, `aou_attr_test.attr_excl-1.remote_max_burst-1.4xmix4211-sp128`
 | 5.24 | Various cache attributes | P2 | `aou_attr_test`, `aou_attr_test.attr_excl-1`
 | 5.25 | Various protection levels | P2 | `aou_attr_test`, `aou_attr_test.attr_excl-1`
 | 5.26 | Quality of service values 0-15 | P2 | `aou_attr_test`, `aou_attr_test.attr_excl-1`

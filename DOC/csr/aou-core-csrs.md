@@ -123,19 +123,19 @@ Don't override. Generated from: aou_core
 
 #### rp0_axi_aggregator_en field
 
-<p>Enable AXI aggregator for RP0. When set, narrow read and write data are combined to improve bus utilization.</p>
+<p>Enable AXI aggregator for RP0. When set, narrow read and write data are combined to improve bus utilization. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length.</p>
 
 #### rp1_axi_aggregator_en field
 
-<p>Enable AXI aggregator for RP1. When set, narrow read and write data are combined to improve bus utilization.</p>
+<p>Enable AXI aggregator for RP1. When set, narrow read and write data are combined to improve bus utilization. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length.</p>
 
 #### rp2_axi_aggregator_en field
 
-<p>Enable AXI aggregator for RP2. When set, narrow read and write data are combined to improve bus utilization.</p>
+<p>Enable AXI aggregator for RP2. When set, narrow read and write data are combined to improve bus utilization. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length.</p>
 
 #### rp3_axi_aggregator_en field
 
-<p>Enable AXI aggregator for RP3. When set, narrow read and write data are combined to improve bus utilization (e.g., 256-bit size with burst length 16 becomes 1024-bit size with burst length 4). Can be configured independently per RP.</p>
+<p>Enable AXI aggregator for RP3. When set, narrow read and write data are combined to improve bus utilization (e.g., 256-bit size with burst length 16 becomes 1024-bit size with burst length 4). Can be configured independently per RP. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length.</p>
 
 #### rp0_error_info_access_en field
 
@@ -454,11 +454,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI read burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI write burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
 
 ### error_info_rp0 register
 
@@ -630,11 +630,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI read burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI write burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
 
 ### error_info_rp1 register
 
@@ -806,11 +806,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI read burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI write burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
 
 ### error_info_rp2 register
 
@@ -982,11 +982,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI read burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats).</p>
+<p>Maximum AXI write burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
 
 ### error_info_rp3 register
 

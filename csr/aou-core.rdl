@@ -45,10 +45,10 @@ addrmap aou_core {
         field { sw = rw; desc = "Enable error information access for Resource Plane 2."; } rp2_error_info_access_en[26:26] = 0;
         field { sw = rw; desc = "Enable error information access for Resource Plane 1."; } rp1_error_info_access_en[25:25] = 0;
         field { sw = rw; desc = "Enable error information access for Resource Plane 0."; } rp0_error_info_access_en[24:24] = 0;
-        field { sw = rw; desc = "Enable AXI aggregator for RP3. When set, narrow read and write data are combined to improve bus utilization (e.g., 256-bit size with burst length 16 becomes 1024-bit size with burst length 4). Can be configured independently per RP."; } rp3_axi_aggregator_en[23:23] = 0;
-        field { sw = rw; desc = "Enable AXI aggregator for RP2. When set, narrow read and write data are combined to improve bus utilization."; } rp2_axi_aggregator_en[22:22] = 0;
-        field { sw = rw; desc = "Enable AXI aggregator for RP1. When set, narrow read and write data are combined to improve bus utilization."; } rp1_axi_aggregator_en[21:21] = 0;
-        field { sw = rw; desc = "Enable AXI aggregator for RP0. When set, narrow read and write data are combined to improve bus utilization."; } rp0_axi_aggregator_en[20:20] = 0;
+        field { sw = rw; desc = "Enable AXI aggregator for RP3. When set, narrow read and write data are combined to improve bus utilization (e.g., 256-bit size with burst length 16 becomes 1024-bit size with burst length 4). Can be configured independently per RP. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length."; } rp3_axi_aggregator_en[23:23] = 0;
+        field { sw = rw; desc = "Enable AXI aggregator for RP2. When set, narrow read and write data are combined to improve bus utilization. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length."; } rp2_axi_aggregator_en[22:22] = 0;
+        field { sw = rw; desc = "Enable AXI aggregator for RP1. When set, narrow read and write data are combined to improve bus utilization. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length."; } rp1_axi_aggregator_en[21:21] = 0;
+        field { sw = rw; desc = "Enable AXI aggregator for RP0. When set, narrow read and write data are combined to improve bus utilization. A read or write is combined only when it is modifiable (AxCACHE[1] = 1), not exclusive (AxLOCK = 0) and longer than one beat; any other keeps its size and length."; } rp0_axi_aggregator_en[20:20] = 0;
         field { sw = rw; desc = "TX low-power mode message transmission frequency. Only meaningful when tx_lp_mode is enabled. When non-zero (legacy behavior), and only activation messages are pending (no AXI traffic), the TX will wait this many cycles before sending a partially-filled heartbeat flit; configures the trade-off between latency and power. When set to 0, the threshold is inert: the TX emits no idle/heartbeat flits and only launches a flit when there is real work to send (AXI traffic, CrdtGrant credit-return messages in the TX flit buffer, or pending MsgCredit-header credits). Once a flit is started it always finishes; unused granule slots are zero-padded. Static configuration, programmed together with tx_lp_mode and under the same rule: change it only while the activation FSM is DISABLED (ACTIVATE_STATE_DISABLED = 1), never while the link is activating, ENABLED or deactivating."; } tx_lp_mode_threshold[19:12] = 0x0;
         field { sw = rw; desc = "TX low-power mode enable. When set to 1 (default), AOU_CORE only sends payload to FDI when there are remaining AXI messages to send. Credit-only flit behavior is gated by tx_lp_mode_threshold: non-zero threshold preserves the legacy heartbeat (a partially-filled flit every threshold+1 cycles while the link is active); a zero threshold disables the heartbeat entirely so the TX only emits flits when AXI traffic is pending or credits need to be returned. When 0, AOU_CORE launches a flit at every FDI opportunity, empty when it has nothing to send. Static configuration: program it only while the activation FSM is DISABLED (ACTIVATE_STATE_DISABLED = 1), before ACTIVATE_START or after a deactivation has completed. It must not be changed while the link is activating, ENABLED or deactivating: the TX core may be mid-flit, and the flit is not preserved across a change of mode."; } tx_lp_mode[11:11] = 1;
         field { sw = r; } reserved_10_5[10:5] = 0;
@@ -174,8 +174,8 @@ addrmap aou_core {
         name = "AXI Split Transaction RP0";
         desc = "Maximum AXI burst lengths for split transactions on Resource Plane 0.";
         field { sw = r; } reserved_31_16[31:16] = 0;
-        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_awburstlen[15:8] = 0xF;
-        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_arburstlen[7:0] = 0xF;
+        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value."; } max_awburstlen[15:8] = 0xF;
+        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value."; } max_arburstlen[7:0] = 0xF;
     } axi_split_tr_rp0 @ 0x0020;
 
     reg {
@@ -239,8 +239,8 @@ addrmap aou_core {
         name = "AXI Split Transaction RP1";
         desc = "Maximum AXI burst lengths for split transactions on Resource Plane 1.";
         field { sw = r; } reserved_31_16[31:16] = 0;
-        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_awburstlen[15:8] = 0xF;
-        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_arburstlen[7:0] = 0xF;
+        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value."; } max_awburstlen[15:8] = 0xF;
+        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value."; } max_arburstlen[7:0] = 0xF;
     } axi_split_tr_rp1 @ 0x0038;
 
     reg {
@@ -304,8 +304,8 @@ addrmap aou_core {
         name = "AXI Split Transaction RP2";
         desc = "Maximum AXI burst lengths for split transactions on Resource Plane 2.";
         field { sw = r; } reserved_31_16[31:16] = 0;
-        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_awburstlen[15:8] = 0xF;
-        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_arburstlen[7:0] = 0xF;
+        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value."; } max_awburstlen[15:8] = 0xF;
+        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value."; } max_arburstlen[7:0] = 0xF;
     } axi_split_tr_rp2 @ 0x0050;
 
     reg {
@@ -369,8 +369,8 @@ addrmap aou_core {
         name = "AXI Split Transaction RP3";
         desc = "Maximum AXI burst lengths for split transactions on Resource Plane 3.";
         field { sw = r; } reserved_31_16[31:16] = 0;
-        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_awburstlen[15:8] = 0xF;
-        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats)."; } max_arburstlen[7:0] = 0xF;
+        field { sw = rw; desc = "Maximum AXI write burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value."; } max_awburstlen[15:8] = 0xF;
+        field { sw = rw; desc = "Maximum AXI read burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value."; } max_arburstlen[7:0] = 0xF;
     } axi_split_tr_rp3 @ 0x0068;
 
     reg {

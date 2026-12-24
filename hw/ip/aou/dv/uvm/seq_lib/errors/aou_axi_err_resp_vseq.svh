@@ -52,7 +52,8 @@
 //                   aggregator would otherwise merge; the window must still
 //                   answer it (MAS 3.8.2 condition 4).
 //   +err_len=N +err_cache=N +err_off=N  AxLEN, AxCACHE and an address offset
-//                   of the fifo part's failing transactions (default 0). With
+//                   of the fifo part's failing transactions (default 0; the
+//                   failing reads are always modifiable with +agg_en=1). With
 //                   +agg_en=1, +err_len=1 and a remote die narrower than the
 //                   RP, each failing read is one aggregated M-port beat that
 //                   pushes one entry per remote beat; +err_off=32 with a
@@ -306,8 +307,11 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
 
   // ---------------------------------------------------------------------
   // A failing remote transaction of the fifo part (err_len, err_cache, err_off).
+  // With +agg_en=1 the reads are modifiable: the aggregator merges no other read.
   function aou_axi_txn err(int unsigned rp, aou_axi_dir_e dir, bit [9:0] id, bit [63:0] addr);
-    return mk(1'b1, rp, dir, id, addr + err_off, err_len, err_cache);
+    bit [3:0] c = err_cache;
+    if (dir == AOU_AXI_RD && arg_int("agg_en", 0) == 1) c[1] = 1'b1;
+    return mk(1'b1, rp, dir, id, addr + err_off, err_len, c);
   endfunction
 
   task fifo_part(int unsigned rp);
@@ -577,7 +581,8 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       w.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h050 + 10'(k), split_page(rp, k), SPLIT_LEN));
     run(w, 1'b1, rp);
     for (int unsigned k = 0; k < N_SPLIT; k++)
-      rd.items.push_back(mk(1'b1, rp, AOU_AXI_RD, 10'h058 + 10'(k), split_page(rp, k), SPLIT_LEN));
+      rd.items.push_back(mk(1'b1, rp, AOU_AXI_RD, 10'h058 + 10'(k), split_page(rp, k), SPLIT_LEN,
+                            4'b0010));   // modifiable: the aggregator may merge it
     run(rd, 1'b1, rp);
     foreach (w.done_q[i])
       `uvm_info(get_type_name(), $sformatf("RP%0d split write %0h: BRESP %0d", rp,

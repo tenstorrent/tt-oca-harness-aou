@@ -5,12 +5,13 @@
 // 7.2.4), checked in every test from what the env observes.
 //
 // Model: per RP a FIFO of `depth` entries, fed by the RP's M port. Every
-// non-OKAY R beat pushes one entry {ID, address of that beat aligned down to
-// ARSIZE, RRESP}; every non-OKAY B pushes one entry {ID, AWADDR, BRESP}, where
-// AWADDR is the address of the write as the remote die issued it (aligned down
-// to AWSIZE when the write is wider than the RP, as the width converter
-// does), so the sub-bursts the splitter made of one write all record the same
-// address. The beat is the beat the RP's splitter sees, after width conversion
+// SLVERR or DECERR R beat pushes one entry {ID, address of that beat aligned
+// down to ARSIZE, RRESP}; every SLVERR or DECERR B pushes one entry {ID,
+// AWADDR, BRESP}, where AWADDR is the address of the write as the remote die
+// issued it (aligned down to AWSIZE when the write is wider than the RP, as the
+// width converter does), so the sub-bursts the splitter made of one write all
+// record the same address. EXOKAY is a success and pushes nothing. The beat is
+// the beat the RP's splitter sees, after width conversion
 // and before the aggregator: one remote beat wider than the RP pushes once per
 // RP beat, a long burst of errors once per beat, and a failing M-port beat the
 // read aggregator built from narrow remote beats once per narrow beat of the

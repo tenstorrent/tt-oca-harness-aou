@@ -454,12 +454,8 @@ The profile stays the main steer; two plusargs refine it:
     `default` (two in five in `stress`, never in `perf`), so random traffic runs with the check on
     as well as off; a conforming remote die never trips it.
 
-  The draw's safety rules still apply: the remote die's exclusives stay off DUT RPs that split
-  below 16 beats and, until GitHub issue #193 (the read aggregator promotes narrow exclusive reads
-  into illegal exclusive bursts) is fixed, off DUT RPs with the aggregator on (`+excl_with_agg=1`
-  lifts that, to reproduce #193 or validate its fix; `aou_attr_test +attr_excl=1` keeps the
-  aggregator off unless it is given); the remote die's bursts are capped on RPs that split below
-  16 beats (Axi4PC below); and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die has
+  The draw's safety rules still apply: the remote die's bursts are capped on RPs that split below
+  16 beats (Axi4PC below), and `DEST_RP` stays at reset on a 1-RP DUT or when the remote die has
   fewer RPs than the DUT. `+feat_draw=0` turns the whole draw off, `+feat` included.
 
 Same seed, one thing changed: an override changes only what it names. Every knob group, and
@@ -831,8 +827,8 @@ to each RP's DUT S and M ports (`tb/tb_top.sv`), in a separate `-axi4pc` build
 directory; `AXI4PC=0` leaves it out. The recommended MAX_WAIT rules are off,
 because the bench stalls READY on purpose. `AXI4PC_MAXBURSTS` (default 512) sizes
 its outstanding-burst tracking. The DUT may legally have more bursts outstanding on
-an M port: it splits each remote request into sub-bursts of `MAX_ARBURSTLEN`+1
-(`MAX_AWBURSTLEN`+1) beats, so with n requests in service up to
+an M port: it splits each remote request, exclusives excepted, into sub-bursts of
+`MAX_ARBURSTLEN`+1 (`MAX_AWBURSTLEN`+1) beats, so with n requests in service up to
 n x ceil(beats / (split + 1)), n at most `M_RD_MO_CNT` (`M_WR_MO_CNT`), e.g. 32 x 256
 with a 1-beat split (MAS, AXI transaction splitter). The bench keeps its stimulus
 within the checker instead: the remote die's random and data-path bursts toward an

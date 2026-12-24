@@ -81,11 +81,10 @@ class aou_axi_txn extends uvm_sequence_item;
                                             4'hE, 4'hF};
 
   // AXI4 A7.2.4: exclusive accesses are a power of two bytes, aligned to their
-  // total size, and at most 16 beats. AXI allows up to 128 bytes; this bench
-  // models at most 64, the project's limit.
+  // total size, at most 16 beats and at most 128 bytes.
   constraint c_exclusive {
     lock -> ((burst != AOU_AXI_FIXED) && (len inside {8'd0, 8'd1, 8'd3, 8'd7, 8'd15}) &&
-             ((({24'd0, len} + 32'd1) << size) <= 32'd64) &&
+             ((({24'd0, len} + 32'd1) << size) <= 32'd128) &&
              ((addr & (((64'd1 + {56'd0, len}) << size) - 64'd1)) == 64'd0));
   }
 

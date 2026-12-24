@@ -326,11 +326,12 @@ For details on the ACTIVATE and DEACTIVATE SFRs, please refer to xref:aou-activa
 *MAX BURSTLEN*
 
 * The *MAX_AWBURSTLEN* and *MAX_ARBURSTLEN* register fields define the maximum burst length that the splitter may issue to the local bus.
-* The splitter inside *AOU_CORE* issues AXI transfers with burst lengths less than or equal to the configured values (*MAX_AWBURSTLEN*, *MAX_ARBURSTLEN*).
+* The splitter inside *AOU_CORE* issues AXI transfers with burst lengths less than or equal to the configured values (*MAX_AWBURSTLEN*, *MAX_ARBURSTLEN*), exclusive accesses excepted (below).
 * If *AOU_CORE* receives a larger burst length from the remote die, the splitter divides it into smaller bursts based on MAX_AxBURSTLEN.
 * The splitter has no enable bit and is always active; MAX_AxBURSTLEN is its only control. A burst no longer than MAX_AxBURSTLEN + 1 beats passes through whole.
 * Since the splitter only supports maximum burst lengths of the form 2^n - 1, the field must be configured with one of the following: 0, 1, 3, 7, 15, 31, 63, 127 or 255. The SFR stores 15 if any other value is written; read the field back to confirm the accepted value.
 * A transaction addressed to the R/B response error debug address (xref:aou-rb-response-error-debug-fifo[R/B Response Error Debug FIFO]) is never split, whatever MAX_AxBURSTLEN holds: it reaches the debug FIFO whole.
+* An exclusive access (AxLOCK = 1) is never split either. It has at most 16 beats and 128 bytes (AXI4 A7.2.4), and the local bus must accept it whole even when it is longer than MAX_AxBURSTLEN + 1 beats.
 
 *ACTIVATE_STATE_ENABLED/DISABLED*
 
@@ -474,7 +475,7 @@ An ActivateReq or ActivateAck received after the activate handshake has complete
 [[aou-rb-response-error-debug-fifo]]
 ==== R/B Response Error Debug FIFO
 
-When the manager interface receives an AXI B or R response with a non-OKAY status (SLVERR or DECERR), AOU_CORE captures the error details in a dedicated per-RP FIFO so that the remote die can retrieve them via AXI read.
+When the manager interface receives an AXI B or R response with an error status (SLVERR or DECERR), AOU_CORE captures the error details in a dedicated per-RP FIFO so that the remote die can retrieve them via AXI read.
 
 *FIFO structure.* The [.monospaced]#++AOU_ERROR_INFO++# module (one instance per RP) implements a 4-entry circular FIFO. Each entry stores:
 
@@ -488,7 +489,7 @@ When the manager interface receives an AXI B or R response with a non-OKAY statu
 
 An entry is read as [.monospaced]#++{ID, ADDR, RESP}++# with RESP in bits [1:0], ADDR in bits [AXI_ADDR_WD+1:2] and ID above it, in the least significant bits of the data beat.
 
-*What is captured.* One entry is pushed per non-OKAY response as the RP's splitter sees it, that is, after the RP's data-width conversion and before the xref:{aou-architecture-xref}#aou-axi-aggregator[aggregator]:
+*What is captured.* One entry is pushed per SLVERR or DECERR response (EXOKAY reports a successful exclusive access and pushes none) as the RP's splitter sees it, that is, after the RP's data-width conversion and before the xref:{aou-architecture-xref}#aou-axi-aggregator[aggregator]:
 
 * Every R beat with RRESP = SLVERR or DECERR pushes one entry. The beats are those of the read at the remote die's ARSIZE, or at the RP's width when the remote die is wider: ADDR is the address of that beat (the burst address aligned down to that size, plus the beat offset) and RESP is that beat's RRESP. A multi-beat read with several failing beats therefore pushes several entries; a single remote read beat wider than the RP pushes one entry per RP-width beat it was converted into; and when the xref:{aou-architecture-xref}#aou-read-aggregation[read aggregator] has merged a narrow multi-beat read into RP-width manager-port beats, a failing manager-port beat pushes one entry per narrow beat it was built from, each at that narrow beat's address with the manager-port beat's RRESP.
 * Every B with BRESP = SLVERR or DECERR pushes one entry. ADDR is the AWADDR of the write as the remote die issued it, except that a write wider than the RP has its address aligned down to its AWSIZE by the data-width converter, and that aligned address is captured. When the splitter divided the write into sub-bursts, each failing sub-burst pushes an entry and all of them carry that same address, not the sub-burst's.
