@@ -308,12 +308,12 @@ The same rule as above applies wherever the manager-port width converter changes
 
 In the AoU specification, the AXI LEN field is fixed at 8 bits, allowing the remote die to issue burst transactions up to the maximum supported by an 8-bit AXI LEN. However, because the local diepass:[']s bus may not support the full 8-bit burst length, inbound AXI transactions must be split into bursts that the local bus can handle and then reassembled to match the original request.
 
-Even if the burst length increases as a result of data-width conversion, the AXI transactions are always split to ensure they do not exceed the maximum burst length supported by the local bus. The exceptions are an exclusive access (xref:aou-burst-splitting[]) and an access to the R/B response error debug address (xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[R/B Response Error Debug FIFO]), which are never split.
+Even if the burst length increases as a result of data-width conversion, the AXI transactions are always split to ensure they do not exceed the maximum burst length supported by the local bus. The exceptions are an exclusive access, a Non-modifiable access of 16 beats or fewer (xref:aou-burst-splitting[]) and an access to the R/B response error debug address (xref:{aou-software-xref}#aou-rb-response-error-debug-fifo[R/B Response Error Debug FIFO]), which are never split.
 
 The splitter ([.monospaced]#++AOU_AXI_SPLIT_TR++#) sits between the 3:1 arbitration mux and the xref:aou-axi-aggregator[AXI Aggregator] inside [.monospaced]#++AOU_AXI4MUX_3X1_TOP++#. One instance exists per RP, and the maximum burst length can be configured independently for each RP through the [.monospaced]#++AOU_SPLIT_TR_RPn++# SFRs.
 
 ______________________________________________________________________________________________________________________________________________________________________________________________
-*Note:* The splitter has no enable bit: it is always active, and the per-RP [.monospaced]#++MAX_AxBURSTLEN++# fields are its only control. A burst no longer than [.monospaced]#++MAX_AxBURSTLEN + 1++# beats passes through whole.
+*Note:* The splitter has no enable bit: it is always active, and the per-RP [.monospaced]#++MAX_AxBURSTLEN++# fields are its only control. A burst no longer than [.monospaced]#++MAX_AxBURSTLEN + 1++# beats passes through whole. So do an exclusive access and a Non-modifiable access of 16 beats or fewer, whatever [.monospaced]#++MAX_AxBURSTLEN++# holds (xref:aou-burst-splitting[]).
 ______________________________________________________________________________________________________________________________________________________________________________________________
 
 [[aou-burst-splitting]]
@@ -324,6 +324,8 @@ The splitter uses internal address-generator submodules ([.monospaced]#++aou_axi
 The address generators recompute address bits [11:0] of each sub-burst; bits [ADDR_WD-1:12] are carried unchanged from the original request. This relies on the request not crossing a 4 KB boundary, which AXI4 guarantees (IHI 0022, A3.4.1). The splitter does not detect a request that crosses one; see xref:{aou-overview-xref}#aou-assumptions[Assumptions].
 
 *Exclusive accesses:* A request with [.monospaced]#++AxLOCK = 1++# is never split, whatever [.monospaced]#++MAX_AxBURSTLEN++# holds. The parts of a split exclusive write would each succeed or fail on their own, and one response could not report that (AXI4 A7.2.5). An exclusive access has at most 16 beats and 128 bytes (AXI4 A7.2.4), also after the data-width conversion, so with [.monospaced]#++MAX_AxBURSTLEN++# below 15 the manager port can issue an exclusive burst of up to 16 beats that is longer than [.monospaced]#++MAX_AxBURSTLEN + 1++#.
+
+*Non-modifiable accesses:* A request with [.monospaced]#++AxCACHE[1] = 0++# and 16 beats or fewer is never split either, whatever [.monospaced]#++MAX_AxBURSTLEN++# holds. AXI4 A4.3.1 allows an interconnect to break up a Non-modifiable transaction into several transactions only when it is longer than 16 beats. The splitter counts beats as the manager port issues them, after the downsizer. A longer Non-modifiable access is split at [.monospaced]#++MAX_AxBURSTLEN + 1++# beats, and each sub-burst keeps the attributes of the request, as A4.3.1 allows. With [.monospaced]#++MAX_AxBURSTLEN++# below 15 the manager port can therefore issue a Non-modifiable burst of up to 16 beats that is longer than [.monospaced]#++MAX_AxBURSTLEN + 1++#.
 
 The [.monospaced]#++MAX_AxBURSTLEN++# value must be of the form 2^n - 1. Legal values are:
 

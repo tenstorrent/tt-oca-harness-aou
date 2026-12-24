@@ -959,7 +959,8 @@ to each RP's DUT S and M ports (`tb/tb_top.sv`), in a separate `-axi4pc` build
 directory; `AXI4PC=0` leaves it out. The recommended MAX_WAIT rules are off,
 because the bench stalls READY on purpose. `AXI4PC_MAXBURSTS` (default 512) sizes
 its outstanding-burst tracking. The DUT may legally have more bursts outstanding on
-an M port: it splits each remote request, exclusives excepted, into sub-bursts of
+an M port: it splits each remote request, exclusives and non-modifiable requests of up to
+16 beats excepted, into sub-bursts of
 `MAX_ARBURSTLEN`+1 (`MAX_AWBURSTLEN`+1) beats, so with n requests in service up to
 n x ceil(beats / (split + 1)), n at most `M_RD_MO_CNT` (`M_WR_MO_CNT`), e.g. 32 x 256
 with a 1-beat split (MAS, AXI transaction splitter). The bench keeps its stimulus
