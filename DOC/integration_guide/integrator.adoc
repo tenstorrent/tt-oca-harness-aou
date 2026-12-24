@@ -641,6 +641,13 @@ Such a request reaches the port as one burst of up to 16 beats, whatever
 [.monospaced]#++MAX_AxBURSTLEN++# holds, so the local interconnect must
 accept bursts of up to 16 beats on these ports. See Burst Splitting in
 [.monospaced]#++DOC/MAS/architecture.adoc++#.
+
+The 16 beats are counted after data-width conversion, which turns a remote
+beat wider than the RP into 2 or 4 beats. To keep every Non-modifiable access
+of up to 16 remote beats whole, set both
+[.monospaced]#++MAX_AxBURSTLEN++# fields to 31 (remote die twice as wide as
+the RP) or 63 (four times as wide). The local interconnect must then accept
+bursts of up to 32 or 64 beats, Modifiable ones included.
 ____________________________________________________________________________________________________________________________________________________________________________________________________________________________________
 
 ____________________________________________________________________________________________________________________________________________________________________________________________________________________________________
