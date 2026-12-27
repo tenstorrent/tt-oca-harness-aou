@@ -1794,6 +1794,16 @@ endfunction
 //
 // A lane joins only while the entry's ReadData, its own included, stay within R_LANE_MAX
 // granules (the room for the lanes, above); with TX_BUF_ROOM_SIDES there is no limit.
+//
+// Together these rules are one walk over the other RPs in round-robin order after the
+// granted one, each joining if it can send, a lane is free, it fits and its destination
+// is new, while the TX core asks for more. An RP passed over never becomes able to join
+// later (the entry only fills up), so the walk fills the lanes as filling them one at a
+// time would, each with the first RP that can join after the previous lane's RP. The
+// hardware does not walk: for each RP that may be granted and each set of the other RPs,
+// one term says whether the walk ends with exactly that set, from conditions that are all
+// known at once. The granted RP selects its term, and the set fixes which RP takes which
+// lane. So the logic depth does not grow with the number of lanes.
 
 function automatic int unsigned r_granules(input logic [1:0] rdlen);
     case (rdlen)
@@ -1803,51 +1813,144 @@ function automatic int unsigned r_granules(input logic [1:0] rdlen);
     endcase
 endfunction
 
+// Whether the ReadData of the RPs in set s (one bit per RP) fit within R_LANE_MAX, for each
+// value l of the RPs' lengths (two bits per RP, RP 0 lowest).
+function automatic logic [2**(2*RP_CNT)-1:0] r_fit_row(input int unsigned s);
+    logic [2**(2*RP_CNT)-1:0] row;
+    int unsigned              sum;
+    for (int unsigned l = 0; l < 2**(2*RP_CNT); l++) begin
+        sum = 0;
+        for (int unsigned rp = 0; rp < RP_CNT; rp++) if (s[rp]) sum = sum + r_granules(2'(l >> (2 * rp)));
+        row[l] = (sum <= R_LANE_MAX);
+    end
+    return row;
+endfunction
+
+// The lengths' bits of the RPs in set s.
+function automatic logic [2*RP_CNT-1:0] r_len_mask(input int unsigned s);
+    logic [2*RP_CNT-1:0] m;
+    for (int unsigned rp = 0; rp < RP_CNT; rp++) m[2*rp +: 2] = s[rp] ? 2'b11 : 2'b00;
+    return m;
+endfunction
+
+// The place in w_fits (below) of the fit result of each set s of two or more RPs: the sets
+// in increasing order. Sets of fewer RPs have no fit result, as no term asks about one
+// (their entry, 0, is not used).
+typedef int unsigned r_fit_index_t [2**RP_CNT];
+function automatic r_fit_index_t r_fit_index();
+    r_fit_index_t m;
+    int unsigned  n;
+    n = 0;
+    for (int unsigned s = 0; s < 2**RP_CNT; s++) begin
+        m[s] = 0;
+        if ($countones(s) > 1) begin
+            m[s] = n;
+            n    = n + 1;
+        end
+    end
+    return m;
+endfunction
+
+// The terms [g*2**(RP_CNT-1) + c] that put RP rp in extra lane k (k = XRL: in any extra lane):
+// RP g is granted and set c of the other RPs joins it (bit d-1: the d-th RP after g in
+// round-robin order), and RP rp is the (k+1)-th member of c in that order (k = XRL: one of
+// its first XRL members).
+function automatic logic [RP_CNT*2**(RP_CNT-1)-1:0] r_lane_terms(input int unsigned k, input int unsigned rp);
+    logic [RP_CNT*2**(RP_CNT-1)-1:0] m;
+    int unsigned                     n;
+    m = '0;
+    for (int unsigned g = 0; g < RP_CNT; g++) begin
+        for (int unsigned c = 0; c < 2**(RP_CNT-1); c++) begin
+            n = 0;
+            for (int unsigned d = 1; d < RP_CNT; d++) begin
+                if (c[d - 1]) begin
+                    if (((g + d) % RP_CNT == rp) && ((k == XRL) ? (n < XRL) : (n == k))) m[g*2**(RP_CNT-1) + c] = 1'b1;
+                    n = n + 1;
+                end
+            end
+        end
+    end
+    return m;
+endfunction
+
 if (TX_R_LANES > 1) begin : g_r_lanes
+    localparam int unsigned NC = 2**(RP_CNT-1);     // sets of the RPs other than the granted one
+    localparam int unsigned NF = 2**RP_CNT - RP_CNT - 1;    // sets of two or more RPs
+    localparam r_fit_index_t FIT_INDEX = r_fit_index();
+
     logic [XRL-1:0][RP_CNT-1:0]          w_grant;
     logic [XRL-1:0][40*R1024b_G-1:0]     w_msg;
     logic [XRL-1:0][1:0]                 w_rdlen;
     logic [XRL-1:0]                      w_valid;
     logic [XRL-1:0]                      w_x_valid;
 
-    always_comb begin
-        logic [RP_CNT-1:0] taken;
-        logic [RP_CNT-1:0] cand;
-        int unsigned       last;
-        int unsigned       fill;     // granules of the ReadData in the entry so far
-        logic              prev;
-        taken = w_granted_r_rp & w_aou_tx_r_req;
-        prev  = |taken;
-        last  = 0;
-        fill  = 0;
-        for (int unsigned i = 0; i < RP_CNT; i++) if (taken[i]) begin
-            last = i;
-            fill = r_granules(w_aou_tx_s_axi_rdlen[i]);
-        end
-        for (int unsigned k = 0; k < XRL; k++) begin
-            for (int unsigned i = 0; i < RP_CNT; i++) begin
-                cand[i] = w_aou_tx_r_req[i] & ~taken[i] & I_AOU_TX_LANE_OK & prev
-                        & ((TX_BUF_ROOM_SIDES != 0) || ((fill + r_granules(w_aou_tx_s_axi_rdlen[i])) <= R_LANE_MAX));
-                for (int unsigned j = 0; j < RP_CNT; j++) begin
-                    if (taken[j] && (I_RP_DEST_RP[j] == I_RP_DEST_RP[i])) cand[i] = 1'b0;
+    logic [RP_CNT-1:0][RP_CNT-1:0]       w_same_dest;   // [i][j]: RPs i and j have the same destination RP
+    logic [NF-1:0]                       w_fits;        // [FIT_INDEX[s]]: the ReadData of the RPs in set s fit together
+    logic [RP_CNT*NC-1:0]                w_hit;         // [g*NC + c]: RP g is granted and set c joins it
+
+    // A fit result only for the sets of two or more RPs: each term asks whether the granted
+    // RP, the RPs that joined it and one more RP fit together.
+    for (genvar s = 0; s < 2**RP_CNT; s++) begin : g_fit
+        if ($countones(s) > 1) begin : g_set
+            if (TX_BUF_ROOM_SIDES != 0) begin : g_any
+                assign w_fits[FIT_INDEX[s]] = 1'b1;
+            end else begin : g_lookup
+                localparam logic [2**(2*RP_CNT)-1:0] ROW = r_fit_row(s);
+                // A lookup in ROW by the lengths of the RPs in s, as a tree of two-way choices.
+                always_comb begin
+                    logic [2**(2*RP_CNT)-1:0] row;
+                    logic [2*RP_CNT-1:0]      l;
+                    for (int unsigned i = 0; i < RP_CNT; i++) l[2*i +: 2] = w_aou_tx_s_axi_rdlen[i];
+                    l   = l & r_len_mask(s);
+                    row = ROW;
+                    for (int b = 2*RP_CNT - 1; b >= 0; b--) if (l[b]) row = row >> (2**b);
+                    w_fits[FIT_INDEX[s]] = row[0];
                 end
             end
-            // The first candidate after the previous lane's RP, in round-robin order.
-            w_grant[k] = '0;
-            for (int unsigned d = RP_CNT - 1; d >= 1; d--) begin
-                if (cand[(last + d) % RP_CNT]) w_grant[k] = RP_CNT'(1) << ((last + d) % RP_CNT);
-            end
-            for (int unsigned i = 0; i < RP_CNT; i++) if (w_grant[k][i]) begin
-                last = i;
-                fill = fill + r_granules(w_aou_tx_s_axi_rdlen[i]);
-            end
-            taken = taken | w_grant[k];
-            prev  = |w_grant[k];
         end
     end
 
     always_comb begin
-        w_r_x_rdy = '0;
+        for (int unsigned i = 0; i < RP_CNT; i++)
+            for (int unsigned j = 0; j < RP_CNT; j++) w_same_dest[i][j] = (I_RP_DEST_RP[i] == I_RP_DEST_RP[j]);
+    end
+
+    always_comb begin
+        for (int unsigned g = 0; g < RP_CNT; g++) begin
+            for (int unsigned c = 0; c < NC; c++) begin
+                logic [RP_CNT-1:0] in_entry;
+                logic [RP_CNT-1:1] step_ok;
+                logic              ok;
+                int unsigned       p, n;
+                in_entry = RP_CNT'(1) << g;
+                n        = 0;
+                for (int unsigned d = 1; d < RP_CNT; d++) begin
+                    p  = (g + d) % RP_CNT;
+                    ok = &{w_aou_tx_r_req[p], I_AOU_TX_LANE_OK, (n < XRL),
+                           w_fits[FIT_INDEX[in_entry | (RP_CNT'(1) << p)]], ~|(in_entry & w_same_dest[p])};
+                    if (c[d - 1]) begin
+                        step_ok[d]  = ok;
+                        in_entry[p] = 1'b1;
+                        n           = n + 1;
+                    end else begin
+                        step_ok[d]  = ~ok;
+                    end
+                end
+                w_hit[g*NC + c] = w_granted_r_rp[g] & (w_aou_tx_r_req[g] & (&step_ok));
+            end
+        end
+    end
+
+    for (genvar i = 0; i < RP_CNT; i++) begin : g_rp
+        for (genvar k = 0; k < XRL; k++) begin : g_lane
+            localparam logic [RP_CNT*NC-1:0] TERMS = r_lane_terms(k, i);
+            assign w_grant[k][i] = |(w_hit & TERMS);
+        end
+        localparam logic [RP_CNT*NC-1:0] ANY_TERMS = r_lane_terms(XRL, i);
+        assign w_r_x_rdy[i] = (|(w_hit & ANY_TERMS)) & w_aou_tx_fifo_s_axi_rready;
+    end
+
+    always_comb begin
         for (int unsigned k = 0; k < XRL; k++) begin
             w_valid[k] = |w_grant[k];
             w_rdlen[k] = '0;
@@ -1860,7 +1963,6 @@ if (TX_R_LANES > 1) begin : g_r_lanes
                                                  w_aou_tx_s_axi_rlast[i], w_aou_tx_s_axi_rdata[i]);
                 end
             end
-            w_r_x_rdy = w_r_x_rdy | (w_grant[k] & {RP_CNT{w_aou_tx_fifo_s_axi_rready}});
         end
     end
 
