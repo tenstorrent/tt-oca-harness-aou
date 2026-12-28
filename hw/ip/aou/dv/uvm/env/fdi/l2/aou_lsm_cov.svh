@@ -12,6 +12,7 @@ class aou_lsm_cov extends uvm_object;
   int unsigned l_req;
   int unsigned b_tr;    // aou_brg_state_e pair
   int unsigned b_inj;   // aou_brg_state_e that ignored a software LinkError request
+  int unsigned w_ev;    // aou_brg_wake_e
 
   covergroup cg_link_state;
     cp_tr: coverpoint l_tr {
@@ -38,15 +39,23 @@ class aou_lsm_cov extends uvm_object;
     }
   endgroup
 
+  covergroup cg_wake_corner;
+    cp_ev: coverpoint w_ev {
+      `AOU_LSM_FC_WAKE(AOU_FC_CG)
+    }
+  endgroup
+
   aou_fc_group fc_link_state;
   aou_fc_group fc_bringup_fsm;
   aou_fc_group fc_inject_ignored;
+  aou_fc_group fc_wake_corner;
 
   function new(string name = "aou_lsm_cov");
     super.new(name);
     cg_link_state = new();
     cg_bringup_fsm = new();
     cg_inject_ignored = new();
+    cg_wake_corner = new();
     fc_declare();
   endfunction
 
@@ -97,6 +106,12 @@ class aou_lsm_cov extends uvm_object;
       p = fc_inject_ignored.cp("cp_state"); `AOU_LSM_FC_INJ_IGN(AOU_FC_REG)
       fc_inject_ignored.plan("22.6");
     end
+    fc_wake_corner = db.group("l2.cg_wake_corner", fresh);
+    if (fresh) begin
+      p = fc_wake_corner.cp("cp_ev"); `AOU_LSM_FC_WAKE(AOU_FC_REG)
+      fc_wake_corner.plan("18.20");
+      fc_wake_corner.plan("18.14", "cp_ev", "linkerror_gated");
+    end
   endfunction
 
   function void sample_inject_ignored(aou_brg_state_e st);
@@ -117,5 +132,11 @@ class aou_lsm_cov extends uvm_object;
     b_tr = int'(prev) * 16 + int'(cur);
     cg_bringup_fsm.sample();
     fc_bringup_fsm.sample(int'(b_tr));
+  endfunction
+
+  function void sample_wake(aou_brg_wake_e ev);
+    w_ev = int'(ev);
+    cg_wake_corner.sample();
+    fc_wake_corner.sample(int'(w_ev));
   endfunction
 endclass

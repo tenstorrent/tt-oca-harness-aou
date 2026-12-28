@@ -46,7 +46,7 @@ make setup                                   # one-time: uvm-core, ocah_lib, z3,
 make test                                    # build TB=t1 CONFIG=1x512-sp64, run aou_sanity_test
 make build SIM=verilator                     # or SIM=vcs; TB=reg|l3_unit|axi_selftest for the other tops
 make run TEST=aou_dp_random_test SEED=3 PLUSARGS='+dp_dir=both'
-python3 scripts/run_list.py --items smoke    # the bring-up gate (3 scenarios)
+python3 scripts/run_list.py --items smoke    # the bring-up gate (4 scenarios)
 python3 scripts/run_list.py --items functional -j 16 --rid nightly
 python3 scripts/run_list.py --target 4x512-sp64 -j 16   # every scenario on one target
 make check-config                            # sim configs, testlists, rules, RAL, plan items and docs freshness (what CI runs before building)

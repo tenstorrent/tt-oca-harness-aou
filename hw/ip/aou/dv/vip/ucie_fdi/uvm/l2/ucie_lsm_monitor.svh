@@ -53,14 +53,15 @@ class ucie_lsm_monitor extends uvm_monitor;
   // Rule evaluations for the ledger, by index; flushed in check_phase.
   typedef enum int {
     R14, R15, R16, R18, R19, R20, R21, R22, R25, R26, R28, R29, R31, R34, R37, R39, R40, R46, R47,
-    R49, R61, R62, R63, R65, R68, R69, R70, R71, R72, R73, R74, N_RULES
+    R49, R61, R62, R63, R65, R68, R69, R70, R71, R72, R73, R74, R75, N_RULES
   } rule_e;
   local static const string RULE[N_RULES] = '{
       "FDI-R14", "FDI-R15", "FDI-R16", "FDI-R18", "FDI-R19", "FDI-R20",
       "FDI-R21", "FDI-R22", "FDI-R25", "FDI-R26", "FDI-R28",
       "FDI-R29", "FDI-R31", "FDI-R34", "FDI-R37", "FDI-R39", "FDI-R40", "FDI-R46", "FDI-R47",
       "FDI-R49", "FDI-R61", "FDI-R62", "FDI-R63", "FDI-R65", "FDI-R68", "FDI-R69",
-      "FDI-R70", "FDI-R71", "FDI-R72", "FDI-R73", "FDI-R74"};
+      "FDI-R70", "FDI-R71", "FDI-R72", "FDI-R73", "FDI-R74",
+      "FDI-R75"};
   local int unsigned n_chk[N_RULES];
 
   function new(string name, uvm_component parent);
@@ -212,17 +213,23 @@ class ucie_lsm_monitor extends uvm_monitor;
     end
     if (c.rx_active_req != p.rx_active_req) chk(R25);
     if (active(p.sts) && !active(c.sts)) chk(R29);
-    // FDI-R73, R74: lp_wake_req/pl_wake_ack and pl_clk_req/lp_clk_ack are
+    // FDI-R73, R74, R75: lp_wake_req/pl_wake_ack and pl_clk_req/lp_clk_ack are
     // full four-way handshakes (r3.0 Table 10-3, §10.2.3.1, §10.2.3.2), so a
-    // request stays until its acknowledge has answered it. No sentence says so
-    // in words; it follows from the four phases. A request may fall in the
-    // clock its acknowledge rises: a side that decodes the acknowledge
+    // request stays until its acknowledge has answered it, and lp_wake_req
+    // rises again only once the last pl_wake_ack has fallen. No sentence says
+    // so in words; it follows from the four phases. A request may move in the
+    // clock its acknowledge does: a side that decodes the acknowledge
     // combinationally does so, and UCIe asks for a clock between the two only
     // from the request to its acknowledge. An acknowledge has no time limit
-    // here, and a request tied to 1 never falls.
+    // here, and a request tied to 1 never moves.
     if (p.wake_req && !c.wake_req) begin
       chk(R73);
       if (!p.wake_ack && !c.wake_ack) err(R73, "lp_wake_req fell before pl_wake_ack answered it");
+    end
+    if (!p.wake_req && c.wake_req) begin
+      chk(R75);
+      if (p.wake_ack && c.wake_ack)
+        err(R75, "lp_wake_req rose with the last pl_wake_ack still high");
     end
     if (p.clk_req && !c.clk_req) begin
       chk(R74);

@@ -2095,7 +2095,7 @@ endclass
 // Every other rule a monitor reports has a run here too, most by a pin the
 // top forces for a clock (see there for each): bubble, cancel, err_lost,
 // err_idle, stall_drop, ack_alone, valid_ack, ack_same, ack_mid, wake_ack,
-// wake_drop, wake_short, clk_fall, clk_late, clk_short, rx_alone, rx_sts_fall,
+// wake_drop, wake_short, wake_again, clk_fall, clk_late, clk_short, rx_alone, rx_sts_fall,
 // rx_late, rx_open, req_rsvd, req_retrain, vld_fall, vld_none, proto_change,
 // fmt_change, sts_rsvd, sts_reset, rx_skip and pm_stream. The
 // rule that must catch it has to fire, as often as the violation is made
@@ -2241,6 +2241,7 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
       "wake_ack":   catcher.rule = "FDI-R14";
       "wake_drop":  catcher.rule = "FDI-R15";
       "wake_short": catcher.rule = "FDI-R73";
+      "wake_again": catcher.rule = "FDI-R75";
       "clk_fall", "clk_late": catcher.rule = "FDI-R19";
       "clk_short": begin
         // The stub, whose lp_clk_ack is slow here, reports it as well.
@@ -2290,8 +2291,8 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
         `uvm_fatal(get_type_name(), "+neg=ack_mid needs an FDI of 64 B or less")
     end
     if (neg inside {"clk_late", "rx_late"}) env.lsm_cfg.hs_fall_timeout = 20;
-    // An acknowledge slow enough for the request to fall before it.
-    if (neg == "wake_short") env.lsm_cfg.lat_min = 2;
+    // An acknowledge slow enough for the request to move before it.
+    if (neg inside {"wake_short", "wake_again"}) env.lsm_cfg.lat_min = 2;
     uvm_report_cb::add(null, catcher);
   endfunction
 

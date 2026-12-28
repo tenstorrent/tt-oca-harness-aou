@@ -9,7 +9,10 @@
 // takes the link down, which brings the DUT back. Then the same request
 // while the Adapter holds the link in Retrain: LinkError may follow any state
 // (UCIe r3.0 Figure 10-19), so the Adapter answers it there too, and the DUT
-// must raise and hold lp_linkerror as in Active.
+// must raise and hold lp_linkerror as in Active. Last, the request as the
+// Adapter leaves Active for LinkReset or Disabled: lp_linkerror is then high
+// under a status in which the Adapter may gate its clocks, so lp_wake_req must
+// be high with it (UCIe r3.0 §10.2.3.1; FDI-R16, FDI-M02).
 // Before the activation, with the core DISABLED, the request is held through
 // an L1 and the DUT's way out of it, up to its Active request: the DUT ignores
 // it there (integration guide, "Supported State Transitions"), so the link
@@ -82,6 +85,8 @@ class aou_fdi_t1_linkerror_spec_test extends aou_fdi_t1_bringup_test;
     wait_link_up("LinkError recovery");
     send_flits(2, 25);
     linkerror_in_retrain();
+    linkerror_meets_linkdown(LSM_EV_LINK_RESET);
+    linkerror_meets_linkdown(LSM_EV_DISABLED);
   endtask
 
   // A Retrain held long enough for the request to land inside it; the
@@ -100,5 +105,23 @@ class aou_fdi_t1_linkerror_spec_test extends aou_fdi_t1_bringup_test;
       end
     join
     wait_link_up("LinkError in Retrain recovery");
+  endtask
+
+  // The Adapter reports the link-down about five clocks after it stops the
+  // mainband; the request lands in one of the clocks before that report, or
+  // with it.
+  local task linkerror_meets_linkdown(ucie_lsm_ev_e kind);
+    ucie_lsm_event_seq down = ucie_lsm_event_seq::of(kind, "linkdown");
+    int unsigned n = 0;
+    fork
+      down.start(env.lsm.sqr);
+      begin
+        while (env.lsm.drv.link_active && n++ < link_timeout) @(lsm_vif.mon_cb);
+        repeat ($urandom_range(3)) @(lsm_vif.mon_cb);
+        `uvm_info(get_type_name(), {"pulsing I_SW_LINKERROR_INJECT on ", kind.name()}, UVM_LOW)
+        env.fdi_layer.pulse_sw(LSM_SW_LINKERROR, 1);
+      end
+    join
+    wait_link_up({"LinkError on ", kind.name(), " recovery"});
   endtask
 endclass

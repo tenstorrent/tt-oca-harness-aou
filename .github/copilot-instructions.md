@@ -21,7 +21,7 @@ works:
 - **No batch system:** without `bsub` on PATH the Makefile sets `LSF=0` and runs
   builds and simulations on the runner itself; no `site/site.mk` is needed. Single
   runs work this way (for example
-  `make run SIM=verilator TEST=aou_sanity_test SEED=1` passes). The local
+  `make run SIM=verilator TEST=aou_fdi_t1_bringup_test SEED=1` passes). The local
   path times each job with GNU `/usr/bin/time` (Ubuntu package `time`).
 - **Setup:** `cd hw/ip/aou/dv && make setup` needs network access (uvm-core from
   GitHub, z3, PeakRDL and pywellen from PyPI) and Python 3.12 or later with `venv`.

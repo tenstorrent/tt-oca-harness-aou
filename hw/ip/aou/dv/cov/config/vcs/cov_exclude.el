@@ -97,13 +97,13 @@ Branch 25 "4223081920" "r_cur_st" (12) "r_cur_st default,-,-,-,-,-,-,-,-"
 // The same arc is excluded as the line and branch of its next-state arm. The default arms of
 // the next-state, lp_state_req and FSM-state decodes are dead: the state register is one-hot,
 // resets to ST_RESET and only loads one of its eleven named states.
-CHECKSUM: "521564011 3559343899"
+CHECKSUM: "1972877196 3559343899"
 ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
 MODULE: AOU_FDI_BRINGUP_CTRL
 Fsm r_cur_st "3559343899"
 ANNOTATION: "UCIe has no direct L1 to Reset: the Adapter leaves L1 through Retrain"
 Transition ST_L1->ST_RESET "256->1"
-CHECKSUM: "521564011 385869554"
+CHECKSUM: "1972877196 2734354855"
 ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
 MODULE: AOU_FDI_BRINGUP_CTRL
 ANNOTATION: "UCIe has no direct L1 to Reset: the Adapter leaves L1 through Retrain"
@@ -113,18 +113,18 @@ Block 93 "356631463" "w_nxt_st = ST_RESET;"
 ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
 Block 109 "252000244" "O_LP_STATE_REQ = FDI_REQ_NOP;"
 ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
-Block 154 "2049785804" "O_FSM_STATE = FDI_ST_RESET;"
-CHECKSUM: "521564011 1878485751"
+Block 158 "2049785804" "O_FSM_STATE = FDI_ST_RESET;"
+CHECKSUM: "1972877196 3322802508"
 ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
 MODULE: AOU_FDI_BRINGUP_CTRL
 ANNOTATION: "UCIe has no direct L1 to Reset: the Adapter leaves L1 through Retrain"
-Branch 2 "2175375376" "r_cur_st" (38) "r_cur_st ST_L1 ,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,0,0,0,0,1,-,-,-,-"
+Branch 2 "1858772153" "r_cur_st" (38) "r_cur_st ST_L1 ,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,0,0,0,0,1,-,-,-,-"
 ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
-Branch 2 "2175375376" "r_cur_st" (46) "r_cur_st default,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-"
+Branch 2 "1858772153" "r_cur_st" (46) "r_cur_st default,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
 Branch 4 "888130055" "r_cur_st" (12) "r_cur_st default,-"
 ANNOTATION: "Dead default: the one-hot state register only ever holds a named state, and each has its own arm"
-Branch 12 "2376160075" "r_cur_st" (12) "r_cur_st default,-"
+Branch 14 "2376160075" "r_cur_st" (12) "r_cur_st default,-"
 //
 // AOU_ERROR_INFO: the debug error-info window, a four-entry FIFO of error responses read
 // and popped over AXI through the RP's 1xN mux. Two conditions and one branch arm are

@@ -17,14 +17,15 @@ seed = 1
 tags = ["smoke"]
 run_modes = ["smoke"]
 
-# Bring-up gate: the sanity scenario, traffic and deactivation (make/CI smoke)
+# Bring-up gate: the sanity scenario and the G1a slice (make/CI smoke)
 [[groups]]
 name = "smoke"
-expected_count = 3
+expected_count = 4
 tests = [
   "aou_sanity_test",
   "aou_t1_slice_test",
   "aou_t1_deact_test",
+  "aou_fdi_t1_bringup_test",
 ]
 
 # Pull-request gate (.github/workflows/uvm-smoke.yml): short scenarios for the common
@@ -46,11 +47,13 @@ tests = [
 # (BUGS/NNN) until the issue is filed.
 [[groups]]
 name = "ci"
-expected_count = 76
+expected_count = 78
 tests = [
   "aou_sanity_test",
+  "aou_fdi_t1_bringup_test",
   "aou_t1_deact_test",
   "aou_t1_slice_test",
+  "aou_fdi_t1_abort_test",
   "aou_fdi_t1_linkdown_spec_test",
   "aou_t1_link_event_test",
   "aou_dp_packing_test.dp_pack-crossflit.l1_cancel_pct-50.l1_cancel_mix-1",

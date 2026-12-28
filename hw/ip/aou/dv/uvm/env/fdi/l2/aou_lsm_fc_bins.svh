@@ -69,6 +69,14 @@
   `B``_BIN(wake_waitack, BRG_WAKE_WAIT_ACK, BRG_WAKE_WAIT_ACK) \
   `B``_BIN(req_active, BRG_REQ_ACTIVE, BRG_REQ_ACTIVE) \
   `B``_IGN(reset, BRG_RESET, BRG_WAIT_PRESENCE)
+// The corners of the wake handshake (UCIe r3.0 10.2.3.1): a request no longer
+// wanted is held for its pl_wake_ack; a new one waits for the previous
+// pl_wake_ack to fall; lp_linkerror is high under a status in which the Adapter
+// may gate its clocks.
+`define AOU_LSM_FC_WAKE(B) \
+  `B``_BIN(held_for_ack, BRG_WK_HELD, BRG_WK_HELD) \
+  `B``_BIN(waits_for_ack_low, BRG_WK_WAITS, BRG_WK_WAITS) \
+  `B``_BIN(linkerror_gated, BRG_WK_LINKERROR, BRG_WK_LINKERROR)
 // Every transition the bring-up model can make has a bin. Besides the
 // bring-up sequence, its link-loss exits and L1: the Adapter abandoning a
 // bring-up or an L1 exit part-way (LinkError from any other state; LinkReset

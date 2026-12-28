@@ -154,7 +154,8 @@ module ucie_fdi_selftest_top;
   //  - ack_same: lp_stallack in the clock pl_stallreq rises (FDI-R12), the stub's
   //    own following on; ack_mid: for a clock in which a flit has made its
   //    first transfer and not yet its last (FDI-R13).
-  //  - wake_short: lp_wake_req low for a clock before pl_wake_ack (FDI-R73).
+  //  - wake_short: lp_wake_req low for a clock before pl_wake_ack (FDI-R73);
+  //    wake_again: low for a clock in Active, high before the ack fell (R75).
   //  - clk_fall: lp_clk_ack low for a clock under pl_clk_req (FDI-R19).
   //  - rx_alone: lp_rx_active_sts for a clock in Reset with no request
   //    (FDI-R26); rx_sts_fall: low for a clock under pl_rx_active_req (R28).
@@ -168,7 +169,8 @@ module ucie_fdi_selftest_top;
   // And four the monitor must accept. +wake_tied=1: lp_wake_req tied to 1, in
   // reset too (r3.0 Table 10-3 lp_wake_req, without dynamic clock gating).
   // +wake_comb=1: an lp_wake_req that follows pl_wake_ack combinationally, once
-  // in Reset: down in the clock pl_wake_ack rises, up in the one it falls (R73).
+  // in Reset: down in the clock pl_wake_ack rises, up in the one it falls (R73,
+  // R75).
   // +clk_comb=1 (ucie_fdi_reset_req_test +reset_req=drop): a pl_clk_req that
   // follows lp_clk_ack combinationally, once: down in the clock lp_clk_ack rises
   // (R74). It is the request of the first pl_inband_pres drop, which the model
@@ -490,6 +492,15 @@ module ucie_fdi_selftest_top;
       "wake_short": begin
         @(posedge clk iff (fdi_lsm.lp_wake_req === 1'b1 && fdi_lsm.pl_wake_ack === 1'b0));
         force fdi_lsm.lp_wake_req = 1'b0;
+        @(posedge clk);
+        release fdi_lsm.lp_wake_req;
+      end
+      "wake_again": begin
+        @(negedge clk iff (fdi_mb0.pl_state_sts == 4'h1 && fdi_lsm.lp_wake_req === 1'b1 &&
+                           fdi_lsm.pl_wake_ack === 1'b1));
+        force fdi_lsm.lp_wake_req = 1'b0;
+        @(posedge clk);
+        force fdi_lsm.lp_wake_req = 1'b1;
         @(posedge clk);
         release fdi_lsm.lp_wake_req;
       end

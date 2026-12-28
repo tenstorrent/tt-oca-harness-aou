@@ -135,7 +135,7 @@ args = ["-covg_cont_on_error"]
 # longest run of the area on VCS with margin. Scenario plusargs stay on the
 # testlist entries (OPEN_ITEMS.md, "Scenario naming").
 [run_modes.smoke]
-description = "Bring-up gate: aou_sanity_test, basic traffic and a deactivation"
+description = "Bring-up gate: aou_sanity_test and one basic test per area"
 timeout_sec = 1800
 args = []
 
