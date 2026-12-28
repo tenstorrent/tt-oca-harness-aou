@@ -124,6 +124,10 @@ module AOU_FDI_BRINGUP_CTRL (
     logic [10:0] r_cur_st;
     logic [10:0] w_nxt_st;
 
+    logic r_wake_req;
+    logic r_lp_linkerror;
+    logic w_nxt_lp_linkerror;
+
     // ================================================================
     // PL state decode
     //
@@ -245,7 +249,8 @@ module AOU_FDI_BRINGUP_CTRL (
 
             // ----------------------------------------------------------
             // WAKE_ASSERT: Assert lp_wake_req. Registered output updates
-            // this cycle; transition immediately to wait for ack.
+            // this cycle, or once a previous pl_wake_ack has fallen;
+            // transition immediately to wait for ack.
             // ----------------------------------------------------------
             ST_WAKE_ASSERT: begin
                 if (w_pl_linkerror) begin
@@ -258,16 +263,17 @@ module AOU_FDI_BRINGUP_CTRL (
             end
 
             // ----------------------------------------------------------
-            // WAKE_WAIT_ACK: lp_wake_req is asserted. Wait for PL to
-            // respond with pl_wake_ack, confirming the physical layer is
-            // awake and clocked.
+            // WAKE_WAIT_ACK: Wait for PL to answer lp_wake_req with
+            // pl_wake_ack, confirming the physical layer is awake and
+            // clocked. An acknowledge without the request is left from the
+            // previous handshake and does not count.
             // ----------------------------------------------------------
             ST_WAKE_WAIT_ACK: begin
                 if (w_pl_linkerror) begin
                     w_nxt_st = ST_LINKERROR;
                 end else if (w_pl_linkdown) begin
                     w_nxt_st = ST_LINKDOWN;
-                end else if (I_PL_WAKE_ACK) begin
+                end else if (r_wake_req && I_PL_WAKE_ACK) begin
                     w_nxt_st = ST_REQ_ACTIVE;
                 end else if (!I_PL_INBAND_PRES && w_pl_reset) begin
                     w_nxt_st = ST_RESET;
@@ -444,23 +450,34 @@ module AOU_FDI_BRINGUP_CTRL (
     //   Assert:   LP sets lp_wake_req=1, PL answers pl_wake_ack=1
     //   De-assert: LP sets lp_wake_req=0, PL answers pl_wake_ack=0
     //
-    // Asserted from WAKE_ASSERT through ACTIVE and RETRAIN.
-    // De-asserted on entry to L1, LINKERROR, LINKDOWN and RESET.
+    // Wanted from WAKE_ASSERT through ACTIVE and RETRAIN, and as long as
+    // lp_linkerror is asserted: PL may meanwhile report a state in which
+    // it gates its clocks, and a request that leaves such a state uses
+    // the wake handshake (UCIe r3.0 10.2.3.1).
+    //
+    // Every handshake completes in these four phases: lp_wake_req rises
+    // only while pl_wake_ack is low and falls only while it is high. A
+    // request that is no longer wanted is held until PL acknowledges it,
+    // and a new one waits until the previous acknowledge has fallen.
     // ================================================================
-    logic r_wake_req;
+    logic w_wake_wanted;
+
+    always_comb begin
+        case (w_nxt_st)
+            ST_WAKE_ASSERT,
+            ST_WAKE_WAIT_ACK,
+            ST_REQ_ACTIVE,
+            ST_ACTIVE,
+            ST_RETRAIN:      w_wake_wanted = 1'b1;
+            default:         w_wake_wanted = w_nxt_lp_linkerror;
+        endcase
+    end
 
     always_ff @(posedge I_CLK or negedge I_RESETN) begin
         if (!I_RESETN) begin
             r_wake_req <= 1'b0;
-        end else begin
-            case (w_nxt_st)
-                ST_WAKE_ASSERT,
-                ST_WAKE_WAIT_ACK,
-                ST_REQ_ACTIVE,
-                ST_ACTIVE,
-                ST_RETRAIN:      r_wake_req <= 1'b1;
-                default:         r_wake_req <= 1'b0;
-            endcase
+        end else if (r_wake_req == I_PL_WAKE_ACK) begin
+            r_wake_req <= w_wake_wanted;
         end
     end
 
@@ -543,15 +560,21 @@ module AOU_FDI_BRINGUP_CTRL (
     // block the exit to Reset) or the FSM leaves LINKERROR. 0 in every
     // other state.
     // ================================================================
-    logic r_lp_linkerror;
+    always_comb begin
+        if ((w_nxt_st != ST_LINKERROR) || w_pl_linkerror) begin
+            w_nxt_lp_linkerror = 1'b0;
+        end else if (r_cur_st != ST_LINKERROR) begin
+            w_nxt_lp_linkerror = 1'b1;
+        end else begin
+            w_nxt_lp_linkerror = r_lp_linkerror;
+        end
+    end
 
     always_ff @(posedge I_CLK or negedge I_RESETN) begin
         if (!I_RESETN) begin
             r_lp_linkerror <= 1'b0;
-        end else if ((w_nxt_st != ST_LINKERROR) || w_pl_linkerror) begin
-            r_lp_linkerror <= 1'b0;
-        end else if (r_cur_st != ST_LINKERROR) begin
-            r_lp_linkerror <= 1'b1;
+        end else begin
+            r_lp_linkerror <= w_nxt_lp_linkerror;
         end
     end
 
