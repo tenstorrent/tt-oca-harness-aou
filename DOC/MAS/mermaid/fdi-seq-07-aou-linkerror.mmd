@@ -14,10 +14,10 @@ sequenceDiagram
     Note over CORE,ADP: LINKERROR - lp_state_req = NOP, O_FDI_LINK_UP = 0, O_FDI_FSM_STATE = 0xA
     BRG->>CORE: O_INT_FSM_IN_ACTIVE = 0
     Note over CORE: already DISABLED - no INT_FDI_LINK_DOWN
-    BRG->>ADP: lp_linkerror = 1 (same edge)
+    BRG->>ADP: lp_linkerror = 1 (same edge), lp_wake_req stays 1
     Note over BRG,REM: Table 8-2 - enters LinkError, holds it while lp_linkerror = 1
     ADP->>BRG: pl_state_sts = LinkError (1010), pl_inband_pres = 0
-    BRG->>ADP: lp_linkerror = 0 (one cycle after the report)
+    BRG->>ADP: lp_linkerror = 0, lp_wake_req = 0 (one cycle after the report)
     SW->>CORE: APB read LP_LINKRESET (which error)
     SW->>CORE: APB write AOU_CON0.AOU_SW_RESET = 1
     CORE->>BRG: O_SW_RESET (r_sw_reset_seen = 1)
