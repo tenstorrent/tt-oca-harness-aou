@@ -583,9 +583,11 @@ class aou_perf_mon extends uvm_component;
     foreach (crd_low[c]) j = {j, (c > 0) ? ", " : "", $sformatf("\"%s\": %0d", ccn[c], crd_low[c])};
     j = {j, "}, \"txn_hist\": ", hist_json(), "}"};
     json_win.push_back(j);
-    if (n_txn[0] + n_txn[1] == 0)
+    aou_rule_log::check("T1-P01", get_type_name());
+    if (n_txn[0] + n_txn[1] == 0) begin
+      aou_rule_log::fire("T1-P01", get_type_name());
       `uvm_error(get_type_name(), {"T1-P01: no transaction completed in window ", win})
-    else if (!(win_scenario inside {"lat", "drain", "rxlat"}))
+    end else if (!(win_scenario inside {"lat", "drain", "rxlat"}))
       res_ap.write(res);
     win = "";
   endfunction
@@ -598,6 +600,7 @@ class aou_perf_mon extends uvm_component;
   function void drain_report();
     flush();
     if (n_drain == 0) begin
+      aou_rule_log::fire("T1-P01", get_type_name());
       `uvm_error(get_type_name(), "T1-P01: no DUT request after the credit grant")
       return;
     end
@@ -698,6 +701,9 @@ class aou_perf_mon extends uvm_component;
   endfunction
 
   function void check_phase(uvm_phase phase);
-    if (n_windows == 0) `uvm_error(get_type_name(), "T1-P01: no performance window was measured")
+    if (n_windows == 0) begin
+      aou_rule_log::fire("T1-P01", get_type_name());
+      `uvm_error(get_type_name(), "T1-P01: no performance window was measured")
+    end
   endfunction
 endclass

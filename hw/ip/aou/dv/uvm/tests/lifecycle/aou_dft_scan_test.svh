@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// DFT scan mode and the software reset path (aou_dft_scan_vseq, plan 11.19).
+// DFT scan mode and the core reset override (aou_dft_scan_vseq, plan 11.19).
 class aou_dft_scan_test extends aou_base_test;
   `uvm_component_utils(aou_dft_scan_test)
 

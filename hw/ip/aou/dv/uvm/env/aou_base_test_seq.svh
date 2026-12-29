@@ -38,6 +38,7 @@ class aou_base_test_seq extends ocah_sequence;
   bit                    sysrst_done; // the last relink() reset both dies
   protected aou_t1_feature_cfg last_prog; // the last program_cfg(), reapplied after a reset
   protected int                feat_epoch = -1; // env.n_core_resets when the draw was programmed
+  protected int unsigned       n_en_prog;       // env.status.n_enabled then, or at the last redraw
   // INT_FDI_LINK_DOWN bookkeeping (expect_link_down()).
   bit                    link_down_masked;  // the test set INT_FDI_LINK_DOWN_MASK
   protected int unsigned n_ld_min;          // link-downs that found AoU in use
@@ -226,7 +227,7 @@ class aou_base_test_seq extends ocah_sequence;
       `uvm_error(get_type_name(), "T1-V03: DUT not ENABLED (activate_state_enabled)")
     if (l3_ok && env.status.act_ok) begin
       `uvm_info(get_type_name(), "activation complete", UVM_LOW)
-      env.stim.sample_features(1'b1);
+      env.stim.sample_features(1'b1, env.n_core_resets);
     end
   endtask
 
@@ -239,11 +240,36 @@ class aou_base_test_seq extends ocah_sequence;
   // left at the reset mapping would disagree with it on the remote RPs. Each
   // part writes only while the DUT is DISABLED with nothing outstanding, and
   // only when the registers do not hold the values already, so calling this
-  // again is harmless.
+  // again is harmless. A reactivation may first draw them again.
   task program_static_cfg();
+    redraw_static_cfg();
     program_bad_rp_map();
     program_rp_map();
     program_features();
+  endtask
+
+  // Before a reactivation of a test that allows it (cfg.redraw_en): new values
+  // for the RP mapping, DEST_RP, splitter, aggregator and QoS arbitration on a
+  // share of them (cfg.redraw_static()), so state the DUT kept from the old
+  // values shows without a reset in between. Once per completed activation since
+  // the values were last programmed, and only after a deactivation completed on
+  // both dies with nothing queued or outstanding on either (MAS 3.10.1, 7.1).
+  // The values written here also replace the seed's: a later core reset is
+  // followed by these. The mapping goes out in program_rp_map().
+  task redraw_static_cfg();
+    aou_t1_feature_cfg v;
+    string             why;
+    if (!cfg.redraw_en || !cfg.feat_draw || feat_epoch != int'(env.n_core_resets) ||
+        env.status.n_enabled == n_en_prog)
+      return;
+    if (!env.status.disabled || env.l3.model.lnk.state != AOU_LS_DISABLED || n_traffic != 0 ||
+        env.outstanding(why) != 0)
+      return;
+    n_en_prog = env.status.n_enabled;
+    v = cfg.redraw_static();
+    if (v == null) return;
+    env.rmgr.follow_dest_rp();
+    write_cfg(v);
   endtask
 
   // +rp_map_bad (cfg.rp_map_bad): once per test, an invalid mapping for that
@@ -294,7 +320,7 @@ class aou_base_test_seq extends ocah_sequence;
   task program_rp_map();
     aou_reg_rp_map_seq s;
     uvm_reg_data_t     v = uvm_reg_data_t'(cfg.rp_map);
-    if (cfg.rp_map < 0 || cfg.n_rp < 2 || !env.status.disabled) return;
+    if (cfg.rp_map < 0 || !env.status.disabled) return;
     if (p_sequencer.regs.asymmetric_rp_proc_con.get_mirrored_value() == v) return;
     if (s_port_busy()) return;
     s = aou_reg_rp_map_seq::type_id::create("s");
@@ -331,7 +357,7 @@ class aou_base_test_seq extends ocah_sequence;
     who = pick_who(who);
     `uvm_info(get_type_name(), $sformatf("deactivate: %s forced=%0b", who.name(), forced),
               UVM_LOW)
-    env.stim.sample_features(1'b0);
+    env.stim.sample_features(1'b0, env.n_core_resets);
     // The remote request goes first: an APB access takes long enough for the
     // whole handshake to finish, and a request made in DISABLED would linger
     // until the next activation.
@@ -437,6 +463,7 @@ class aou_base_test_seq extends ocah_sequence;
     if (!cfg.feat_draw || feat_epoch == int'(env.n_core_resets) || !env.status.disabled) return;
     if (s_port_busy()) return;
     feat_epoch = int'(env.n_core_resets);
+    n_en_prog = env.status.n_enabled;
     `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
     write_cfg(cfg.feat);
   endtask
@@ -530,8 +557,6 @@ class aou_base_test_seq extends ocah_sequence;
     if (f.any_mask()) begin
       aou_reg_int_mask_seq s = aou_reg_int_mask_seq::type_id::create("mask");
       prep_reg(s);
-      s.si0_id_mismatch = f.mask_si0_id_mismatch;
-      s.mi0_id_mismatch = f.mask_mi0_id_mismatch;
       s.early_resp = f.mask_early_resp;
       s.msgcredit_timeout = f.mask_msgcredit_timeout;
       s.invalid_actmsg = f.mask_invalid_actmsg;
@@ -949,6 +974,18 @@ class aou_base_test_seq extends ocah_sequence;
     end
   endtask
 
+  // Ends an L1 (aou_l1_exit_seq): the Adapter's PM exit after at least `stay`
+  // clocks, or the DUT's exit when it asks first. Either way the link must
+  // reach Active.
+  task l1_exit(int unsigned stay = 0);
+    aou_l1_exit_seq s = aou_l1_exit_seq::type_id::create("l1_exit");
+    s.drv = env.lsm.drv;
+    s.stay = stay;
+    s.start(p_sequencer.lsm_sqr);
+    wait_link(cfg.link_timeout);
+    if (!link_ok) `uvm_error(get_type_name(), "T1-V07: link not Active after an L1 exit")
+  endtask
+
   // Brings a link that is down back up: an Adapter LinkReset and bringup, or
   // only the bringup when the Adapter is already in Reset (after a LinkError
   // it took down on the DUT's lp_linkerror). If AoU state
@@ -1179,7 +1216,18 @@ class aou_base_test_seq extends ocah_sequence;
     if (reactivate) activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
 
-  function void expect_event(string id, int unsigned min = 1, int unsigned max = 0);
-    env.expects.add(id, min, max);
+  // Expected until removed; an error whose message lacks the text only, if
+  // given, is not covered.
+  function void expect_event(string id, int unsigned min = 1, int unsigned max = 0,
+                             string only = "");
+    env.expects.add(id, min, max, only);
+  endfunction
+
+  // For an injected fault whose reports end with the next core reset, which
+  // judges the count; the same ID after that reset is an error, and so is one
+  // whose message lacks the text only, if given.
+  function void expect_until_reset(string id, int unsigned min = 1, int unsigned max = 0,
+                                   string only = "");
+    env.expects.add_until_reset(id, min, max, only);
   endfunction
 endclass

@@ -15,6 +15,8 @@
 // It follows the link state as an observer of the model's link-state monitor.
 // The env creates it and, in connect_phase, calls attach() with the model's
 // link-state agent.
+// It also stops a run given a UCIe model option by its former name, which would
+// otherwise be ignored: the model reads only the names that start with ucie_.
 class aou_fdi_layer extends uvm_component implements ucie_lsm_observer;
   `uvm_component_utils(aou_fdi_layer)
 
@@ -25,7 +27,15 @@ class aou_fdi_layer extends uvm_component implements ucie_lsm_observer;
   aou_lsm_cov            lsm_cov;
   aou_fdi_cov            fdi_cov;
 
-  local int unsigned     n_r56;
+  local int unsigned     n_m08;
+
+  // The FDI options that had another name, and their names now. (The FDI model's
+  // own self-tests have a +trdy; they do not use this class.)
+  local static const string OLD[7] = '{"react_linkerror", "sw_restart_delay", "le_mid_flit_pct",
+                                       "fdi_rx_early", "fdi_rx_early_pct", "park_idle_phy", "trdy"};
+  local static const string NOW[7] = '{"ucie_react_linkerror", "ucie_sw_restart_delay",
+                                       "ucie_le_mid_flit_pct", "ucie_rx_early",
+                                       "ucie_rx_early_pct", "ucie_park_idle_phy", "fdi_trdy"};
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -33,9 +43,27 @@ class aou_fdi_layer extends uvm_component implements ucie_lsm_observer;
 
   function void build_phase(uvm_phase phase);
     super.build_phase(phase);
+    check_plusargs();
     if (!uvm_config_db #(virtual aou_bringup_if)::get(this, "", "aou_bringup", brg_vif))
       `uvm_fatal(get_type_name(), "no aou_bringup in config_db")
     if (model_en) model = aou_bringup_model::type_id::create("model");
+  endfunction
+
+  local function void check_plusargs();
+    uvm_cmdline_processor clp = uvm_cmdline_processor::get_inst();
+    string args[$];
+    clp.get_plusargs(args);
+    foreach (args[i]) begin
+      string name = args[i].substr(1, args[i].len() - 1);
+      foreach (name[c])
+        if (name[c] == "=") begin
+          name = name.substr(0, c - 1);
+          break;
+        end
+      foreach (OLD[k])
+        if (name == OLD[k])
+          `uvm_fatal(get_type_name(), $sformatf("%s: this option is now +%s", args[i], NOW[k]))
+    end
   endfunction
 
   // Follow the link state of the model's link-state agent and collect the
@@ -68,7 +96,8 @@ class aou_fdi_layer extends uvm_component implements ucie_lsm_observer;
     set_sw(LSM_SW_LINKERROR, 1'b0);
   endtask
 
-  local task set_sw(aou_lsm_sw_e which, bit v);
+  // Drive one of the DUT's bringup software pins from the next clock on.
+  task set_sw(aou_lsm_sw_e which, bit v);
     case (which)
       LSM_SW_ACTIVATE: brg_vif.drv_cb.sw_activate_start <= v;
       default:         brg_vif.drv_cb.sw_linkerror_inject <= v;
@@ -89,11 +118,11 @@ class aou_fdi_layer extends uvm_component implements ucie_lsm_observer;
     if (cur.rst_n && prev.rst_n) begin
       // The DUT does not implement L2 (integration guide 6.6.6 GAP-3), so it
       // never requests it.
-      if (cur.lp_state_req != prev.lp_state_req) n_r56++;
+      if (cur.lp_state_req != prev.lp_state_req) n_m08++;
       if (cur.req == LSM_REQ_L2 && prev.req != LSM_REQ_L2 && cfg.checks_en) begin
-        aou_rule_log::fire("FDI-R56", get_type_name());
+        aou_rule_log::fire("FDI-M08", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
-                   "FDI-R56: lp_state_req 0x%0h requests L2, which the DUT does not implement",
+                   "FDI-M08: lp_state_req 0x%0h requests L2, which the DUT does not implement",
                    cur.lp_state_req))
       end
     end
@@ -118,8 +147,8 @@ class aou_fdi_layer extends uvm_component implements ucie_lsm_observer;
 
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
-    if (cfg != null && cfg.checks_en) aou_rule_log::check("FDI-R56", get_type_name(), n_r56);
-    n_r56 = 0;
+    if (cfg != null && cfg.checks_en) aou_rule_log::check("FDI-M08", get_type_name(), n_m08);
+    n_m08 = 0;
     if (model != null) begin
       model.final_check();
       foreach (model.n_cmp[r])

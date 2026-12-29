@@ -89,10 +89,13 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
 
   // Changes the maximum burst length, legal only while the remote is idle.
   function void set_max_burst(int unsigned v);
-    if (n_busy != 0)
+    aou_rule_log::check("T1-L4A04", get_type_name());
+    if (n_busy != 0) begin
+      aou_rule_log::fire("T1-L4A04", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
                  "T1-L4A04: maximum burst length changed to %0d with %0d requests in hand", v,
                  n_busy))
+    end
     if (cfg != null && cfg.remote_max_burst != v) begin
       cfg.remote_max_burst = v;
       n_max_changes++;
@@ -109,10 +112,13 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
   endfunction
 
   protected function void leave(int unsigned mb);
-    if (max_burst() != mb)
+    aou_rule_log::check("T1-L4A04", get_type_name());
+    if (max_burst() != mb) begin
+      aou_rule_log::fire("T1-L4A04", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
                  "T1-L4A04: maximum burst length went from %0d to %0d during a request", mb,
                  max_burst()))
+    end
     n_busy--;
   endfunction
 
@@ -183,17 +189,23 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
     t.data = new[data.size()];
     t.strb = new[data.size()];
     t.wuser = new[data.size()];
+    // Each beat after the first is compared with it.
+    if (data.size() > 1) aou_rule_log::check("T1-L4A01", get_type_name(), data.size() - 1);
     foreach (data[i]) begin
-      if (aou_dl_bits(data[i].dlength) / 8 != bus)
+      if (aou_dl_bits(data[i].dlength) / 8 != bus) begin
+        aou_rule_log::fire("T1-L4A01", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
                    "T1-L4A01: WriteData DLENGTH changes within a burst (beat %0d: %0d bits)", i,
                    aou_dl_bits(data[i].dlength)))
+      end
       t.data[i] = data[i].data;
       t.strb[i] = data[i].strb & ({128{1'b1}} >> (128 - bus));
       t.wuser[i] = data[i].flex;
     end
     if (cov != null && data.size() > 0) cov.sample_wdlen(int'(req.rp), req.id, req.size, bus);
+    aou_rule_log::check("T1-L4A02", get_type_name());
     if (t.beat_bytes() > bus) begin
+      aou_rule_log::fire("T1-L4A02", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
                  "T1-L4A02: WriteData of %0d bits for a WriteReq of size %0d (%0d bits): %s",
                  8 * bus, t.size, 8 * t.beat_bytes(), t.convert2string()))

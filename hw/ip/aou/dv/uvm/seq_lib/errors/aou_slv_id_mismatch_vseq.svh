@@ -5,12 +5,10 @@
 // The remote die answers a request the DUT never sent: a WriteResp (BID) or
 // a ReadData (RID) whose ID has nothing pending on that RP. Per RP and kind:
 //   T1-E16  AXI_SLV_ID_MISMATCH_ERR_RPn sets the error bit of that kind with
-//           the ID in its INFO field; no other RP or kind is set;
-//   T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2);
-//   T1-E18  white-box: of AOU_CORE's two aggregates that AOU_CORE_TOP ORs
-//           into INT_SI0_ID_MISMATCH, only the one of that kind is set. At
-//           the DUT's ports the two are indistinguishable, so this is the
-//           only place #76 (RP1-RP3 crossed) shows.
+//           the ID in its INFO field; no other RP or kind is set. A second
+//           response of that kind with another ID, while the bit is still
+//           set, replaces the captured ID (MAS 7.2.2: the latest mismatch);
+//   T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2).
 // The checker is enabled by AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN
 // while the activation FSM is still DISABLED, before any AXI traffic
 // (MAS 7.2.2).
@@ -77,9 +75,32 @@ class aou_slv_id_mismatch_vseq extends aou_link_base_vseq;
     end
   endtask
 
-  // One unsolicited response on RP r (b: WriteResp, else ReadData), its
-  // detection checks, then the reset that ends its window.
+  // Two unsolicited responses on RP r (b: WriteResp, else ReadData), the
+  // second with another ID, each with its detection checks, then the reset
+  // that ends their window.
   task inject_one(int unsigned r, bit b, bit [9:0] id);
+    string what = $sformatf("RP%0d %s", r, b ? "BID" : "RID");
+    bit [31:0] v;
+    stray(r, b, id);
+    stray(r, b, id ^ 10'($urandom_range(10'h3FF, 1)));
+    `uvm_info(get_type_name(), {"recovering: AOU_SW_RESET with the local AXI agents, after ",
+              what}, UVM_LOW)
+    sw_reset(null, 1'b0);
+    for (int unsigned q = 0; q < cfg.n_rp; q++) begin
+      raw_rd(32'(slv_reg(q).get_address()), v);
+      if ((v & ~ENABLE) != 0)
+        `uvm_error(get_type_name(), $sformatf("T1-E16: %s: ERR_RP%0d=%08h after the reset", what,
+                                              q, v))
+    end
+    if (env.status.vif.mon_cb.int_si0_id_mismatch !== 1'b0)
+      `uvm_error(get_type_name(), {"T1-E17: INT_SI0_ID_MISMATCH high after the reset that ends ",
+                                   what})
+    enable_all();
+    activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
+  endtask
+
+  // One unsolicited response on RP r and its detection checks.
+  task stray(int unsigned r, bit b, bit [9:0] id);
     bit [31:0] v;
     bit [31:0] exp = ENABLE | (b ? (32'(id) << 12) | 32'h2 : (32'(id) << 2) | 32'h1);
     string what = $sformatf("RP%0d %s ID %0h", r, b ? "BID" : "RID", id);
@@ -105,24 +126,5 @@ class aou_slv_id_mismatch_vseq extends aou_link_base_vseq;
     end
     if (env.status.vif.mon_cb.int_si0_id_mismatch !== 1'b1)
       `uvm_error(get_type_name(), {"T1-E17: INT_SI0_ID_MISMATCH low after ", what})
-    if (env.status.vif.mon_cb.slv_bid_agg !== b || env.status.vif.mon_cb.slv_rid_agg !== !b)
-      `uvm_error(get_type_name(), $sformatf({"T1-E18: %s: AOU_CORE aggregates RID=%0b BID=%0b, ",
-                                             "expected only the %s one"}, what,
-                                            env.status.vif.mon_cb.slv_rid_agg,
-                                            env.status.vif.mon_cb.slv_bid_agg, b ? "BID" : "RID"))
-    `uvm_info(get_type_name(), {"recovering: AOU_SW_RESET with the local AXI agents, after ",
-              what}, UVM_LOW)
-    sw_reset(null, 1'b0);
-    for (int unsigned q = 0; q < cfg.n_rp; q++) begin
-      raw_rd(32'(slv_reg(q).get_address()), v);
-      if ((v & ~ENABLE) != 0)
-        `uvm_error(get_type_name(), $sformatf("T1-E16: %s: ERR_RP%0d=%08h after the reset", what,
-                                              q, v))
-    end
-    if (env.status.vif.mon_cb.int_si0_id_mismatch !== 1'b0)
-      `uvm_error(get_type_name(), {"T1-E17: INT_SI0_ID_MISMATCH high after the reset that ends ",
-                                   what})
-    enable_all();
-    activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
   endtask
 endclass

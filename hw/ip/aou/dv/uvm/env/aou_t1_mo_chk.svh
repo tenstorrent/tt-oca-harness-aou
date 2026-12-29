@@ -2,15 +2,15 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // M-port outstanding limit, always on (MAS software-operation 7.2.2 and 3.6.2;
-// integration guide M_RD_MO_CNT/M_WR_MO_CNT, which the top builds AOU_TOP with
-// from AOU_T1_M_MO_CNT, 32 by default). The pending-ID tables hold one entry per remote request, from
+// integration guide RPn_M_RD_MO_CNT/RPn_M_WR_MO_CNT, which the top builds AOU_TOP with
+// from AOU_T1_M_MO_CNT). The pending-ID tables hold one entry per remote request, from
 // the first sub-burst's AR/AW handshake until the last sub-burst's RLAST or B,
 // so the limit is on requests in service, not on M-port bursts: a request the
 // splitter divides (MAX_AxBURSTLEN) puts up to ceil(beats / (MAX + 1)) bursts
 // on the port under one entry. When the tables are full the DUT holds the
 // first sub-burst of the next request, which is back-pressure, never an error.
-// FEAT-R22: per RP, at most rd_mo read and wr_mo write requests are in
-// service at the M port.
+// FEAT-R22: at most RPn_M_RD_MO_CNT read and RPn_M_WR_MO_CNT write requests are
+// in service at RP n's M port.
 //
 // Requests come from the remote die's ReadReq/WriteReq messages (L3
 // ap_tx_msg, seen as the message enters a flit, before the DUT can act on
@@ -49,8 +49,6 @@ class aou_t1_mo_chk extends uvm_component;
 
   aou_axi_vif_t vif[];
   aou_l3_cfg    l3_cfg;    // dest_rp: the remote die's plane -> the DUT's RP, for the responses
-  int unsigned  rd_mo = AOU_T1_M_MO_CNT;
-  int unsigned  wr_mo = AOU_T1_M_MO_CNT;
 
   typedef struct {
     int unsigned     seq;
@@ -82,7 +80,9 @@ class aou_t1_mo_chk extends uvm_component;
   protected int unsigned n_stray[][2];     // B/last R with no burst outstanding
   protected int unsigned seq_next;
   protected bit [1:0]    cv_dir;
-  protected int unsigned cv_occ;
+  protected int          cv_occ;
+  protected int unsigned cv_rp;
+  protected int          cv_own;
   protected aou_fc_group fc_mo;
 
   covergroup cg_mo;
@@ -92,7 +92,14 @@ class aou_t1_mo_chk extends uvm_component;
     cp_occ: coverpoint cv_occ {
       `AOU_T1_MO_FC_OCC(AOU_FC_CG)
     }
+    cp_rp: coverpoint cv_rp {
+      `AOU_T1_MO_FC_RP(AOU_FC_CG)
+    }
+    cp_own: coverpoint cv_own {
+      `AOU_T1_MO_FC_OWN(AOU_FC_CG)
+    }
     x_mo: cross cp_dir, cp_occ;
+    x_mo_rp: cross cp_rp, cp_dir, cp_occ;
   endgroup
 
   function new(string name, uvm_component parent);
@@ -111,10 +118,15 @@ class aou_t1_mo_chk extends uvm_component;
     if (fresh) begin
       p = fc_mo.cp("cp_dir"); `AOU_T1_MO_FC_DIR(AOU_FC_REG)
       p = fc_mo.cp("cp_occ"); `AOU_T1_MO_FC_OCC(AOU_FC_REG)
+      p = fc_mo.cp("cp_rp"); `AOU_T1_MO_FC_RP(AOU_FC_REG)
+      p = fc_mo.cp("cp_own"); `AOU_T1_MO_FC_OWN(AOU_FC_REG)
       void'(fc_mo.add_cross("x_mo", "cp_dir cp_occ"));
+      void'(fc_mo.add_cross("x_mo_rp", "cp_rp cp_dir cp_occ"));
       fc_mo.plan("8.1");
       fc_mo.plan("9.20", "cp_occ", "full");
       fc_mo.plan("9.20", "x_mo", "*,full");
+      fc_mo.plan("8.17", "cp_own", "*");
+      fc_mo.plan("8.1 9.20", "x_mo_rp", "*,*,full");
     end
   endfunction
 
@@ -123,8 +135,9 @@ class aou_t1_mo_chk extends uvm_component;
     return "reads";
   endfunction
 
-  function int unsigned limit(int d);
-    return d == 0 ? wr_mo : rd_mo;
+  // Whether RP r has had its limit of reads (d = 1) or writes (0) in service.
+  function bit reached_limit(int unsigned r, int d);
+    return peak[r][d] >= AOU_T1_M_MO_CNT[r][d];
   endfunction
 
   function void clear();
@@ -220,16 +233,19 @@ class aou_t1_mo_chk extends uvm_component;
     insvc[r][d]++;
     if (insvc[r][d] > peak[r][d]) peak[r][d] = insvc[r][d];
     cv_dir = 2'(d);
-    cv_occ = insvc[r][d];
+    cv_occ = aou_t1_mo_occ(insvc[r][d], AOU_T1_M_MO_CNT[r][d]);
+    cv_rp = r;
+    cv_own = aou_t1_mo_own(r, d, cv_occ == 3);
     cg_mo.sample();
-    fc_mo.sample(d, int'(insvc[r][d]));
+    fc_mo.sample(d, cv_occ, int'(r), cv_own);
     aou_rule_pkg::aou_rule_log::check("FEAT-R22", get_type_name());
     // Reported once per test, RP and direction; an excess on a given-up port is
     // only logged and does not use up that report.
-    if (insvc[r][d] > limit(d) && (aou_unjudged::off(AOU_UJ_M, r) || n_over[r][d]++ == 0)) begin
+    if (insvc[r][d] > AOU_T1_M_MO_CNT[r][d] &&
+        (aou_unjudged::off(AOU_UJ_M, r) || n_over[r][d]++ == 0)) begin
       `AOU_UJ_RULE_ERROR("FEAT-R22", AOU_UJ_M, r, $sformatf(
           "FEAT-R22: RP%0d M port has %0d %s in service, limit %0d", r, insvc[r][d],
-          kind(d), limit(d)))
+          kind(d), AOU_T1_M_MO_CNT[r][d]))
     end
   endfunction
 
@@ -371,7 +387,8 @@ class aou_t1_mo_chk extends uvm_component;
           {"RP%0d M port: at most %0d of %0d writes and %0d of %0d reads in service ",
            "(%0d write and %0d read bursts outstanding; %0d/%0d bursts matched no request, ",
            "%0d/%0d responses no burst)"}, r,
-          peak[r][0], wr_mo, peak[r][1], rd_mo, peak_bursts[r][0], peak_bursts[r][1],
+          peak[r][0], AOU_T1_M_MO_CNT[r][0], peak[r][1], AOU_T1_M_MO_CNT[r][1],
+          peak_bursts[r][0], peak_bursts[r][1],
           n_unmatched[r][0], n_unmatched[r][1], n_stray[r][0], n_stray[r][1]), UVM_LOW)
   endfunction
 endclass

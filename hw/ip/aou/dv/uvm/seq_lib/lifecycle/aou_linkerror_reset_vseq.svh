@@ -17,8 +17,8 @@
 // path at the start of a flit (the FDI RX flush, integration guide): each
 // loop ends with the link restarted, the DUT reprogrammed and activated, and
 // traffic in both directions completing with correct data. The always-on
-// checks judge it: the RX flit framing (T1-C42), the TX flit drained in
-// LinkError (T1-C48), the activation, the scoreboard and the end-of-test drain.
+// checks judge it: the TX flit drained in LinkError (T1-C48), the activation, the
+// scoreboard and the end-of-test drain.
 //   +cause=    who takes the link down:
 //     inject     software, on the I_SW_LINKERROR_INJECT pin;
 //     linkreset  the DUT, on its own O_AOU_REQ_LINKRESET: the remote die sends

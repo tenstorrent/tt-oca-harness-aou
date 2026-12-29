@@ -125,7 +125,7 @@ args = ["+dp_dir=both", "+l1_cancel_pct=40", "+l1_cancel_mix=1", "+fdi_trdy=hole
 
 # L2 (18.16): not implemented (integration guide 6.6.6 GAP-3), and the Adapter cannot
 # enter L2 without the Protocol Layer's request (UCIe r3.0 10.2.9), so the check is that
-# the DUT never requests it (FDI-R56) through every link event and PM flow.
+# the DUT never requests it (FDI-M08) through every link event and PM flow.
 [[tests]]
 name = "aou_fdi_t1_link_stress_test"
 module = { uvm = "aou_fdi_t1_link_stress_test" }

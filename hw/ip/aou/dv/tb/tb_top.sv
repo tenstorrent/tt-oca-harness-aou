@@ -9,7 +9,9 @@
 // two-PHY FDI configurations, and
 // AOU_RX_FIFO_ALT for non-default RX FIFO depths (granules for W and R) with the
 // request/response register slices off
-// (aou_t1_env_pkg::AOU_T1_RX_DEPTH). Every interface is registered in
+// (aou_t1_env_pkg::AOU_T1_RX_DEPTH), AOU_S_MO_CNT and AOU_M_MO_CNT for the S and M
+// ports' outstanding limits (default 32) or AOU_MO_CNT_ALT for one of its own per
+// RP and direction (aou_t1_env_pkg::AOU_T1_S_MO_CNT, AOU_T1_M_MO_CNT). Every interface is registered in
 // uvm_config_db under scope "*" (docs/AOU_TB_ARCH.adoc) by the SV-UVM harness
 // block at the end (`ifdef UVM), which also compiles the test classes
 // (uvm/tests/aou_tests.sv) and calls run_test().
@@ -139,19 +141,6 @@ module tb_top;
       u_dut.u_aou_core_top.u_async_apb_bridge.u_async_apb_bridge_mi.r_mi_crt_st == 2'b00 &&
       !u_dut.u_aou_core_top.u_async_apb_bridge.u_async_apb_bridge_mi.r_mi_done_clkm &&
       !u_dut.u_aou_core_top.u_async_apb_bridge.u_async_apb_bridge_mi.w_si_req_clkm;
-  assign rst.rx_w_pend = 8'(u_dut.u_aou_core_top.w_aou_rx_wlast_gen_wvalid);
-  assign rst.rx_pend = 8'(u_dut.u_aou_core_top.w_aou_rx_wlast_gen_awvalid) |
-                       8'(u_dut.u_aou_core_top.w_aou_rx_wlast_gen_wvalid) |
-                       8'(u_dut.u_aou_core_top.w_aou_rx_axi_mm_arvalid) |
-                       8'(u_dut.u_aou_core_top.w_aou_rx_axi_s_rvalid) |
-                       8'(u_dut.u_aou_core_top.w_early_bresp_ctrl_bvalid);
-  assign rst.rx_msgcrdt_valid = u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_valid;
-  assign rst.rx_msgcrdt = {u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_rp,
-                           u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_wrespcred,
-                           u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_rdatacred,
-                           u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_wdatacred,
-                           u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_rreqcred,
-                           u_dut.u_aou_core_top.u_aou_core.w_rxcore_msgcrdt_wreqcred};
   // The reset of the DUT's AXI port logic (AOU_CORE and the RX FIFOs, every S and
   // M port pin): the core reset, I_RESETN and AOU_SW_RESET. Either reset loses the AXI transactions in flight
   // or queued in the core (MAS 7.3.6, integration guide 3.1.1), and the SoC must
@@ -382,12 +371,10 @@ module tb_top;
   assign irq.int_fdi_link_down    = status.int_fdi_link_down;
   assign irq.act_st_disabled      = status.activate_st_disabled;
   assign irq.act_st_enabled       = status.activate_st_enabled;
-  assign irq.slv_rid_agg          = u_dut.u_aou_core_top.u_aou_core.O_AXI_SLV_RID_MISMATCH_ERROR;
-  assign irq.slv_bid_agg          = u_dut.u_aou_core_top.u_aou_core.O_AXI_SLV_BID_MISMATCH_ERROR;
 
-  // Write-transaction watchdog taps (aou_wdt_if): each RP's early-response
-  // controller ports, the SFR's watchdog outputs and status registers, and the
-  // SFR's core-clock APB port.
+  // Write-transaction watchdog taps (aou_wdt_if): each RP's AW and B handshake at
+  // its S port, the B handshake at its early-response controller, the SFR's
+  // watchdog outputs and status registers, and the SFR's core-clock APB port.
 `define AOU_WDT_SFR u_dut.u_aou_core_top.u_aou_core.u_aou_core_sfr
 `define AOU_WDT_CTRL(R) \
     u_dut.u_aou_core_top.u_aou_core.gen_aou_core_rp[R].u_aou_core_rp.u_aou_early_bresp_s_ctrl
@@ -396,11 +383,17 @@ module tb_top;
   assign wdt.rst_n      = rst_n;
   for (genvar r = 0; r < 4; r++) begin : g_wdt
     if (r < RP_COUNT) begin : g_rp
-      assign wdt.aw_hs[r] = `AOU_WDT_CTRL(r).I_AXI_S_AWVALID & `AOU_WDT_CTRL(r).O_AXI_S_AWREADY;
+      assign wdt.aw_hs[r] = s_awvalid[r] & s_awready[r];
+      assign wdt.bvalid[r] = s_bvalid[r];
+      assign wdt.bready[r] = s_bready[r];
       assign wdt.b_hs[r]  = `AOU_WDT_CTRL(r).I_AXI_M_BVALID & `AOU_WDT_CTRL(r).O_AXI_M_BREADY;
+      assign wdt.aw_wait[r] = s_awvalid[r] & ~s_awready[r];
     end else begin : g_none
       assign wdt.aw_hs[r] = 1'b0;
+      assign wdt.bvalid[r] = 1'b0;
+      assign wdt.bready[r] = 1'b0;
       assign wdt.b_hs[r]  = 1'b0;
+      assign wdt.aw_wait[r] = 1'b0;
     end
   end
   assign wdt.en = {`AOU_WDT_SFR.O_WRITE_EARLY_RESPONSE_RP3_WDT_EN,
@@ -413,7 +406,6 @@ module tb_top;
                        `AOU_WDT_SFR.r_write_early_response_rp2_wdt_trans_timeout_err,
                        `AOU_WDT_SFR.r_write_early_response_rp1_wdt_trans_timeout_err,
                        `AOU_WDT_SFR.r_write_early_response_rp0_wdt_trans_timeout_err};
-  assign wdt.pin     = status.int_early_wdt_err;
   assign wdt.ints    = {status.int_early_wdt_err, status.int_fdi_link_down,
                         status.int_deactivate_start, status.int_activate_start,
                         status.int_early_resp_err, status.int_mi0_id_mismatch,
@@ -428,24 +420,24 @@ module tb_top;
 `undef AOU_WDT_SFR
 `undef AOU_WDT_CTRL
 
-  // RX granule store taps (aou_rx_gs_if): each RP's WriteData and ReadData
-  // store handing a complete message, as raw granules, to its output buffer.
-`define AOU_GS_RP(R) u_dut.u_aou_core_top.gen_aou_fifo_rp[R].u_aou_fifo_rp
-  aou_rx_gs_if gs (.clk(clk));
-  for (genvar r = 0; r < 4; r++) begin : g_gs
+  // Debug FIFO push taps (aou_dbg_push_if), for coverage only: the B and R
+  // errors each RP's FIFO takes per cycle and the entries it holds.
+`define AOU_DBG_FIFO(R) \
+    u_dut.u_aou_core_top.u_aou_core.gen_aou_core_rp[R].u_aou_core_rp.u_aou_error_info
+  aou_dbg_push_if dbg_push (.clk(clk));
+  for (genvar r = 0; r < 4; r++) begin : g_dbg_push
     if (r < RP_COUNT) begin : g_rp
-      assign gs.valid[0][r] = `AOU_GS_RP(r).u_aou_rx_w_store.w_out_svalid;
-      assign gs.g[0][r]     = `AOU_GS_RP(r).u_aou_rx_w_store.w_msg_g;
-      assign gs.valid[1][r] = `AOU_GS_RP(r).u_aou_rx_r_store.w_out_svalid;
-      assign gs.g[1][r]     = `AOU_GS_RP(r).u_aou_rx_r_store.w_msg_g;
+      assign dbg_push.b_err[r] = `AOU_DBG_FIFO(r).I_BRESP_ERR;
+      assign dbg_push.r_err[r] = `AOU_DBG_FIFO(r).I_RRESP_ERR;
+      assign dbg_push.used[r]  = {`AOU_DBG_FIFO(r).w_ex_ptr, `AOU_DBG_FIFO(r).w_ptr} -
+                                 {`AOU_DBG_FIFO(r).r_ex_ptr, `AOU_DBG_FIFO(r).r_ptr};
     end else begin : g_none
-      assign gs.valid[0][r] = 1'b0;
-      assign gs.g[0][r]     = '0;
-      assign gs.valid[1][r] = 1'b0;
-      assign gs.g[1][r]     = '0;
+      assign dbg_push.b_err[r] = 1'b0;
+      assign dbg_push.r_err[r] = 1'b0;
+      assign dbg_push.used[r]  = '0;
     end
   end
-`undef AOU_GS_RP
+`undef AOU_DBG_FIFO
 
   // TX lane taps (aou_tx_lane_if), for coverage only: what the TX core takes
   // into its flit buffer per cycle, and the request arbiters with their second lane.
@@ -504,24 +496,23 @@ module tb_top;
       .RP2_AXI_DATA_WD(RPW2),
       .RP3_AXI_DATA_WD(RPW3),
       .TX_NXT_PACKING_EN(NXT_PACK),
-      // The checkers take one S-port and one M-port limit for every RP
-      // (aou_t1_env_pkg), so every RP is built with the same values.
-      .RP0_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP0_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP0_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP0_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP1_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP1_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP1_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP1_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP2_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP2_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP2_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP2_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP3_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP3_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT),
-      .RP3_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT),
-      .RP3_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT)
+      // [rp][0] writes, [rp][1] reads.
+      .RP0_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[0][1]),
+      .RP0_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[0][0]),
+      .RP0_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[0][1]),
+      .RP0_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[0][0]),
+      .RP1_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[1][1]),
+      .RP1_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[1][0]),
+      .RP1_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[1][1]),
+      .RP1_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[1][0]),
+      .RP2_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[2][1]),
+      .RP2_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[2][0]),
+      .RP2_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[2][1]),
+      .RP2_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[2][0]),
+      .RP3_S_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[3][1]),
+      .RP3_S_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_S_MO_CNT[3][0]),
+      .RP3_M_RD_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[3][1]),
+      .RP3_M_WR_MO_CNT    (aou_t1_env_pkg::AOU_T1_M_MO_CNT[3][0])
 `ifdef AOU_RX_FIFO_ALT
       ,
       .RP0_RX_AW_FIFO_DEPTH(aou_t1_env_pkg::AOU_T1_RX_DEPTH[0][0]),
@@ -670,17 +661,18 @@ module tb_top;
 
   // ---------------------------------------------------------------------------
   // AOU_FDI_CHECKER, one per PHY at that PHY's width (aou_fdi_chk_phy). A new
-  // observed-link epoch starts whenever the Adapter reports Reset (both
-  // encodings use 0). A two-PHY build carries the link on the PHY I_PHY_TYPE
-  // selects, fixed for the test: the other PHY's instance is held in link
-  // reset, and fdi_chk shows the adapter the selected one's reports.
+  // observed-link epoch starts when the Adapter leaves Reset (both encodings use
+  // 0) or, when flits arrive while it still reports Reset, with the first beat.
+  // A two-PHY build carries the link on the PHY I_PHY_TYPE selects, fixed for
+  // the test: the other PHY's instance is held in link reset, and fdi_chk shows
+  // the adapter the selected one's reports.
   // ---------------------------------------------------------------------------
 `ifndef TWO_PHY
   if (WD0 <= 1024) begin : g_fdi_chk
     aou_fdi_chk_phy #(.WD(WD0), .RP_COUNT(RP_COUNT)) u_fdi_chk0 (
         .clk            (clk),
         .rst_n          (rst_n),
-        .link_reset     (fdi_mb0.pl_state_sts == 4'h0),
+        .link_reset     (fdi_mb0.pl_state_sts == ucie_fdi_pkg::FDI_STS_RESET),
         .lp_valid       (fdi_mb0.lp_valid),
         .lp_irdy        (fdi_mb0.lp_irdy),
         .lp_data        (lp0_data),
@@ -689,8 +681,6 @@ module tb_top;
         .pl_valid       (fdi_mb0.pl_valid),
         .pl_data        (fdi_mb0.pl_data[WD0-1:0]),
         .pl_flit_cancel (fdi_mb0.pl_flit_cancel),
-        .act_st_disabled(status.activate_st_disabled),
-        .act_st_enabled (status.activate_st_enabled),
         .err_clear      (fdi_chk.err_clear),
         .chk            (fdi_chk)
     );
@@ -710,10 +700,13 @@ module tb_top;
     assign fdi_chk.check_enabled       = '0;
     assign fdi_chk.lp_flit_seq         = '0;
     assign fdi_chk.pl_flit_seq         = '0;
-    assign fdi_chk.xchk_violation      = '0;
     assign fdi_chk.dir_violation       = '0;
     assign fdi_chk.dir_flit_seq        = '0;
     assign fdi_chk.late_adv            = '0;
+    assign fdi_chk.x_ctl_cnt           = '0;
+    assign fdi_chk.x_hdr_cnt           = '0;
+    assign fdi_chk.x_hdr_seq           = '0;
+    assign fdi_chk.x_hdr_granule       = '0;
   end
 `else
   aou_fdi_checker_if fdi_chk_p0 (.clk(clk));
@@ -724,7 +717,7 @@ module tb_top;
   aou_fdi_chk_phy #(.WD(WD0), .RP_COUNT(RP_COUNT)) u_fdi_chk0 (
       .clk            (clk),
       .rst_n          (rst_n),
-      .link_reset     (fdi_mb0.pl_state_sts == 4'h0 || chk_sel1),
+      .link_reset     (fdi_mb0.pl_state_sts == ucie_fdi_pkg::FDI_STS_RESET || chk_sel1),
       .lp_valid       (fdi_mb0.lp_valid),
       .lp_irdy        (fdi_mb0.lp_irdy),
       .lp_data        (lp0_data),
@@ -733,8 +726,6 @@ module tb_top;
       .pl_valid       (fdi_mb0.pl_valid),
       .pl_data        (fdi_mb0.pl_data[WD0-1:0]),
       .pl_flit_cancel (fdi_mb0.pl_flit_cancel),
-      .act_st_disabled(status.activate_st_disabled),
-      .act_st_enabled (status.activate_st_enabled),
       .err_clear      (fdi_chk.err_clear),
       .chk            (fdi_chk_p0)
   );
@@ -742,7 +733,7 @@ module tb_top;
   aou_fdi_chk_phy #(.WD(WD1), .RP_COUNT(RP_COUNT)) u_fdi_chk1 (
       .clk            (clk),
       .rst_n          (rst_n),
-      .link_reset     (fdi_mb1.pl_state_sts == 4'h0 || !chk_sel1),
+      .link_reset     (fdi_mb1.pl_state_sts == ucie_fdi_pkg::FDI_STS_RESET || !chk_sel1),
       .lp_valid       (fdi_mb1.lp_valid),
       .lp_irdy        (fdi_mb1.lp_irdy),
       .lp_data        (lp1_data),
@@ -751,8 +742,6 @@ module tb_top;
       .pl_valid       (fdi_mb1.pl_valid),
       .pl_data        (fdi_mb1.pl_data[WD1-1:0]),
       .pl_flit_cancel (fdi_mb1.pl_flit_cancel),
-      .act_st_disabled(status.activate_st_disabled),
-      .act_st_enabled (status.activate_st_enabled),
       .err_clear      (fdi_chk.err_clear),
       .chk            (fdi_chk_p1)
   );
@@ -772,10 +761,13 @@ module tb_top;
       fdi_chk.check_enabled       = fdi_chk_p1.check_enabled;
       fdi_chk.lp_flit_seq         = fdi_chk_p1.lp_flit_seq;
       fdi_chk.pl_flit_seq         = fdi_chk_p1.pl_flit_seq;
-      fdi_chk.xchk_violation      = fdi_chk_p1.xchk_violation;
       fdi_chk.dir_violation       = fdi_chk_p1.dir_violation;
       fdi_chk.dir_flit_seq        = fdi_chk_p1.dir_flit_seq;
       fdi_chk.late_adv            = fdi_chk_p1.late_adv;
+      fdi_chk.x_ctl_cnt           = fdi_chk_p1.x_ctl_cnt;
+      fdi_chk.x_hdr_cnt           = fdi_chk_p1.x_hdr_cnt;
+      fdi_chk.x_hdr_seq           = fdi_chk_p1.x_hdr_seq;
+      fdi_chk.x_hdr_granule       = fdi_chk_p1.x_hdr_granule;
     end else begin
       fdi_chk.violation           = fdi_chk_p0.violation;
       fdi_chk.trigger             = fdi_chk_p0.trigger;
@@ -789,10 +781,13 @@ module tb_top;
       fdi_chk.check_enabled       = fdi_chk_p0.check_enabled;
       fdi_chk.lp_flit_seq         = fdi_chk_p0.lp_flit_seq;
       fdi_chk.pl_flit_seq         = fdi_chk_p0.pl_flit_seq;
-      fdi_chk.xchk_violation      = fdi_chk_p0.xchk_violation;
       fdi_chk.dir_violation       = fdi_chk_p0.dir_violation;
       fdi_chk.dir_flit_seq        = fdi_chk_p0.dir_flit_seq;
       fdi_chk.late_adv            = fdi_chk_p0.late_adv;
+      fdi_chk.x_ctl_cnt           = fdi_chk_p0.x_ctl_cnt;
+      fdi_chk.x_hdr_cnt           = fdi_chk_p0.x_hdr_cnt;
+      fdi_chk.x_hdr_seq           = fdi_chk_p0.x_hdr_seq;
+      fdi_chk.x_hdr_granule       = fdi_chk_p0.x_hdr_granule;
     end
   end
 `endif
@@ -835,8 +830,8 @@ module tb_top;
     uvm_config_db #(virtual aou_status_if)::set(null, "*", "status", status);
     uvm_config_db #(virtual aou_irq_if)::set(null, "*", "irq", irq);
     uvm_config_db #(virtual aou_wdt_if)::set(null, "*", "wdt", wdt);
-    uvm_config_db #(virtual aou_rx_gs_if)::set(null, "*", "gs", gs);
     uvm_config_db #(virtual aou_tx_lane_if)::set(null, "*", "tx_lane", tx_lane);
+    uvm_config_db #(virtual aou_dbg_push_if)::set(null, "*", "dbg_push", dbg_push);
     uvm_config_db #(virtual aou_rst_if)::set(null, "*", "rst", rst);
     uvm_config_db #(virtual aou_axi4pc_ctl_if)::set(null, "*", "axi4pc_ctl", axi4pc_ctl);
     uvm_config_db #(virtual aou_fdi_checker_if)::set(null, "*", "fdi_chk", fdi_chk);

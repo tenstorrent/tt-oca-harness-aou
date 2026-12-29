@@ -70,6 +70,31 @@ class aou_l3_model extends uvm_object;
   bit             dut_dreq_done;
   bit             dut_dack_done;
   bit             dut_dreq_forced;
+  // What the DUT has received of what we built. The counters above and the
+  // credit manager move when a flit is built; the DUT has the flit only once L1
+  // has delivered it, after gaps, stalls and cancelled copies, or never if the
+  // link goes down first. With dlv_en (the integrator calls flit_delivered()),
+  // AOU-R16 is also judged from delivery, on what the FDI pins prove: credit
+  // whose flit began after the beat with the start of the DUT message that spent
+  // it. That needs the flit's delivery, so it is reported at that point. A grant
+  // already delivered when the DUT's flit is complete is not judged this way, so
+  // credit spent early in a DUT flit that is stalled across a whole grant flit is
+  // missed. What is lost with the link was never delivered and is not judged.
+  bit             dlv_en = 1'b0;
+  aou_flit        dlv_q[$];       // flits built and not delivered yet
+  time            dreq_t;         // when the beat with the DUT's DeactivateReq was taken (T1-L60)
+  int unsigned    rx_dlv[AOU_RP_MAX][AOU_CC_NUM];   // of crd.rx_returned, delivered
+  // A DUT message that spent credit still on its way: it needs rx_dlv to have
+  // reached `need` by t.
+  typedef struct {
+    int unsigned r;
+    int unsigned c;
+    int unsigned need;
+    time         t;
+    int unsigned seq;
+    int unsigned pos;
+  } spent_t;
+  spent_t         spent_q[$];
   string          name_tag = "remote";
 
   function new(string name = "aou_l3_model");
@@ -154,6 +179,7 @@ class aou_l3_model extends uvm_object;
   // ERROR recovery). Queued messages, the modelled RX buffer, request
   // tracking and credits are all dropped.
   function void recover();
+    dlv_forget();
     pk.flush();
     if (cov != null) cov.reset_wr_order();
     pk.drop_carry();
@@ -185,6 +211,7 @@ class aou_l3_model extends uvm_object;
   // (recover()); a link down with both dies DISABLED needs none.
   function void link_down();
     aou_msg_crdtgrant g;
+    dlv_forget();
     // A cut the DUT saw: the flit with the grant's first half reached it (a
     // flit the L1 pump or the PL driver still holds when the link goes is
     // dropped, never seen: aou_t1_l1_pump_seq::observe()).
@@ -200,11 +227,37 @@ class aou_l3_model extends uvm_object;
     kick();
   endfunction
 
-  // A flit reached the DUT (the FDI monitor's RX flit, decoded): the one
-  // carrying a held CrdtGrant's first half marks the cut as seen (link_down()).
+  // The flits still on their way are lost, and with them what they carried.
+  function void dlv_forget();
+    dlv_q.delete();
+    spent_q.delete();
+    rx_dlv = crd.rx_returned;
+  endfunction
+
+  // A flit reached the DUT (the FDI monitor's RX flit, decoded); its
+  // beats at the earliest time the DUT can have had them. Flits arrive in the order
+  // built; it is found by content, so one that was dropped shifts nothing. The
+  // flit with a held CrdtGrant's first half marks the cut as seen (link_down()).
   function void flit_delivered(aou_flit f);
-    if (!pk.hold_carry || pk.cut_sent || pk.cut_flit == null) return;
-    if (f.g == pk.cut_flit.g && f.msg_start == pk.cut_flit.msg_start) pk.cut_sent = 1'b1;
+    aou_flit s;
+    int      k = -1;
+    foreach (dlv_q[i])
+      if (k < 0 && f.msg_start == dlv_q[i].msg_start && f.msg_credit == dlv_q[i].msg_credit &&
+          f.g == dlv_q[i].g)
+        k = i;
+    if (k < 0) return;
+    repeat (k + 1) s = dlv_q.pop_front();
+    if (pk.hold_carry && s == pk.cut_flit) pk.cut_sent = 1'b1;
+    rx_dlv = s.granted;
+    for (int i = spent_q.size() - 1; i >= 0; i--) begin
+      spent_t p = spent_q[i];
+      if (rx_dlv[p.r][p.c] < p.need) continue;
+      if (f.t_beat[0] > p.t)
+        viol("AOU-R16", $sformatf("DUT %s on RP%0d at flit#%0d G%0d spent credit %s",
+                                  aou_cc_name(aou_cred_class_e'(p.c)), p.r, p.seq, p.pos,
+                                  "that had not reached it yet"));
+      spent_q.delete(i);
+    end
   endfunction
 
   function int unsigned our_requests_outstanding();
@@ -215,7 +268,7 @@ class aou_l3_model extends uvm_object;
 
   // Our DeactivateReq is queued or sent and the DUT's has not arrived.
   function bit deact_committed();
-    return (lnk.dreq_sent || lnk.queued(AOU_DEACT_REQ)) && !lnk.dreq_rcvd;
+    return lnk.deact_released() && !lnk.dreq_rcvd;
   endfunction
 
   function void maybe_release_deact();
@@ -244,6 +297,10 @@ class aou_l3_model extends uvm_object;
     tx_flits++;
     if (layout >= 0) tx_act_layout[layout]++;
     tx_unp.unpack(f);
+    if (dlv_en) begin
+      f.granted = crd.rx_returned;
+      dlv_q.push_back(f);
+    end
     foreach (f.msgs[i]) begin
       aou_msg m = f.msgs[i];
       aou_msg_act a;
@@ -272,7 +329,6 @@ class aou_l3_model extends uvm_object;
       cov.sample_flit(f, tx_unp);
       cov.sample_grant_slots(f, cfg.fdi_bytes);
       sample_grants(f, AOU_L3_TX);
-      sample_overgrant();
       // Our credited messages while we are in DEACTIVATE (8.4): after the
       // DUT's DeactivateReq only, or after our own.
       if (lnk.state == AOU_LS_DEACTIVATE && (lnk.dreq_sent || lnk.dreq_rcvd)) begin
@@ -282,12 +338,9 @@ class aou_l3_model extends uvm_object;
         if (grants_rsp_credit(f))
           cov.sample_deact_traffic(AOU_CC_NONE, lnk.dreq_sent, AOU_L3_TX, 1'b1);
       end
-      if (pk.credit_stalls != 0) begin
-        foreach (pk.q[i]) begin
-          if (pk.q[i].size() > 0 && !pk.eligible(pk.q[i][0]))
-            cov.sample_credit(aou_l3_cov::EV_ZERO_STALL, pk.q[i][0].cred_class(), AOU_L3_TX);
-        end
-      end
+      foreach (pk.q[i])
+        if (pk.credit_blocked(i))
+          cov.sample_credit(aou_l3_cov::EV_ZERO_STALL, pk.q[i][0].cred_class(), AOU_L3_TX);
     end
     tx_flit_q.push_back(f);
     void'(crd.tick());
@@ -330,30 +383,30 @@ class aou_l3_model extends uvm_object;
     endcase
   endfunction
 
-  // Credit we advertised beyond our buffer: an over-grant the DUT must absorb.
-  bit overgrant_seen[AOU_RP_MAX][AOU_CC_NUM];
-  function void sample_overgrant();
-    for (int unsigned r = 0; r < cfg.rp_count; r++) begin
-      for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
-        bit over = crd.rx_outstanding[r][c] > cfg.rx_depth[c];
-        if (over && !overgrant_seen[r][c])
-          cov.sample_credit(aou_l3_cov::EV_DUT_SATURATE, aou_cred_class_e'(c), AOU_L3_TX);
-        overgrant_seen[r][c] = over;
-      end
-    end
+  // Class c was filled past the DUT counter's maximum on an idle link, and
+  // check_cred_usable() has judged the RPs in rps: the counter saturated.
+  function void sample_dut_saturate(aou_cred_class_e c, bit rps[AOU_RP_MAX]);
+    if (cov == null) return;
+    foreach (rps[r]) if (rps[r]) cov.sample_credit(aou_l3_cov::EV_DUT_SATURATE, c, AOU_L3_TX);
   endfunction
 
   // The flit grants ReadData or WriteResp credit, in its header or a CrdtGrant.
   function bit grants_rsp_credit(aou_flit f);
+    return grants_credit(f, '{AOU_CC_RDATA, AOU_CC_WRESP});
+  endfunction
+
+  // Flit f grants credit of a class in cls, in its header or a CrdtGrant.
+  function bit grants_credit(aou_flit f, aou_cred_class_e cls[$]);
     int unsigned hr;
     int unsigned hn[AOU_CC_NUM];
     aou_msg_crdtgrant cg;
     aou_credit_mgr::hdr_decode(f.msg_credit, hr, hn);
-    if (hr < cfg.eff_rp_count() && (hn[AOU_CC_RDATA] != 0 || hn[AOU_CC_WRESP] != 0)) return 1'b1;
+    if (hr < cfg.eff_rp_count())
+      foreach (cls[k]) if (hn[cls[k]] != 0) return 1'b1;
     foreach (f.msgs[i])
       if ($cast(cg, f.msgs[i]))
         for (int unsigned r = 0; r < cfg.eff_rp_count(); r++)
-          if (cg.enc[r][AOU_CC_RDATA] != 0 || cg.enc[r][AOU_CC_WRESP] != 0) return 1'b1;
+          foreach (cls[k]) if (cg.enc[r][cls[k]] != 0) return 1'b1;
     return 1'b0;
   endfunction
 
@@ -380,10 +433,12 @@ class aou_l3_model extends uvm_object;
     foreach (f.msgs[i]) begin
       if ($cast(cg, f.msgs[i])) begin
         has_grant = 1'b1;
+        // On any RP both dies have, whichever RP the header's credit is for.
         for (int unsigned c = 0; c < AOU_CC_NUM; c++) begin
-          if (cg.enc[0][c] != 0)
-            cov.sample_credit(aou_l3_cov::EV_CRDT_GRANT, aou_cred_class_e'(c), dir);
-          if (cg.enc[hr][c] != 0 && hn[c] != 0)
+          bit any = 1'b0;
+          for (int unsigned r = 0; r < cfg.eff_rp_count(); r++) any |= cg.enc[r][c] != 0;
+          if (any) cov.sample_credit(aou_l3_cov::EV_CRDT_GRANT, aou_cred_class_e'(c), dir);
+          if (any && hn[c] != 0)
             cov.sample_credit(aou_l3_cov::EV_BOTH, aou_cred_class_e'(c), dir);
         end
       end
@@ -427,7 +482,8 @@ class aou_l3_model extends uvm_object;
     dut_dack_flit = 1'b0;
     dut_dreq_flit = 1'b0;
     foreach (rx_unp.done[i]) begin
-      if ($cast(a, rx_unp.done[i])) rx_act(a);
+      if ($cast(a, rx_unp.done[i]))
+        rx_act(a, f.t_granule((a.start_granule + a.num_granules() - 1) % AOU_GRANULES));
     end
     // 2. Credits: header MsgCredit and any CrdtGrant add up (6.4).
     if (f.msg_credit != 0) rx_hdr_credit(f.msg_credit);
@@ -441,6 +497,15 @@ class aou_l3_model extends uvm_object;
     if (cov != null) begin
       cov.sample_flit(f, rx_unp);
       sample_grants(f, AOU_L3_RX);
+      // The DUT's response credit while we are in DEACTIVATE, as rx_start()
+      // has its messages.
+      if (lnk.state == AOU_LS_DEACTIVATE && !dut_dreq_forced &&
+          (lnk.dreq_sent || dut_dreq_done || dut_dreq_flit) && grants_rsp_credit(f))
+        cov.sample_deact_traffic(AOU_CC_NONE, dut_dreq_done || dut_dreq_flit, AOU_L3_RX, 1'b1);
+      // Request credit the DUT returns after its DeactivateReq, ours not sent.
+      if (lnk.state == AOU_LS_DEACTIVATE && !dut_dreq_forced && dut_dreq_done && !lnk.dreq_sent &&
+          grants_credit(f, '{AOU_CC_WREQ, AOU_CC_RREQ, AOU_CC_WDATA}))
+        cov.sample_deact_traffic(AOU_CC_NONE, 1'b1, AOU_L3_RX, 1'b0, 1'b1);
     end
     dut_dreq_done |= dut_dreq_flit;
     dut_dack_done |= dut_dack_flit;
@@ -450,7 +515,8 @@ class aou_l3_model extends uvm_object;
     kick();
   endfunction
 
-  function void rx_act(aou_msg_act a);
+  // t: when the beat it ends in was taken.
+  function void rx_act(aou_msg_act a, time t);
     if (a.op > 4'd3) return;
     ledger_chk("AOU-R40");
     // The DeactivateReq DEACTIVATE_FORCE sends skips this condition by design
@@ -469,6 +535,7 @@ class aou_l3_model extends uvm_object;
           viol("AOU-R33", s);
         end
       end
+      dreq_t = t;
     end
     if (a.op == AOU_DEACT_REQ) begin
       foreach (dut_wr_late[r]) begin
@@ -476,6 +543,10 @@ class aou_l3_model extends uvm_object;
         dut_rd_late[r] = 0;
       end
     end
+    // Every activation has its own initial CrdtGrant, sent with the ActivateAck
+    // (MAS 3.9), so it has gone long before the DeactivateAck that ends the
+    // activation. One a link loss or a reset cuts short never gets here.
+    if (a.op == AOU_DEACT_ACK && lnk.legal_rcvd(a.op)) chk_initial_grant();
     // The DUT's next activation ends the deactivation T1-C45 tracks.
     if (a.op inside {AOU_ACT_REQ, AOU_ACT_ACK}) clear_deact_window();
     if (!lnk.on_rcvd(a)) begin
@@ -486,6 +557,14 @@ class aou_l3_model extends uvm_object;
       dut_dreq_flit = 1'b1;
       dut_dreq_forced = a.forced_deact_mark() && cfg.force_deact_window();
     end
+  endfunction
+
+  // AOU-R24 for the activation in progress, which reached ENABLED.
+  function void chk_initial_grant();
+    ledger_chk("AOU-R24");
+    if (grant_epoch != int'(lnk.epoch))
+      viol("AOU-R24", $sformatf("DUT sent no CrdtGrant after its ActivateAck (activation %0d)",
+                                lnk.epoch + 1));
   endfunction
 
   function void clear_deact_window();
@@ -631,16 +710,20 @@ class aou_l3_model extends uvm_object;
     bit open;
     int unsigned have;
     if (c == AOU_CC_NONE || int'(r) >= cfg.eff_rp_count()) return;
-    open = lnk.req_rcvd && lnk.ack_sent && lnk.state != AOU_LS_DISABLED;
+    // The DUT sends these from ENABLED on: it has our Ack and has sent its own
+    // (AoU v0.8 8.4). Its Ack in this flit was taken before the messages.
+    open = lnk.req_rcvd && lnk.ack_sent && lnk.ack_rcvd && lnk.state != AOU_LS_DISABLED;
     ledger_chk("AOU-R16");
     ledger_chk("AOU-R26");
     ledger_chk("AOU-R30");
     if (c inside {AOU_CC_WREQ, AOU_CC_RREQ}) ledger_chk("AOU-R34");
     if (!open) begin
       viol(lnk.state == AOU_LS_DISABLED ? "AOU-R26" : "AOU-R30",
-           $sformatf("DUT %s at flit#%0d G%0d while %s (its ActivateReq %0s, our Ack %0s)",
+           $sformatf({"DUT %s at flit#%0d G%0d while %s (its ActivateReq %0s, our Ack %0s, ",
+                      "its Ack %0s)"},
                      aou_cc_name(c), f.seq, pos, lnk.state.name(),
-                     lnk.req_rcvd ? "seen" : "not seen", lnk.ack_sent ? "sent" : "not sent"));
+                     lnk.req_rcvd ? "seen" : "not seen", lnk.ack_sent ? "sent" : "not sent",
+                     lnk.ack_rcvd ? "seen" : "not seen"));
     end else if (c inside {AOU_CC_WREQ, AOU_CC_RREQ} && lnk.dreq_rcvd) begin
       viol("AOU-R34", $sformatf("DUT %s at flit#%0d G%0d after its DeactivateReq",
                                 aou_cc_name(c), f.seq, pos));
@@ -672,8 +755,12 @@ class aou_l3_model extends uvm_object;
                                 aou_cc_name(c), r, f.seq, pos, len, have));
       if (cov != null)
         cov.sample_credit(aou_l3_cov::EV_OVERFLOW, c, AOU_L3_RX);
-    end else if (cov != null) begin
-      cov.sample_credit(aou_l3_cov::EV_CONSUME, c, AOU_L3_RX);
+    end else begin
+      // The credit it leaves unused was granted last, so it spent all before that.
+      int unsigned need = crd.rx_returned[r][c] - crd.rx_outstanding[r][c];
+      if (dlv_en && rx_dlv[r][c] < need)
+        spent_q.push_back('{32'(r), 32'(c), need, f.t_granule(pos), f.seq, pos});
+      if (cov != null) cov.sample_credit(aou_l3_cov::EV_CONSUME, c, AOU_L3_RX);
     end
   endfunction
 
@@ -777,8 +864,10 @@ class aou_l3_model extends uvm_object;
   // we advertised and it did not use is less than its largest message of the
   // class on that RP (need). More left over is credit we granted that the
   // DUT cannot use: it lost it, e.g. by dropping a CrdtGrant (#165). RPs
-  // whose credit we over-granted are not judged: the DUT's counter may have
-  // saturated (6.4).
+  // whose credit we over-granted in traffic are not judged: the DUT's counter
+  // may have saturated (6.4). Those filled past the counter's maximum on an
+  // idle link are (aou_credit_mgr::dut_saturated()): it then holds exactly the
+  // maximum.
   function void check_cred_usable(aou_cred_class_e c, bit rps[AOU_RP_MAX],
                                   int unsigned need[AOU_RP_MAX]);
     for (int unsigned r = 0; r < cfg.rp_count; r++) begin
@@ -794,14 +883,14 @@ class aou_l3_model extends uvm_object;
     end
   endfunction
 
-  // End-of-test checks: handshakes the DUT left unanswered.
+  // End-of-test checks: handshakes the DUT left unanswered, and the initial
+  // CrdtGrant of an activation still open (rx_act() judges those that ended).
   function void check_end();
     if (!cfg.chk_end_state) return;
     if (lnk.req_sent && !lnk.ack_rcvd && lnk.state == AOU_LS_ACTIVATE)
       viol("AOU-R28", "DUT never answered our ActivateReq");
     if (lnk.dreq_sent && !lnk.dack_rcvd && lnk.state == AOU_LS_DEACTIVATE)
       viol("AOU-R36", "DUT never answered our DeactivateReq");
-    if (lnk.enabled_cnt > 0 && grant_epoch < 0)
-      viol("AOU-R24", "DUT sent no CrdtGrant after its ActivateAck");
+    if (lnk.state inside {AOU_LS_ENABLED, AOU_LS_DEACTIVATE}) chk_initial_grant();
   endfunction
 endclass

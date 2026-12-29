@@ -20,6 +20,13 @@
   `B``_BIN(w_before_aw, 0, 0) `B``_BIN(w_taken_before_aw, 1, 1) `B``_BIN(m_r_interleave, 2, 2) \
   `B``_BIN(rdata_msg_interleave, 3, 3) `B``_BIN(s_r_interleave, 4, 4)
 `define AOU_XFER_FC_EVENT_TAG(B) `B``_TAG("w_taken_before_aw", "rtl-limit")
+// An M-port read burst another ID's beats interrupt (aou_t1_xfer_cov::ilv_cg),
+// by what the DUT made of its request: left as it was, promoted to the port
+// width by the aggregator, or cut into port-wide beats by the downsizer; and
+// whether the splitter made one burst of the request or several.
+`define AOU_XFER_FC_ILV_CONV(B) \
+  `B``_BIN(as_is, 0, 0) `B``_BIN(promoted, 1, 1) `B``_BIN(downsized, 2, 2)
+`define AOU_XFER_FC_ILV_SUBS(B) `B``_BIN(one, 0, 0) `B``_BIN(several, 1, 1)
 // Write-data progress on every S and M port (aou_t1_xfer_cov::wprog_cg).
 // Port kind; on an M port the RP's aggregator (off/on) and split length
 // (MAX_AWBURSTLEN + 1: under 16 beats, 16, over 16), from the register mirror;
@@ -95,14 +102,15 @@
   `B``_XIGN("l2r,*,w256,*,s512|s1024") `B``_XIGN("l2r,*,w512,*,s1024") \
   `B``_XIGN("r2l,*,*,w256,s512|s1024") `B``_XIGN("r2l,*,*,w512,s1024")
 // The remote splitter's maximum burst length (beats) and whether a request was
-// split. A legal burst is at most 4KB, at least 32 bytes a beat: 128 beats, so
-// a maximum of 128 or 256 never splits.
+// split. A burst has at most 256 beats (AXI4 A3.4.1), so a maximum of 256 never
+// splits; one of more than 128 beats has beats of 16 bytes or less, to stay
+// within 4 KB, and splits at 128.
 `define AOU_XFER_FC_MAX_BURST(B) \
   `B``_BIN(b1, 1, 1) `B``_BIN(b2, 2, 2) `B``_BIN(b4, 4, 4) `B``_BIN(b8, 8, 8) \
   `B``_BIN(b16, 16, 16) `B``_BIN(b32, 32, 32) `B``_BIN(b64, 64, 64) \
   `B``_BIN(b128, 128, 128) `B``_BIN(b256, 256, 256)
 `define AOU_XFER_FC_SPLIT(B) `B``_BIN(whole, 0, 0) `B``_BIN(split, 1, 1)
-`define AOU_XFER_FC_X_SPLIT(B) `B``_XIGN("b128|b256,split")
+`define AOU_XFER_FC_X_SPLIT(B) `B``_XIGN("b256,split")
 // The length of the WriteData the DUT sends for a write whose beats are
 // narrower than its port (aou_t1_xfer_cov::wdlen_cg): the port's width, the
 // beat's AWSIZE, and the message against the port. Only a 512- or 1024-bit
@@ -120,6 +128,20 @@
 `define AOU_XFER_FC_WDLEN_LIMIT(B) `B``_TAG("shorter", "rtl-limit")
 // A 64-byte beat is the full width of a 512-bit port.
 `define AOU_XFER_FC_X_WDLEN(B) `B``_XIGN("w512,s512,*") `B``_TAG("*,*,shorter", "rtl-limit")
+// The WriteData the remote die sends for a write (aou_t1_xfer_cov::rwlen_cg):
+// the write's AWSIZE, the size of its WriteReq on the wire (its own, or raised
+// to the remote die's bus width) and the length of its WriteData. The shortest
+// WriteData is 256 bits, and its DLENGTH says how long it is (AoU v0.8 5.4); no
+// rule ties it to the WriteReq's size, so any that holds a beat is a legal
+// input. A modifiable write may be raised (AXI4 A4.3).
+`define AOU_XFER_FC_RAISED(B) `B``_BIN(kept, 0, 0) `B``_BIN(raised, 1, 1)
+`define AOU_XFER_FC_X_RWLEN(B) \
+  `B``_XIGN("s512,w256,*") `B``_XIGN("s1024,w256|w512,*") `B``_XIGN("s1024,*,raised") \
+  `B``_XIGN("s256,w256,raised") `B``_XIGN("s512,w512,raised")
+// Whether the USER of a multi-beat transaction's W or R beats changes from beat
+// to beat (aou_t1_xfer_cov::user_cg): the case that tells which beat's USER a
+// message or a merged beat carries.
+`define AOU_XFER_FC_USER(B) `B``_BIN(same, 0, 0) `B``_BIN(changes, 1, 1)
 // Small requests (AxSIZE 0..4, 1 to 16 bytes). 4- and 8-byte register accesses
 // are the usual ones; 1-, 2- and 16-byte ones are rare by design
 // (+small_size_wt), so their bins carry the tag "rare" instead of reading as

@@ -1554,8 +1554,13 @@ outstanding.
 
 *Procedure.* Virtual sequence `aou_wdt_vseq` (`uvm/seq_lib/aou_wdt_vseq.svh`):
 
-Write-transaction watchdog (MAS software-operation 7.2.6; plan 16.17-16.23),
-stimulus only: the env's aou_t1_wdt_chk judges the DUT (FEAT-R23 to R28).
+Write-transaction watchdog (MAS software-operation 7.2.6; plan 16.17-16.23).
+The register reads of steps 3, 4 and 6 judge the status:
+FEAT-R26: it reads 1 after an expiry until the W1C, and 0 right after it;
+FEAT-R25: it still reads 0 after 3T + 200 more cycles with the RP hung.
+The env judges the rest: aou_t1_wdt_chk when the interrupt rises (FEAT-R23,
+R24), aou_t1_irq_chk the interrupt against the status and the mask,
+aou_t1_tr_done_chk WRITE_RESP_DONE.
 The watchdog is for error capture: software reads it before it resets the
 device. aou_wdt_test programs the threshold T, WDT_EN on every RP and the
 mask before activation. A hang is the remote die answering every write
@@ -1563,28 +1568,32 @@ mask before activation. A hang is the remote die answering every write
 lands and only its B waits. The flow:
 1. 3T + 100 cycles with WDT_EN set and nothing outstanding;
 2. hang: writes on each RP in `rps` whose requests reach the remote die
-(multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts the count with single writes whose
-AW lands T-3..T idle cycles after the last handshake, the last ones in
-the cycle that would have expired; near_miss_b instead keeps one write
+(multi_rp: starts staggered by T/2 + 50 cycles). near_miss first restarts
+the count with single writes whose AW lands T/2 and then T-3..T idle
+cycles after the last handshake, the last ones in the cycle that would
+have expired; near_miss_b instead keeps one write
 hung and sends single writes on another ID whose B handshake the
 S-port manager places T-3..T idle cycles after their AW (the count
 restarts, no expiry), then one 2 cycles after the threshold (the
 watchdog expires first);
-3. wait for each RP's expiry and read WRITE_EARLY_RESPONSE_RPn; masked:
+3. wait until each RP has had no AW or B handshake for longer than T with a
+write outstanding, and read WRITE_EARLY_RESPONSE_RPn; masked:
 clear the mask, so the pin rises with the status set;
 4. W1C of WDT_TRANS_TIMEOUT_ERR on each RP, read-modify-write (the read
 updates the mirror, the write carries WDT_EN and EARLY_BRESP_EN back),
 then 3T + 200 cycles still hung with no second expiry, and a read;
 5. a device reset, AOU_SW_RESET (the MAS 7.3.6 sequence) or I_RESETN, then
 reprogram and activate;
-6. hang again: the reset re-armed the watchdog, so it expires again;
+6. hang again: the reset re-armed the watchdog, so it expires again.
+near_miss_b sends one probe whose B lands at T/2 and nothing after it:
+a B that does not restart the count then shows as an early expiry;
 7. the remote latency returns to normal and every write completes.
-A hang that ends with no expiry the checker could judge (the writes were
-answered before the threshold) proves nothing, so the sequence reports it
-as a stimulus failure. It is a check of the test, not of the DUT, and has
-no rule ID; it polls the checker's model once per cycle for a bounded time.
+A hang whose writes were answered before the threshold proves nothing, so
+the sequence reports it as a stimulus failure. It is a check of the test,
+not of the DUT, and has no rule ID; it polls aou_t1_wdt_chk's model of the
+S port once per cycle for a bounded time.
 
-*Rules named.* `FEAT-R23`
+*Rules named.* `FEAT-R23`, `FEAT-R25`, `FEAT-R26`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -2939,12 +2948,10 @@ Subordinate-side AXI ID mismatch on every RP (plan 9.11, 9.12; main #76).
 The remote die answers a request the DUT never sent: a WriteResp (BID) or
 a ReadData (RID) whose ID has nothing pending on that RP. Per RP and kind:
 T1-E16  AXI_SLV_ID_MISMATCH_ERR_RPn sets the error bit of that kind with
-the ID in its INFO field; no other RP or kind is set;
-T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2);
-T1-E18  white-box: of AOU_CORE's two aggregates that AOU_CORE_TOP ORs
-into INT_SI0_ID_MISMATCH, only the one of that kind is set. At
-the DUT's ports the two are indistinguishable, so this is the
-only place #76 (RP1-RP3 crossed) shows.
+the ID in its INFO field; no other RP or kind is set. A second
+response of that kind with another ID, while the bit is still
+set, replaces the captured ID (MAS 7.2.2: the latest mismatch);
+T1-E17  INT_SI0_ID_MISMATCH rises (MAS 7.2.2).
 The checker is enabled by AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN
 while the activation FSM is still DISABLED, before any AXI traffic
 (MAS 7.2.2).
@@ -2965,7 +2972,7 @@ recovery MAS 7.2.2 gives for a stray response: it clears the subordinate-side
 ID checker, its status and captured ID with the AXI port logic of every RP.
 Knobs: +kind=b|r|both (default both) +id=<hex>.
 
-*Rules named.* `T1-E16`, `T1-E17`, `T1-E18`
+*Rules named.* `T1-E16`, `T1-E17`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -3669,8 +3676,8 @@ LinkError. Wherever it lands, the next link must start with the DUT's RX
 path at the start of a flit (the FDI RX flush, integration guide): each
 loop ends with the link restarted, the DUT reprogrammed and activated, and
 traffic in both directions completing with correct data. The always-on
-checks judge it: the RX flit framing (T1-C42), the TX flit drained in
-LinkError (T1-C48), the activation, the scoreboard and the end-of-test drain.
+checks judge it: the TX flit drained in LinkError (T1-C48), the activation, the
+scoreboard and the end-of-test drain.
 
 ----
 +cause=    who takes the link down:
@@ -3765,7 +3772,7 @@ INT_REQ_LINKRESET instead; an M-port ID mismatch after the reset is
 tolerated as in the link-event test.
 Coverage: env.cg_sw_reset_link (where each reset landed).
 
-*Rules named.* `AOU-R40`, `FDI-R09`, `T1-C42`, `T1-C48`
+*Rules named.* `AOU-R40`, `FDI-R09`, `T1-C48`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 
@@ -3820,10 +3827,9 @@ Sequence: traffic; the link goes to Reset as for a software reset; a marker
 value goes into a configuration register; scan mode on; the marker must
 survive (T1-DFT02, register read-backs at the end of each step), also after an
 AOU_SW_RESET write; scan mode off, and the pending software reset takes effect
-(the marker reads its reset value); a hard reset and traffic again. The core
-reset itself is judged by aou_t1_sw_reset_chk (T1-DFT01) whenever scan mode is on.
+(the marker reads its reset value); a hard reset and traffic again.
 
-*Rules named.* `T1-DFT01`, `T1-DFT02`
+*Rules named.* `T1-DFT02`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 

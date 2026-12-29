@@ -75,15 +75,19 @@ class aou_perf_chk extends uvm_component;
       if (!r.data[l]) return;
       n_links++;
       n_fail++;
+      aou_rule_log::check("T1-P02", get_type_name());
+      aou_rule_log::fire("T1-P02", get_type_name());
       `uvm_error(get_type_name(), $sformatf({"T1-P02: NO_TARGET %s: link measured %0.3f B/cycle; ",
                                              "aou_perf_targets has no target"},
                                             k, r.bpc[l]))
       return;
     end
     n_links++;
+    aou_rule_log::check("T1-P02", get_type_name());
     m = aou_perf_targets::model[k];
     if (!r.data[l]) begin
       n_fail++;
+      aou_rule_log::fire("T1-P02", get_type_name());
       `uvm_error(get_type_name(), $sformatf({"T1-P02: NO_TARGET %s: no data on the link, ",
                                              "model %0.3f"}, k, m))
       return;
@@ -92,12 +96,18 @@ class aou_perf_chk extends uvm_component;
     lo = (1.0 - aou_perf_targets::tol[k]) * m;
     hi = ((r.mix_cap[l] > m) ? r.mix_cap[l] : m) +
          real'(aou_perf_targets::eps_bytes[k]) / r.cycles[l];
-    if (!r.ss_ok[l])
+    aou_rule_log::check("T1-P01", get_type_name());
+    if (!r.ss_ok[l]) begin
+      aou_rule_log::fire("T1-P01", get_type_name());
       `uvm_error(get_type_name(), $sformatf({"T1-P01: %s: steady state of %0d flits is below the ",
                                              "minimum; the window is too short to judge"},
                                             k, r.flits[l]))
+    end
+    aou_rule_log::check("T1-P03", get_type_name());
+    aou_rule_log::check("T1-P04", get_type_name());
     if (r.bpc[l] < lo) begin
       verdict = "BELOW";
+      aou_rule_log::fire("T1-P02", get_type_name());
       `uvm_error(get_type_name(), $sformatf({"T1-P02: %s below target: %0.3f B/cycle, ",
                                              "model %0.3f, ratio %0.4f < %0.3f"}, k, r.bpc[l], m,
                                             ratio,
@@ -105,6 +115,7 @@ class aou_perf_chk extends uvm_component;
     end
     if (r.bpc[l] > hi) begin
       verdict = "ABOVE";
+      aou_rule_log::fire("T1-P03", get_type_name());
       `uvm_error(get_type_name(), $sformatf({"T1-P03: ABOVE_MAX %s: %0.3f B/cycle, model %0.3f, ",
                                              "bound %0.3f (ratio %0.4f)"}, k, r.bpc[l], m, hi,
                                             ratio))
@@ -136,6 +147,7 @@ class aou_perf_chk extends uvm_component;
       if (d > lim || -d > lim) bad = {bad, $sformatf(" %s %0d (model %0.1f)", x, n[x], e)};
     end
     if (bad == "") return 1'b1;
+    aou_rule_log::fire("T1-P04", get_type_name());
     `uvm_error(get_type_name(), $sformatf({"T1-P04: %s message mix differs from the model ",
                                            "(of %0d):%s"}, k, tot, bad))
     return 1'b0;

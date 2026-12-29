@@ -102,14 +102,24 @@ class aou_link_ctrl extends uvm_object;
       out_q.push_back(mk(AOU_DEACT_REQ, cfg.deact_prop));
   endfunction
 
-  // Credited messages of class c may be sent now.
+  // Our own DeactivateReq (not an injected one) is queued or sent. A queued one
+  // may wait for a message that spans into the next flit. It was queued because
+  // our requests had completed, so a new one must not go ahead of it (AoU v0.8
+  // 8.4). It waits for no request itself, so holding them can't keep it back.
+  function bit deact_released();
+    if (dreq_sent) return 1'b1;
+    foreach (out_q[i]) if (out_q[i].op == AOU_DEACT_REQ && !out_q[i].ignore_state) return 1'b1;
+    return 1'b0;
+  endfunction
+
+  // Credited messages of class c may be sent now: from ENABLED on, once both
+  // ActivateAcks have been exchanged (AoU v0.8 8.4). WriteData once our
+  // DeactivateReq is queued also needs its WriteReq to have gone
+  // (aou_packer::link_open()).
   function bit can_send(aou_cred_class_e c);
-    bit open;
-    if (state inside {AOU_LS_DISABLED, AOU_LS_ERROR}) return 1'b0;
-    open = cfg.send_after_ack_rcvd ? (req_sent && ack_rcvd) :
-                                     (state inside {AOU_LS_ENABLED, AOU_LS_DEACTIVATE});
-    if (c inside {AOU_CC_WREQ, AOU_CC_RREQ} && dreq_sent) return 1'b0;
-    return open;
+    if (!(state inside {AOU_LS_ENABLED, AOU_LS_DEACTIVATE})) return 1'b0;
+    if (c inside {AOU_CC_WREQ, AOU_CC_RREQ} && deact_released()) return 1'b0;
+    return 1'b1;
   endfunction
 
   // Credits may be advertised now: after our ActivateAck (8.4). Response

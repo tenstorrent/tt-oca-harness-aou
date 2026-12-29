@@ -47,13 +47,20 @@
 `define AOU_L3_FC_SPAN(B) `B``_BIN(one_flit, 0, 0) `B``_BIN(multi_flit, 1, 1)
 // g4 is the ActivateReq (AoU v0.8 Table 27), sent and received by the DUT; an
 // Activation message starts at G0 (4.4), so g4 away from G0 is AOU-R6's case.
+// g2 is the CrdtGrant. AoU v0.8 lets a die send one at any time and granule;
+// this DUT sends only the initial advertisement of an activation as one (MAS
+// 3.9), at the few places its first flits leave for it, so its (rx) starts are
+// no coverage goal: "rtl-limit". The remote die's (tx) reach every granule.
 `define AOU_L3_FC_X_START_SIZE(B) \
-  `B``_XILL("g[1*]|g[2*]|g[3*]|g[4*]|g[5]|g[6]|g[7]|g[8]|g[9],g4", "AOU-R6")
+  `B``_TAG("*,g2,rx", "rtl-limit") \
+  `B``_XILL("g[1*]|g[2*]|g[3*]|g[4*]|g[5]|g[6]|g[7]|g[8]|g[9],g4,*", "AOU-R6")
 // A 1-granule message can't span flits; the 4-granule ActivateReq starts at
-// G0, so it can't either (AOU-R6 reports one that does).
+// G0, so it can't either (AOU-R6 reports one that does). The DUT's CrdtGrant is
+// the initial one only (above), which never crosses: "rtl-limit".
 `define AOU_L3_FC_X_SIZE_SPAN(B) \
-  `B``_XIGN("g1,multi_flit") \
-  `B``_XILL("g4,multi_flit", "AOU-R6")
+  `B``_TAG("g2,multi_flit,rx", "rtl-limit") \
+  `B``_XIGN("g1,multi_flit,*") \
+  `B``_XILL("g4,multi_flit,*", "AOU-R6")
 // Messages that span flits, by kind (msg_kind() numbers) and direction
 // (cg_span). A WriteResp is one granule and an Activation starts at G0 and is
 // at most 4 granules, so neither can span; a CrdtGrant can, but it is no
@@ -247,9 +254,12 @@
 // crdt_rsp is not a message but a ReadData or WriteResp credit the remote
 // die grants (in the header or a CrdtGrant): after the DUT's DeactivateReq
 // the DUT still sends responses, which need that credit (MAS 7.3.1).
+// crdt_req is a WriteReq, ReadReq or WriteData credit the DUT returns in a flit
+// after its own DeactivateReq, before the remote die has sent one: the remote
+// die may still send requests (AoU v0.8 8.4). Only that cell is a target.
 `define AOU_L3_FC_DEACT_CLS(B) \
   `B``_BIN(wreq, 0, 0) `B``_BIN(rreq, 1, 1) `B``_BIN(wdata, 2, 2) `B``_BIN(rdata, 3, 3) \
-  `B``_BIN(wresp, 4, 4) `B``_BIN(crdt_rsp, 5, 5)
+  `B``_BIN(wresp, 4, 4) `B``_BIN(crdt_rsp, 5, 5) `B``_BIN(crdt_req, 6, 6)
 `define AOU_L3_FC_DEACT_WHEN(B) `B``_BIN(after_peer, 0, 0) `B``_BIN(after_own, 1, 1)
 // No request after a die's own DeactivateReq (AoU v0.8 8.4): the DUT's is
 // AOU-R34's report, and the model never sends one (aou_link_ctrl::can_send).
@@ -258,10 +268,11 @@
 // which the MAS gives no such rule). The model's WriteData after its own
 // DeactivateReq can't occur: it sends its DeactivateReq only once none of its
 // requests is outstanding, a write counting until its WriteResp, so every
-// WriteData has gone (aou_l3_model::maybe_release_deact()). The one test that
-// releases it with requests still open (aou_act_rx_drain_vseq, deact_own_open)
-// waits for an empty packer queue instead, and sends single-beat writes whose
-// WriteReq and WriteData are queued together.
+// WriteData has gone (aou_l3_model::maybe_release_deact()), and no new request
+// goes once that DeactivateReq is queued (aou_link_ctrl::can_send()). The one
+// test that releases it with requests still open (aou_act_rx_drain_vseq,
+// deact_own_open) waits for an empty packer queue instead, and sends
+// single-beat writes whose WriteReq and WriteData are queued together.
 // The DUT's ReadData and WriteResp after the remote die's DeactivateReq and
 // before its own are ignored. Under the strict reading of AoU v0.8 8.4 (a
 // DeactivateReq is sent only after every Request message the die issued has
@@ -270,20 +281,25 @@
 // it no ReadData or WriteResp before its own DeactivateReq. The model follows
 // that rule (aou_l3_model::maybe_release_deact()); the RX-drain test's loop
 // that breaks it is an out-of-protocol peer test.
-// Response credits the remote die grants are sampled after either
-// DeactivateReq; the target is the one after the DUT's alone (crdt_rsp,
-// after_peer, tx, plan 2.9). Response credits the DUT grants after its own
-// DeactivateReq are a deactivation credit-window error the model reports
-// (T1-C45), and the model's after its own DeactivateReq serve no open request
-// of its, so those cells are ignored.
+// Response credits either die grants are sampled after either DeactivateReq;
+// the target is a grant after the other die's alone (crdt_rsp, after_peer),
+// while the granting die may still have requests open that need the credit
+// (tx: plan 2.9; rx: the DUT's, which it may grant until its own DeactivateReq,
+// MAS 7.3.1). A CrdtGrant of the DUT's after its own DeactivateReq is a
+// deactivation credit-window error the model reports (T1-C45), its header
+// credit in the DeactivateReq's own flit is no target, and the model's after
+// its own DeactivateReq serve no open request of its, so those cells are
+// ignored.
 `define AOU_L3_FC_X_DEACT(B) \
   `B``_XILL("wreq|rreq,after_own,rx", "AOU-R34") \
   `B``_XIGN("wreq|rreq,after_own,tx") \
   `B``_XILL("wdata,after_own,rx", "T1-C45") \
   `B``_XIGN("wdata,after_own,tx") \
   `B``_XIGN("rdata|wresp,after_peer,rx") \
-  `B``_XIGN("crdt_rsp,*,rx") \
-  `B``_XIGN("crdt_rsp,after_own,tx")
+  `B``_XIGN("crdt_rsp,after_own,rx") \
+  `B``_XIGN("crdt_rsp,after_own,tx") \
+  `B``_XIGN("crdt_req,after_peer,*") \
+  `B``_XIGN("crdt_req,after_own,tx")
 // Who started an activation or a deactivation (cg_act_order), seen from the
 // model when the DUT's ActivateReq or DeactivateReq arrives: the DUT (the
 // model had not decided to send its own), the model (its own was already on
@@ -309,6 +325,10 @@
   `B``_IGN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(three, 3, 4)
 `define AOU_L3_FC_HALF_SMALL(B) \
   `B``_IGN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(more, 3, 4)
+// Resource planes with a credited message starting in one flit (cg_flit_rps;
+// flits that start none aren't sampled).
+`define AOU_L3_FC_FLIT_RPS(B) \
+  `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(three, 3, 3) `B``_BIN(four, 4, 4)
 // Changes between WriteData and ReadData from one data message to the next
 // among those starting in one flit (cg_data_mix; flits that start no data
 // message aren't sampled). Six or seven 256-bit data messages (7 or 8

@@ -12,8 +12,7 @@
 //   base   the configuration the seed drew and the test set;
 //   heavy  backpressure on one pressure point, or on all: long stalls on the
 //          local AXI channels, remote responses after up to 300 cycles, bursty
-//          pl_trdy with long runs plus stand-alone stalls on the DUT's TX, or
-//          gaps and bubbles in the flits to the DUT.
+//          pl_trdy with long runs, or gaps and bubbles in the flits to the DUT.
 // Only knobs the agents read per handshake, per cycle or per flit change: the
 // agents' timing objects (swapped, so a delay already drawn finishes), the
 // pl_trdy policy and stall rate, and the L1 pump's rates. Each phase first
@@ -76,12 +75,22 @@ class aou_t1_stim_ctl extends uvm_object;
   protected int cv_ids;
   protected int cv_over;
   protected int cv_lane_bad;
+  protected int cv_layout;
+  protected int cv_credit;
+  protected int cv_wreq;
   protected int cv_kind;
   protected int cv_prev;
   protected int cv_point;
   protected int sv[3];   // cg_stray_rsp: side, kind, traffic
   protected int fv[9];   // cg_feat: event, agg, split, remote, early, qos, map, lp, idchk
   protected int unsigned sb_at_act[2];   // scoreboard l2r/r2l counts at the last activation
+  // cg_static_change: the static configuration at the last activation (kinds
+  // as in the bins table), the core reset count then, and the kinds that
+  // changed from the activation before.
+  protected bit [127:0]  st_val[5];
+  protected int          st_epoch = -1;
+  protected bit [4:0]    st_changed;
+  protected int          st_kind;
 
   covergroup cg_stim_draw;
     cp_profile: coverpoint cv_profile {
@@ -123,6 +132,25 @@ class aou_t1_stim_ctl extends uvm_object;
   endgroup
   aou_fc_group fc_draw;
 
+  covergroup cg_stim_link;
+    cp_profile: coverpoint cv_profile {
+      `AOU_T1_STIM_FC_PROFILE(AOU_FC_CG)
+    }
+    cp_layout: coverpoint cv_layout {
+      `AOU_T1_STIM_FC_LAYOUT(AOU_FC_CG)
+    }
+    cp_credit: coverpoint cv_credit {
+      `AOU_T1_STIM_FC_CREDIT(AOU_FC_CG)
+    }
+    cp_wreq: coverpoint cv_wreq {
+      `AOU_T1_STIM_FC_WREQ(AOU_FC_CG)
+    }
+    x_prof_layout: cross cp_profile, cp_layout;
+    x_prof_credit: cross cp_profile, cp_credit;
+    x_prof_wreq: cross cp_profile, cp_wreq;
+  endgroup
+  aou_fc_group fc_link;
+
   covergroup cg_feat;
     cp_event: coverpoint fv[0] {
       `AOU_T1_STIM_FC_EVENT(AOU_FC_CG)
@@ -158,6 +186,13 @@ class aou_t1_stim_ctl extends uvm_object;
   endgroup
   aou_fc_group fc_feat;
 
+  covergroup cg_static_change;
+    cp_what: coverpoint st_kind {
+      `AOU_T1_STIM_FC_STATIC_CG
+    }
+  endgroup
+  aou_fc_group fc_static;
+
   covergroup cg_stim_phase;
     cp_kind: coverpoint cv_kind {
       `AOU_T1_STIM_FC_KIND(AOU_FC_CG)
@@ -192,8 +227,10 @@ class aou_t1_stim_ctl extends uvm_object;
     bit fresh;
     super.new(name);
     cg_stim_draw = new();
+    cg_stim_link = new();
     cg_stim_phase = new();
     cg_feat = new();
+    cg_static_change = new();
     cg_stray_rsp = new();
     db = aou_fc_db::get();
     fc_draw = db.group("env.cg_stim_draw", fresh);
@@ -215,6 +252,19 @@ class aou_t1_stim_ctl extends uvm_object;
       `AOU_T1_STIM_FC_X_TRDY(AOU_FC_REG)
       p = fc_draw.add_cross("x_prof_remote", "cp_profile cp_remote");
       `AOU_T1_STIM_FC_X_REMOTE(AOU_FC_REG)
+    end
+    fc_link = db.group("env.cg_stim_link", fresh);
+    if (fresh) begin
+      p = fc_link.cp("cp_profile"); `AOU_T1_STIM_FC_PROFILE(AOU_FC_REG)
+      p = fc_link.cp("cp_layout"); `AOU_T1_STIM_FC_LAYOUT(AOU_FC_REG)
+      p = fc_link.cp("cp_credit"); `AOU_T1_STIM_FC_CREDIT(AOU_FC_REG)
+      p = fc_link.cp("cp_wreq"); `AOU_T1_STIM_FC_WREQ(AOU_FC_REG)
+      p = fc_link.add_cross("x_prof_layout", "cp_profile cp_layout");
+      `AOU_T1_STIM_FC_X_LAYOUT(AOU_FC_REG)
+      p = fc_link.add_cross("x_prof_credit", "cp_profile cp_credit");
+      `AOU_T1_STIM_FC_X_CREDIT(AOU_FC_REG)
+      p = fc_link.add_cross("x_prof_wreq", "cp_profile cp_wreq");
+      `AOU_T1_STIM_FC_X_WREQ(AOU_FC_REG)
     end
     fc_feat = db.group("env.cg_feat", fresh);
     if (fresh) begin
@@ -243,11 +293,16 @@ class aou_t1_stim_ctl extends uvm_object;
       // about RPs having different limits, so it credits no item.
       fc_feat.plan("17.1 17.13", "cp_agg");
       fc_feat.plan("16.1", "cp_early", "off");
-      fc_feat.plan("2.13", "x_early_event", "on|always_en,deact_l2r|deact_both");
+      fc_feat.plan("2.3 2.13", "x_early_event", "on|always_en,deact_l2r|deact_both");
       fc_feat.plan("12.22", "x_qos_map", "port|axi,permute|merged");
       // The response-ID check is itself the item: random traffic under it
       // must raise no mismatch, which the interrupt watcher checks.
       fc_feat.plan("9.22", "cp_idchk");
+    end
+    fc_static = db.group("env.cg_static_change", fresh);
+    if (fresh) begin
+      p = fc_static.cp("cp_what"); `AOU_T1_STIM_FC_STATIC_REG
+      fc_static.plan("12.25");
     end
     fc_phase = db.group("env.cg_stim_phase", fresh);
     if (fresh) begin
@@ -283,7 +338,8 @@ class aou_t1_stim_ctl extends uvm_object;
 
   // cg_stray_rsp: a stray response the test injected (sub: towards an S port;
   // rd: R/ReadData; ctx: 0 port idle, 1 requests outstanding, 2 outstanding
-  // requests split on the M port, 3 requests outstanding and RREADY held low).
+  // requests split on the M port, 3 requests outstanding and the port's RREADY or
+  // BREADY held low).
   function void sample_stray_rsp(bit sub, bit rd, int ctx);
     sv = '{int'(sub), int'(rd), ctx};
     cg_stray_rsp.sample();
@@ -291,8 +347,9 @@ class aou_t1_stim_ctl extends uvm_object;
   endfunction
 
   // cg_feat at a completed activation (act = 1) or at the start of a
-  // deactivation (act = 0), from the register mirror.
-  function void sample_features(bit act);
+  // deactivation (act = 0), from the register mirror; epoch: the env's count of
+  // core resets (cg_static_change).
+  function void sample_features(bit act, int unsigned epoch);
     int unsigned n_agg = 0;
     int unsigned min_split = 256;
     int unsigned n_early = 0;
@@ -320,6 +377,7 @@ class aou_t1_stim_ctl extends uvm_object;
     l2r = (sb == null) ? 0 : sb.n_l2r_wr + sb.n_l2r_rd;
     r2l = (sb == null) ? 0 : sb.n_r2l_wr + sb.n_r2l_rd;
     fv[0] = act ? 0 : 1 + ((l2r != sb_at_act[0]) ? 1 : 0) + ((r2l != sb_at_act[1]) ? 2 : 0);
+    sample_static(act, epoch, l2r != sb_at_act[0], r2l != sb_at_act[1]);
     if (act) sb_at_act = '{l2r, r2l};
     fv[1] = (n_agg == 0) ? 0 : (n_agg == cfg.n_rp) ? 2 : 1;
     fv[2] = (min_split < 16) ? 0 : (min_split == 16) ? 1 : 2;
@@ -338,6 +396,42 @@ class aou_t1_stim_ctl extends uvm_object;
     fv[8] = int'(n_idchk != 0);
     cg_feat.sample();
     fc_feat.sample(fv[0], fv[1], fv[2], fv[3], fv[4], fv[5], fv[6], fv[7], fv[8]);
+  endfunction
+
+  // cg_static_change: at an activation, which kinds of static configuration
+  // changed since the one before; at the deactivation, a sample of each that
+  // traffic in the direction it steers has used since.
+  protected function void sample_static(bit act, int unsigned epoch, bit l2r, bit r2l);
+    bit [127:0] v[5];
+    bit [4:0]   used = {r2l, r2l, l2r, l2r || r2l, l2r};
+    if (!act) begin
+      for (int k = 0; k < 5; k++) begin
+        if (!st_changed[k] || !used[k] || st_epoch != int'(epoch)) continue;
+        st_kind = k;
+        cg_static_change.sample();
+        fc_static.sample(st_kind);
+      end
+      st_changed = '0;
+      return;
+    end
+    foreach (v[k]) v[k] = '0;
+    // Only what is in effect: the selects count while the mapping is on (MAS
+    // 3.10.4), the priorities, boundaries and timers in the QoS modes.
+    v[0][0] = 1'(fld("asymmetric_rp_proc_con", "asymmetric_rp_en"));
+    if (fld("prior_rp_axi", "arb_mode") inside {1, 2})
+      v[2] = {64'(rm.prior_timer.get_mirrored_value()), 64'(rm.prior_rp_axi.get_mirrored_value())};
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (v[0][0])
+        v[0][4 + 4 * r +: 4] = 4'(fld("asymmetric_rp_proc_con", $sformatf("rp%0d_tx_rp_sel", r)));
+      v[1][4 * r +: 4] = 4'(fld("dest_rp", $sformatf("rp%0d_dest", r)));
+      v[3][16 * r +: 16] = {8'(fld($sformatf("axi_split_tr_rp%0d", r), "max_awburstlen")),
+                            8'(fld($sformatf("axi_split_tr_rp%0d", r), "max_arburstlen"))};
+      v[4][r] = 1'(fld("aou_con0", $sformatf("rp%0d_axi_aggregator_en", r)));
+    end
+    st_changed = '0;
+    foreach (v[k]) st_changed[k] = st_epoch == int'(epoch) && v[k] != st_val[k];
+    st_val = v;
+    st_epoch = int'(epoch);
   endfunction
 
   // The test sets RP r's local timing (its S-port manager and M-port
@@ -392,15 +486,20 @@ class aou_t1_stim_ctl extends uvm_object;
     cv_over = 0;
     foreach (cfg.s_mgr_cfg[r]) begin
       aou_axi_cfg c = cfg.s_mgr_cfg[r];
-      if ((c.timing.b_fill_hold && c.max_wr_outstanding > AOU_T1_S_MO_CNT) ||
-          (c.timing.r_fill_hold && c.max_rd_outstanding > AOU_T1_S_MO_CNT)) cv_over = 1;
+      if ((c.timing.b_fill_hold && c.max_wr_outstanding > AOU_T1_S_MO_CNT[r][0]) ||
+          (c.timing.r_fill_hold && c.max_rd_outstanding > AOU_T1_S_MO_CNT[r][1])) cv_over = 1;
     end
     // Requested here; a test that never applies it fails (aou_base_test), and
     // coverage counts passing runs only.
     cv_lane_bad = int'(cfg.rp_map_bad != 0);
+    cv_layout = int'(cfg.layout);
+    cv_credit = int'(cfg.credit);
+    cv_wreq = int'(cfg.remote_wreq);
     cg_stim_draw.sample();
     fc_draw.sample(cv_profile, cv_timing, cv_trdy, cv_stall, cv_fill, cv_batch, cv_remote,
                    cv_far, cv_ids, cv_over, cv_lane_bad);
+    cg_stim_link.sample();
+    fc_link.sample(cv_profile, cv_layout, cv_credit, cv_wreq);
   endfunction
 
   // Runs until the test ends (the env forks it).
@@ -521,7 +620,6 @@ class aou_t1_stim_ctl extends uvm_object;
       foreach (cfg.fdi_cfg[p]) begin
         cfg.fdi_cfg[p].trdy_policy = UCIE_TRDY_BURSTY;
         cfg.fdi_cfg[p].burst_max = 32;
-        cfg.fdi_cfg[p].stall_pct = 5;
       end
     end
     if (pt inside {P_FDI_RX, P_ALL}) begin

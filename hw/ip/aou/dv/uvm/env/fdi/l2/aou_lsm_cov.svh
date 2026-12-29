@@ -11,6 +11,7 @@ class aou_lsm_cov extends uvm_object;
   int unsigned l_sts;
   int unsigned l_req;
   int unsigned b_tr;    // aou_brg_state_e pair
+  int unsigned b_inj;   // aou_brg_state_e that ignored a software LinkError request
 
   covergroup cg_link_state;
     cp_tr: coverpoint l_tr {
@@ -31,13 +32,21 @@ class aou_lsm_cov extends uvm_object;
     }
   endgroup
 
+  covergroup cg_inject_ignored;
+    cp_state: coverpoint b_inj {
+      `AOU_LSM_FC_INJ_IGN(AOU_FC_CG)
+    }
+  endgroup
+
   aou_fc_group fc_link_state;
   aou_fc_group fc_bringup_fsm;
+  aou_fc_group fc_inject_ignored;
 
   function new(string name = "aou_lsm_cov");
     super.new(name);
     cg_link_state = new();
     cg_bringup_fsm = new();
+    cg_inject_ignored = new();
     fc_declare();
   endfunction
 
@@ -83,6 +92,17 @@ class aou_lsm_cov extends uvm_object;
       fc_bringup_fsm.plan("18.15", "cp_tr", "active_l1|l1_clkwake|l1_wake|clkwake_wake");
       fc_bringup_fsm.plan("22.4", "cp_tr", "*linkerr*|*linkdown*");
     end
+    fc_inject_ignored = db.group("l2.cg_inject_ignored", fresh);
+    if (fresh) begin
+      p = fc_inject_ignored.cp("cp_state"); `AOU_LSM_FC_INJ_IGN(AOU_FC_REG)
+      fc_inject_ignored.plan("22.6");
+    end
+  endfunction
+
+  function void sample_inject_ignored(aou_brg_state_e st);
+    b_inj = int'(st);
+    cg_inject_ignored.sample();
+    fc_inject_ignored.sample(int'(b_inj));
   endfunction
 
   function void sample_link(ucie_lsm_state_e prev, ucie_lsm_state_e cur, ucie_lsm_req_e req);

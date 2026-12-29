@@ -233,9 +233,11 @@ class aou_qos_order_vseq extends aou_dp_vseq;
               "+qos_n=%0d: a round needs %0d WriteData granules on lane %0d, over the credit",
               n, wd_lane[l], l))
       end
-      if (merged && nmax > AOU_T1_S_MO_CNT)
-        `uvm_fatal(get_type_name(), $sformatf(
-            "+qos_n=%0d: over the merged ports' ID remap limit of %0d", n, AOU_T1_S_MO_CNT))
+      for (int r = 0; r < int'(cfg.n_rp); r++)
+        for (int d = 0; d < 2; d++)
+          if (merged && nmax > AOU_T1_S_MO_CNT[r][d])
+            `uvm_fatal(get_type_name(), $sformatf(
+                "+qos_n=%0d: over port %0d's ID remap limit of %0d", n, r, AOU_T1_S_MO_CNT[r][d]))
     end
     for (int r = 0; r < int'(cfg.n_rp); r++) rps.push_back(r);
     if (rps_s != "all") rps.shuffle();

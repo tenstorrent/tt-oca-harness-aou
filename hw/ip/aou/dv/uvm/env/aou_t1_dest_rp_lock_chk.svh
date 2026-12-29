@@ -190,9 +190,9 @@ class aou_t1_dest_rp_lock_chk extends uvm_component;
         push(EV_STATE);
       end
       if (mb_vif != null) begin
-        // Reset, LinkReset (9h), LinkError or Disabled (Ch)
-        if (mb_vif.mon_cb.pl_state_sts inside {ucie_fdi_pkg::FDI_STS_RESET, 4'h9,
-              ucie_fdi_pkg::FDI_STS_LINKERROR, 4'hC}) link_down_n++;
+        if (mb_vif.mon_cb.pl_state_sts inside {ucie_fdi_pkg::FDI_STS_RESET,
+              ucie_fdi_pkg::FDI_STS_LINKRESET, ucie_fdi_pkg::FDI_STS_LINKERROR,
+              ucie_fdi_pkg::FDI_STS_DISABLED}) link_down_n++;
         else link_down_n = 0;
         if (link_now != (link_down_n < LINK_LAG)) begin
           link_now = !link_now;

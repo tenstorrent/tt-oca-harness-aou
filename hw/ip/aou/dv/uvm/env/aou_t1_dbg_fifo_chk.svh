@@ -21,11 +21,12 @@
 // push into a full FIFO is dropped: the first `depth`
 // errors are kept and later ones lost. Errors the DUT makes up itself never
 // reach the M port and push nothing. Errors whose M-port responses are within
-// order_cycles of each other may enter in either order: the MAS orders nothing
-// between B and R errors close together, and the DUT's B and R capture paths
-// differ in latency. The beats of one burst are in beat order, and so are the
-// entries of one remote read, whose sub-bursts the splitter returns in order
-// (same ID, MAS 3.6.3).
+// order_cycles of each other may enter in either order. The MAS (7.2.4) orders a
+// B and an R error only when both enter in one cycle, the B entry first; the
+// DUT's B and R capture paths differ in latency, so the ports don't show which
+// two errors shared a cycle, and that order is not judged. The beats of one
+// burst are in beat order, and so are the entries of one remote read, whose
+// sub-bursts the splitter returns in order (same ID, MAS 3.6.3).
 //
 // Entries are ordered by the M-port handshake of their response: each R
 // beat's own handshake (aou_axi_txn::t_r, from the monitor) and the B
@@ -97,6 +98,11 @@
 // lands on another RP, or on RP r as ordinary traffic, and the checks above
 // never see it, so a scenario meant to exercise the window would pass having
 // judged nothing. Checked at the end of the test as a count per RP.
+//
+// Coverage: env.cg_dbg_push, once per cycle in which an RP's FIFO takes a B and
+// an R error together (aou_dbg_push_if, a white-box tap that feeds no check),
+// by the entries free then. The ports show only that the two responses came
+// close together, so the checks accept either order of the two (above).
 class aou_t1_dbg_fifo_chk extends uvm_component;
   `uvm_component_utils(aou_t1_dbg_fifo_chk)
 
@@ -109,6 +115,15 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   aou_axi_vif_t  clk_vif;
   int unsigned   depth = 4;
   int unsigned   order_cycles = 32;
+  virtual aou_dbg_push_if push_vif;
+
+  int s_pair;
+  covergroup cg_dbg_push;
+    cp_pair: coverpoint s_pair {
+      `AOU_T1_DBG_FC_PAIR(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_push;
 
   typedef struct packed {
     bit [9:0]  id;
@@ -136,6 +151,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   int unsigned n_drop;
   int unsigned n_read;
   int unsigned n_pop;
+  int unsigned n_unsure;       // reads not judged: the order of the entries was lost
   int unsigned n_unresolved;   // heads matched by a B entry whose write was not found
   int unsigned max_hist = 256;
 
@@ -160,22 +176,80 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
   int unsigned dbg_aimed[AOU_RP_MAX];   // remote requests that arrived as RP r's window accesses
   int unsigned n_overlap;      // debug reads judged with a pop in flight
   int unsigned n_behind;       // reads issued after a pop an earlier read overlapped, judged clean
+  // env.cg_dbg_empty: a read or a pop of an RP's empty FIFO (MAS 7.2.4: both
+  // complete with OKAY, the read's data mean nothing and the pop changes
+  // nothing), and the next error read back as the head after such a pop.
+  protected bit empty_pop[AOU_RP_MAX];
+  protected int cv_empty;
+  covergroup cg_dbg_empty;
+    cp_ev: coverpoint cv_empty {
+      `AOU_T1_DBG_FC_EMPTY(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_empty;
 
   function new(string name, uvm_component parent);
+    aou_fc_db db;
+    aou_fc_point p;
+    bit fresh;
     super.new(name, parent);
+    cg_dbg_push = new();
+    cg_dbg_empty = new();
+    db = aou_fc_db::get();
+    fc_push = db.group("env.cg_dbg_push", fresh);
+    if (fresh) begin
+      p = fc_push.cp("cp_pair"); `AOU_T1_DBG_FC_PAIR(AOU_FC_REG)
+      fc_push.plan("9.17");
+    end
+    fc_empty = db.group("env.cg_dbg_empty", fresh);
+    if (fresh) begin
+      p = fc_empty.cp("cp_ev"); `AOU_T1_DBG_FC_EMPTY(AOU_FC_REG)
+      fc_empty.plan("9.13", "cp_ev");
+    end
     mport_imp = new("mport_imp", this);
     remote_imp = new("remote_imp", this);
     remote_req_imp = new("remote_req_imp", this);
   endfunction
 
+  // cg_dbg_push: a B and an R error enter an RP's FIFO in one cycle.
+  protected task watch_push();
+    forever begin
+      @(push_vif.mon_cb);
+      if ((push_vif.mon_cb.b_err & push_vif.mon_cb.r_err) === 4'b0) continue;
+      for (int unsigned r = 0; r < cfg.n_rp; r++)
+        if ((push_vif.mon_cb.b_err[r] & push_vif.mon_cb.r_err[r]) === 1'b1) begin
+          s_pair = int'(depth) - int'(push_vif.mon_cb.used[r]);
+          cg_dbg_push.sample();
+          fc_push.sample(s_pair);
+        end
+    end
+  endtask
+
   task run_phase(uvm_phase phase);
     time t0;
+    if (!uvm_config_db #(virtual aou_dbg_push_if)::get(this, "", "dbg_push", push_vif))
+      `uvm_fatal(get_type_name(), "no aou_dbg_push_if under config_db key dbg_push")
+    fork
+      watch_push();
+    join_none
     if (clk_vif == null) return;
     @(clk_vif.mon_cb);
     t0 = $time;
     @(clk_vif.mon_cb);
     period_ps = 64'($time - t0);
   endtask
+
+  // RP r's FIFO is empty: every entry pushed has been popped, and the model
+  // knows it.
+  function bit is_empty(int unsigned r);
+    return q[r].size() == 0 && !unsure[r] && pop_open[r] == 0;
+  endfunction
+
+  protected function void sample_empty(int ev);
+    cv_empty = ev;
+    cg_dbg_empty.sample();
+    fc_empty.sample(ev);
+  endfunction
 
   // The ordering window in time; a cycle until the clock has been measured.
   function bit [63:0] order_ps();
@@ -192,6 +266,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
       head_known[r] = 1'b0;
       pend[r] = 0;
       unsure[r] = 1'b0;
+      empty_pop[r] = 1'b0;
       rd_open[r].delete();
       pop_open[r] = 0;
       pop_seq[r] = 0;
@@ -516,6 +591,7 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     end
     check_lanes(r, t);
     if (found && !overlap && rec.behind) n_behind++;
+    if (!overlap && is_empty(r)) sample_empty(0);
     check_head(r, t, overlap, found ? rec.seq : 0, !found);
     prune_taken(r);
   endfunction
@@ -543,6 +619,10 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
                          $sformatf("T1-E03: RP%0d debug FIFO pop BRESP %0d", r, t.bresp))
     end
     pop_seq[r]++;
+    if (is_empty(r)) begin
+      empty_pop[r] = 1'b1;
+      sample_empty(1);
+    end
     if (head_known[r]) begin
       take_front(r, 1);
       head_known[r] = 1'b0;
@@ -661,7 +741,11 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     bit [1:0]    resp;
     string       exp = "";
     int unsigned gone = pop_open[r] + pend[r];  // leading entries the pops may have taken
-    if (t.data.size() == 0 || unsure[r]) return;
+    if (t.data.size() == 0) return;
+    if (unsure[r]) begin
+      n_unsure++;
+      return;
+    end
     // A read overlapping a pop returns the head sampled when the read became
     // active, before or after the pop: an entry the pop removed while the read
     // was in flight, or the entry behind the one a pop still in flight takes;
@@ -688,7 +772,11 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
       if (!may_lead(r, i, gone)) continue;
       if (q[r][i].id == id && addr_match(q[r][i], addr) && q[r][i].resp == resp) begin
         if (q[r][i].b_sub) n_unresolved++;
-        if (!overlap) learn_head(r, i);
+        if (!overlap) begin
+          learn_head(r, i);
+          if (empty_pop[r]) sample_empty(2);
+          empty_pop[r] = 1'b0;
+        end
         return;
       end
       exp = {exp, exp == "" ? "" : " or ",
@@ -729,7 +817,8 @@ class aou_t1_dbg_fifo_chk extends uvm_component;
     if (n_push + n_read + n_pop != 0)
       `uvm_info(get_type_name(), $sformatf(
           {"debug FIFO: %0d pushes (%0d dropped), %0d reads (%0d overlapping a pop, %0d issued ",
-           "after a pop an earlier read overlapped), %0d pops, %0d B heads unresolved"},
-          n_push, n_drop, n_read, n_overlap, n_behind, n_pop, n_unresolved), UVM_LOW)
+           "after a pop an earlier read overlapped, %0d not judged as the order of the entries ",
+           "was lost), %0d pops, %0d B heads unresolved"},
+          n_push, n_drop, n_read, n_overlap, n_behind, n_unsure, n_pop, n_unresolved), UVM_LOW)
   endfunction
 endclass

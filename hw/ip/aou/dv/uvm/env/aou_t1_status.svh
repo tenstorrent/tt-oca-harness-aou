@@ -5,7 +5,8 @@
 // Every rising edge of an error interrupt is a UVM_ERROR "<INT name>: ...",
 // which the expectation registry demotes when a test declared it.
 // INT_ACTIVATE_START / INT_DEACTIVATE_START belong to normal activation and
-// are only counted, as is INT_EARLY_WDT_ERR, which aou_t1_wdt_chk judges.
+// are only counted, as is INT_EARLY_WDT_ERR, which aou_t1_irq_chk and
+// aou_t1_wdt_chk judge.
 // A rise of INT_EARLY_RESP_ERR is expected while the early response checker
 // predicts a remote error of a write answered early (MAS 3.7.3;
 // aou_early_bresp_chk::int_explained()); any other rise is an error.
@@ -39,8 +40,8 @@
 // masked it records nothing.
 // Cost: a few comparisons per cycle while a window is open.
 // Coverage (cg_reset_hs, sample_reset()) records each reset that lands inside
-// the activation handshake, after an ActivateReq crossed and before its
-// ActivateAck, by the reset (core or I_PRESETN alone) and by whose Req was
+// the activation or deactivation handshake, after a Req crossed and before its
+// Ack, by the reset (core or I_PRESETN alone) and by whose Req was
 // unanswered (the remote die's view); the bring-up after it is judged by the
 // test's activation (T1-V02, T1-V03) and the traffic that follows.
 typedef class aou_t1_l1_pump_seq;
@@ -97,6 +98,7 @@ class aou_t1_status extends uvm_component;
   aou_fc_group fc_stray_dack;
   int unsigned r_kind;
   int unsigned r_hs;
+  int unsigned n_reset_in_hs[2];  // resets inside an activation [0] or a deactivation [1] handshake
   covergroup cg_reset_hs;
     cp_kind: coverpoint r_kind {
       `AOU_T1_RST_FC_KIND(AOU_FC_CG)
@@ -125,7 +127,8 @@ class aou_t1_status extends uvm_component;
       p = fc_reset_hs.cp("cp_kind"); `AOU_T1_RST_FC_KIND(AOU_FC_REG)
       p = fc_reset_hs.cp("cp_hs"); `AOU_T1_RST_FC_HS(AOU_FC_REG)
       p = fc_reset_hs.add_cross("x_hs", "cp_kind cp_hs");
-      fc_reset_hs.plan("11.10");
+      fc_reset_hs.plan("11.10", "x_hs", "*,remote_req|dut_req");
+      fc_reset_hs.plan("11.21", "x_hs", "*,remote_dreq|dut_dreq");
     end
     state_ev = new("state_ev");
     act_start_ev = new("act_start_ev");
@@ -170,10 +173,12 @@ class aou_t1_status extends uvm_component;
   // in between (the link is down, so none can be exchanged).
   task check_link_down_disable();
     int unsigned n = 0;
+    aou_rule_log::check("T1-L48", get_type_name());
     while (vif.mon_cb.act_st_disabled !== 1'b1) begin
       @(vif.mon_cb);
       if (vif.mon_cb.rst_n !== 1'b1) return;
       if (++n >= LINK_DOWN_DISABLE_CYCLES) begin
+        aou_rule_log::fire("T1-L48", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
                    "T1-L48: not DISABLED within %0d cycles of INT_FDI_LINK_DOWN", n))
         return;
@@ -194,7 +199,7 @@ class aou_t1_status extends uvm_component;
     aou_link_ctrl l;
     if (model == null || model.lnk == null) return;
     l = model.lnk;
-    if (aou_unjudged::off(AOU_UJ_LINK) || linkreset_masked()) return;
+    if (aou_unjudged::off(AOU_UJ_LINK) || linkreset_masked() || link_down_masked()) return;
     aou_rule_log::check("AOU-R37", get_type_name());
     if (!(l.state == AOU_LS_DEACTIVATE && l.dreq_sent && l.dack_rcvd && !l.dack_sent)) return;
     repeat (ABORT_CYCLES) begin
@@ -209,16 +214,20 @@ class aou_t1_status extends uvm_component;
                                  "DeactivateAck (no error or link loss)"})
   endtask
 
-  protected function bit linkreset_masked();
+  // A mask bit is set that can keep a LinkReset request off INT_REQ_LINKRESET.
+  function bit linkreset_masked();
     uvm_reg_field f[$];
     if (rm == null) return 1'b1;
     f = '{rm.aou_interrupt_mask.int_req_linkreset_msgcredit_timeout_mask,
           rm.aou_interrupt_mask.int_req_linkreset_invalid_actmsg_mask,
           rm.aou_interrupt_mask.int_req_linkreset_deact_ack_mask,
-          rm.aou_interrupt_mask.int_req_linkreset_act_ack_mask,
-          rm.aou_interrupt_mask.int_fdi_link_down_mask};
+          rm.aou_interrupt_mask.int_req_linkreset_act_ack_mask};
     foreach (f[i]) if (f[i].get_mirrored_value() != 0) return 1'b1;
     return 1'b0;
+  endfunction
+
+  protected function bit link_down_masked();
+    return rm == null || rm.aou_interrupt_mask.int_fdi_link_down_mask.get_mirrored_value() != 0;
   endfunction
 
   // The remote die has nothing more for the DUT: no activation message or
@@ -234,7 +243,7 @@ class aou_t1_status extends uvm_component;
   protected function void record_stray(int unsigned outcome);
     string nm[2] = '{"not flagged", "flagged"};
     stray_open = 1'b0;
-    if (linkreset_masked()) return;
+    if (linkreset_masked() || link_down_masked()) return;
     s_outcome = outcome;
     cg_stray_dack.sample();
     fc_stray_dack.sample(int'(outcome));
@@ -346,22 +355,30 @@ class aou_t1_status extends uvm_component;
   // sample, so they would still show the handshake open.
   function void sample_reset(bit core, bit sw = 1'b0);
     bit dut_open, rem_open;
+    bit deact = model != null && model.lnk.state == AOU_LS_DEACTIVATE;
     if (model == null) return;
     if (!sw) begin
       dut_open = model.lnk.state == AOU_LS_ACTIVATE && model.lnk.req_rcvd && !model.lnk.ack_sent;
       rem_open = model.lnk.state == AOU_LS_ACTIVATE && model.lnk.req_sent && !model.lnk.ack_rcvd;
+      if (deact) begin
+        dut_open = model.lnk.dreq_rcvd && !model.lnk.dack_sent;
+        rem_open = model.lnk.dreq_sent && !model.lnk.dack_rcvd;
+      end
     end
     r_kind = core ? 0 : 1;
     r_hs = 32'({dut_open, rem_open});
-    // Only a reset inside the handshake is recorded (plan 11.10); one outside
-    // it would count the reset kind without the case.
+    // Only a reset inside a handshake is recorded (plan 11.10, 11.21); one
+    // outside it would count the reset kind without the case.
     if (r_hs == 0) return;
+    n_reset_in_hs[deact]++;
+    if (deact) r_hs += 4;
     cg_reset_hs.sample();
     fc_reset_hs.sample(int'(r_kind), int'(r_hs));
     `uvm_info(get_type_name(), $sformatf(
-              "%s reset inside the activation handshake: %s ActivateReq unanswered",
-              core ? "core" : "I_PRESETN",
-              (r_hs == 1) ? "the remote die's" : (r_hs == 2) ? "the DUT's" : "both"), UVM_LOW)
+              "%s reset inside the %s handshake: %s %s unanswered",
+              core ? "core" : "I_PRESETN", deact ? "deactivation" : "activation",
+              (r_hs % 4 == 1) ? "the remote die's" : (r_hs % 4 == 2) ? "the DUT's" : "both",
+              deact ? "DeactivateReq" : "ActivateReq"), UVM_LOW)
   endfunction
 
   function void reset_flush();

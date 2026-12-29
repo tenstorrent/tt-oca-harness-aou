@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // AoU protocol-layer types, geometry, credit encoding and message lengths.
-// Encodings follow the AoU specification v0.7 (v0.8 deltas behind
-// aou_spec_rev_e). Granules are 40-bit values whose bit 39 is the first bit on
-// the wire (v0.8 5.8, v0.7 5.7: bytes count up, bits count down, fields MSB first).
+// aou_spec_rev_e selects the encodings of the AoU specification v0.8 or v0.7.
+// Granules are 40-bit values whose bit 39 is the first bit on the wire (v0.8 5.8,
+// v0.7 5.7: bytes count up, bits count down, fields MSB first).
 
 localparam int AOU_FLIT_BYTES   = 256;
 localparam int AOU_GRANULES     = 48;

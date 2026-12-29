@@ -23,6 +23,7 @@
   `AOU_LSM_FC_TR_IGN(B, active_reset, LSM_ACTIVE, LSM_RESET) \
   `AOU_LSM_FC_TR(B, active_linkreset, LSM_ACTIVE, LSM_LINKRESET) \
   `AOU_LSM_FC_TR(B, linkreset_reset, LSM_LINKRESET, LSM_RESET) \
+  `AOU_LSM_FC_TR(B, linkreset_disabled, LSM_LINKRESET, LSM_DISABLED) \
   `AOU_LSM_FC_TR(B, active_disabled, LSM_ACTIVE, LSM_DISABLED) \
   `AOU_LSM_FC_TR(B, disabled_reset, LSM_DISABLED, LSM_RESET) \
   `AOU_LSM_FC_TR(B, reset_linkerror, LSM_RESET, LSM_LINKERROR)
@@ -59,6 +60,15 @@
   `B``_XIGN("linkerror,active|l1|retrain|linkreset|disabled") \
   `B``_XIGN("linkreset,active|l1|retrain|linkreset|disabled") \
   `B``_XIGN("disabled,active|l1|retrain|linkreset|disabled")
+// I_SW_LINKERROR_INJECT high in a state that ignores it (integration guide,
+// "Supported State Transitions": L1, L1_CLK_WAKE and the wake states, up to the
+// Active request). Reset, before a bring-up, is no target.
+`define AOU_LSM_FC_INJ_IGN(B) \
+  `B``_BIN(l1, BRG_L1, BRG_L1) `B``_BIN(l1_clkwake, BRG_L1_CLK_WAKE, BRG_L1_CLK_WAKE) \
+  `B``_BIN(wake_assert, BRG_WAKE_ASSERT, BRG_WAKE_ASSERT) \
+  `B``_BIN(wake_waitack, BRG_WAKE_WAIT_ACK, BRG_WAKE_WAIT_ACK) \
+  `B``_BIN(req_active, BRG_REQ_ACTIVE, BRG_REQ_ACTIVE) \
+  `B``_IGN(reset, BRG_RESET, BRG_WAIT_PRESENCE)
 // Every transition the bring-up model can make has a bin. Besides the
 // bring-up sequence, its link-loss exits and L1: the Adapter abandoning a
 // bring-up or an L1 exit part-way (LinkError from any other state; LinkReset

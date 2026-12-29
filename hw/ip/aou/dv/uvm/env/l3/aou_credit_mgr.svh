@@ -188,6 +188,16 @@ class aou_credit_mgr extends uvm_object;
     rx_over[r][c] = 1'b1;
   endfunction
 
+  // On an idle link, with everything pending advertised and received: where more
+  // is outstanding than the DUT's counter holds, the counter has saturated at
+  // its maximum (6.4), so that is exactly what the DUT has. From here on more
+  // use is an overflow (AOU-R16), and less is credit it lost (T1-C47).
+  function void dut_saturated(int unsigned r, aou_cred_class_e c);
+    if (rx_outstanding[r][c] <= cfg.dut_tx_cred_max) return;
+    rx_outstanding[r][c] = cfg.dut_tx_cred_max;
+    rx_over[r][c] = 1'b0;
+  endfunction
+
   // Stops (on = 1) or resumes advertising class c on every RP. On release the
   // DUT's exhaustion of c is forgotten, so the grant that ends it is not
   // covered as a zero-credit stall the test reached (EV_DUT_ZERO_STALL).

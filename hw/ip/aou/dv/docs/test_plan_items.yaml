@@ -33,6 +33,7 @@
   title: 'Verify behavior when ActivateAck not received within `ack_time_out_value`; verify `act_ack_err` and `INT_REQ_LINKRESET`'
   priority: P2
   old_test: aou_activation_timeout_test
+  note: 'One scenario writes ACTIVATE_START in L1 and stays there past the time-out: the LinkReset request must be held until the link is Active again (T1-L62, MAS 7.2.3). It then does so again and clears the status in L1: the link must stay up after L1, and nothing may activate the DUT before AOU_SW_RESET (T1-L61, MAS 7.2.3 and 7.3.2).'
 
 - id: '1.4'
   section: '2.1'
@@ -46,17 +47,21 @@
 - id: '1.5'
   section: '2.1'
   section_title: Link Activation Tests
-  title: 'Send malformed activation message; verify `invalid_actmsg_err` and `invalid_actmsg_info` capture'
+  title: 'An Activation message that MAS 7.2.3 lists as invalid in the current state sets INVALID_ACTMSG_ERR, puts its opcode in INVALID_ACTMSG_INFO, raises INT_REQ_LINKRESET and is not answered, in every activation state'
   priority: P2
   old_test: aou_invalid_actmsg_test
+  old_title: 'Send malformed activation message; verify `invalid_actmsg_err` and `invalid_actmsg_info` capture'
+  note: 'Judged by the invalid-message sequence (T1-L01, T1-L03, T1-L14, T1-L15). 1.8 and 1.9 are cases of ACTIVATE and ENABLED; reserved opcodes are 1.13.'
 
 - id: '1.6'
   section: '2.1'
   section_title: Link Activation Tests
-  title: Perform activate → deactivate → activate sequence multiple times
+  title: Perform activate → deactivate → activate sequence multiple times; credit left over from one session is discarded in DISABLED and the next starts from its own grants (AoU v0.8 8.2)
   priority: P1
   old_test: ucie_axi_fdi_aou_flits_test
   old_status: '100%'
+  old_title: Perform activate → deactivate → activate sequence multiple times
+  note: 'The credit rule was in the title of 2.4, which merged here. Both models start their credit accounting again in DISABLED, so a DUT that kept old credit sends beyond its grant (AOU-R16). The deactivation-decision test provokes that for WriteReq and ReadReq credit, with a smaller grant after the reactivation; the other classes are reached only by chance.'
 
 - id: '1.7'
   section: '2.1'
@@ -69,10 +74,12 @@
 - id: '1.8'
   section: '2.1'
   section_title: Link Activation Tests
-  title: Send deactivate while in activate; verify interrupt request linkreset
+  title: 'DeactivateReq or DeactivateAck received in ACTIVATE: INVALID_ACTMSG and INT_REQ_LINKRESET, and no DeactivateAck is sent (MAS 7.2.3; AoU v0.8 8.3.3, 8.4)'
   priority: P2
   old_test: ucie_axi_fdi_invalid_msgs_test
   old_status: '50%'
+  old_title: Send deactivate while in activate; verify interrupt request linkreset
+  note: 'The ACTIVATE case of 1.5, judged the same way.'
 
 - id: '1.9'
   section: '2.1'
@@ -90,23 +97,22 @@
   title: 'The RX FIFO is empty at every activation with a compliant peer: the DUT sends no ActivateReq while remote requests still wait for its M ports (MAS 7.3.2, 7.3.4)'
   priority: P2
   added: MAS 7.3.2/7.3.4
-  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Was "Activation waits while the RX FIFO holds data". MAS 7.3.2 makes the empty RX FIFO a duty of the local die''s software, not a hardware wait, and with a peer that follows AoU v0.8 8.4 every remote request is answered before DISABLED. The evidence is the always-on RX FIFO check at every DUT ActivateReq (T1-L40) in the re-activation scenarios. The scenario that deactivates with remote requests unanswered is out of protocol and no longer evidence for this item.'
+  note: 'Was "Activation waits while the RX FIFO holds data". MAS 7.3.2 makes the empty RX FIFO a duty of the local die''s software, not a hardware wait, and with a peer that follows AoU v0.8 8.4 every remote request is answered before DISABLED. The evidence is the always-on RX FIFO check at every DUT ActivateReq (T1-L40) in the re-activation scenarios. The scenario that deactivates with remote requests unanswered is out of protocol and no longer evidence for this item.'
 
 - id: '1.11'
   section: '2.1'
   section_title: Link Activation Tests
   title: 'ACTIVATE_START set before FDI Active: activation starts on link-up and the bit self-clears'
-  priority: P2
+  priority: P1
   added: MAS 7.3.2
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '1.12'
   section: '2.1'
   section_title: Link Activation Tests
-  title: 'Each INT_ACTIVATE_START source: a pending TX request, the slave side not clean, a remote ActivateReq in DISABLED or ACTIVATE'
-  priority: P2
+  title: 'INT_ACTIVATE_START is raised in DISABLED by a local request that waits for activation, by a response still to be received and by an ActivateReq received from the remote die'
+  priority: P1
   added: MAS 7.3.5
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Conditions 1 and 3 of MAS 7.3.5, judged by T1-E14 and T1-L32 (local request) and by T1-L05 and T1-RA01 (remote ActivateReq). Condition 2, a response still to be received (SLV_TR_COMPLETE = 0), is judged at every AOU_INIT read in DISABLED (REG-R24); only a forced deactivation or a link loss leaves a sent request unanswered there, and env.cg_act_irq_owed records that it was reached. With DEST_RP_DUP at 1 and ACTIVATE_START set without effect, a received ActivateReq must raise it again after a write of 1 (FEAT-R38, the test of 12.12). Not judged: an ActivateReq received in ACTIVATE (the rest of condition 3), condition 2 in ACTIVATE, and condition 2 once ACTIVATE_START has been set in the same stay in DISABLED. That covers an ACTIVATE_START withdrawn again, which the MAS does not describe, and one without effect because DEST_RP_DUP is 1, for which MAS 7.3.5 requires the interrupt. A DUT that ignores condition 2 is also not seen while it still has a message to send, since condition 1 then raises the same interrupt, or once an ActivateReq has arrived (condition 3).'
 
 - id: '1.13'
   section: '2.1'
@@ -114,7 +120,6 @@
   title: 'Reserved ACTIVATIONOP (4-15) received: the testbench checkers report it; the DUT reaction is undefined (v0.8 8.3.3) and software recovers'
   priority: P2
   added: AoU Table 27; v0.8 8.3.3
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '1.14'
   section: '2.1'
@@ -135,7 +140,7 @@
 - id: '2.2'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: 'Deactivation with remote requests outstanding: the DUT answers them in DEACTIVATE, and MST_TR_COMPLETE reads 0 until every one is answered (MAS 7.3.4)'
+  title: 'Deactivation with remote requests outstanding: the DUT answers them in DEACTIVATE, and MST_TR_COMPLETE reads 0 until every one is answered, those that arrive after the DUT''s DeactivateReq included (MAS 7.3.4)'
   priority: P1
   old_test: aou_deact_outstanding_wr_test
   old_title: 'Attempt deactivation while write transactions are pending; verify `mst_tr_complete` gating'
@@ -148,7 +153,7 @@
   priority: P1
   old_test: aou_deact_outstanding_rd_test
   old_title: 'Attempt deactivation while read transactions are pending; verify `slv_tr_complete` gating'
-  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33); software polls AOU_INIT through the deactivation, the always-on completion-status checker judges every read (REG-R16, REG-R17), and env.cg_tr_complete records the reads of 0 with the DUT''s own requests unanswered during a deactivation.'
+  note: 'Was "read transactions pending; slv_tr_complete gating". SLV_TR_COMPLETE covers the requests the local die sent, reads and writes. The DeactivateReq gate is checked on the wire (AOU-R33) and at the subordinate ports (T1-L60); software polls AOU_INIT through the deactivation, the always-on completion-status checker judges every read (REG-R16, REG-R17), and env.cg_tr_complete records the reads of 0 with the DUT''s own requests unanswered during a deactivation.'
 
 - id: '2.4'
   section: '2.2'
@@ -213,10 +218,10 @@
 - id: '2.11'
   section: '2.2'
   section_title: Link Deactivation Tests
-  title: 'No credit message in DISABLED; the DUT keeps to the MAS 7.3.1 deactivation windows, narrower than v0.8 8.4: its request credits (WriteReq, ReadReq, WriteData) stop with the flit carrying its DeactivateAck, its response credits (ReadData, WriteResp) with the flit carrying its DeactivateReq, and no WriteData follows its DeactivateReq; the remote die''s credits of every class are permitted after its DeactivateAck (v0.8 8.4), including in the flit whose Ack completes the teardown'
-  priority: P2
+  title: 'No credit message in DISABLED; the DUT keeps to the MAS 7.3.1 deactivation windows, narrower than v0.8 8.4: its request credits (WriteReq, ReadReq, WriteData) stop with the flit carrying its DeactivateAck, its response credits (ReadData, WriteResp) with the flit carrying its DeactivateReq, and no WriteData follows its DeactivateReq; the remote die''s credits of every class are permitted after its DeactivateAck (request classes by v0.8 8.4, response classes by MAS 7.3.1), including in the flit whose Ack completes the teardown'
+  priority: P1
   added: AoU 8.2/8.4
-  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Response credits after the DeactivateAck became permitted when AOU_CON0.CREDIT_MANAGE was removed (2026-10-26). The DUT''s MAS 7.3.1 windows became an always-on check (T1-C45) on 2026-11-05; until then nothing could fail this item.'
+  note: 'The always-on check T1-C45 judges the DUT''s MAS 7.3.1 windows.'
 
 - id: '2.12'
   section: '2.2'
@@ -224,23 +229,32 @@
   title: 'DEACTIVATE_TIME_OUT_VALUE sweep: a quiet window of 2^(v+3) cycles with nothing to transmit'
   priority: P2
   added: MAS 7.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '2.13'
   section: '2.2'
   section_title: Link Deactivation Tests
   title: 'No DeactivateReq while the DUT''s own requests are outstanding'
-  priority: P2
+  priority: P1
   added: AoU 8.3.2/8.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  merged_into: '2.3'
+  note: The DeactivateReq gate is part of 2.3.
 
 - id: '2.14'
   section: '2.2'
   section_title: Link Deactivation Tests
   title: Requests received after DeactivateReq are still answered in DEACTIVATE
-  priority: P2
+  priority: P1
   added: AoU 8.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  merged_into: '2.2'
+  note: The requests that arrive after the DeactivateReq are part of 2.2.
+
+- id: '2.15'
+  section: '2.2'
+  section_title: Link Deactivation Tests
+  title: 'The DUT goes on returning request credit (WriteReq, ReadReq, WriteData) after its DeactivateReq, so the remote die can send more requests than the credit it held (MAS 7.3.1)'
+  priority: P1
+  added: AoU 8.4
+  note: 'No document bounds how soon the credit comes. The remote die sends requests that need more than it held at the DUT''s DeactivateReq, then its own DeactivateReq: a DUT that stops returning credit hangs the traffic (T1-V08).'
 
 - id: '3.1'
   section: '2.3'
@@ -266,7 +280,7 @@
   old_test: aou_credit_encoding_test
   old_status: '100%'
   old_title: 'Verify WREQ credit encoding (0,1,4,8,16,32,64,128)'
-  note: 'Merges 3.4-3.7 and 3.17 (one item per class, and incremental return). No coverage bin records which encodings were sent or received; the evidence is the credit accounting checks of both models in every traffic run. A bin of encodings per class is a coverage gap in the plan''s road-map.'
+  note: 'Merges 3.4-3.7 and 3.17 (one item per class, and incremental return). Evidence: l3.cg_crd_enc, each encoding of each class sent and received, and the credit accounting checks of both models in every traffic run.'
 
 - id: '3.4'
   section: '2.3'
@@ -390,6 +404,7 @@
   title: Exhaust each credit type independently; verify only affected message type is queued
   priority: P1
   old_test: aou_credit_exhaust_pertype_test
+  note: 'Also covers a remote die that implements only half of the message channels (AoU v0.8 6.3), so that several classes have no credit for the whole session.'
 
 - id: '3.17'
   section: '2.3'
@@ -439,23 +454,23 @@
   title: TX credit saturates on a remote over-grant (no wrap); TX max credit
   priority: P2
   added: AoU v0.7.1 6.4; MAS 3.9
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Evidence: cg_credit dut_saturate, sampled for each message class where the DUT is judged after the remote die has granted more than twice what the DUT''s counter holds on an idle link (aou_crd_usable_vseq, started by aou_credit_return_test with +overgrant=1). The DUT then has exactly its maximum: it uses all of it before it stops (T1-C47; a counter that wrapped or went back to zero stops earlier) and sends nothing beyond it (AOU-R16). The figure of the maximum, 2048 granules, is the RTL''s; the MAS gives none.'
 
 - id: '3.23'
   section: '2.3'
   section_title: Credit Management Tests
   title: 'Credit is returned only at RX FIFO dequeue: a back-pressured M port withholds credit'
-  priority: P2
+  priority: P0
   added: MAS 3.9
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: An early return is judged for WriteReq and ReadReq (T1-C41); for WriteData only the maximum credit is bounded (T1-C40).
 
 - id: '3.24'
   section: '2.3'
   section_title: Credit Management Tests
-  title: The initial CrdtGrant covers every class of every RP; header MsgCredit only afterwards
-  priority: P2
+  title: The initial CrdtGrant covers every class of every RP
+  priority: P0
   added: AoU 6.4.3; MAS 3.9
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'The initial advertisement is a CrdtGrant (AoU v0.8 6.4.3; MAS 3.9, Credit Advertisement Mechanism). What does not fit the CrdtGrant''s encoding goes in flit headers. No document promises an order on the link between that header credit and the CrdtGrant, so none is checked: with requests waiting, the CrdtGrant can leave a flit after the first header credit.'
 
 - id: '3.25'
   section: '2.3'
@@ -463,7 +478,6 @@
   title: 'Non-default RX FIFO depths and RS_EN=0: maximum credit follows the depth'
   priority: P2
   added: MAS 3.4/3.9; integration guide parameters
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '4.1'
   section: '2.4'
@@ -682,37 +696,47 @@
 - id: '4.24'
   section: '2.4'
   section_title: Write Transaction Tests
-  title: Verify BRESP = DECERR on decode error
+  title: 'BRESP = DECERR on a decode error: the manager gets DECERR for the write that the subordinate answered with it'
   priority: P1
   old_test: aou_bresp_decerr_test
+  old_title: Verify BRESP = DECERR on decode error
+  note: 'AoU has no address map: the subordinate answers DECERR for an address it does not decode, so 9.1 (write to an unmapped address) is merged here. A write answered early gets OKAY instead (16.5). Checked by the scoreboard.'
 
 - id: '4.25'
   section: '2.4'
   section_title: Write Transaction Tests
-  title: Exclusive access write transaction
+  title: 'Exclusive write: AWLOCK reaches the far side with the address and ID of its exclusive read and in the same shape, EXOKAY or OKAY returns as the subordinate answers, and a failed exclusive write leaves the memory unchanged; it is never split, promoted or answered early'
   priority: P2
   old_test: aou_write_awlock_test
+  old_title: Exclusive access write transaction
+  note: 'Was "Exclusive access write transaction", with no expected result. Both directions, on every width pairing the exclusive scenarios run. Evidence: xfer.excl_cg, the scoreboard''s exclusive monitor rule (AXI-S01), the attribute and M-port shape checkers.'
 
 - id: '4.26'
   section: '2.4'
   section_title: Write Transaction Tests
-  title: 'Various cache attributes (bufferable, cacheable)'
+  title: 'AWCACHE: every legal value arrives unchanged at the far side, on every sub-burst of a split write'
   priority: P2
   old_test: aou_write_awcache_test
+  old_title: 'Various cache attributes (bufferable, cacheable)'
+  note: 'Was "Various cache attributes (bufferable, cacheable)". Evidence: the attribute checker on every matched request, and xfer.attr_cg x_cache.'
 
 - id: '4.27'
   section: '2.4'
   section_title: Write Transaction Tests
-  title: Various protection levels
+  title: 'AWPROT: every value arrives unchanged at the far side, on every sub-burst of a split write'
   priority: P2
   old_test: aou_write_awprot_test
+  old_title: Various protection levels
+  note: 'Was "Various protection levels". Evidence as for 4.26 (xfer.attr_cg x_prot).'
 
 - id: '4.28'
   section: '2.4'
   section_title: Write Transaction Tests
-  title: Quality of service values 0-15
+  title: 'AWQOS values 0-15 arrive unchanged at the far side, on every sub-burst of a split write'
   priority: P2
   old_test: aou_write_awqos_test
+  old_title: Quality of service values 0-15
+  note: Evidence as for 4.26 (xfer.attr_cg x_qos). What QoS does to arbitration is section 13.
 
 - id: '4.29'
   section: '2.4'
@@ -727,15 +751,13 @@
   title: 'AxUSER/FLEX carriage: FLEX in every message the DUT sends is the AXI USER[15:0] its port got (first beat of a merged response); the FLEX of every message the DUT receives leaves on the USER outputs of its AXI ports (M-port AWUSER/ARUSER/WUSER, S-port BUSER/RUSER), except that an early write response carries BUSER 0'
   priority: P2
   added: AoU 5.2
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '4.31'
   section: '2.4'
   section_title: Write Transaction Tests
   title: W data presented before its AW on the S port is accepted once the AW arrives
-  priority: P2
+  priority: P1
   added: AXI4 A3.3.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '4.32'
   section: '2.4'
@@ -921,6 +943,8 @@
   priority: P0
   old_test: aou_rlast_single_test
   old_status: '100%'
+  merged_into: '11.13'
+  note: The read half of 11.13.
 
 - id: '5.19'
   section: '2.5'
@@ -941,52 +965,66 @@
 - id: '5.21'
   section: '2.5'
   section_title: Read Transaction Tests
-  title: Verify RRESP = SLVERR on slave error
+  title: 'RRESP = SLVERR on a slave error; a failing burst still returns every beat, with RLAST on the last only'
   priority: P1
   old_test: aou_rresp_slverr_test
+  old_title: Verify RRESP = SLVERR on slave error
+  note: 'The beat count and RLAST are checked on every read (AXI-R09, T1-RM04), failing or not.'
 
 - id: '5.22'
   section: '2.5'
   section_title: Read Transaction Tests
-  title: Verify RRESP = DECERR on decode error
+  title: 'RRESP = DECERR on a decode error; a failing burst still returns every beat, with RLAST on the last only'
   priority: P1
   old_test: aou_rresp_decerr_test
+  old_title: Verify RRESP = DECERR on decode error
+  note: 'As for 5.21. AoU has no address map: the subordinate answers DECERR for an address it does not decode, so 9.2 (read of an unmapped address) is merged here.'
 
 - id: '5.23'
   section: '2.5'
   section_title: Read Transaction Tests
-  title: Exclusive access read transaction
+  title: 'Exclusive read: ARLOCK reaches the far side and EXOKAY or OKAY returns on every beat as the subordinate answers; the read and the write of a pair keep the same shape at the far side, never split or promoted'
   priority: P2
   old_test: aou_read_arlock_test
+  old_title: Exclusive access read transaction
+  note: 'Was "Exclusive access read transaction", with no expected result. Evidence as for 4.25 (read responses: AXI-S03).'
 
 - id: '5.24'
   section: '2.5'
   section_title: Read Transaction Tests
-  title: Various cache attributes
+  title: 'ARCACHE: every legal value arrives unchanged at the far side, on every sub-burst of a split read'
   priority: P2
   old_test: aou_read_arcache_test
+  old_title: Various cache attributes
+  note: 'Was "Various cache attributes". Evidence as for 4.26.'
 
 - id: '5.25'
   section: '2.5'
   section_title: Read Transaction Tests
-  title: Various protection levels
+  title: 'ARPROT: every value arrives unchanged at the far side, on every sub-burst of a split read'
   priority: P2
   old_test: aou_read_arprot_test
+  old_title: Various protection levels
+  note: 'Was "Various protection levels". Evidence as for 4.27.'
 
 - id: '5.26'
   section: '2.5'
   section_title: Read Transaction Tests
-  title: Quality of service values 0-15
+  title: 'ARQOS values 0-15 arrive unchanged at the far side, on every sub-burst of a split read'
   priority: P2
   old_test: aou_read_arqos_test
+  old_title: Quality of service values 0-15
+  note: Evidence as for 4.28.
 
 - id: '6.1'
   section: '2.6'
   section_title: Flit Packing Tests
-  title: One message packed per 256-byte flit
+  title: 'A flit in which one message starts is decoded correctly, sent by the DUT and received by it'
   priority: P0
   old_test: ucie_axi_fdi_aou_1wrrd_test
   old_status: '100%'
+  old_title: One message packed per 256-byte flit
+  note: The end of a message that began in an earlier flit may share the flit.
 
 - id: '6.2'
   section: '2.6'
@@ -1009,10 +1047,11 @@
   section: '2.6'
   section_title: Flit Packing Tests
   title: 'Every data message crosses a flit boundary, each way: WriteData and WriteDataFull at 256, 512 and 1024 bits, ReadData at 256, 512 and 1024 bits'
-  priority: P1
+  priority: P0
   old_test: aou_crossflit_wdata256_test
   old_status: '80%'
   old_title: WriteData256 (8 granules) spanning flit boundary
+  old_priority: P1
   note: 'Merges 6.5-6.8 (one item per message type). Evidence: l3.cg_span (message type x tx/rx) and l3.cg_flit_layout (size x spans a flit). Reassembly on receive is 6.9, a check, so it stays apart.'
 
 - id: '6.5'
@@ -1148,23 +1187,37 @@
 - id: '6.19'
   section: '2.6'
   section_title: Flit Packing Tests
-  title: Pack messages from different RPs in same flit
+  title: 'Messages of several RPs start in one flit, each way'
   priority: P1
   old_test: ucie_axi_fdi_aou_multi_rp_test
+  old_title: Pack messages from different RPs in same flit
+  note: 'Was "Pack messages from different RPs in same flit". Evidence: l3.cg_flit_rps (RPs with a message starting in the flit x direction) and, for the DUT''s flits, l3.cg_half_rps cp_multi (classes with several RPs in one half).'
 
 - id: '6.20'
   section: '2.6'
   section_title: Flit Packing Tests
-  title: Verify rules for activation messages
+  title: 'At most one Activation message per flit, always starting at granule 0, and ActivateReq and ActivateAck never in one flit'
   priority: P1
   old_test: aou_activation_msg_rules_test
+  old_title: Verify rules for activation messages
+  note: 'AOU-R6 and AOU-R8. AoU v0.8 4.4 puts an Activation message alone in its flit, while the DUT sends a CrdtGrant beside its ActivateAck; what may share the flit is judged only with +v0p9draft (DECISIONS.md, "Activation messages in a flit"). The remote die sends other messages beside about half of its own Activation messages, also in the default runs.'
 
 - id: '6.21'
   section: '2.6'
   section_title: Flit Packing Tests
-  title: Verify rules for misc messages
+  title: 'At most two Misc messages other than Activation occupy each half of a flit (granules 0-23 and 24-47), in both dies'' flits (AoU v0.8 4.4)'
   priority: P1
   old_test: aou_misc_msg_rules_test
+  old_title: Verify rules for misc messages
+  note: 'AOU-R7, always on. A message that crosses into the next half counts in both: the strict reading, since AoU v0.8 does not say which half it belongs to.'
+
+- id: '6.22'
+  section: '2.6'
+  section_title: Flit Packing Tests
+  title: 'Every reserved bit the DUT sends is zero: the reserved bits of its protocol headers and messages, message padding, and the CrdtGrant fields of an RP it does not have'
+  priority: P1
+  added: 'AoU v0.8 4.3, 4.4, 6.4.2'
+  note: 'The receive side is 9.16; the UCIe header and CRC bytes are 18.26. The testbench''s unpacker checks every DUT flit (AOU-R1, AOU-R11). One exception: PropertyReq = 1 is accepted on the DeactivateReq that a DEACTIVATE_FORCE write causes. The RTL marks a forced deactivation that way; AoU v0.8 has the bit RsvdZero.'
 
 - id: '7.1'
   section: '2.7'
@@ -1243,9 +1296,11 @@
 - id: '7.11'
   section: '2.7'
   section_title: Data Integrity Tests
-  title: Test unaligned address accesses (narrow transfers)
+  title: 'Unaligned start addresses, wide and narrow, at S and M ports, alone and through each conversion: downsizer, upsizer, splitter and aggregator'
   priority: P1
   old_test: aou_unaligned_addr_test
+  old_title: Test unaligned address accesses (narrow transfers)
+  note: 'Was "Test unaligned address accesses (narrow transfers)". Evidence: env.cg_split x_start_agg and x_start_down, an unaligned request against what the aggregator and the downsizer did with it. The M-port shape checker judges the converted addresses and the scoreboard the bytes. No bin records an unaligned request through the upsizer: that case rests on the shape checker (FEAT-R04) and the scoreboard.'
 
 - id: '7.12'
   section: '2.7'
@@ -1295,7 +1350,7 @@
   old_test: aou_outstanding_2wr_test
   old_status: '100%'
   old_title: Send 2 write requests before receiving responses
-  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2, 3, 4, 5-15, up to half, up to the limit less one, at the limit or above) per port, which show the depth at S and M ports (in bursts at an M port), and env.cg_mo. Every limit is reached: the S-port limits in the monitors'' top bins, in random traffic with held responses; the M-port limits, on remote requests in service, in env.cg_mo''s full bins, by the M-port-full scenarios.'
+  note: 'Merges 8.2-8.6 (2, 4 and the maximum, writes and reads). Evidence: the AXI4 port monitors'' outstanding bins (1, 2, 3, 4, 5-15, up to half, up to the limit less one, at the limit or above) per port, which show the depth at S and M ports (in bursts at an M port), and env.cg_mo. Every limit is reached: the S-port limits in the monitors'' top bins, in random traffic with held responses; the M-port limits, on remote requests in service, in env.cg_mo''s full bins, by the M-port-full scenarios. The limits are also checked: at an S port with the subordinate ID check on, at most S_RD_MO_CNT reads, and at most S_WR_MO_CNT writes with early response on or two more with it off (FEAT-R40; env.cg_s_limit records an AR and an AW held at the limit); with early response on, the early-table entries (FEAT-R15); at an M port, the requests in service (FEAT-R22). With both features off nothing limits an S port.'
 
 - id: '8.2'
   section: '2.8'
@@ -1397,24 +1452,45 @@
 - id: '8.13'
   section: '2.8'
   section_title: Outstanding Transaction Tests
-  title: Multiple transactions with same ID (must complete in order)
+  title: 'Multiple transactions with the same ID: their responses return in order, and their requests keep their order to the far side'
   priority: P1
   old_test: aou_same_id_order_test
-  note: 'Evidence: axi.depth_cg x_same, a request accepted while one or more requests of the same direction and ID are outstanding, at S and M ports. Responses are matched to the oldest request of their ID, so a same-ID response out of order fails the checks of 8.11 and 8.12: from the remote die, BUSER and RUSER (DP-R12) and read data (AXI-S04); from an M-port subordinate, read data (AXI-S04) and RLAST (AXI-R09, T1-RM04). A B carries only its ID, so two same-ID Bs swapped at an M port look the same on the wire.'
+  old_title: Multiple transactions with same ID (must complete in order)
+  note: 'Evidence: axi.depth_cg x_same, a request accepted while one or more requests of the same direction and ID are outstanding, at S and M ports. Responses are matched to the oldest request of their ID, so a same-ID response out of order fails the checks of 8.11 and 8.12: from the remote die, BUSER and RUSER (DP-R12) and read data (AXI-S04); from an M-port subordinate, read data (AXI-S04) and RLAST (AXI-R09, T1-RM04). A B carries only its ID, so two same-ID Bs swapped at an M port look the same on the wire. The requests themselves reach the M port in the order the remote die sent them, per ID: the M-port shape checker expects each burst of an ID in that order (FEAT-R02, FEAT-R03, FEAT-R04, FEAT-R33). cg_conv x_conv shows the case in which the DUT itself could swap them: at the M port, the next request of an ID converted another way than the one before it (from a wider, a narrower or an equal remote port size), while that one is still outstanding.'
 
 - id: '8.14'
   section: '2.8'
   section_title: Outstanding Transaction Tests
-  title: Read data beats from different IDs interleaved
+  title: 'Read data of different IDs interleaved: at an M port, in the ReadData the remote die sends, and at an S port; also into reads the downsizer, aggregator or splitter reshaped'
   priority: P2
   old_test: aou_interleaved_rdata_test
+  old_title: Read data beats from different IDs interleaved
+  note: 'Was "Read data beats from different IDs interleaved". Evidence: xfer.chan_cg, and xfer.ilv_cg, the M-port read burst that another ID interrupts by how its request was converted and split. Data and RLAST are judged as for any read (8.12).'
 
 - id: '8.15'
   section: '2.8'
   section_title: Outstanding Transaction Tests
-  title: Test with ID values 0x000 through 0x3FF
+  title: 'Requests with IDs across the whole 10-bit range, 0x000 and 0x3FF included, reads and writes, at every S and M port: each response carries its request''s ID'
   priority: P2
   old_test: aou_all_axi_id_test
+  old_title: Test with ID values 0x000 through 0x3FF
+  note: 'Not every one of the 1024 values is run. On about half the seeds the random traffic spreads its IDs over the whole range (+id_far_pct); evidence: axi4.<port>.cg_aw cp_aw_id and cg_ar cp_ar_id, with bins for the two end values and three ranges between them.'
+
+- id: '8.16'
+  section: '2.8'
+  section_title: Outstanding Transaction Tests
+  title: 'Every VALID the DUT raises at an S or M port stays high, with its payload unchanged, until READY, on all five channels and under back-pressure'
+  priority: P0
+  added: AXI4 A3.2.1
+  note: 'Always on, at every port of every test (AXI-R01 to AXI-R05); the back-pressure scenarios give the held cycles.'
+
+- id: '8.17'
+  section: '2.8'
+  section_title: Outstanding Transaction Tests
+  title: 'Each RP and direction keeps to its own outstanding limit when all 16 parameters differ: a port reaches the limit set for it and goes no further where the DUT holds requests at it'
+  priority: P2
+  added: 'integration guide RPn_S_RD_MO_CNT, RPn_S_WR_MO_CNT, RPn_M_RD_MO_CNT, RPn_M_WR_MO_CNT; MAS 3.7.5, 3.10.5, 7.2.2'
+  note: 'On 4xmix-sp256-rxf, whose 16 values all differ. M ports: FEAT-R22. S ports: FEAT-R41 for the ID remap tables of a merged port, FEAT-R15 for writes with early response, and FEAT-R40 while the subordinate ID check is on. These catch a limit above the parameter; one below it fails the fills with +dp_fill_all=1, which need every RP at its limit. Evidence: cp_own of env.cg_mo and env.cg_rp_map_hold, counted only on that build.'
 
 - id: '9.1'
   section: '2.9'
@@ -1422,6 +1498,8 @@
   title: Write to unmapped address region
   priority: P1
   old_test: aou_invalid_wr_addr_test
+  merged_into: '4.24'
+  note: An unmapped address is one the subordinate answers with DECERR.
 
 - id: '9.2'
   section: '2.9'
@@ -1429,6 +1507,8 @@
   title: Read from unmapped address region
   priority: P1
   old_test: aou_invalid_rd_addr_test
+  merged_into: '5.22'
+  note: 'As for 9.1, for reads.'
 
 - id: '9.3'
   section: '2.9'
@@ -1437,7 +1517,7 @@
   priority: P2
   old_test: aou_invalid_msg_type_test
   old_title: 'Receive flit with undefined `msg_type`'
-  note: 'Was "Receive flit with undefined msg_type", which did not say what is judged. aou_rx_msg_error_test sends a message with a reserved MSGTYPE (0111b to 1111b); the testbench''s own decode must report it (AOU-R3), which shows it reached the wire. AoU v0.8 defines the MSGTYPE encodings but no receiver reaction to a reserved one (8.3.3 leaves error detection and notification implementation-defined), so nothing is expected of the DUT beyond recovery: software recovers (LinkError, AOU_SW_RESET, re-activation) and checked traffic must then complete. As for 9.4.'
+  note: 'Was "Receive flit with undefined msg_type", which did not say what is judged. aou_rx_msg_error_test sends a message with a reserved MSGTYPE (0111b to 1111b); the testbench''s own decode must report it (AOU-R3), which shows the flit was built as intended. AoU v0.8 defines the MSGTYPE encodings but no receiver reaction to a reserved one (8.3.3 leaves error detection and notification implementation-defined), so nothing is expected of the DUT beyond recovery: software recovers (LinkError, AOU_SW_RESET, re-activation) and checked traffic must then complete. As for 9.4.'
 
 - id: '9.4'
   section: '2.9'
@@ -1461,9 +1541,11 @@
 - id: '9.6'
   section: '2.9'
   section_title: Error Handling Tests
-  title: 'Attempt transaction before link enabled (`activate_state_enabled=0`)'
+  title: 'AXI requests made before activation wait: none is answered (with early response off) or reaches the remote die, INT_ACTIVATE_START rises, and all complete with correct data once both dies are ENABLED'
   priority: P1
   old_test: aou_txn_before_enable_test
+  old_title: 'Attempt transaction before link enabled (`activate_state_enabled=0`)'
+  note: 'T1-E14 and the scoreboard. With early response on, the DUT may answer a write as soon as it has its AW and last W (MAS 3.7.1), so the test leaves it off.'
 
 - id: '9.7'
   section: '2.9'
@@ -1489,6 +1571,7 @@
   title: Response with BID not matching any pending write
   priority: P1
   old_test: aou_mgr_bid_mismatch_test
+  note: 'Where the DUT takes the stray response (requests outstanding on the port), one seed in two sends, on each RP, a second one with another ID in place of the write-1 clear, whose ID must replace the captured one (MAS 7.2.2: the latest mismatch); the other seeds judge the clear.'
 
 - id: '9.10'
   section: '2.9'
@@ -1496,6 +1579,7 @@
   title: Response with RID not matching any pending read
   priority: P1
   old_test: aou_mgr_rid_mismatch_test
+  note: As for 9.9.
 
 - id: '9.11'
   section: '2.9'
@@ -1504,7 +1588,7 @@
   priority: P1
   old_test: aou_sub_bid_mismatch_test
   old_title: BRESP with BID not matching pending
-  note: 'Main #76: RP1-RP3 BID/RID mismatch interrupts were crossed; each aggregate now ORs the per-RP bits of its own type, so check every RP. 19.3 merged here.'
+  note: 'Main #76: RP1-RP3 BID/RID mismatch interrupts were crossed, so check every RP. INT_SI0_ID_MISMATCH is one pin for both types: the pin shows that a mismatch happened, the per-RP status bits show which type. 19.3 merged here. A second mismatch with another ID while the bit is set replaces the captured ID (MAS 7.2.2: the latest). A stray that arrives while the local manager holds BREADY low with two write responses in front of it waits in the DUT and is reported once they are taken (env.cg_stray_rsp sub,b,inflight_stalled).'
 
 - id: '9.12'
   section: '2.9'
@@ -1513,7 +1597,7 @@
   priority: P1
   old_test: aou_sub_rid_mismatch_test
   old_title: RRESP with RID not matching pending
-  note: 'Main #76, as for 9.11.'
+  note: 'Main #76, as for 9.11. A second mismatch replaces the captured ID here too.'
 
 - id: '9.13'
   section: '2.9'
@@ -1521,6 +1605,7 @@
   title: Verify error info captured in per-RP debug FIFO
   priority: P2
   old_test: aou_error_debug_fifo_test
+  note: 'aou_t1_dbg_fifo_chk judges every entry read back, for every error the subordinates give (T1-E02). cg_dbg_empty adds the empty FIFO: a read and a pop of it both complete with OKAY, and the pop takes nothing from the FIFO, so the next error is its head (MAS 7.2.4).'
 
 - id: '9.14'
   section: '2.9'
@@ -1535,7 +1620,7 @@
   title: 'A received message naming an RP at or above RP_COUNT (WriteResp, header MsgCredit, CrdtGrant): the testbench checkers report it; the DUT reaction is undefined (v0.8 8.3.3) and software recovers'
   priority: P2
   added: AoU 6.4.1; v0.8 8.3.3
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Each message is sent only where a checker can report it: never to a DUT with four RPs, and on a 256-byte FDI, which has no AOU_FDI_CHECKER, the header MsgCredit only from a remote die without the RP it names and the CrdtGrant only from one without RP3. The WriteResp is reported on every FDI width.'
 
 - id: '9.16'
   section: '2.9'
@@ -1543,23 +1628,21 @@
   title: 'Reserved MISCOP/DLENGTH, RsvdZero set or a stray MsgStart received: the testbench checkers report it; the DUT reaction is undefined (v0.8 8.3.3) and software recovers'
   priority: P2
   added: 'AoU Table 15, 4.4; v0.8 8.3.3'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '9.17'
   section: '2.9'
   section_title: Error Handling Tests
   title: Debug FIFO holds four entries and drops the fifth; B and R pushed in one cycle
-  priority: P2
+  priority: P3
   added: MAS 7.2.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'The FIFO contents are predicted and checked at every debug read. env.cg_dbg_push records, from a white-box tap, a B and an R error entering the FIFO in the same cycle with room for both, for one, or for none. The ports do not show which two errors shared a cycle, so the checker accepts either order for errors close together, and "the B entry first" (MAS 7.2.4) is not judged.'
 
 - id: '9.18'
   section: '2.9'
   section_title: Error Handling Tests
   title: 'Debug FIFO access disabled: with RPn_ERROR_INFO_ACCESS_EN=0 the debug address is ordinary memory'
-  priority: P2
+  priority: P1
   added: MAS 7.2.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '9.19'
   section: '2.9'
@@ -1567,15 +1650,13 @@
   title: Debug FIFO read through an RP narrower than the remote die (two-beat read)
   priority: P2
   added: MAS 7.2.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '9.20'
   section: '2.9'
   section_title: Error Handling Tests
   title: 'M-port ID and split tables full: back-pressure, no error'
-  priority: P2
+  priority: P1
   added: 'MAS 7.2.2; integration guide M_*_MO_CNT'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '9.21'
   section: '2.9'
@@ -1592,7 +1673,7 @@
   title: 'Subordinate ID-check enable bit (AXI_SLV_ID_MISMATCH_ERR_RPn[22]) off and on'
   priority: P2
   added: MAS 7.2.2
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'The same stray responses with the bit set, where status, captured ID and interrupt report them, and with it clear, where the error bits and INT_SI0_ID_MISMATCH stay 0 (MAS 7.2.2). What becomes of the stray itself with the check off is undefined, so the S port is not judged from there to the reset.'
 
 - id: '10.1'
   section: '2.10'
@@ -1626,54 +1707,60 @@
   section: '2.10'
   section_title: Performance Tests
   title: 'Write request-to-response latency, measured and reported (no bound yet)'
-  priority: P1
+  priority: P3
   old_test: aou_write_latency_test
   old_title: Measure single write request-to-response latency
+  old_priority: P1
   note: 'Was "Measure single write request-to-response latency". Report-only: any run that completes passes.'
 
 - id: '10.5'
   section: '2.10'
   section_title: Performance Tests
   title: 'Read request-to-data latency, measured and reported (no bound yet)'
-  priority: P1
+  priority: P3
   old_test: aou_read_latency_test
   old_title: Measure single read request-to-data latency
+  old_priority: P1
   note: 'Was "Measure single read request-to-data latency". Report-only.'
 
 - id: '10.6'
   section: '2.10'
   section_title: Performance Tests
   title: 'Credit consumption to credit return delay, measured and reported (no bound yet)'
-  priority: P2
+  priority: P3
   old_test: aou_credit_return_latency_test
   old_title: Measure credit consumption to credit return delay
+  old_priority: P2
   note: 'Was "Measure credit consumption to credit return delay". Report-only.'
 
 - id: '10.7'
   section: '2.10'
   section_title: Performance Tests
   title: 'Time to drain a full TX queue once credits are granted, measured and reported (no bound yet)'
-  priority: P2
+  priority: P3
   old_test: aou_queue_drain_test
   old_title: Time to drain full TX queue when credits granted
+  old_priority: P2
   note: 'Was "Time to drain full TX queue when credits granted". Report-only.'
 
 - id: '10.8'
   section: '2.10'
   section_title: Performance Tests
   title: 'Maximum flit rate: in every S1 window each link''s delivered bytes/cycle is within 3% of the d2d_model saturated value (the FDI duty is reported, not gated)'
-  priority: P2
+  priority: P1
   old_test: aou_flit_gen_rate_test
   old_title: Maximum flit generation rate (flits/cycle)
+  old_priority: P2
   note: 'Was "Maximum flit generation rate (flits/cycle)". Flits per cycle alone does not say the flits are full; delivered bytes against the packing model does.'
 
 - id: '10.9'
   section: '2.10'
   section_title: Performance Tests
   title: 'Read round trip, AXI read request to read data, measured and reported (no bound yet)'
-  priority: P1
+  priority: P3
   old_test: aou_rtt_test
   old_title: Measure full RTT (AXI read request to read response)
+  old_priority: P1
   note: 'Was "Measure full RTT". Report-only.'
 
 - id: '10.10'
@@ -1707,18 +1794,18 @@
 - id: '10.14'
   section: '2.10'
   section_title: Performance Tests
-  title: 'Numeric performance bounds: latency and efficiency per FDI width from the PPA tables'
-  priority: P2
+  title: 'Latency per message type at zero load, streaming and under load, measured and reported per configuration (no limit yet)'
+  priority: P3
   added: MAS PPA tables 8/9
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Bandwidth efficiency is judged by 10.1-10.3, 10.8 and 10.10-10.13, per build. A latency limit needs a source other than today''s RTL, and the MAS table gives numbers for one configuration only, as measured values and not as a guarantee; until there is a limit any run that completes passes. scripts/perf_report.py puts the measured one-message latencies beside the MAS''s zero-load table (8.1, Table 8) for the configuration that table describes, and marks each figure that differs.'
 
 - id: '10.15'
   section: '2.10'
   section_title: Performance Tests
   title: 'Back-pressure on every AXI channel and on FDI trdy: correctness and progress under stall'
-  priority: P2
+  priority: P0
   added: AXI4 A3.2.1; UCIe r3.0 10.2.4-10.2.5
-  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. The title said "throughput and correctness"; backpressure tests correctness and progress, and throughput is judged only under ideal stimulus (the performance windows), so nothing judges it here.'
+  note: 'The title said "throughput and correctness"; backpressure tests correctness and progress, and throughput is judged only under ideal stimulus (the performance windows), so nothing judges it here.'
 
 - id: '11.1'
   section: '2.11'
@@ -1755,17 +1842,22 @@
 - id: '11.5'
   section: '2.11'
   section_title: Corner Case Tests
-  title: CrdtGrant (2 granules)
-  priority: P1
+  title: 'A CrdtGrant takes 2 granules, sent by the DUT or received by it, and traffic completes when the DUT gets its credit from CrdtGrants only'
+  priority: P0
   old_test: aou_two_granule_test
+  old_title: CrdtGrant (2 granules)
+  old_priority: P1
+  note: 'The bench decodes the DUT''s flits, and builds its own, with the message lengths of the AoU specification, so a wrong length breaks the decoding of what follows.'
 
 - id: '11.6'
   section: '2.11'
   section_title: Corner Case Tests
-  title: WriteReq/ReadReq (3 granules)
+  title: 'WriteReq and ReadReq take 3 granules, sent by the DUT or received by it, and the request each carries completes with the right data and response'
   priority: P0
   old_test: aou_three_granule_test
   old_status: '100%'
+  old_title: WriteReq/ReadReq (3 granules)
+  note: As for 11.5.
 
 - id: '11.7'
   section: '2.11'
@@ -1780,10 +1872,11 @@
 - id: '11.8'
   section: '2.11'
   section_title: Corner Case Tests
-  title: WriteData1024 (28 granules) - maximum
+  title: WriteData1024 (30 granules) - maximum
   priority: P1
   old_test: aou_max_granule_test
   merged_into: '4.1'
+  old_title: WriteData1024 (28 granules) - maximum
   note: 'Same message as 4.8 (WriteData1024, the largest message), which is 30 granules, not 28.'
 
 - id: '11.9'
@@ -1804,23 +1897,29 @@
   section: '2.11'
   section_title: Corner Case Tests
   title: Assert reset mid-transaction
-  priority: P2
+  priority: P1
   old_test: aou_reset_during_txn_test
+  old_priority: P2
+  note: 'A reset under traffic, as for 11.15 and 11.16.'
 
 - id: '11.12'
   section: '2.11'
   section_title: Corner Case Tests
   title: Assert reset with TX queue non-empty
-  priority: P2
+  priority: P1
   old_test: aou_reset_queued_msg_test
+  old_priority: P2
+  note: 'A reset under traffic, as for 11.15 and 11.16.'
 
 - id: '11.13'
   section: '2.11'
   section_title: Corner Case Tests
-  title: AWLEN=0 / ARLEN=0 (single beat)
+  title: 'Single-beat writes and reads (AWLEN = 0, ARLEN = 0): one data beat, with WLAST or RLAST set'
   priority: P0
   old_test: aou_zero_len_burst_test
   old_status: '100%'
+  old_title: AWLEN=0 / ARLEN=0 (single beat)
+  note: 'AXI-R06, AXI-R09 and T1-RM04, on every transfer. 5.18 (RLAST on a single-beat read) is merged here.'
 
 - id: '11.14'
   section: '2.11'
@@ -1841,34 +1940,47 @@
 - id: '11.16'
   section: '2.11'
   section_title: Corner Case Tests
-  title: 'I_RESETN and I_PRESETN independent: each alone, in each order'
-  priority: P2
+  title: 'I_RESETN and I_PRESETN independent: each alone, and both together'
+  priority: P1
   added: integration guide 3.1.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'The title said "in each order"; the integration guide gives no order between the two, and the test asserts them together or one of them alone.'
 
 - id: '11.17'
   section: '2.11'
   section_title: Corner Case Tests
   title: 'PCLK:CLK ratios through the asynchronous APB bridge: slow, fast and near-equal PCLK'
-  priority: P2
+  priority: P1
   added: 'integration guide (APB bridge, CDC)'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '11.18'
   section: '2.11'
   section_title: Corner Case Tests
   title: 'Regression on a build with the RTL''s embedded ASSERTION_ON checks'
-  priority: P2
+  priority: P3
   added: RTL ASSERTION_ON sites
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '11.19'
   section: '2.11'
   section_title: Corner Case Tests
-  title: 'DFT scan mode: TIEL_DFT_MODESCAN=1 neutralises the software reset path'
+  title: 'DFT scan mode: while TIEL_DFT_MODESCAN is 1 the functional reset does not reach the core'
   priority: P2
   added: integration guide 8.7/3.13.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+
+- id: '11.20'
+  section: '2.11'
+  section_title: Corner Case Tests
+  title: The AXI VALID outputs of the DUT are low in the first cycle after I_RESETN is released
+  priority: P1
+  added: AXI4 A3.1.2
+  note: 'Judged by the AXI port monitor (AXI-R20) in every build, during I_RESETN low and at the first clock after it. The software reset is not an AXI reset (DECISIONS D19).'
+
+- id: '11.21'
+  section: '2.11'
+  section_title: Corner Case Tests
+  title: 'I_RESETN, I_PRESETN or both inside a deactivation handshake, a DeactivateReq from either side still unanswered: the DUT leaves reset in its documented state, and the next activation and traffic work'
+  priority: P2
+  added: 'integration guide 3.1.1; MAS 7.3, 7.3.6'
+  note: 'A reset of the APB domain alone leaves the core running, so the deactivation completes first. A reset that lands outside the handshake fails the test. Evidence: env.cg_reset_hs remote_dreq and dut_dreq.'
 
 - id: '12.1'
   section: '2.12'
@@ -2020,9 +2132,10 @@
   section: '2.12'
   section_title: Multi-Resource Plane Tests
   title: 'Per-RP message accounting: one request message per AXI transaction on its RP, and an idle RP sends nothing'
-  priority: P2
+  priority: P1
   old_test: aou_rp_stats_test
   old_title: Verify per-RP counters and statistics
+  old_priority: P2
   note: 'Was "verify per-RP counters and statistics". The DUT has no counter or statistics registers; the evidence is the bench''s per-RP message accounting (T1-M01).'
 
 - id: '12.20'
@@ -2031,7 +2144,6 @@
   title: 'Local and remote RP_COUNT differ: the effective count is the smaller, and a larger remote die is configured down to it (AoU v0.8 6.2)'
   priority: P2
   added: MAS 3.10.1; AoU 6.2
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '12.21'
   section: '2.12'
@@ -2055,31 +2167,48 @@
   title: 'Merged-route ID remap table full: with early response and the subordinate ID check off, a merged port with more distinct AXI IDs (or more requests of one ID) outstanding than RPn_S_*_MO_CNT is held on AW or AR until an entry frees, and every response still returns to its requester with its own ID'
   priority: P2
   added: 'MAS 3.10.5, overview 2.2; integration guide RPn_S_RD_MO_CNT, RPn_S_WR_MO_CNT'
-  note: 'Added by the code-coverage closure of the ID remapper: aou_dp_outstanding_test +dp_sfull=2 keeps twice the limit in flight with responses held, with ports merged onto a remote die of fewer RPs. FEAT-R29/R30 and the scoreboard check it.'
+  note: 'Added by the code-coverage closure of the ID remapper: aou_dp_outstanding_test +dp_sfull=2 keeps twice the limit in flight with responses held, with ports merged onto a remote die of fewer RPs. The entries with random IDs fill the table with distinct IDs, the ones with a single ID reach the limit of one entry, and those with 32 IDs in turn leave two requests on an entry (on 4xmix-sp256-rxf, whose tables are smaller, the entries with +dp_per_id=2 do). FEAT-R29, R30 and R41 (the table''s own limit) and the scoreboard check it; env.cg_rp_map_hold records each hold with the table full.'
 
 - id: '12.24'
   section: '2.12'
   section_title: Multi-Resource Plane Tests
-  title: 'Invalid lane select: on an RP_COUNT 2 or 3 build, ASYMMETRIC_RP_EN with an RPn_TX_RP_SEL of RP_COUNT or above holds AWREADY, WREADY and ARREADY low and drives no read data on every subordinate port until software corrects it; traffic then runs normally'
+  title: 'Invalid lane select: on an RP_COUNT 2 or 3 build, ASYMMETRIC_RP_EN with an RPn_TX_RP_SEL of RP_COUNT or above holds AWREADY, WREADY, ARREADY and RVALID low on every subordinate port until software corrects it; traffic then runs normally'
   priority: P3
   added: MAS 3.10.3 (Misconfiguration Behavior); RDL ASYMMETRIC_RP_PROC_CON
-  note: 'Added by the code-coverage closure of the asymmetric RP mapping: +rp_map_bad writes an invalid mapping while DISABLED and corrects it; aou_t1_rp_map_chk FEAT-R32 checks the ports in every test.'
+  note: 'Added by the code-coverage closure of the asymmetric RP mapping: +rp_map_bad writes an invalid mapping while DISABLED and corrects it; aou_t1_rp_map_chk FEAT-R32 checks the ports in every test. The mapping is written while DISABLED with no read outstanding, so the RVALID part can only fail if the DUT invents read data.'
+
+- id: '12.25'
+  section: '2.12'
+  section_title: Multi-Resource Plane Tests
+  title: 'Static configuration changed between two activations without a reset: after a completed deactivation, software rewrites the RP mapping, DEST_RP, the arbitration settings, the burst splitter lengths and the write aggregator enables while DISABLED; the next session follows the new values'
+  priority: P2
+  added: 'MAS 3.6.4, 3.8.4, 3.10.1, 7.1'
+  note: 'Drawn per reactivation (+redraw_pct) in the activate/deactivate and link event scenarios once traffic has run on the old values; the always-on checkers follow the registers. The arbitration order is judged only in the QoS order test, which draws the arbitration settings again between activations (+qos_sessions). That judges all of them but the timer, which the timer rounds (+qos_timer=mid) change within an activation. The MAS says of the splitter and aggregator fields only that they are set before activation and not changed in normal operation. Evidence: env.cg_static_change, which for the arbitration settings shows traffic after a change, not contention.'
+
+- id: '12.26'
+  section: '2.12'
+  section_title: Multi-Resource Plane Tests
+  title: 'ASYMMETRIC_RP_PROC_CON has no effect on an RP_COUNT = 1 build: with the mapping enabled and port 0 on a lane the build lacks, traffic runs both ways as without it'
+  priority: P3
+  added: MAS 3.10.3 (Misconfiguration Behavior)
 
 - id: '13.1'
   section: '2.13'
   section_title: QoS Arbitration Tests
-  title: 'Configure `arb_mode=0`; verify round-robin between valid RPs'
+  title: 'Round-robin between the RPs that have a request waiting (ARB_MODE 0, or equal priorities with ARB_MODE 1): no RP is granted twice while another waits'
   priority: P1
   old_test: aou_qos_rr_basic_test
+  old_title: 'Configure `arb_mode=0`; verify round-robin between valid RPs'
+  note: 'MAS 3.2.1 and the RDL ARB_MODE text name round-robin but give no fairness bound; the check is the weak one (no RP granted twice while another RP of the same tier had a request waiting: FEAT-R14, FEAT-R36), the rest is coverage. 13.2 is merged here; 13.3 is the case of four RPs.'
 
 - id: '13.2'
   section: '2.13'
   section_title: QoS Arbitration Tests
-  title: Round-robin between RP0 and RP1 with equal traffic; neither is granted twice while the other waits
+  title: Round-robin between RP0 and RP1 with equal traffic
   priority: P1
   old_test: aou_qos_rr_2rp_test
-  old_title: Round-robin between RP0 and RP1 with equal traffic
-  note: 'MAS 3.2.1 and the RDL ARB_MODE text name round-robin but give no fairness bound; the check is the weak one (no RP granted twice while another RP of the same tier had a request waiting), the rest is coverage.'
+  merged_into: '13.1'
+  note: 'Round-robin between RP0 and RP1, one pair of 13.1; its bin counts a grant decided between those two.'
 
 - id: '13.3'
   section: '2.13'
@@ -2088,7 +2217,7 @@
   priority: P2
   old_test: aou_qos_rr_4rp_test
   old_title: Round-robin among all 4 RPs with equal traffic
-  note: 'As for 13.2, with every RP of a four-RP build in the round.'
+  note: 'As for 13.1, with every RP of a four-RP build in the round.'
 
 - id: '13.4'
   section: '2.13'
@@ -2116,9 +2245,11 @@
 - id: '13.7'
   section: '2.13'
   section_title: QoS Arbitration Tests
-  title: Verify low priority behavior
+  title: 'A Low request is not sent while another RP''s High or Normal one waits, unless the starvation timer may already have promoted it; every Low request is sent in the end'
   priority: P1
   old_test: aou_qos_port_low_test
+  old_title: Verify low priority behavior
+  note: 'MAS 3.2.1. Judged by the QoS order checks (FEAT-R11, FEAT-R35) and by the scoreboard, which reports a request left without its response. As for 13.6, order within one RP is not judged. The time by which the timer must promote is 13.9.'
 
 - id: '13.8'
   section: '2.13'
@@ -2213,9 +2344,8 @@
   section: '2.13'
   section_title: QoS Arbitration Tests
   title: ARB_MODE=3 (reserved) behaves as round-robin
-  priority: P2
+  priority: P3
   added: RDL ARB_MODE; MAS 3.2.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '13.20'
   section: '2.13'
@@ -2223,15 +2353,13 @@
   title: PRx_PRIOR=0 is treated as 1
   priority: P2
   added: MAS 3.2.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '13.21'
   section: '2.13'
   section_title: QoS Arbitration Tests
   title: 'AXI_QOS_TO_HP at or below AXI_QOS_TO_NP (misconfiguration: the normal tier is empty)'
-  priority: P2
+  priority: P3
   added: MAS 3.2.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '13.22'
   section: '2.13'
@@ -2239,7 +2367,6 @@
   title: 'QoS timer extremes: TIMER_RESOLUTION and TIMER_THRESHOLD at 0 and at maximum'
   priority: P2
   added: RDL PRIOR_TIMER; MAS 3.2.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '14.1'
   section: '2.14'
@@ -2287,8 +2414,10 @@
   section: '2.14'
   section_title: Data Width Converter Tests
   title: Local and remote both 256-bit; verify bypass path
-  priority: P1
+  priority: P0
   old_test: aou_bypass_256_test
+  old_priority: P1
+  note: 'Equal widths on both sides are basic operation, as for 14.8.'
 
 - id: '14.8'
   section: '2.14'
@@ -2302,8 +2431,10 @@
   section: '2.14'
   section_title: Data Width Converter Tests
   title: Local and remote both 1024-bit; verify bypass path
-  priority: P1
+  priority: P0
   old_test: aou_bypass_1024_test
+  old_priority: P1
+  note: 'Equal widths on both sides are basic operation, as for 14.8.'
 
 - id: '14.10'
   section: '2.14'
@@ -2376,9 +2507,11 @@
 - id: '15.2'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Long write split into 2 sub-bursts
+  title: 'A write burst that is not exclusive, longer than the RP''s split limit and at most twice as long, counted in beats of the RP''s width, leaves the M port as 2 bursts, at each limit from 1 to 128 beats (MAS 3.6)'
   priority: P1
   old_test: aou_wr_split_2_test
+  old_title: Long write split into 2 sub-bursts
+  note: 'Judged per burst by FEAT-R02; evidence: env.cg_split x_split wr,*,two, a bin per limit. A limit of 256 beats splits nothing, and an exclusive access or one to the debug address is never split (MAS 3.6). Only limits of 2^n beats are legal; MAX_AWBURSTLEN stores any other value as 0xF (20.9). 15.6 and 15.8, one limit each, are merged here.'
 
 - id: '15.3'
   section: '2.15'
@@ -2392,9 +2525,11 @@
 - id: '15.4'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Long read split into 2 sub-bursts
+  title: 'A read burst that is not exclusive, longer than the RP''s split limit and at most twice as long, counted in beats of the RP''s width, leaves the M port as 2 bursts, at each limit from 1 to 128 beats (MAS 3.6)'
   priority: P1
   old_test: aou_rd_split_2_test
+  old_title: Long read split into 2 sub-bursts
+  note: 'Judged per burst by FEAT-R02; evidence: env.cg_split x_split rd,*,two, a bin per limit. A limit of 256 beats splits nothing, and an exclusive access or one to the debug address is never split (MAS 3.6). Only limits of 2^n beats are legal; MAX_ARBURSTLEN stores any other value as 0xF (20.9). 15.7 and 15.9, one limit each, are merged here.'
 
 - id: '15.5'
   section: '2.15'
@@ -2408,38 +2543,38 @@
 - id: '15.6'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Configure 16-beat max write (MAX_AWBURSTLEN=15); split 32-beat burst
+  title: Configure 16-beat max write; split 32-beat burst
   priority: P1
   old_test: aou_max_awburstlen_15_test
-  old_title: Configure 16-beat max write; split 32-beat burst
-  note: 'Main #75 - only 2^n-1 MAX_AxBURSTLEN values are legal; any other write stores 0xF.'
+  merged_into: '15.2'
+  note: 'One split limit of 15.2: writes at a limit of 16 beats.'
 
 - id: '15.7'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Configure 16-beat max read (MAX_ARBURSTLEN=15); split 32-beat burst
+  title: Configure 16-beat max read; split 32-beat burst
   priority: P1
   old_test: aou_max_arburstlen_15_test
-  old_title: Configure 16-beat max read; split 32-beat burst
-  note: 'Main #75, as for 15.6.'
+  merged_into: '15.4'
+  note: 'One split limit of 15.4: reads at a limit of 16 beats.'
 
 - id: '15.8'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Configure 8-beat max write (MAX_AWBURSTLEN=7); split 16-beat burst
+  title: Configure 8-beat max write; split 16-beat burst
   priority: P1
   old_test: aou_max_awburstlen_7_test
-  old_title: Configure 8-beat max write; split 16-beat burst
-  note: 'Main #75, as for 15.6.'
+  merged_into: '15.2'
+  note: 'One split limit of 15.2: writes at a limit of 8 beats.'
 
 - id: '15.9'
   section: '2.15'
   section_title: AXI Transaction Splitter Tests
-  title: Configure 8-beat max read (MAX_ARBURSTLEN=7); split 16-beat burst
+  title: Configure 8-beat max read; split 16-beat burst
   priority: P1
   old_test: aou_max_arburstlen_7_test
-  old_title: Configure 8-beat max read; split 16-beat burst
-  note: 'Main #75, as for 15.6.'
+  merged_into: '15.4'
+  note: 'One split limit of 15.4: reads at a limit of 8 beats.'
 
 - id: '15.10'
   section: '2.15'
@@ -2520,23 +2655,29 @@
 - id: '16.3'
   section: '2.16'
   section_title: Write Early Response Tests
-  title: '`early_bresp_en=1`, `AWCACHE[0]=0`; verify actual B timing'
+  title: '`early_bresp_en=1`, `early_always_en=0`, `AWCACHE[0]=0`; the B comes only after the remote die has completed the write'
   priority: P1
   old_test: aou_early_bresp_nonbuf_test
+  old_title: '`early_bresp_en=1`, `AWCACHE[0]=0`; verify actual B timing'
+  note: 'The old title left out EARLY_ALWAYS_EN, which gives such a write an early response too (16.24).'
 
 - id: '16.4'
   section: '2.16'
   section_title: Write Early Response Tests
-  title: Early OKAY returned; actual SLVERR consumed silently
+  title: 'The remote die''s OKAY to a write answered early stays inside the DUT: the manager gets one B only, and no error is raised (MAS 3.7.2)'
   priority: P1
   old_test: aou_early_bresp_err_consume_test
+  old_title: Early OKAY returned; actual SLVERR consumed silently
+  note: 'The title said that an SLVERR is consumed silently; MAS 3.7.3 has the DUT report it, which is 16.5. Judged by AXI-R07 (no second B) and FEAT-R07 (no other rise of the interrupt).'
 
 - id: '16.5'
   section: '2.16'
   section_title: Write Early Response Tests
-  title: 'Early OKAY returned; actual error triggers `INT_EARLY_RESP_ERR`'
+  title: 'The remote die''s SLVERR or DECERR to a write answered early raises INT_EARLY_RESP_ERR; the OKAY already given stands (MAS 3.7.3)'
   priority: P1
   old_test: aou_early_bresp_err_int_test
+  old_title: 'Early OKAY returned; actual error triggers `INT_EARLY_RESP_ERR`'
+  note: FEAT-R07; the capture registers are 16.6. 19.5 (the interrupt itself) is merged here; its mask is 19.9 and its clear 19.11.
 
 - id: '16.6'
   section: '2.16'
@@ -2544,6 +2685,7 @@
   title: 'Verify `write_resp_err_id_info` and `write_resp_err_type_info` captured'
   priority: P1
   old_test: aou_early_bresp_err_info_test
+  note: 'The fields hold the latest error: a second remote error with another ID and response type before the write-1 clear must replace the first (MAS 7.2.5). FEAT-R07 judges it at every read of the register, by the order in which the remote die sent the WriteResps (env.cg_early_err_proof read_latest).'
 
 - id: '16.7'
   section: '2.16'
@@ -2557,9 +2699,11 @@
 - id: '16.8'
   section: '2.16'
   section_title: Write Early Response Tests
-  title: 'Same-ID transactions: early responses in order'
+  title: 'Several same-ID writes answered early: each gets its own OKAY response, and none overtakes the response of an older same-ID write that still waits for its remote completion'
   priority: P1
   old_test: aou_early_table_order_test
+  old_title: 'Same-ID transactions: early responses in order'
+  note: 'Judged by the early-response checker (FEAT-R05, FEAT-R06), with each B taken as the response of the oldest write of its ID still waiting for one. Two early responses of one ID look the same at the port, so their order relative to each other cannot be seen and is not judged.'
 
 - id: '16.9'
   section: '2.16'
@@ -2578,9 +2722,11 @@
 - id: '16.11'
   section: '2.16'
   section_title: Write Early Response Tests
-  title: '32 pending writes; verify `AWREADY` deasserted'
+  title: 'With early response on, no AW is accepted at an S port while the RP''s early-response table is full: as many writes as it has entries (S_WR_MO_CNT) still wait for their WriteResp (MAS 3.7.5)'
   priority: P1
   old_test: aou_early_table_full_test
+  old_title: '32 pending writes; verify `AWREADY` deasserted'
+  note: 'FEAT-R15; evidence: env.cg_early_tbl. The old title named the default size, 32.'
 
 - id: '16.12'
   section: '2.16'
@@ -2622,9 +2768,9 @@
   section: '2.16'
   section_title: Write Early Response Tests
   title: A write kept waiting at the early-response limit; the write watchdog (16.18-16.23) reports a hung RP
-  priority: P2
+  priority: P1
   added: MAS 3.7.5
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed. With +early_over the early-table checker reports the watchdog pin while an AW waits at the limit.
+  note: With +early_over the watchdog is on and expires while an AW waits at the limit.
 
 - id: '16.18'
   section: '2.16'
@@ -2632,15 +2778,15 @@
   title: 'Write watchdog expiry: writes outstanding with no AW or B handshake for WDT_THRESHOLD cycles set WDT_TRANS_TIMEOUT_ERR and INT_EARLY_WDT_ERR, with early response on or off'
   priority: P1
   added: 'MAS software-operation 7.2.6; RDL WRITE_EARLY_RESPONSE_RPn.WDT_*'
-  note: 'The watchdog PR #89 added in place of O_PENDING_CNT_OVER; aou_t1_wdt_chk (FEAT-R23 to R28).'
+  note: 'The watchdog PR #89 added in place of O_PENDING_CNT_OVER; aou_t1_wdt_chk bounds when the interrupt may and must rise, from the S-port AW and B handshakes, the remote die''s WriteResps and the register writes (FEAT-R23, R24); the status, the interrupt against the status and the mask, and WRITE_RESP_DONE are judged by register reads and the pin (FEAT-R25, R26, R28, REG-R12 to R15).'
 
 - id: '16.19'
   section: '2.16'
   section_title: Write Early Response Tests
-  title: 'Write watchdog count restarted by an AW handshake up to the cycle that would have expired: no expiry'
+  title: 'An AW or a B handshake restarts the write watchdog''s count up to the cycle that would have expired: no expiry'
   priority: P2
   added: 'MAS software-operation 7.2.6, architecture 3.7.5'
-  note: 'The S-port AW handshake reaches the watchdog in the same cycle, so the edge is placed from the pins.'
+  note: 'The S-port AW handshake reaches the watchdog in the same cycle, so its edge is placed from the pins; the B is the response to one of several outstanding writes. Judged by FEAT-R24; evidence: env.cg_wdt cp_ev aw_restart_* and b_restart_*. The near-miss tests also restart the count at half the threshold.'
 
 - id: '16.20'
   section: '2.16'
@@ -2674,6 +2820,22 @@
   added: MAS software-operation 7.2.6; RDL WRITE_EARLY_RESPONSE_RPn
   note: Added with the write-watchdog checker.
 
+- id: '16.24'
+  section: '2.16'
+  section_title: Write Early Response Tests
+  title: 'EARLY_ALWAYS_EN = 1 with EARLY_BRESP_EN = 1: every write that is not exclusive gets the early response, whatever AWCACHE[0] says'
+  priority: P1
+  added: MAS 3.7.1; RDL WRITE_EARLY_RESPONSE_RPn.EARLY_ALWAYS_EN
+  note: 'Drawn per RP on the seeds that draw early response. Judged by the early-response checker (FEAT-R05); evidence: env.cg_early_always nonbuf_early.'
+
+- id: '16.25'
+  section: '2.16'
+  section_title: Write Early Response Tests
+  title: 'An exclusive write is never answered early, with EARLY_BRESP_EN alone or with EARLY_ALWAYS_EN too'
+  priority: P1
+  added: MAS 3.7.1
+  note: 'Judged by the early-response checker (FEAT-R06). Evidence: the exclusive scenario with early response on, and env.cg_early_always excl_normal for EARLY_ALWAYS_EN.'
+
 - id: '17.1'
   section: '2.17'
   section_title: AXI Aggregator Tests
@@ -2685,9 +2847,11 @@
 - id: '17.2'
   section: '2.17'
   section_title: AXI Aggregator Tests
-  title: Enable aggregator; narrow write promoted to full width
+  title: 'Aggregator enabled: an eligible narrow multi-beat write is promoted to the RP''s bus width, from every narrower beat size on every RP width'
   priority: P1
   old_test: aou_agg_wr_basic_test
+  old_title: Enable aggregator; narrow write promoted to full width
+  note: 'Eligible: modifiable (AWCACHE[1] = 1), not exclusive and more than one beat; the others are 17.11, 17.12 and 17.15. Judged per burst by the M-port shape checker; evidence: env.cg_split x_prom wr, a bin per beat size and RP width. The read side is 17.7.'
 
 - id: '17.3'
   section: '2.17'
@@ -2695,6 +2859,8 @@
   title: 256-bit writes aggregated to 1024-bit
   priority: P1
   old_test: aou_agg_wr_256_1024_test
+  merged_into: '17.2'
+  note: '32-byte beats on a 1024-bit RP, one case of 17.2.'
 
 - id: '17.4'
   section: '2.17'
@@ -2776,41 +2942,61 @@
   merged_into: '17.2'
   note: 'Was "rp*_axi_aggregator_en=1; narrow to full width", the same behaviour as 17.2 (its read side is 17.7).'
 
+- id: '17.15'
+  section: '2.17'
+  section_title: AXI Aggregator Tests
+  title: 'The aggregator passes a burst that is not modifiable (AxCACHE[1] = 0) or is exclusive unchanged, writes and reads'
+  priority: P1
+  added: 'MAS 3.8.2, 3.8.3; AXI4 A4.3.1'
+  note: 'Judged by the M-port shape checker (FEAT-R04) on every burst. Evidence: env.cg_split x_agg attr.'
+
 - id: '18.1'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Configure `FDI_CFG_SP_32B`; verify 32-byte chunks'
-  priority: P1
+  title: '32-byte FDI (FDI_CFG_SP_32B): every flit crosses in eight 32-byte beats, both ways, and is decoded without error'
+  priority: P0
   old_test: aou_fdi_32b_sp_test
+  old_title: 'Configure `FDI_CFG_SP_32B`; verify 32-byte chunks'
+  old_priority: P1
+  note: 'The FDI checker, the L1 monitor and the scoreboard; evidence: l1.cg_fdi_xfer cp_width.'
 
 - id: '18.2'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Configure `FDI_CFG_SP_64B`; verify 64-byte chunks'
+  title: '64-byte FDI (FDI_CFG_SP_64B): every flit crosses in four 64-byte beats, both ways, and is decoded without error'
   priority: P0
   old_test: ucie_axi_fdi_aou_random_test
   old_status: '100%'
+  old_title: 'Configure `FDI_CFG_SP_64B`; verify 64-byte chunks'
+  note: As for 18.1.
 
 - id: '18.3'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Configure `FDI_CFG_SP_128B`; verify 128-byte chunks'
-  priority: P1
+  title: '128-byte FDI (FDI_CFG_SP_128B): every flit crosses in two 128-byte beats, both ways, and is decoded without error'
+  priority: P0
   old_test: aou_fdi_128b_sp_test
+  old_title: 'Configure `FDI_CFG_SP_128B`; verify 128-byte chunks'
+  old_priority: P1
+  note: As for 18.1.
 
 - id: '18.4'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Configure `FDI_CFG_TP_32B_64B` with `+define+TWO_PHY`'
+  title: 'Two-PHY build with a 32-byte PHY0 and a 64-byte PHY1 (FDI_CFG_TP_32B_64B): flits cross correctly, both ways, on whichever PHY is in use'
   priority: P2
   old_test: aou_fdi_tp_32b_64b_test
+  old_title: 'Configure `FDI_CFG_TP_32B_64B` with `+define+TWO_PHY`'
+  note: 'One PHY per run (+active_phy); evidence: env.cg_phy x_phy.'
 
 - id: '18.5'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Configure `FDI_CFG_TP_64B_128B` with `+define+TWO_PHY`'
+  title: 'Two-PHY build with a 64-byte PHY0 and a 128-byte PHY1 (FDI_CFG_TP_64B_128B): flits cross correctly, both ways, on whichever PHY is in use'
   priority: P2
   old_test: aou_fdi_tp_64b_128b_test
+  old_title: 'Configure `FDI_CFG_TP_64B_128B` with `+define+TWO_PHY`'
+  note: As for 18.4.
 
 - id: '18.6'
   section: '2.18'
@@ -2819,7 +3005,7 @@
   priority: P1
   old_test: aou_flit_cancel_retrans_test
   old_title: '`pl_valid=1, pl_flit_cancel=1`; verify phase decrements'
-  note: 'Was "pl_valid=1, pl_flit_cancel=1; verify phase decrements", an RTL internal. Evidence: the scoreboard and the RX granule and header-credit checks (nothing delivered or credited twice), and l1.cg_fdi_cancel with_valid.'
+  note: 'Was "pl_valid=1, pl_flit_cancel=1; verify phase decrements", an RTL internal. Evidence: the scoreboard and the AXI port checks (nothing delivered twice), the credit checks (AOU-R16: a header credit taken twice lets the DUT send more than it was granted), and l1.cg_fdi_cancel with_valid.'
 
 - id: '18.7'
   section: '2.18'
@@ -2858,9 +3044,10 @@
   section: '2.18'
   section_title: UCIe FDI Interface Tests
   title: RX reassembles each flit correctly from the chunks of every FDI width
-  priority: P1
+  priority: P0
   old_test: aou_phase_counter_test
   old_title: 'Verify `r_phase` increments correctly across chunks'
+  old_priority: P1
   note: 'Was "r_phase increments correctly across chunks", an RTL internal. Evidence: end-to-end data checks under traffic, and l1.cg_fdi_xfer per FDI width.'
 
 - id: '18.12'
@@ -2875,98 +3062,90 @@
 - id: '18.13'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: Retrain while ENABLED with traffic is transparent to AoU
-  priority: P2
+  title: 'Retrain while ENABLED with traffic is transparent to AoU: the DUT presents NOP and then Active on lp_state_req to leave Retrain, and never requests Retrain itself'
+  priority: P1
   added: UCIe r3.0 10.3.3.4; MAS software-operation 7.3.7
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.14'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'LinkError, Adapter- and DUT-initiated: lp_linkerror raise, hold and recovery'
-  priority: P2
+  title: 'LinkError, Adapter- and DUT-initiated: lp_linkerror raise, hold and recovery; with a stall handshake open, the DUT finishes the flit LinkError cut, or stops presenting it, before it acknowledges'
+  priority: P1
   added: 'UCIe r3.0 10.3.3.7, Table 10-3'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.15'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
   title: 'L1 entry and exit with the MAS power-management sequence, including the clk_req wake'
-  priority: P2
+  priority: P1
   added: UCIe r3.0 10.2.9; MAS 7.3.6
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'The DUT never requests L1 on lp_state_req, so by UCIe r3.0 alone the Adapter would not enter it; the MAS (software-operation 7.3.6) has the system enter L1 with AoU DISABLED, and that is the case run. Active.PMNAK answers a power-management request the DUT never makes, so it cannot arise.'
 
 - id: '18.16'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'L2 is not implemented: the DUT never requests L2 (FDI-R56); without that request the Adapter cannot enter L2 (UCIe r3.0 §10.2.9), so DUT behaviour in L2 cannot be tested'
-  priority: P2
+  title: 'L2 is not implemented: the DUT never requests L2 (FDI-M08); without that request the Adapter cannot enter L2 (UCIe r3.0 §10.2.9), so DUT behaviour in L2 cannot be tested'
+  priority: P3
   added: UCIe r3.0 10.2.9; integration guide bringup gaps
-  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "L2 is not supported (documented bringup gap)" when the FDI corner runs showed the DUT never requests L2.'
 
 - id: '18.17'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'LinkReset: Adapter state and the DUT''s request, O_AOU_REQ_LINKRESET and its mask'
-  priority: P2
+  title: 'An Adapter LinkReset takes the link down and it comes up again; the DUT''s own request, O_AOU_REQ_LINKRESET, rises on its four causes (the ActivateAck, DeactivateAck and MsgCredit time-outs and an invalid Activation message) and stays low while the cause is masked (MAS 7.2.3)'
+  priority: P1
   added: UCIe r3.0 10.3.3.5
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.18'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Disabled: Adapter-initiated entry and exit'
-  priority: P2
+  title: 'Disabled: Adapter-initiated entry and exit, also straight from LinkReset'
+  priority: P1
   added: UCIe r3.0 10.3.3.6; integration guide bringup gaps
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.19'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'rx_active request/status handshake: raise and fall rules'
-  priority: P2
+  title: 'rx_active request/status handshake: raise and fall rules, and flits received once it is complete although pl_state_sts does not read Active yet'
+  priority: P0
   added: UCIe r3.0 10.2.7
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Evidence for the early flits: aou_link_act_deact_test.early_act-1.who-remote, where the remote die''s only ActivateReq arrives while pl_state_sts still reads Reset, so a DUT that drops it never activates (T1-V02).'
 
 - id: '18.20'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
   title: wake_req/wake_ack handshake
-  priority: P2
+  priority: P0
   added: UCIe r3.0 10.2.3.1
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.21'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: pl_inband_pres drop
+  title: 'pl_inband_pres drop in Reset, before the link is up: the DUT returns lp_state_req to NOP and starts again when it rises'
   priority: P2
   added: 'UCIe r3.0 10.2.8, Table 10-3'
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.22'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
   title: 'Stall corners: stallreq mid-flit (ack at the boundary), stallreq while trdy=0, stallreq with LP mode'
-  priority: P2
+  priority: P1
   added: UCIe r3.0 10.3.2
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.23'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: pl_state_sts leaves Active mid-flit
-  priority: P2
+  title: 'LinkError in the middle of a flit, sent or received: the cut flit is dropped and nothing of it is delivered'
+  priority: P1
   added: UCIe r3.0 10.2.4/10.3.3
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'Was "pl_state_sts leaves Active mid-flit": for every other exit from Active the Adapter first stops the Protocol Layer at a flit boundary (UCIe r3.0 10.3.2), so only LinkError can cut a flit.'
 
 - id: '18.24'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
-  title: 'Flit-cancel corners: during a multi-flit message, repeated cancel, cancel of the second half, cancel with stall'
-  priority: P2
+  title: 'Flit-cancel corners: during a multi-flit message, repeated cancel, cancel with stall, and each replay form: both halves cancelled and resent; only the first half presented, cancelled, and the flit resent; the second half cancelled and the whole flit resent with its first half cancelled again; the second half cancelled and resent alone'
+  priority: P1
   added: UCIe r3.0 Table 10-3; MAS 3.11
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: The replay forms are those of UCIe r3.0 10.2.5; the Adapter model draws among them on every FDI width below 256 bytes. A 256-byte FDI cancels whole flits only (18.30).
 
 - id: '18.25'
   section: '2.18'
@@ -2974,15 +3153,13 @@
   title: 'Two-PHY I_PHY_TYPE selection with PHY1 active: state muxing and the stall handshake of the second PHY'
   priority: P2
   added: MAS 2.1; integration guide TWO_PHY
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.26'
   section: '2.18'
   section_title: UCIe FDI Interface Tests
   title: 'Flit header fields: protocol ID, other header bits and CRC bytes are zero'
-  priority: P2
+  priority: P1
   added: UCIe r3.0 2.4.4/3.3.4
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
 
 - id: '18.27'
   section: '2.18'
@@ -2990,7 +3167,47 @@
   title: 'RX discards NOP flits that the Adapter forwards without pl_flit_cancel, and keeps the flits around them correct'
   priority: P1
   added: 'UCIe r3.0 3.1, Table 3-5, Table 10-3'
-  note: 'Added when the RX was found to decode an uncancelled NOP flit (Protocol ID 00b) as the rest of a message (tenstorrent/tt-oca-harness-aou#203); the integration guide''s NOP-flit section states what the core accepts. The stimulus is +ucie_nop_pct: NOPs only at flit boundaries, uncancelled, cancelled and replayed, or cancelled and never replayed. Evidence: the scoreboard and the RX flit-framing and granule checks (a NOP taken as data credits a flit nobody sent or replaces data with zeros), and l1.cg_fdi_nop.'
+  note: 'Added when the RX was found to decode an uncancelled NOP flit (Protocol ID 00b) as the rest of a message (tenstorrent/tt-oca-harness-aou#203); the integration guide''s NOP-flit section states what the core accepts. The stimulus is +ucie_nop_pct: NOPs only at flit boundaries, uncancelled, cancelled and replayed, or cancelled and never replayed. Evidence: the scoreboard, the AXI port checks and the credit checks (a NOP taken as data loses or corrupts the message around it), and l1.cg_fdi_nop.'
+
+- id: '18.28'
+  section: '2.18'
+  section_title: UCIe FDI Interface Tests
+  title: 'RX ignores the CRC bytes and the Adapter-owned header bits other than the Flit Type, and takes any Protocol ID but 00b'
+  priority: P1
+  added: 'UCIe r3.0 Table 3-5, §3.3.4'
+  note: 'The Adapter model fills the CRC bytes and the rest of the Flit Header, except the Flit Type, with random bits in every RX flit, and draws the Protocol ID (01b, 10b or 11b) per seed. The Flit Type stays 00b, a protocol flit. Evidence: the scoreboard and the credit checks in every T1 test, and l1.cg_fdi_rx_pid.'
+
+- id: '18.30'
+  section: '2.18'
+  section_title: UCIe FDI Interface Tests
+  title: '256-byte (2048-bit) FDI: one transfer is a whole flit, sent and received correctly in back-to-back flits and under stalls; pl_flit_cancel drops the whole flit and its resent copy is delivered once, also when the cancel falls in the cycle of the next transfer; a NOP flit is discarded whole'
+  priority: P0
+  added: 'UCIe r3.0 10.2.4, 10.2.5, Table 10-3; integration guide FDI widths'
+  note: 'The builds with a 256-byte FDI run the whole regression. The items named for the other widths are 18.1 to 18.3; evidence here: l1.cg_fdi_xfer cp_width b256. AOU_FDI_CHECKER does not support this width: the testbench''s L3 unpacker and model judge the messages, FDI-R68 looks for unknown bits in the FDI control signals, and nothing does in the protocol header, the message headers and WSTRB (T1-C49).'
+
+- id: '18.31'
+  section: '2.18'
+  section_title: UCIe FDI Interface Tests
+  title: 'TX_NXT_PACKING_EN = 1: the TX packs correct flits with next-flit packing on, on a 64-, a 128- and a 256-byte FDI, with one RP and with two'
+  priority: P2
+  added: integration guide parameters (TX_NXT_PACKING_EN)
+  note: 'The two -nxt builds run the packing, random and stress scenarios with it, and 2xmix41-sp128 (two RPs, 128-byte FDI) the whole regression; the same flit checks apply as with it off (18.30 says which are missing on a 256-byte FDI).'
+
+- id: '18.32'
+  section: '2.18'
+  section_title: UCIe FDI Interface Tests
+  title: 'pl_clk_req/lp_clk_ack handshake in any link state: the DUT raises lp_clk_ack at least one clock after the request and drops it only after the request has fallen'
+  priority: P0
+  added: UCIe r3.0 10.2.3.2
+  note: 'Always on (FDI-R18, FDI-R19, FDI-M03). The Adapter model requests the clock around every exit from Reset, LinkReset, Disabled and L1.'
+
+- id: '18.33'
+  section: '2.18'
+  section_title: UCIe FDI Interface Tests
+  title: 'FDI outputs idle after reset: lp_irdy, lp_stallack, lp_wake_req, lp_rx_active_sts and lp_linkerror low and lp_state_req NOP until the link gives a reason to raise them'
+  priority: P1
+  added: 'UCIe r3.0 10.2.1, 10.3.2, Table 10-3'
+  note: 'Always on: FDI-R07 and FDI-R44 for the data and stall signals, and the bring-up model (FDI-M01 to FDI-M04, FDI-M07) for the state and handshake signals, from the first cycle out of reset.'
 
 - id: '19.1'
   section: '2.19'
@@ -3030,6 +3247,8 @@
   title: Trigger early response error; verify interrupt
   priority: P1
   old_test: aou_int_early_resp_err_test
+  merged_into: '16.5'
+  note: The same interrupt from the same cause.
 
 - id: '19.6'
   section: '2.19'
@@ -3080,6 +3299,14 @@
   title: Multiple interrupt sources active; verify all captured
   priority: P2
   old_test: aou_int_multiple_test
+
+- id: '19.13'
+  section: '2.19'
+  section_title: Interrupt Tests
+  title: 'INT_FDI_LINK_DOWN: a LinkError, LinkReset or Disabled that finds the activation state out of DISABLED sets the status and raises the pin once and returns the core to DISABLED; the mask gates the pin and not the status; a write of 1 clears it'
+  priority: P1
+  added: 'MAS interrupts-errors 4, software-operation 7.2.1, 7.3.6; RDL AOU_INIT, AOU_INTERRUPT_MASK'
+  note: 'The interrupt had no item of its own. Judged by T1-L49 and T1-L51 and the interrupt-pin checker (REG-R12 to REG-R15); evidence: env.cg_irq x_state and env.cg_irq_w1c x_w1c for link_down. In DISABLED with an ActivateReq sent or received, normally a window of a few cycles, the interrupt is accepted but not required.'
 
 - id: '20.1'
   section: '2.20'
@@ -3177,8 +3404,10 @@
   section: '2.20'
   section_title: Register Access Tests
   title: Read/write debug addresses
-  priority: P1
+  priority: P0
   old_test: aou_reg_axi_error_info_test
+  old_priority: P1
+  note: 'Register access, as for 20.1 to 20.11.'
 
 - id: '20.13'
   section: '2.20'
@@ -3187,7 +3416,7 @@
   priority: P1
   old_test: aou_reg_slv_id_mismatch_test
   old_title: Read/W1C slave ID errors
-  note: 'Was "read/W1C slave ID errors". A stray response is illegal input. With the subordinate ID check on and the port on a direct route, MAS 7.2.2 has the DUT drop it without presenting it or counting a completion, so the ID-mismatch, subordinate-side ID-mismatch and interrupt tests judge the S port throughout; on a merged route or with the check off (only the ID-mismatch test turns it off), the S port is not judged until the reset (the after-error decision in DECISIONS.md). The write-1 clear MAS 7.2.2 defines is part of the documented report: the interrupt test (modes multi and all) judges it while that S port presents no response that could set the bit again (env.cg_irq_w1c x_w1c si0_id,clear_set). A write of 1 while the bits are clear is checked by the register tests and the interrupt test. The reset that ends the window (AOU_SW_RESET or I_RESETN) is the recovery MAS 7.2.2 gives.'
+  note: 'Was "read/W1C slave ID errors". A stray response is illegal input. With the subordinate ID check on and the port on a direct route, MAS 7.2.2 has the DUT drop it without presenting it or counting a completion, so the ID-mismatch, subordinate-side ID-mismatch and interrupt tests judge the S port throughout; on a merged route or with the check off (only the ID-mismatch test turns it off), the S port is not judged until the reset (the after-error decision in DECISIONS.md). The write-1 clear MAS 7.2.2 defines is part of the documented report: the interrupt test (modes multi and all) sets both the BID and the RID bit on every RP and clears them one after the other, in either order: the first clear must leave the other bit, its ID and the interrupt. It is judged while that S port presents no response that could set the bit again (env.cg_irq_w1c x_w1c si0_id,clear_set). A write of 1 while the bits are clear is checked by the register tests and the interrupt test. The reset that ends the window (AOU_SW_RESET or I_RESETN) is the recovery MAS 7.2.2 gives.'
 
 - id: '20.14'
   section: '2.20'
@@ -3213,6 +3442,14 @@
   old_title: Access invalid register address; verify PSLVERR
   note: 'PSLVERR is tied 0, so the old PSLVERR expectation was wrong; aliasing and read-0 are tested instead.'
 
+- id: '20.17'
+  section: '2.20'
+  section_title: Register Access Tests
+  title: 'APB accesses back to back, with no idle cycle between them, with gaps and with wait states (PREADY low): every write reaches its register and every read returns its own register''s value'
+  priority: P1
+  added: AMBA APB; integration guide (APB bridge)
+  note: 'The register tests draw back-to-back or spaced accesses per seed (+apb_b2b forces one), at each PCLK ratio of 11.17. Accesses may have wait states: on every one the bench checks that it is held until PREADY is high (APB-R07), that PREADY and PSLVERR are known (APB-R12) and that PREADY does not stay low past a limit (APB-R14).'
+
 - id: '21.1'
   section: '2.21'
   section_title: Low Power Mode Tests
@@ -3220,6 +3457,7 @@
   priority: P0
   old_test: aou_lp_mode_disabled_test
   old_status: '100%'
+  note: 'T1-LP01 judges it in every run, not only the low-power tests: while the DUT is ENABLED with TX_LP_MODE 0, each clock in which the Adapter would take a beat (Active, pl_trdy high, no stall) carries one.'
 
 - id: '21.2'
   section: '2.21'
@@ -3270,29 +3508,38 @@
   section: '2.22'
   section_title: FDI Bringup Controller Tests
   title: 'Verify `AOU_FDI_BRINGUP_CTRL` state transitions'
-  priority: P1
+  priority: P0
   old_test: aou_fdi_bringup_fsm_test
+  old_priority: P1
+  note: 'The link does not come up without it, as for 18.19 and 18.20.'
 
 - id: '22.2'
   section: '2.22'
   section_title: FDI Bringup Controller Tests
   title: Verify FDI initialization handshake
-  priority: P1
+  priority: P0
   old_test: aou_fdi_init_seq_test
+  old_priority: P1
+  note: 'The link does not come up without it, as for 18.19 and 18.20.'
 
 - id: '22.3'
   section: '2.22'
   section_title: FDI Bringup Controller Tests
   title: Verify FDI ready indication to AOU_CORE
-  priority: P1
+  priority: P0
   old_test: aou_fdi_ready_status_test
+  old_priority: P1
+  note: 'The link does not come up without it, as for 18.19 and 18.20.'
 
 - id: '22.4'
   section: '2.22'
   section_title: FDI Bringup Controller Tests
-  title: Verify bringup error handling
-  priority: P2
+  title: 'A LinkError, LinkReset, Disabled or fall of pl_inband_pres during bring-up or in Active: every bring-up output follows the integration guide''s state table, and the link comes up again once the Adapter and software allow it'
+  priority: P1
   old_test: aou_fdi_error_recovery_test
+  old_title: Verify bringup error handling
+  old_priority: P2
+  note: 'FDI-M01 to FDI-M07 every cycle, and T1-V07 for the return to Active.'
 
 - id: '22.5'
   section: '2.22'
@@ -3306,15 +3553,14 @@
 - id: '22.6'
   section: '2.22'
   section_title: FDI Bringup Controller Tests
-  title: 'Every AOU_FDI_BRINGUP_CTRL transition, with the documented gaps as expected failures or waivers'
-  priority: P2
+  title: Every AOU_FDI_BRINGUP_CTRL transition
+  priority: P1
   added: integration guide 6.6
-  note: Added by the coverage-closure review (2026-10-14); priority to be reviewed.
+  note: 'I_SW_LINKERROR_INJECT counts only in Active and Retrain (integration guide, Supported State Transitions): cg_inject_ignored shows it high in L1 and in each wake state, where the bringup model expects no change of state and lp_linkerror low (aou_fdi_t1_linkerror_spec_test). The core''s own request raised in L1 is held, not ignored (T1-L62, see 1.3).'
 
 - id: '22.7'
   section: '2.22'
   section_title: FDI Bringup Controller Tests
   title: 'Restart after link-down is software''s on the UCIe controller: the DUT requests nothing in LinkError, LinkReset, Disabled or Reset'
-  priority: P2
+  priority: P1
   added: UCIe r3.0 10.3.3.8 (owner decision 7)
-  note: 'Added by the coverage-closure review (2026-10-14); priority to be reviewed. Retitled from "Restart after link-down needs NOP to Active on lp_state_req" (not a bug) when the owner assigned the restart to software.'

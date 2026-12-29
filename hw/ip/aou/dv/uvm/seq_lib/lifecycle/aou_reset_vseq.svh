@@ -90,7 +90,6 @@ class aou_reset_vseq extends aou_link_base_vseq;
     f.ack_timeout = $urandom_range(7, 5);
     f.msgcredit_timeout = $urandom_range(7, 5);
     f.mask_early_resp = 1;
-    f.mask_mi0_id_mismatch = 1;
     f.split_ar[0] = bl[$urandom_range(4)];
     f.split_aw[0] = bl[$urandom_range(4)];
     note(rm.lp_linkreset.ack_time_out_value, f.ack_timeout);

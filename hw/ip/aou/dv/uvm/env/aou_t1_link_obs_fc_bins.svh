@@ -15,7 +15,8 @@
 // its last credited message) against the window W = 2^(v+3): within 64 cycles of
 // the window's end (gap <= W + 64), up to four windows (W + 64 < gap <= 4W), or
 // longer (the TX path was already quiet when software asked, MAS 7.1). Shorter
-// than the window is a T1-L46 error, not a bin.
+// than the window is no bin: a T1-L46 error, unless the window had passed
+// before the last responses.
 `define AOU_T1_LINK_FC_TOV(B) `B``_VALS(v, 0, 7)
 `define AOU_T1_LINK_FC_QUIET(B) \
   `B``_BIN(at_window, 0, 0) `B``_BIN(late, 1, 1) `B``_BIN(long_quiet, 2, 2)

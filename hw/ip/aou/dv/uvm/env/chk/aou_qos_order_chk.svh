@@ -76,7 +76,7 @@
 // the vseq checks in granules that the round fits. Coverage (cg_qos_judge,
 // cg_qos_timer) records each decision these checks judged in a class that
 // passed, counted only for a pair shown to have met at the arbiter (see the
-// sampling in judge()): plan 13.2, 13.3, 13.6, 13.9, 13.10, 13.12-13.14.
+// sampling in judge()): plan 13.1, 13.3, 13.6, 13.7, 13.9, 13.10, 13.12-13.14.
 // cg_qos_judge's timer_promoted shows FEAT-R37 armed: a Normal or Low request
 // High for sure through the timer was granted before a request of its own or
 // a higher tier that could not be promoted yet.
@@ -232,9 +232,10 @@ class aou_qos_order_chk extends uvm_component;
     fc_judge = db.group("env.cg_qos_judge", fresh);
     if (fresh) begin
       p = fc_judge.cp("cp_kind"); `AOU_QOS_JUDGE_FC_KIND(AOU_FC_REG)
-      fc_judge.plan("13.2", "cp_kind", "rr_rp0_rp1");
+      fc_judge.plan("13.1 13.2", "cp_kind", "rr_rp0_rp1");
       fc_judge.plan("13.3", "cp_kind", "rr_4rps");
       fc_judge.plan("13.6", "cp_kind", "port_rank_*");
+      fc_judge.plan("13.7", "cp_kind", "port_rank_normal_low|port_rank_high_low");
       fc_judge.plan("13.12", "cp_kind", "axi_hp_edge*");
       fc_judge.plan("13.13", "cp_kind", "axi_np_edge*");
       fc_judge.plan("13.14", "cp_kind", "axi_rank_*");
@@ -390,7 +391,9 @@ class aou_qos_order_chk extends uvm_component;
     bounds(s, q, tier, hi, a, b);
     if (a < 0) return 1'b0;
     for (int i = a + 1; i < s.size(); i++) if (q[i] && tier[s[i].rp] == lo) backlog = 1'b1;
+    aou_rule_log::check("FEAT-R13", get_type_name());
     if (!backlog) begin
+      aou_rule_log::fire("FEAT-R13", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
           {"FEAT-R13: %s %s: no tier-%0d request still waiting after the first tier-%0d one; ",
            "tiers in send order (' = after release):%s"},
@@ -400,20 +403,25 @@ class aou_qos_order_chk extends uvm_component;
     n_between = 0;
     for (int i = a + 1; i < b; i++) if (tier[s[i].rp] == lo) n_between++;
     if (exp == QOS_PROMOTE) begin
-      if (n_between == 0)
+      aou_rule_log::check("FEAT-R12", get_type_name());
+      if (n_between == 0) begin
+        aou_rule_log::fire("FEAT-R12", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
             {"FEAT-R12: %s %s: tier-%0d requests not promoted past the starvation timer; ",
              "tiers in send order (' = after release):%s"},
             tag, cname(mt), lo, seq))
+      end
       return n_between != 0;
     end
     // Every pair of tiers, not just the extremes.
+    aou_rule_log::check("FEAT-R11", get_type_name());
     for (int t1 = hi; t1 > 0; t1--) begin
       int a1, b1;
       bounds(s, qd, tier, t1, a1, b1);
       if (a1 < 0) continue;
       for (int i = a1 + 1; i < b1; i++) begin
         if (tier[s[i].rp] < t1) begin
+          aou_rule_log::fire("FEAT-R11", get_type_name());
           `uvm_error(get_type_name(), $sformatf(
               {"FEAT-R11: %s %s: tier-%0d request sent while tier-%0d requests were queued; ",
                "tiers in send order (' = after release):%s"},
@@ -439,13 +447,16 @@ class aou_qos_order_chk extends uvm_component;
     bounds(s, q, tier, 2, a, b);
     if (a < 0) return 1'b0;
     for (int i = a + 1; i < s.size(); i++) if (q[i] && s[i].rp == lrp) backlog = 1'b1;
+    aou_rule_log::check("FEAT-R13", get_type_name());
     if (!backlog) begin
+      aou_rule_log::fire("FEAT-R13", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
           {"FEAT-R13: %s %s: RP%0d had nothing waiting after RP%0d's first request; ",
            "RPs in send order:%s"},
           tag, cname(mt), lrp, hrp, seq))
       return 1'b0;
     end
+    aou_rule_log::check("FEAT-R14", get_type_name());
     for (int i = a; i <= b; i++) begin
       if (s[i].rp != hrp) begin
         prev = -1;
@@ -455,6 +466,7 @@ class aou_qos_order_chk extends uvm_component;
         bit l_waiting = 1'b0;
         for (int j = i + 1; j < s.size(); j++) if (q[j] && s[j].rp == lrp) l_waiting = 1'b1;
         if (l_waiting) begin
+          aou_rule_log::fire("FEAT-R14", get_type_name());
           `uvm_error(get_type_name(), $sformatf(
               {"FEAT-R14: %s %s: RP%0d granted twice in a row while RP%0d was waiting ",
                "(round-robin); RPs (2 = RP%0d) in send order:%s"},

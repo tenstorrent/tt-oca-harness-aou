@@ -21,6 +21,14 @@
 // view, which reset_flush() clears until its next sample: a reset request
 // write can complete in the core cycle right after the flush, while the DUT
 // still reports DISABLED.
+// Continuous transmission (T1-LP01; MAS software-operation 7.1 "Low Power
+// mode": with TX_LP_MODE=0 the DUT launches a flit at every FDI opportunity,
+// empty when it has nothing to send). From each entry into ENABLED to its end
+// (or to the end of the test), with TX_LP_MODE=0 in effect, no clock in which
+// the Adapter would take a beat (Active, pl_trdy high, no stall handshake) may
+// pass without one, whatever the pl_trdy policy, with or without traffic. A
+// visit cut short by a core reset is not judged.
+// Cost: one comparison per visit to ENABLED; the FDI monitor keeps the counts.
 // Coverage (plan 21.7): env.cg_lp_switch, at each activation after the first
 // since the last core reset, how the setting in effect changed since the
 // previous activation (aou_t1_lp_cfg_fc_bins.svh). The setting in effect is
@@ -29,7 +37,8 @@
 // Coverage (plan 21.1, 21.3-21.5): env.cg_lp_thr, the setting the low-power
 // test's idle-flit check judged, reported through judged() (bins in
 // aou_t1_lp_cfg_fc_bins.svh): which thresholds were judged, relative to the
-// flit time of the active FDI.
+// flit time of the active FDI. The FDI stall coverage (l1.cg_fdi_stall) takes
+// the mode in effect from this checker too.
 class aou_t1_lp_cfg_chk extends uvm_component;
   `uvm_component_utils(aou_t1_lp_cfg_chk)
 
@@ -37,8 +46,14 @@ class aou_t1_lp_cfg_chk extends uvm_component;
 
   aou_core      rm;
   aou_t1_status status;
+  ucie_fdi_monitor fdi_mon;  // of the active PHY
+  aou_fdi_cov   fdi_cov;     // null: the FDI collects no coverage
   int unsigned  n_changes;   // legal changes seen (DISABLED)
   int unsigned  reports;
+
+  protected bit          cont;          // in ENABLED with TX_LP_MODE=0
+  protected int unsigned cont_ready;    // the FDI monitor's counts at its start
+  protected int unsigned cont_unused;
 
   protected bit            have_last;
   protected uvm_reg_data_t last_mode;
@@ -96,8 +111,15 @@ class aou_t1_lp_cfg_chk extends uvm_component;
   endfunction
 
   function void reset_flush();
+    cont = 1'b0;
     have_last = 1'b0;
     have_act = 1'b0;
+    note_mode();
+  endfunction
+
+  protected function void note_mode();
+    if (fdi_cov == null) return;
+    fdi_cov.lp_mode = have_last ? last_mode != 0 : rm.aou_con0.tx_lp_mode.get_reset() != 0;
   endfunction
 
   // At each activation: the setting in effect against the previous
@@ -107,10 +129,47 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     if (status == null || rm == null) return;
     forever begin
       status.state_ev.wait_trigger();
-      if (status.n_enabled != n_en) sample_switch();
+      check_continuous();
+      if (status.n_enabled != n_en) begin
+        sample_switch();
+        if (status.enabled) start_continuous();
+      end
       n_en = status.n_enabled;
     end
   endtask
+
+  protected function void start_continuous();
+    uvm_reg_data_t mode = have_last ? last_mode : rm.aou_con0.tx_lp_mode.get_reset();
+    if (mode != 0 || fdi_mon == null) return;
+    cont = 1'b1;
+    cont_ready = fdi_mon.n_tx_ready;
+    cont_unused = fdi_mon.n_tx_unused;
+  endfunction
+
+  // T1-LP01 for the visit to ENABLED that ends here.
+  protected function void check_continuous();
+    int unsigned ready, unused;
+    if (!cont) return;
+    cont = 1'b0;
+    ready = fdi_mon.n_tx_ready - cont_ready;
+    unused = fdi_mon.n_tx_unused - cont_unused;
+    if (ready == 0) return;
+    aou_rule_log::check("T1-LP01", get_type_name());
+    `uvm_info(get_type_name(), $sformatf(
+              "TX_LP_MODE=0: %0d of %0d Adapter-ready clocks unused", unused, ready), UVM_LOW)
+    if (unused == 0) return;
+    reports++;
+    aou_rule_log::fire("T1-LP01", get_type_name());
+    `uvm_error(get_type_name(), $sformatf(
+        {"T1-LP01: with TX_LP_MODE=0 the DUT presented no beat in %0d of the %0d clocks in ",
+         "ENABLED in which the Adapter would have taken one; it must send a flit at every ",
+         "opportunity (MAS software-operation 7.1)"}, unused, ready))
+  endfunction
+
+  function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    check_continuous();
+  endfunction
 
   protected function void sample_switch();
     uvm_reg_data_t mode = have_last ? last_mode : rm.aou_con0.tx_lp_mode.get_reset();
@@ -137,6 +196,7 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     if (uvm_reg_addr_t'(it.addr) != rm.aou_con0.get_address()) return;
     if (field_of(rm.aou_con0.aou_sw_reset, uvm_reg_data_t'(it.data)) != 0) begin
       have_last = 1'b0;
+      note_mode();
       return;
     end
     mode = field_of(rm.aou_con0.tx_lp_mode, uvm_reg_data_t'(it.data));
@@ -164,6 +224,7 @@ class aou_t1_lp_cfg_chk extends uvm_component;
     end
     last_mode = mode;
     last_thr  = thr;
+    note_mode();
   endfunction
 
   function void report_phase(uvm_phase phase);

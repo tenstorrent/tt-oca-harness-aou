@@ -26,8 +26,9 @@
 //                  remote die's view of that RP's responses.
 //   AOU_UJ_S:      DUT RP r's S port (its local manager and the responses it gets).
 //   AOU_UJ_LINK:   the activation handshake (index 0): the DUT reaching DISABLED only
-//                  after the remote die's DeactivateAck, and the out-of-sequence rule,
-//                  which the injected message itself breaks.
+//                  after the remote die's DeactivateAck, INT_ACTIVATE_START in DISABLED
+//                  for a request without a response, and the out-of-sequence rule, which
+//                  the injected message itself breaks.
 typedef enum int {AOU_UJ_M, AOU_UJ_M_PEER, AOU_UJ_S, AOU_UJ_LINK, AOU_UJ_NONE} aou_uj_path_e;
 
 class aou_unjudged;

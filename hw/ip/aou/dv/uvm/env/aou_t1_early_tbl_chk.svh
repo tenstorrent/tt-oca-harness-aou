@@ -5,7 +5,7 @@
 // every RP whose EARLY_BRESP_EN is set (register mirror), in every test. Every
 // write accepted with EARLY_BRESP_EN set, bufferable or not, holds a table
 // entry from its WLAST until the DUT has received and consumed the remote
-// die's actual B; with wr_mo_cnt entries held the DUT accepts no AW. Whether
+// die's actual B; with RPn_S_WR_MO_CNT entries held the DUT accepts no AW. Whether
 // the setting applied to a write is aou_early_bresp_chk's call, by the
 // setting when its AW was accepted (en_applied()): a write accepted with it
 // clear, or where a change may or may not apply yet, is not counted, nor is
@@ -26,7 +26,7 @@
 // open (a stray the remote die sends on purpose), frees no entry: with the
 // subordinate ID check on, the DUT drops it (MAS 7.2.2), and the S port stays
 // judged.
-//   FEAT-R15: no S-port AW is accepted while wr_mo_cnt entries are held.
+//   FEAT-R15: no S-port AW is accepted while RPn_S_WR_MO_CNT entries are held.
 //   FEAT-R16: an AW held while the table was full is accepted within
 //             free_bound cycles of the WriteResp that frees an entry. Cycles
 //             in which the manager refuses a B (BVALID without BREADY) on the
@@ -34,11 +34,26 @@
 //             the same lane, are backpressure and are not counted.
 //   FEAT-R21 (plan 16.17) is not checked: PR #89 removed the
 //             O_PENDING_CNT_OVER it observed (MAS 3.7.5) for a write-transaction
-//             watchdog (INT_EARLY_WDT_ERR), which aou_t1_wdt_chk checks. With
+//             watchdog (INT_EARLY_WDT_ERR), which aou_t1_irq_chk and
+//             aou_t1_wdt_chk check. With
 //             over_chk (+early_over) the watchdog pin is counted while an AW
 //             waits at the limit, for the report.
 // Whether a run filled the table and saw a stall end is coverage
 // (env.cg_early_tbl), not a check.
+//
+// The checker also counts every S port's outstanding requests at its pins
+// (reads from the AR handshake to the last R beat's, writes from the AW
+// handshake to the B's), on every RP in every test, and judges the limit that
+// the subordinate ID check puts on them (MAS "Outstanding-Count Limits").
+//   FEAT-R40: with AXI_SLV_ID_MISMATCH_EN set (register mirror), the port has
+//             at most RPn_S_RD_MO_CNT reads outstanding, and at most
+//             RPn_S_WR_MO_CNT writes with early response on. With early
+//             response off, two more writes may be outstanding: the ID check
+//             no longer counts a write whose response waits in the two-entry
+//             register slice behind it. Where a change of EARLY_BRESP_EN may
+//             or may not apply to a write yet, the larger limit is used.
+// env.cg_s_limit records an AR and an AW that waited at the limit with the
+// check on, and the writes held past the limit in the register slice.
 //
 // It is also the scoreboard's read filter (aou_sb_rd_filter). The DUT answers a
 // write early, before it reaches the remote die, and has nothing that holds a
@@ -79,7 +94,6 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   aou_scoreboard sb;          // asked at each local AR (early_overlap()); null: no reads skipped
   aou_early_bresp_chk bresp;  // the setting each write was accepted under; null: not built
   aou_axi_vif_t  vif[];
-  int unsigned   wr_mo_cnt = AOU_T1_S_MO_CNT;   // S_WR_MO_CNT
   int unsigned   free_bound = 1000;
   bit            over_chk = 1'b0;
 
@@ -90,6 +104,20 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
     }
   endgroup
   aou_fc_group fc_early_tbl;
+  int unsigned s_lim;
+  covergroup cg_s_limit;
+    cp_ev: coverpoint s_lim {
+      `AOU_T1_S_LIMIT_FC_EV(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_s_limit;
+
+  // S-port requests outstanding per RP: [0] writes, [1] reads; and whether an
+  // AW or AR has been waiting at the limit since an earlier cycle.
+  protected int unsigned  n_os[AOU_RP_MAX][2];
+  protected bit           os_wait[AOU_RP_MAX][2];
+  protected int unsigned  os_max[AOU_RP_MAX][2];   // most seen with the ID check on
+  protected uvm_reg_field f_idchk[AOU_RP_MAX];
 
   // Entries taken (WLAST of a write accepted with EARLY_BRESP_EN set) and
   // freed (its WriteResp), per RP.
@@ -140,11 +168,71 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       fc_early_tbl.plan("16.11", "cp_ev", "full_stall");
       fc_early_tbl.plan("16.12", "cp_ev", "stall_resumed");
     end
+    cg_s_limit = new();
+    fc_s_limit = db.group("env.cg_s_limit", fresh);
+    if (fresh) begin
+      p = fc_s_limit.cp("cp_ev"); `AOU_T1_S_LIMIT_FC_EV(AOU_FC_REG)
+      fc_s_limit.plan("8.1");
+    end
   endfunction
 
   function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     void'($value$plusargs("early_free_bound=%d", free_bound));
+  endfunction
+
+  // RPr_S_RD_MO_CNT (rd) or RPr_S_WR_MO_CNT.
+  static function int unsigned s_limit(int unsigned r, bit rd);
+    return AOU_T1_S_MO_CNT[r][rd];
+  endfunction
+
+  // The limit the subordinate ID check puts on RP r's S port (FEAT-R40), from
+  // the pins of this cycle.
+  protected function void watch_limits(int unsigned r);
+    bit ar = vif[r].mon_cb.arvalid === 1'b1;
+    bit aw = vif[r].mon_cb.awvalid === 1'b1;
+    bit [1:0] hs = {ar && vif[r].mon_cb.arready === 1'b1, aw && vif[r].mon_cb.awready === 1'b1};
+    bit [1:0] held = {ar, aw} & ~hs;
+    bit [1:0] done = {vif[r].mon_cb.rvalid === 1'b1 && vif[r].mon_cb.rready === 1'b1 &&
+                      vif[r].mon_cb.rlast === 1'b1,
+                      vif[r].mon_cb.bvalid === 1'b1 && vif[r].mon_cb.bready === 1'b1};
+    bit on;
+    if (f_idchk[r] == null && rm != null) begin
+      uvm_reg rg = rm.get_reg_by_name($sformatf("axi_slv_id_mismatch_err_rp%0d", r));
+      f_idchk[r] = rg.get_field_by_name("axi_slv_id_mismatch_en");
+    end
+    on = f_idchk[r] != null && f_idchk[r].get_mirrored_value() != 0;
+    for (int d = 0; d < 2; d++) begin
+      int unsigned lim;
+      if (hs[d]) n_os[r][d]++;
+      if (done[d] && n_os[r][d] > 0) n_os[r][d]--;
+      if (!on) begin
+        os_wait[r][d] = 1'b0;
+        continue;
+      end
+      lim = s_limit(r, d[0]);
+      if (n_os[r][d] > os_max[r][d]) os_max[r][d] = n_os[r][d];
+      if (hs[d]) begin
+        if (d == 0 && (bresp == null || bresp.en_applied(r, $time) != 1)) begin
+          if (n_os[r][d] > lim) sample_limit(2);
+          lim += 2;
+        end
+        aou_rule_log::check("FEAT-R40", get_type_name());
+        if (n_os[r][d] > lim)
+          `AOU_UJ_RULE_ERROR("FEAT-R40", AOU_UJ_S, r, $sformatf({"FEAT-R40: RP%0d has %0d %s ",
+              "outstanding on its S port with the subordinate ID check on; at most %0d may be"},
+              r, n_os[r][d], (d == 1) ? string'("reads") : string'("writes"), lim))
+      end else if (held[d] && n_os[r][d] >= lim && !os_wait[r][d]) begin
+        sample_limit(1 - d);
+      end
+      os_wait[r][d] = held[d] && n_os[r][d] >= lim;
+    end
+  endfunction
+
+  protected function void sample_limit(int unsigned ev);
+    s_lim = ev;
+    cg_s_limit.sample();
+    fc_s_limit.sample(int'(ev));
   endfunction
 
   function bit early_en(int unsigned r);
@@ -287,6 +375,7 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       w_ahead[r] = 0;
       aw_new[r] = 1'b0;
       wl[r] = 1'b0;
+      n_os[r] = '{0, 0};
       ovl_id[r].delete();
       ovl_addr[r].delete();
       ovl_t[r].delete();
@@ -342,9 +431,11 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       if (vif[r].mon_cb.resetn !== 1'b1) begin
         aw_new[r] = 1'b0;
         wl[r] = 1'b0;
+        n_os[r] = '{0, 0};
         stalled = 1'b0;
         continue;
       end
+      watch_limits(r);
       take_hs(r);
       if (vif[r].mon_cb.awvalid === 1'b1 && vif[r].mon_cb.awready === 1'b1) begin
         if (en && bresp == null)
@@ -375,17 +466,17 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
       end
       if (vif[r].mon_cb.awready === 1'b1) begin
         aou_rule_log::check("FEAT-R15", get_type_name());
-        if (occ >= wr_mo_cnt) begin
+        if (occ >= AOU_T1_S_MO_CNT[r][0]) begin
           `AOU_UJ_RULE_ERROR("FEAT-R15", AOU_UJ_S, r, $sformatf(
               "FEAT-R15: RP%0d accepted an AW with %0d writes pending (early table holds %0d)",
-              r, occ, wr_mo_cnt))
+              r, occ, AOU_T1_S_MO_CNT[r][0]))
         end
         if (stalled) begin
           n_resumed[r]++;
           sample(1);
         end
         stalled = 1'b0;
-      end else if (occ >= wr_mo_cnt) begin
+      end else if (occ >= AOU_T1_S_MO_CNT[r][0]) begin
         n_attempt[r]++;
         if (over_chk && irq_vif.mon_cb.int_early_wdt_err === 1'b1) n_wdt[r]++;
         if (!stalled) begin
@@ -407,6 +498,11 @@ class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   endtask
 
   function void report_phase(uvm_phase phase);
+    foreach (vif[r])
+      if (os_max[r][0] != 0 || os_max[r][1] != 0)
+        `uvm_info(get_type_name(), $sformatf({"RP%0d S port with the subordinate ID check on: at ",
+            "most %0d writes and %0d reads outstanding (limits %0d and %0d)"}, r, os_max[r][0],
+            os_max[r][1], s_limit(r, 1'b0), s_limit(r, 1'b1)), UVM_LOW)
     foreach (vif[r])
       if (n_full[r] != 0 || occ_max[r] != 0 || n_rd_nodata[r] != 0)
         `uvm_info(get_type_name(), $sformatf(

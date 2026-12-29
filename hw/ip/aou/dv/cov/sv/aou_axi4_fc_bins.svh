@@ -33,7 +33,7 @@
   // passes every depth below it.
   localparam string OS_BINS[8]    = '{"os_1","os_2","os_3","os_4","os_5_15","os_mid","os_hi",
                                        "os_max"};
-  localparam string STALL_BINS[5] = '{"cyc_1","cyc_2_10","cyc_11_100","cyc_101_1k","cyc_gt_1k"};
+  localparam string STALL_BINS[6] = '{"ready_first","cyc_1","cyc_2_10","cyc_11_100","cyc_101_1k","cyc_gt_1k"};
   localparam string ADDR_BINS[2]  = '{"low","high"};
   localparam string ATMAX_BINS[2] = '{"below_max","at_max"};
   // Stall-length coverpoints of cg_bp, indexed by channel (CH_AW .. CH_B).
@@ -65,7 +65,7 @@
     "cg_aw cx_size_x_align *,unaligned 7.11",
     "cg_aw cp_aw_4k_boundary ends_at_4k 7.12",
     "cg_ar cp_ar_size * 5.1",
-    "cg_ar cp_ar_len beat_1 11.13",
+    "cg_ar cp_ar_len beat_1 11.13 5.18",
     "cg_ar cp_ar_len beat_2|beat_4|beat_8|beat_16|beat_32|beat_64|beat_128|beat_256 5.9",
     "cg_ar cx_size_x_len *,beat_1 5.1",
     "cg_ar cx_size_x_len *,beat_2|beat_4|beat_8|beat_16|beat_32|beat_64|beat_128|beat_256 5.9",
@@ -93,7 +93,7 @@
     "cg_r cp_r_resp exokay 5.23",
     "cg_b cp_b_resp exokay 4.25",
     "cg_os * os_1|os_2|os_3|os_4|os_5_15|os_mid 8.1",
-    // Limit evidence: only where MAX_OUTSTANDING is the port's limit.
+    // Limit evidence: only where MAX_OUTSTANDING_* are the port's limits.
     "cg_os * os_hi|os_max 8.1",
     "cg_bp * cyc_* 10.15",
     // Limit evidence too, dropped whole where the top bins are, so below_max
@@ -184,17 +184,17 @@
     else if (n <= STRB_WIDTH/2)   return "masked_low";
     else                          return "masked_high";
   endfunction
-  function automatic string fc_os_name(input logic [OS_CNT_W-1:0] c);
+  function automatic string fc_os_name(input logic [OS_CNT_W-1:0] c, input int lim);
     if      (c == 0)                 return "";           // 0 outstanding is not a counted bin
     else if (c == 1)                 return "os_1";
     else if (c <= 4)                 return $sformatf("os_%0d", c);
     else if (c <= 15)                return "os_5_15";
-    else if (c <= MAX_OUTSTANDING/2) return "os_mid";
-    else if (c <= MAX_OUTSTANDING-1) return "os_hi";
+    else if (c <= lim/2) return "os_mid";
+    else if (c <= lim-1) return "os_hi";
     else                             return "os_max";
   endfunction
   function automatic string fc_stall_name(input logic [STALL_W-1:0] n);
-    if      (n == 0)        return "";
+    if      (n == 0)        return "ready_first";
     else if (n == 1)        return "cyc_1";
     else if (n <= 10)       return "cyc_2_10";
     else if (n <= 100)      return "cyc_11_100";
@@ -264,8 +264,11 @@
     foreach (RESP_BINS[i]) fc_reg($sformatf("cg_b|cp_b_resp|%s",            RESP_BINS[i]));
     fc_reg("cg_cmd|cp_cmd_read|issued");
     fc_reg("cg_cmd|cp_cmd_write|issued");
-    foreach (OS_BINS[i])    fc_reg($sformatf("cg_os|cp_rd_outstanding|%s", OS_BINS[i]));
-    foreach (OS_BINS[i])    fc_reg($sformatf("cg_os|cp_wr_outstanding|%s", OS_BINS[i]));
+    // A limit below 32 leaves no count for os_mid, 16 to half the limit.
+    foreach (OS_BINS[i])    if (OS_BINS[i] != "os_mid" || MAX_OUTSTANDING_RD >= 32)
+      fc_reg($sformatf("cg_os|cp_rd_outstanding|%s", OS_BINS[i]));
+    foreach (OS_BINS[i])    if (OS_BINS[i] != "os_mid" || MAX_OUTSTANDING_WR >= 32)
+      fc_reg($sformatf("cg_os|cp_wr_outstanding|%s", OS_BINS[i]));
     foreach (STALL_CPS[c]) foreach (STALL_BINS[i])
       fc_reg($sformatf("cg_bp|%s|%s", STALL_CPS[c], STALL_BINS[i]));
     foreach (ATMAX_BINS[i]) fc_reg($sformatf("cg_bp|cp_r_stall_at_max_os|%s", ATMAX_BINS[i]));
@@ -329,21 +332,21 @@
     if (b_vld_r) fc_bump($sformatf("cg_b|cp_b_resp|%s", fc_resp_name(b_resp_r)));
     if (wr_cmd_r) fc_bump("cg_cmd|cp_cmd_write|issued");
     if (rd_cmd_r) fc_bump("cg_cmd|cp_cmd_read|issued");
-    if (rd_os_chg) fc_bump($sformatf("cg_os|cp_rd_outstanding|%s", fc_os_name(rd_os_cnt)));
-    if (wr_os_chg) fc_bump($sformatf("cg_os|cp_wr_outstanding|%s", fc_os_name(wr_os_cnt)));
+    if (rd_os_chg) fc_bump($sformatf("cg_os|cp_rd_outstanding|%s", fc_os_name(rd_os_cnt, MAX_OUTSTANDING_RD)));
+    if (wr_os_chg) fc_bump($sformatf("cg_os|cp_wr_outstanding|%s", fc_os_name(wr_os_cnt, MAX_OUTSTANDING_WR)));
     for (int c = 0; c < N_CH; c++)
       if (stall_done[c]) fc_bump($sformatf("cg_bp|%s|%s", STALL_CPS[c], fc_stall_name(stall_len_r[c])));
-    if (stall_done[CH_R])
+    if (stall_done[CH_R] && stall_len_r[CH_R] != 0)
       fc_bump($sformatf("cg_bp|cp_r_stall_at_max_os|%s", ATMAX_BINS[r_stall_at_max_r]));
-    if (stall_done[CH_B] && (OS_IS_LIMIT || !b_stall_at_max_r))
+    if (stall_done[CH_B] && stall_len_r[CH_B] != 0 && (OS_IS_LIMIT || !b_stall_at_max_r))
       fc_bump($sformatf("cg_bp|cp_b_stall_at_max_os|%s", ATMAX_BINS[b_stall_at_max_r]));
   end
 
   // 0 when a FC_PLAN entry does not apply to the port: it names a size the
   // port has no bin for (bytes_7 on a port narrower than 128 bytes), or it is
   // limit evidence (the top outstanding bins, or the stall-at-limit entry,
-  // whose below_max goes with it) on a port where MAX_OUTSTANDING is no limit
-  // on the counts (OS_IS_LIMIT 0: bursts at an M port, where env.cg_mo shows
+  // whose below_max goes with it) on a port where MAX_OUTSTANDING_* do not
+  // limit the counts (OS_IS_LIMIT 0: bursts at an M port, where env.cg_mo shows
   // the limit on requests in service).
   function automatic bit fc_plan_fits(input string e);
     for (int sz = MAX_SIZE_CODE + 1; sz <= 7; sz++)
@@ -361,8 +364,8 @@
   function automatic string fc_build_bin_section();
     string s;
     s = $sformatf("#IFACE %s\n", INST_NAME);
-    s = {s, $sformatf("#META data_width=%0d addr_width=%0d id_width=%0d max_os=%0d\n",
-                      DATA_WIDTH, ADDR_WIDTH, ID_WIDTH, MAX_OUTSTANDING)};
+    s = {s, $sformatf("#META data_width=%0d addr_width=%0d id_width=%0d max_wr_lim=%0d max_rd_lim=%0d\n",
+                      DATA_WIDTH, ADDR_WIDTH, ID_WIDTH, MAX_OUTSTANDING_WR, MAX_OUTSTANDING_RD)};
     s = {s, $sformatf("#STAT total_wr=%0d total_rd=%0d max_wr_os=%0d max_rd_os=%0d\n",
                       total_wr_cmds, total_rd_cmds, max_wr_os_seen, max_rd_os_seen)};
     foreach (cov_hit[k]) s = {s, $sformatf("BIN %s %0d\n", k, cov_hit[k])};

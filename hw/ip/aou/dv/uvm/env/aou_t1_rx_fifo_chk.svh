@@ -14,8 +14,10 @@
 //   than the slack of them is still waiting when the DUT's ActivateReq arrives.
 // T1-L46 (MAS 7.1 DEACTIVATE_TIME_OUT_VALUE: a quiet window of 2^(v+3) cycles
 //   with nothing to transmit, which may already have elapsed): a DeactivateReq
-//   comes at least 2^(v+3) cycles (less tov_slack for the TX pipeline) after
-//   the DUT's last credited message. The DeactivateReq that
+//   comes at least 2^(v+3) cycles after the DUT's last credited message, less
+//   tov_slack for a message that waits in its flit after it is packed. A
+//   DeactivateReq needs about 5 cycles to follow a message even with no window,
+//   so a larger tov_slack would never fail at v = 0. The DeactivateReq that
 //   AOU_CON0.DEACTIVATE_FORCE sends (marked PropertyReq=1, taken from the RTL)
 //   skips the DEACTIVATE_START conditions, so it is exempt.
 //   The bench sees the last message when its flit's last beat crosses the FDI,
@@ -30,8 +32,18 @@
 //   message's flit, or from the last cycle the DUT presented nothing and no
 //   stall was under way if that is later (it had no flit ready then), to the
 //   end of the message's flit.
-// The checks other than T1-L46 stop for good once the remote die sends beyond its credit
-// or the DUT requests LinkReset (injection tests: the DUT may drop messages).
+//   A response the DUT accepts once it has decided the DeactivateReq follows it
+//   on the FDI (taken from the RTL; the MAS does not state this order).
+//   A ReadData or WriteResp that waits for TX credit does not hold the window.
+//   That is taken from the RTL: MAS 7.1 and 7.2.2 and the integration guide
+//   say it keeps the window open. If its credit arrives as the DUT decides the
+//   DeactivateReq it goes out just ahead of it. So a short gap is right if the
+//   window had passed before a response sent since DEACTIVATE_START was written
+//   and only responses followed (late_rsp). The check does not look at the
+//   credit, so a window cut short behind such a response is missed.
+// Once the remote die sends beyond its credit or the DUT requests LinkReset
+// (injection tests: the DUT may drop messages), the checks other than T1-L46
+// stop until the reset that recovers from it (reset_flush()).
 // Coverage (aou_t1_link_obs_fc_bins.svh): env.cg_crdtgrant, each CrdtGrant the
 // DUT sends, initial or later in its activation; env.cg_quiet, each
 // DeactivateReq the DUT sends, its quiet time against the programmed window;
@@ -55,14 +67,14 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   aou_t1_status  status;
   aou_core       rm;
   aou_t1_dbg_fifo_chk dbg;                     // debug-window accesses answered (optional)
-  // Coverage only (each optional): the S ports, the early-response model, the
-  // bring-up model (FDI link state) and APB (DEACTIVATE_START writes).
+  // Each optional. Coverage only: the S ports, the early-response model and the
+  // bring-up model (FDI link state). APB (DEACTIVATE_START writes): also T1-L46.
   aou_axi_vif_t  s_vif[];
   aou_t1_wdt_chk wdt;
   aou_bringup_model brg;
   virtual aou_apb_if #(.ADDR_W(32), .DATA_W(32)) apb_vif;
   int unsigned   slack = 8;                    // messages per RP and class
-  int unsigned   tov_slack = 8;                // cycles
+  int unsigned   tov_slack = 2;                // cycles (T1-L46)
 
   protected longint unsigned cycle;
   protected int unsigned     hs[AOU_RP_MAX][2];      // M-port AW, AR handshakes
@@ -70,7 +82,11 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   protected int unsigned     base[AOU_RP_MAX][2];    // remote granules sent at the last flush
   protected int unsigned     dbg_base[AOU_RP_MAX][2]; // debug-window answers at the last flush
   protected bit              flagged[AOU_RP_MAX][2];
+  protected int unsigned     n_c41;           // T1-C41 evaluations, for the ledger
   protected bit              crd_off;
+  // What had stopped the checks before the last reset, which no longer does.
+  protected int unsigned     underflows0;
+  protected int unsigned     linkresets0;
   protected bit              req_seen;
   protected longint          last_msg = -1;
   // FDI backpressure on the DUT's TX, for T1-L46: n_held counts the cycles the
@@ -84,6 +100,9 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   protected longint unsigned end_held[2];
   protected int unsigned     n_ends;
   protected longint unsigned msg_bp;
+  // T1-L46: with DEACTIVATE_START written, the window had passed before a
+  // response, and the DUT has sent only responses since.
+  protected bit              late_rsp;
   // DUT CrdtGrants in the current activation. Credits may be sent only after
   // the endpoint's own ActivateAck (AoU v0.8 8.2, 8.4), and the DUT sends its
   // initial grant with that ActivateAck, which precedes its own ActivateReq
@@ -228,12 +247,20 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       dbg_base[r][k] = (dbg == null) ? 0 : dbg.dbg_done[r][k];
       flagged[r][k] = 1'b0;
     end
+    crd_off = 1'b0;
+    underflows0 = model.crd.tx_underflows;
+    linkresets0 = linkresets();
     req_seen = 1'b0;
     last_msg = -1;
     n_grant = 0;
     n_ends = 0;
     held_idle = n_held;
     msg_bp = 0;
+    late_rsp = 1'b0;
+  endfunction
+
+  protected function int unsigned linkresets();
+    return (status == null) ? 0 : status.rises["INT_REQ_LINKRESET"];
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -255,10 +282,11 @@ class aou_t1_rx_fifo_chk extends uvm_component;
         void'(count_out(r, 1'b0));
       end
       observe();
-      if (!crd_off && (model.crd.tx_underflows != 0 ||
-                       (status != null && status.rises["INT_REQ_LINKRESET"] != 0))) begin
+      if (!crd_off && (model.crd.tx_underflows != underflows0 || linkresets() != linkresets0))
+        begin
         crd_off = 1'b1;
-        `uvm_info(get_type_name(), "credit checks off: injection or LinkReset request", UVM_LOW)
+        `uvm_info(get_type_name(), {"credit checks off until the next reset: injection or ",
+                                     "LinkReset request"}, UVM_LOW)
       end
       if (crd_off) continue;
       check_held();
@@ -368,6 +396,7 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     if (status != null && status.n_disabled != n_dis) begin
       n_dis = status.n_disabled;
       deact_asked = 1'b0;
+      late_rsp = 1'b0;
       armed = 1'b0;
     end
     if (armed && req) begin
@@ -397,14 +426,15 @@ class aou_t1_rx_fifo_chk extends uvm_component;
   endfunction
 
   // No write outstanding behind an early response: on every RP with early
-  // response on, the watchdog model's count of writes the remote die has not
-  // answered is zero. (With it off the B at the pin is the remote die's.)
+  // response on, the watchdog's own count of writes the remote die has not
+  // answered is zero. The count is internal, so this is coverage only. With
+  // early response off the B at the pin is the remote die's.
   protected function bit early_idle();
     if (wdt == null || rm == null) return 1'b1;
     for (int unsigned r = 0; r < s_vif.size() && r < 4; r++) begin
       uvm_reg rg = rm.get_reg_by_name($sformatf("write_early_response_rp%0d", r));
       if (rg != null && rg.get_field_by_name("early_bresp_en").get_mirrored_value() != 0 &&
-          wdt.outstanding(r) != 0)
+          wdt.cov_outstanding(r) != 0)
         return 1'b0;
     end
     return 1'b1;
@@ -453,10 +483,15 @@ class aou_t1_rx_fifo_chk extends uvm_component;
                "still wait for the M port; at most %0d may have left the RX FIFO"},
               r, aou_cc_name(c), held, w, 3 * w, slack))
         end
-        if (!flagged[r][k]) aou_rule_log::check("T1-C41", get_type_name());
+        if (!flagged[r][k]) n_c41++;
         flagged[r][k] = bad;
       end
     end
+  endfunction
+
+  function void report_phase(uvm_phase phase);
+    super.report_phase(phase);
+    aou_rule_log::check("T1-C41", get_type_name(), n_c41);
   endfunction
 
   protected function void check_activate();
@@ -476,6 +511,21 @@ class aou_t1_rx_fifo_chk extends uvm_component;
     end
   endfunction
 
+  // The quiet window, less the allowance, has passed between the last credited
+  // message and the response just decoded (T1-L46). Unlike a DeactivateReq, which
+  // starts its own flit, a response can enter the last quarter of a flit. On a
+  // 32-byte FDI it then ends up to 6 beats sooner after its packing than a message
+  // from the first quarter; the DUT's 3 cycles from the end of the window to the
+  // packing (taken from the RTL) cover half of that, so one cycle is added to
+  // tov_slack.
+  protected function bit window_passed();
+    int unsigned v;
+    if (rm == null || last_msg < 0) return 1'b1;
+    v = int'(rm.aou_init.deactivate_time_out_value.get_mirrored_value());
+    return longint'(cycle) - last_msg + longint'(tov_slack) + 1 + longint'(msg_bp) >=
+           (longint'(1) << (v + 3));
+  endfunction
+
   protected function void retire(aou_msg m);
     aou_msg_rdata rd;
     if (m.msg_type == AOU_MT_WRESP && int'(m.rp) < AOU_RP_MAX) answered[m.rp][0]++;
@@ -493,6 +543,8 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       fc_grant.sample(cv_grant);
     end
     if (m.cred_class() != AOU_CC_NONE) begin
+      late_rsp = m.cred_class() inside {AOU_CC_RDATA, AOU_CC_WRESP} && deact_asked &&
+                 (late_rsp || window_passed());
       last_msg = longint'(cycle);
       msg_bp = flit_backpressure();
       retire(m);
@@ -512,20 +564,21 @@ class aou_t1_rx_fifo_chk extends uvm_component;
       aou_rule_log::check("T1-L46", get_type_name());
       `uvm_info(get_type_name(), $sformatf(
           {"DeactivateReq %0d cycles after the DUT's last credited message ",
-           "(TIME_OUT_VALUE %0d: %0d; FDI backpressure on that message %0d)"},
-          gap, v, win, msg_bp), UVM_MEDIUM)
+           "(TIME_OUT_VALUE %0d: %0d; FDI backpressure on that message %0d; ",
+           "window passed before the last responses %0b)"},
+          gap, v, win, msg_bp, late_rsp), UVM_MEDIUM)
       if (gap + allow >= win) begin
         cv_tov = int'(v);
         cv_quiet = (gap <= win + 64) ? 0 : (gap <= 4 * win) ? 1 : 2;
         cg_quiet.sample();
         fc_quiet.sample(cv_tov, cv_quiet);
       end
-      if (gap + allow < win) begin
+      if (gap + allow < win && !late_rsp) begin
         aou_rule_log::fire("T1-L46", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
             {"T1-L46: DeactivateReq %0d cycles after the DUT's last credited message; ",
-             "DEACTIVATE_TIME_OUT_VALUE=%0d needs %0d idle cycles, less %0d for the TX ",
-             "pipeline and %0d of FDI backpressure on that message"},
+             "DEACTIVATE_TIME_OUT_VALUE=%0d needs %0d idle cycles, less %0d for the ",
+             "message's wait in its flit and %0d of FDI backpressure on it"},
             gap, v, win, tov_slack, msg_bp))
       end
     end

@@ -66,3 +66,9 @@
 // sizes that for the lanes' own widths (MAS 3.2), so the second bin is the
 // long message taking part in it.
 `define AOU_T1_RPMAP_FC_WIDE_HALF(B) `B``_BIN(alone, 0, 0) `B``_BIN(with_other_rps, 1, 1)
+// cg_rp_map_hold, one sample each time a merged port starts to hold a request
+// (AWVALID or ARVALID high with ready low) while its ID remap table is full
+// (MAS 3.10.5): as many distinct IDs outstanding as the table has entries
+// (RPn_S_WR_MO_CNT, RPn_S_RD_MO_CNT), or as many requests outstanding of the
+// ID held. A hold with room in the table is not sampled.
+`define AOU_T1_RPMAP_FC_FULL(B) `B``_BIN(ids_full, 0, 0) `B``_BIN(one_id_full, 1, 1)

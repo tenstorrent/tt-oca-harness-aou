@@ -3,14 +3,18 @@
 
 // One random stream of the per-seed draw (aou_t1_env_cfg). Every knob group,
 // and inside the feature group every feature, draws from a stream of its own,
-// seeded from the run's seed, the test's name, the build configuration and the
-// stream's name. Changing what one group or feature draws (+<group>_wts, +feat,
+// seeded from the run's seed, the scenario's name, the build configuration and
+// the stream's name. Changing what one group or feature draws (+<group>_wts, +feat,
 // a test that sets a feature itself) therefore leaves every other stream's
 // values as they were, and since no stream touches the simulator's own random
 // state, the traffic's random choices too: same seed, one thing changed. The
-// test's name is hashed in because a regression's seeds are small and shared by
-// every scenario; without it every test at a given seed would draw the same
-// configuration. The build configuration (+aou_config, which the Makefile
+// scenario's name is hashed in because a regression's seeds are small and
+// shared by every scenario; without it every scenario at a given seed would
+// draw the same configuration. It is the testlist entry's name
+// (+aou_scenario, which scripts/run_list.py passes), so two entries of one test
+// class draw apart too; a run started without it hashes the test's class
+// (+UVM_TESTNAME). To repeat a regression's run by hand, pass its
+// +aou_scenario as well as its seed. The build configuration (+aou_config, which the Makefile
 // passes) is hashed in for the same reason across builds: a regression runs
 // each scenario's seeds on every build, and each build should meet its own
 // draws rather than the same ones again.
@@ -42,15 +46,15 @@ class aou_t1_draw extends uvm_object;
   endfunction
 
   function new(string name = "aou_t1_draw");
-    string       test = "";
+    string       scn = "";
     string       build_cfg = "";
     string       key;
     int unsigned seed;
     super.new(name);
     seed = run_seed();
-    void'($value$plusargs("UVM_TESTNAME=%s", test));
+    if (!$value$plusargs("aou_scenario=%s", scn)) void'($value$plusargs("UVM_TESTNAME=%s", scn));
     void'($value$plusargs("aou_config=%s", build_cfg));
-    key = {test, "/", build_cfg, "/", name};
+    key = {scn, "/", build_cfg, "/", name};
     s = seed;
     foreach (key[i]) s = s * 32'd31 + 32'(key[i]);
     // A strong final mix, so streams whose names differ in one letter start

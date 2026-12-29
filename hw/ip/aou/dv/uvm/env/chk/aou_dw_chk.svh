@@ -68,12 +68,13 @@ class aou_dw_chk extends uvm_component;
     end
     dlb = aou_dl_bits(aou_dl_for_size(t.size)) / 8;
     if (dlb >= t.data_bytes) return;
+    if (!aou_unjudged::off(AOU_UJ_S, t.rp)) aou_rule_log::check("DP-R02", get_type_name());
     foreach (t.data[i]) begin
       if (t.rresp[i] != 2'b00) continue;
       n_narrow_rd[t.rp]++;
       for (int unsigned b = dlb; b < t.data_bytes; b++) begin
         if (t.data[i][8*b +: 8] != t.data[i][8*(b % dlb) +: 8]) begin
-          `AOU_UJ_ERROR(AOU_UJ_S, t.rp, $sformatf(
+          `AOU_UJ_RULE_ERROR("DP-R02", AOU_UJ_S, t.rp, $sformatf(
               {"DP-R02: RP%0d read beat %0d (ARSIZE %0d, ReadData%0d on a %0d-bit bus): ",
                "byte lane %0d is %02h, its ReadData lane %0d is %02h: %s"}, t.rp, i, t.size,
               8 * dlb, 8 * t.data_bytes, b, t.data[i][8*b +: 8], b % dlb,

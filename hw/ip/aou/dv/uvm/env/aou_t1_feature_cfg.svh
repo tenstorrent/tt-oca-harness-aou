@@ -32,8 +32,6 @@ class aou_t1_feature_cfg extends uvm_object;
   int lp_mode = -1;
   int lp_threshold = -1;
   // Interrupt masks
-  int mask_si0_id_mismatch = -1;
-  int mask_mi0_id_mismatch = -1;
   int mask_early_resp = -1;
   int mask_msgcredit_timeout = -1;
   int mask_invalid_actmsg = -1;
@@ -75,9 +73,9 @@ class aou_t1_feature_cfg extends uvm_object;
   endfunction
 
   function bit any_mask();
-    return mask_si0_id_mismatch >= 0 || mask_mi0_id_mismatch >= 0 || mask_early_resp >= 0 ||
-           mask_msgcredit_timeout >= 0 || mask_invalid_actmsg >= 0 || mask_deact_ack >= 0 ||
-           mask_act_ack >= 0 || mask_fdi_link_down >= 0 || mask_early_wdt >= 0;
+    return mask_early_resp >= 0 || mask_msgcredit_timeout >= 0 || mask_invalid_actmsg >= 0 ||
+           mask_deact_ack >= 0 || mask_act_ack >= 0 || mask_fdi_link_down >= 0 ||
+           mask_early_wdt >= 0;
   endfunction
 
   function bit any_timeout();

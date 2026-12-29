@@ -62,7 +62,7 @@ class aou_dp_outstanding_test extends aou_dp_base_test;
     void'($value$plusargs("dp_err=%d", err));
     if (sfull > 2) `uvm_fatal(get_type_name(), $sformatf("+dp_sfull=%0d: 1 or 2", sfull))
     if (sfull != 0) begin
-      // 64 slots fill the 256 KB window: twice the limit of 32.
+      // 64 slots fill the 256 KB window: twice the largest limit any build has, 32.
       k.dir = AOU_T1_L2R;
       k.batch = 64;
       k.num_slots = 64;
@@ -102,9 +102,10 @@ class aou_dp_outstanding_test extends aou_dp_base_test;
   function void configure_test();
     if (sfull != 0) begin
       for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-        int unsigned mo = (sfull == 2) ? 2 * AOU_T1_S_MO_CNT : AOU_T1_S_MO_CNT + 8;
-        cfg.s_mgr_cfg[r].max_wr_outstanding = mo;
-        cfg.s_mgr_cfg[r].max_rd_outstanding = mo;
+        int unsigned wr = AOU_T1_S_MO_CNT[r][0];
+        int unsigned rd = AOU_T1_S_MO_CNT[r][1];
+        cfg.s_mgr_cfg[r].max_wr_outstanding = (sfull == 2) ? 2 * wr : wr + 8;
+        cfg.s_mgr_cfg[r].max_rd_outstanding = (sfull == 2) ? 2 * rd : rd + 8;
         cfg.s_mgr_cfg[r].timing.b_fill_hold = 1'b1;
         cfg.s_mgr_cfg[r].timing.r_fill_hold = 1'b1;
       end

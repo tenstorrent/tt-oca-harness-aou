@@ -34,6 +34,20 @@
 `define AOU_T1_STIM_FC_REMOTE(B) \
   `B``_BIN(matched, 0, 0) `B``_BIN(width, 1, 1) `B``_BIN(fewer, 2, 2) `B``_BIN(more, 3, 3) \
   `B``_BIN(mixed, 4, 4)
+// cg_stim_link, with it: what the remote die drew for the link: its flit layout
+// (cp_layout), credit return (cp_credit) and WriteReq and WriteData sizing
+// (cp_wreq). A test that lays the link out itself
+// (aou_t1_env_cfg::plain_link()) counts as "dut".
+`define AOU_T1_STIM_FC_LAYOUT(B) \
+  `B``_BIN(dut, 0, 0) `B``_BIN(sparse, 1, 1) `B``_BIN(single, 2, 2) `B``_BIN(split, 3, 3) \
+  `B``_BIN(random, 4, 4)
+`define AOU_T1_STIM_FC_CREDIT(B) \
+  `B``_BIN(dut, 0, 0) `B``_BIN(hdr, 1, 1) `B``_BIN(grant, 2, 2) `B``_BIN(mixed, 3, 3) \
+  `B``_BIN(slow, 4, 4)
+`define AOU_T1_STIM_FC_WREQ(B) `B``_BIN(awsize, 0, 0) `B``_BIN(upsize, 1, 1) `B``_BIN(wide, 2, 2)
+`define AOU_T1_STIM_FC_X_LAYOUT(B) `B``_XIGN("perf,sparse|single|split|random")
+`define AOU_T1_STIM_FC_X_CREDIT(B) `B``_XIGN("perf,hdr|grant|mixed|slow")
+`define AOU_T1_STIM_FC_X_WREQ(B) `B``_XIGN("perf,upsize|wide")
 `define AOU_T1_STIM_FC_X_TIMING(B) `B``_XIGN("perf,random|stall|slow_sub|slow_mgr")
 // Only perf draws the ideal pl_trdy, and nothing else.
 `define AOU_T1_STIM_FC_X_TRDY(B) `B``_XIGN("perf,holes|odd") `B``_XIGN("dflt|stress,ideal")
@@ -78,20 +92,43 @@
 `define AOU_T1_STIM_FC_MAP(B) `B``_BIN(off, 0, 0) `B``_BIN(permute, 1, 1) `B``_BIN(merged, 2, 2)
 `define AOU_T1_STIM_FC_LP(B) \
   `B``_BIN(off, 0, 0) `B``_BIN(thr0, 1, 1) `B``_BIN(short, 2, 2) `B``_BIN(long, 3, 3)
+// cg_static_change, at a deactivation the bench starts, once per kind of static
+// configuration that had another value at the activation it ends than at the
+// activation before, with no core reset between the two, when traffic the
+// value steers has passed since: the RP mapping and the arbitration settings
+// need local-to-remote traffic, the splitter and the aggregator (M ports)
+// remote-to-local traffic, DEST_RP either. From the register mirror; the
+// scoreboard and the checkers of each feature judge that traffic. The arb bin
+// needs no contention, and without it the order shows nothing of the settings:
+// only the QoS order test (+qos_sessions) judges a change of them, all but the
+// timer, which its timer rounds (+qos_timer=mid) change within an activation.
+// On a 1-RP build the mapping, DEST_RP and the arbitration steer nothing and are ignored.
+`define AOU_T1_STIM_FC_STATIC_CG \
+  bins rp_map = {0}; bins dest_rp = {1}; bins arb = {2}; bins split = {3}; bins agg = {4}; \
+  ignore_bins one_rp = {(AOU_T1_RP_COUNT > 1) ? -1 : 0, (AOU_T1_RP_COUNT > 1) ? -1 : 1, \
+                        (AOU_T1_RP_COUNT > 1) ? -1 : 2};
+`define AOU_T1_STIM_FC_MULTI_RP \
+  ((AOU_T1_RP_COUNT > 1) ? aou_fc_point::KIND_BIN : aou_fc_point::KIND_IGNORE)
+`define AOU_T1_STIM_FC_STATIC_REG \
+  p.bin("rp_map", 0, 0, `AOU_T1_STIM_FC_MULTI_RP); \
+  p.bin("dest_rp", 1, 1, `AOU_T1_STIM_FC_MULTI_RP); \
+  p.bin("arb", 2, 2, `AOU_T1_STIM_FC_MULTI_RP); \
+  p.bin("split", 3, 3); p.bin("agg", 4, 4);
 // cg_stray_rsp, once per stray AXI response the ID-mismatch test injects
 // (aou_id_mismatch_vseq): the side (the local subordinate's B or R on an M
 // port, or the remote die's WriteResp or ReadData towards an S port), its kind,
 // and the port's traffic when it arrives: none, requests outstanding,
 // (M port only) outstanding requests the DUT split into sub-bursts (MAS 3.6),
-// or (S port ReadData only) requests outstanding with the local manager holding
-// RREADY low when the stray arrives (the mismatch is judged after RREADY is
-// released, since the report may wait for the handshake).
+// or (S port only) requests outstanding with the local manager holding RREADY
+// (a ReadData) or BREADY (a WriteResp) low when the stray arrives. A stray
+// WriteResp counts there only when it had to wait: its status still read clear
+// before BREADY was released (MAS 7.2.2).
 // The S side has no splitter, so its split cells are no target; the bench
-// holds only the S port's RREADY that way, so the other stalled cells are none.
+// holds only the S port's READY that way, so the M port's stalled cells are none.
 `define AOU_T1_STRAY_RSP_FC_SIDE(B) `B``_BIN(mgr, 0, 0) `B``_BIN(sub, 1, 1)
 `define AOU_T1_STRAY_RSP_FC_KIND(B) `B``_BIN(b, 0, 0) `B``_BIN(r, 1, 1)
 `define AOU_T1_STRAY_RSP_FC_CTX(B) \
   `B``_BIN(idle, 0, 0) `B``_BIN(inflight, 1, 1) `B``_BIN(inflight_split, 2, 2) \
   `B``_BIN(inflight_stalled, 3, 3)
 `define AOU_T1_STRAY_RSP_FC_X(B) `B``_XIGN("sub,*,inflight_split") \
-  `B``_XIGN("mgr,*,inflight_stalled") `B``_XIGN("sub,b,inflight_stalled")
+  `B``_XIGN("mgr,*,inflight_stalled")

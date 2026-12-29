@@ -22,12 +22,14 @@
 //
 // *****************************************************************************
 //
-//  The AoU v0.7 wire format as AOU_FDI_CHECKER reads it: flit geometry, the
+//  The AoU wire format as AOU_FDI_CHECKER reads it: flit geometry, the
 //  protocol header, the message encodings and lengths, and the two Misc
-//  message layouts. Every value cites the v0.7 section or table it comes from
-//  (the revision the design implements; v0.8 renumbers 5.7-5.9 to 5.8-5.10,
-//  6.3 to 6.4 and Tables 17-26 to 16-25) and is shared with nothing in the
-//  design: the checker judges the wire against the specification, so it must
+//  message layouts. The format is v0.8's, which differs from v0.7's in the
+//  Activation messages alone: the ActivateReq is four granules with a profile
+//  per RP, and v0.7's PROPERTYREQ bit is reserved. Those cite v0.8; the rest,
+//  the same in both, cites the v0.7 section or table it was written from (v0.8
+//  renumbers 5.7-5.9 to 5.8-5.10, 6.3 to 6.4 and Tables 17-26 to 16-25). It is
+//  shared with nothing in the design: the checker judges the wire against the specification, so it must
 //  not learn the wire from the RTL it judges.
 //
 //  Message layouts follow 5.7's convention -- bytes count up, bits count down,

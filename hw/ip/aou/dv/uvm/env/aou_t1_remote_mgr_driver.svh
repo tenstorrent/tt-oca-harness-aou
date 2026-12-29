@@ -20,17 +20,21 @@
 // abort_traffic() first), the response rules (T1-RM01 to T1-RM04) are only
 // logged. Responses to the aborted transactions are dropped as owed either
 // way.
+typedef class aou_t1_xfer_cov;
+
 class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   `uvm_component_utils(aou_t1_remote_mgr_driver)
 
   aou_axi_cfg  cfg;
   aou_l3_agent l3;
+  aou_t1_xfer_cov cov;
   bit [1:0]    wire_rp = 2'd0; // RP field of our requests: the DUT's plane
   int unsigned full_pct = 30;  // WriteDataFull when every lane is strobed
   // How our writes go on the link. A writer may raise the WriteReq size above
   // AWSIZE, and WriteData may use any DLENGTH of at least max(the WriteReq
   // size, 256 bits): DLENGTH is self-describing. All three modes are legal.
-  // AOU_RWREQ_AWSIZE (default): the WriteReq keeps AWSIZE and WriteData is
+  // The env takes the mode from the seed's draw (aou_t1_env_cfg::draw_wreq()).
+  // AOU_RWREQ_AWSIZE: the WriteReq keeps AWSIZE and WriteData is
   //   packed at it, the minimal legal choice.
   // AOU_RWREQ_UPSIZE: a narrow write that is modifiable (AxCACHE[1]) and not
   //   exclusive goes as a WriteReq of our bus size, its length recomputed and
@@ -48,6 +52,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   int unsigned n_wr;
   int unsigned n_rd;
   int unsigned n_aborted;
+  protected int unsigned n_chk[1:4];  // evaluations of T1-RM01 to T1-RM04, for the rule ledger
 
   protected aou_axi_txn  wr_q[bit [9:0]][$];
   protected aou_axi_txn  rd_q[bit [9:0]][$];
@@ -160,6 +165,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
       send_write_upsized(t);
       return;
     end
+    if (cov != null) cov.sample_rwlen(t.size, t.size, mb);
     all = {128{1'b1}} >> (128 - mb);
     fill_req(wq, t);
     // The link model's reset generation: a core reset during a WriteData gap
@@ -211,6 +217,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     bit [127:0] all = {128{1'b1}} >> (128 - bb);
     t.to_bytes(b);
     fill_req(wq, t);
+    if (cov != null) cov.sample_rwlen(t.size, 3'($clog2(bb)), bb);
     wq.size = 3'($clog2(bb));
     wq.len = 8'(nbeats - 1);
     t.link_size = wq.size;
@@ -254,6 +261,11 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     seq_item_port.put_response(t);
   endfunction
 
+  // Counts an evaluation of response rule r (1 to 4), except while this plane is not judged.
+  protected function void judged(int unsigned r);
+    if (!aou_unjudged::off(cfg.uj_path, cfg.rp)) n_chk[r]++;
+  endfunction
+
   // A DUT response on this plane.
   function void rsp_write(aou_msg m);
     aou_msg_wresp b;
@@ -264,12 +276,13 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
         drop_stale(1'b0, b.id);
         return;
       end
+      judged(1);
       if (!wr_q.exists(b.id) || wr_q[b.id].size() == 0) begin
         if (owes(1'b0, b.id)) begin
           drop_stale(1'b0, b.id);
           return;
         end
-        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+        `AOU_UJ_RULE_ERROR("T1-RM01", cfg.uj_path, cfg.rp, $sformatf(
             "T1-RM01: WriteResp with no write outstanding: %s", m.convert2string()))
         return;
       end
@@ -287,19 +300,21 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
         if (d.last) drop_stale(1'b1, d.id);
         return;
       end
+      judged(2);
       if (!rd_q.exists(d.id) || rd_q[d.id].size() == 0) begin
         if (owes(1'b1, d.id)) begin
           if (d.last) drop_stale(1'b1, d.id);
           return;
         end
-        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+        `AOU_UJ_RULE_ERROR("T1-RM02", cfg.uj_path, cfg.rp, $sformatf(
             "T1-RM02: ReadData with no read outstanding: %s", m.convert2string()))
         return;
       end
       t = rd_q[d.id][0];
       i = rd_beat[d.id][0];
+      judged(3);
       if (i >= t.beats()) begin
-        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+        `AOU_UJ_RULE_ERROR("T1-RM03", cfg.uj_path, cfg.rp, $sformatf(
             "T1-RM03: ReadData beat %0d of a %0d-beat read: %s", i, t.beats(),
             t.convert2string()))
         return;
@@ -313,8 +328,9 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
       t.rresp[i] = d.resp;
       t.ruser[i] = d.flex;  // FLEX = RUSER[15:0] (AoU v0.8 Basic Profile)
       rd_beat[d.id][0] = i + 1;
+      judged(4);
       if (d.last != (i + 1 == t.beats()))
-        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+        `AOU_UJ_RULE_ERROR("T1-RM04", cfg.uj_path, cfg.rp, $sformatf(
             "T1-RM04: RLAST=%0d on beat %0d of %0d: %s", d.last, i, t.beats(),
             t.convert2string()))
       if (d.last || i + 1 == t.beats()) begin
@@ -392,8 +408,16 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
     // Responses still owed to aborted transactions are the test's T1-T01.
-    if (n_wr_os + n_rd_os != 0)
+    aou_rule_log::check("T1-RM05", get_type_name());
+    if (n_wr_os + n_rd_os != 0) begin
+      aou_rule_log::fire("T1-RM05", get_type_name());
       `uvm_error(get_type_name(), $sformatf("T1-RM05: %0d writes and %0d reads outstanding at end",
                                             n_wr_os, n_rd_os))
+    end
+  endfunction
+
+  function void report_phase(uvm_phase phase);
+    super.report_phase(phase);
+    foreach (n_chk[r]) aou_rule_log::check($sformatf("T1-RM%02d", r), get_type_name(), n_chk[r]);
   endfunction
 endclass
