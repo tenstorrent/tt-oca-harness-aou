@@ -20,7 +20,7 @@ class aou_axi_txn extends uvm_sequence_item;
   rand bit [2:0]     prot;
   // AXI USER, 16 bits (AoU v0.8 Table 31). user is AWUSER or ARUSER; wuser[]
   // holds one WUSER per W beat, ruser[] one RUSER per R beat; buser is BUSER.
-  // The manager driver fills user and wuser[] from its cfg.user_mode unless
+  // The manager driver fills user and wuser[] from its cfg.user_pat unless
   // user_fixed says the sequence chose them; the monitors capture all five.
   // On a far-side transaction built from the DUT's messages (aou_t1_l4a_adapter,
   // aou_t1_remote_mgr_driver) they hold the FLEX fields of those messages.
@@ -164,13 +164,19 @@ class aou_axi_txn extends uvm_sequence_item;
   // Lowest and highest byte address the burst covers (AXI4 A3.4.1): the wrap
   // container of a WRAP burst, the first transfer's container of a FIXED one.
   function void span(output bit [63:0] lo, output bit [63:0] hi);
-    bit [63:0] nb      = 64'd1 << size;
-    bit [63:0] aligned = addr & ~(nb - 64'd1);
-    bit [63:0] total   = nb * (64'(len) + 64'd1);
-    case (burst)
-      AOU_AXI_FIXED: begin lo = addr; hi = aligned + nb - 64'd1; end
-      AOU_AXI_WRAP:  begin lo = addr & ~(total - 64'd1); hi = lo + total - 64'd1; end
-      default:       begin lo = addr; hi = aligned + total - 64'd1; end
+    span_of(addr, len, size, burst, lo, hi);
+  endfunction
+
+  // The same from the address channel's fields, for a checker without the item.
+  static function void span_of(bit [63:0] a, bit [7:0] ln, bit [2:0] sz, bit [1:0] bt,
+                               output bit [63:0] lo, output bit [63:0] hi);
+    bit [63:0] nb      = 64'd1 << sz;
+    bit [63:0] aligned = a & ~(nb - 64'd1);
+    bit [63:0] total   = nb * (64'(ln) + 64'd1);
+    case (bt)
+      AOU_AXI_FIXED: begin lo = a; hi = aligned + nb - 64'd1; end
+      AOU_AXI_WRAP:  begin lo = a & ~(total - 64'd1); hi = lo + total - 64'd1; end
+      default:       begin lo = a; hi = aligned + total - 64'd1; end
     endcase
   endfunction
 

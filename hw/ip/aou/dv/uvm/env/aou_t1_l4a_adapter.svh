@@ -27,7 +27,7 @@
 // - FLEX = USER[15:0] (AoU v0.8 Basic Profile): the WriteResp carries the
 //   BUSER of the first sub-burst's B, each ReadData beat the RUSER of the
 //   native beat holding its first byte (the remote model draws them from its
-//   cfg.user_mode); aou_t1_attr_chk checks the DUT's S port presents them.
+//   cfg.user_pat); aou_t1_attr_chk checks the DUT's S port presents them.
 // - +remote_max_burst_rand=1 (off by default) picks a new maximum from the
 //   legal set when the remote is idle, so one run sees several.
 // WriteData DLENGTH is self-describing: a writer may send any DLENGTH of at

@@ -43,11 +43,13 @@ bender_targets = ["aou", "simulation"]
 # The register tests extend uvm_test directly; the OCAH library is the T1 bench's.
 incdirs = [
   "hw/ip/aou/dv/uvm/env/pkg",
+  "hw/ip/aou/dv/uvm/env/checkers",
   "hw/ip/aou/dv/uvm/env/apb",
   "hw/ip/aou/dv/uvm/tests/reg",
 ]
 sources = [
   "hw/ip/aou/dv/uvm/env/gen/aou_core_csr_uvm_pkg.sv",
+  "hw/ip/aou/dv/uvm/env/checkers/aou_rule_pkg.sv",
   "hw/ip/aou/dv/uvm/env/apb/aou_apb_if.sv",
   "hw/ip/aou/dv/uvm/env/apb/aou_apb_pkg.sv",
   "hw/ip/aou/dv/uvm/env/apb/aou_reg_pkg.sv",

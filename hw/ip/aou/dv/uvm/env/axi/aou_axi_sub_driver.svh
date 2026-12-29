@@ -42,6 +42,8 @@ class aou_axi_sub_driver extends uvm_component;
   aou_axi_unjudged_wr unjudged_sink;
 
   protected aou_axi_vif_t vif;
+  protected aou_axi_idle  idle;
+  protected bit [1023:0] data_mask;
   protected longint unsigned cyc;
 
   protected bit aw_rdy, w_rdy, ar_rdy;
@@ -78,7 +80,9 @@ class aou_axi_sub_driver extends uvm_component;
 
   function void end_of_elaboration_phase(uvm_phase phase);
     vif = cfg.vif;
+    idle = new(get_full_name());
     if (cfg.mem == null) `uvm_fatal(get_type_name(), "cfg.mem is null")
+    data_mask = {1024{1'b1}} >> (1024 - 8 * cfg.data_bytes);
   endfunction
 
   function int unsigned outstanding();
@@ -184,6 +188,25 @@ class aou_axi_sub_driver extends uvm_component;
     vif.sub_cb.rresp   <= '0;
     vif.sub_cb.rlast   <= 1'b0;
     vif.sub_cb.ruser   <= '0;
+    idle_b();
+    idle_r();
+  endfunction
+
+  // The payload of a channel whose VALID has just gone low (aou_axi_idle).
+  protected function void idle_b();
+    if (!idle.on) return;
+    vif.sub_cb.bid   <= 10'(idle.next32());
+    vif.sub_cb.bresp <= 2'(idle.next32());
+    vif.sub_cb.buser <= 16'(idle.next32());
+  endfunction
+
+  protected function void idle_r();
+    if (!idle.on) return;
+    vif.sub_cb.rid   <= 10'(idle.next32());
+    vif.sub_cb.rdata <= idle.next_data() & data_mask;
+    vif.sub_cb.rresp <= 2'(idle.next32());
+    vif.sub_cb.rlast <= 1'(idle.next32());
+    vif.sub_cb.ruser <= 16'(idle.next32());
   endfunction
 
   protected function aou_axi_txn new_req(aou_axi_dir_e dir);
@@ -204,7 +227,7 @@ class aou_axi_sub_driver extends uvm_component;
       t.prot  = vif.sub_cb.awprot;
       t.qos   = vif.sub_cb.awqos;
       t.user  = vif.sub_cb.awuser;
-      t.buser = cfg.one_user();
+      t.buser = cfg.next_user();
     end else begin
       t.id    = vif.sub_cb.arid;
       t.addr  = vif.sub_cb.araddr;
@@ -254,12 +277,15 @@ class aou_axi_sub_driver extends uvm_component;
         void'(orph_id[c].pop_front());
         void'(orph_resp[c].pop_front());
         n_orphan_taken++;
+        if (c == 0) idle_b();
+        else idle_r();
       end
     end
     if (b_busy && vif.sub_cb.bready === 1'b1) begin
       b_q.delete(b_idx);
       b_due.delete(b_idx);
       b_busy = 1'b0;
+      idle_b();
     end
     if (ar_rdy && vif.sub_cb.arvalid === 1'b1) begin
       t = new_req(AOU_AXI_RD);
@@ -280,6 +306,7 @@ class aou_axi_sub_driver extends uvm_component;
         r_burst = -1;
       end
       if (cfg.r_interleave_en) r_burst = -1;
+      idle_r();
       r_next = cyc + 64'(cfg.timing.r_beat.next());
     end
   endfunction
@@ -390,8 +417,13 @@ class aou_axi_sub_driver extends uvm_component;
       void'(orph_id[c].pop_front());
       void'(orph_resp[c].pop_front());
       n_orphan_withdrawn++;
-      if (c == 0) vif.sub_cb.bvalid <= 1'b0;
-      else vif.sub_cb.rvalid <= 1'b0;
+      if (c == 0) begin
+        vif.sub_cb.bvalid <= 1'b0;
+        idle_b();
+      end else begin
+        vif.sub_cb.rvalid <= 1'b0;
+        idle_r();
+      end
       return;
     end
     if (orph_id[c].size() == 0 || (c == 0 ? b_busy : r_busy)) return;

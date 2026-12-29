@@ -993,8 +993,8 @@ Class `aou_attr_test` extends `aou_dp_base_test` (`uvm/tests/datapath/aou_attr_t
 *Purpose.* Stimulus for AXI request attributes across the link, both directions (plan
 4.26-4.28, 5.24-5.26, 4.30): every transfer steps AxQOS 0-15, AxPROT 0-7 and
 the legal AxCACHE encodings, separately for writes and reads
-(+dp_attr_sweep), and the AXI agents on both dies give every transaction a
-random 16-bit AXI USER (the env default, +user_mode=const_per_txn), which
+(+dp_attr_sweep), and the AXI agents on both dies give every request, B and
+W or R beat a random 16-bit AXI USER of its own (aou_axi_cfg::next_user()), which
 the remote die sends as the FLEX of its messages. The env's aou_t1_attr_chk
 checks the attributes on both ends of the link, that the FLEX of every
 message the DUT sends is the USER its AXI port got (AoU v0.8 5.2 / 11.1:
@@ -1003,15 +1003,17 @@ present for the remote die's messages is their FLEX (DP-R12), the
 scoreboard the data, and xfer_cov.attr_cg shows every value was carried.
 
 ----
-+attr_user=1 (plan 4.30) sets USER per beat (+user_mode=per_beat) and lowers
++attr_user=1 (plan 4.30) lowers MAX_AxBURSTLEN to 4 beats on every RP, then
 ----
 
-MAX_AxBURSTLEN to 4 beats on every RP, then runs the USER rounds of
+runs the USER rounds of
 aou_attr_vseq first: all ones, a walking bit, random values and 0 on every
 channel, in an unsplit one-beat write, split 16-beat bursts (several B
 merged into one WriteResp) and, with +remote_bytes wider than the RP, reads
 the DUT downsizes (several local R beats merged into one ReadData, which
-carries the first beat's RUSER). l3.cg_flex counts the FLEX values seen.
+carries the first beat's RUSER). A remote die narrower than the RP, or
+the aggregator (aou_aggregator_test +agg_en=1), merges WriteData beats into
+one W beat, which carries the first one's WUSER. l3.cg_flex counts the FLEX values seen.
 
 ----
 +attr_excl=1 (plan 4.25, 5.23) adds the exclusive rounds of aou_attr_vseq
@@ -1061,8 +1063,9 @@ exclusive (FEAT-R02, FEAT-R04), and xfer_cov counts both outcomes; the
 scoreboard checks that only the EXOKAY writes, and the writes where there is
 no monitor, changed memory.
 With `user` set (aou_attr_test +attr_user=1), every RP first runs, from each
-side, the AXI USER rounds: with the agents' USER pattern set to all ones,
-then a walking bit, then random (per beat, cfg.user_mode), then USER held
+side, the AXI USER rounds: with the USER pattern of the agents on both ends of
+the request (user_cfgs()) set to all ones,
+then a walking bit, then random, then USER held
 at 0, a one-beat write at the bus width (no split, one WriteData, one B), a
 16-beat write and read at the bus width (split into MAX_AxBURSTLEN
 sub-bursts on the M port when the test lowered it, so the DUT merges
@@ -1072,6 +1075,9 @@ local R beats merge into one ReadData whose FLEX is the first beat's), eight
 4-byte beats, and a one-beat read. aou_t1_attr_chk compares the FLEX of
 every DUT message with the USER value (DP-R08) and the USER the DUT's ports
 present for the remote die's messages with their FLEX (DP-R12).
+The remote die then sends each RP trios of same-ID writes that follow each
+other without a gap and are raised to its bus width, so one write's WriteReq
+reaches into the next one's bytes (adjacent_writes()).
 
 *Rules named.* `DP-R07`, `DP-R08`, `DP-R12`, `FEAT-R02`, `FEAT-R04`
 
@@ -4739,9 +4745,13 @@ e.g. AOU_AXI_TIMING_STALL> (default: random per seed), +AXI_NUM_TXNS=<n>.
 ===== 89. `aou_axi_selftest_neg_test`
 Class `aou_axi_selftest_neg_test` extends `aou_axi_selftest_test` (`uvm/tests/axi_selftest/aou_axi_selftest_neg_test.svh`).
 
-*Purpose.* Checks the checkers: the subordinate flips read-data bits, drops writes and
-withdraws RVALID early, and the scoreboard and monitor must flag them. Those
-errors are demoted to info and counted; the test fails if either count is 0.
+*Purpose.* Checks the checkers. First random traffic with data faults: the subordinate
+flips read-data bits, drops writes and withdraws RVALID early, and the scoreboard
+and the monitor must flag them. Then late responses: requests are cut off while
+the subordinate holds their responses, which it then sends. Ended without a reset
+(abort_traffic()) they are owed and must pass; after a bus reset the driver and
+the monitor must flag every one. Last, aou_axi_rule_faults breaks each of the
+monitor's protocol rules on an interface of its own.
 
 *Procedure.* The class's own `run_phase` (see the file).
 

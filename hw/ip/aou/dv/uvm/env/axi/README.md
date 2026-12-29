@@ -28,9 +28,10 @@ cross-checked against pulp's `AXI_BUS_DV` assertion list. No pulp code is copied
 | `aou_mem` | Sparse memory with seeded hashed initial contents, error regions (SLVERR/DECERR) and an exclusive monitor, absent on `no_excl_pct`% of its 4 KB pages |
 | `aou_axi_mgr_agent` | `sqr` (`aou_axi_sequencer`), `drv`, `mon`, `ap` |
 | `aou_axi_sub_agent` | `drv` (answers from `cfg.mem`), `mon`, `ap` |
-| `aou_axi_monitor` | Rebuilds transactions and publishes them on `ap` (writes after B, reads after RLAST). Checks rules AXI-R01..R19 (`checkers/rules.csv`). Coverage in `txn_cg`, `zero_cg`, `depth_cg` (writes and reads outstanding together, same-ID requests in flight) and `order_cg` (responses out of request order) |
+| `aou_axi_monitor` | Rebuilds transactions and publishes them on `ap` (writes after B, reads after RLAST). Checks rules AXI-R01..R20 (`checkers/rules.csv`) and counts them in the rule ledger; `aou_axi_selftest_neg_test` breaks each one on purpose (AXI-R18, unknown values, only on a four-state simulator). Coverage in `txn_cg`, `zero_cg`, `depth_cg` (writes and reads outstanding together, same-ID requests in flight) and `order_cg` (responses out of request order) |
 | `aou_remote_axi_model` | L4a remote subordinate: `execute(req, rsp)`. See AOU_TB_ARCH.adoc |
-| `aou_axi_rand_seq` | Random legal traffic. Each in-flight transaction gets its own 4KB slot |
+| `aou_axi_rand_seq` | Random legal traffic. Each in-flight transaction gets its own 4KB slot; `overlap_pct`% of the INCR writes of more than one beat are followed at once by a same-ID write over some of the same bytes, then by a read-back |
+| `aou_axi_idle` | Payload values while VALID is low: random on half the ports of a seed, unchanged on the others (`+axi_idle=random` or `quiet` fixes it) |
 | `aou_axi_unaligned_wr_seq` | #56: single-beat writes and reads of every size at every offset |
 | `aou_axi_b_zero_seq` | #64: back-to-back single-beat writes, then reads |
 
@@ -65,8 +66,9 @@ A VIP adapter has to keep these four points.
 
 ## Known limits
 
-- No mid-test reset: the drivers and monitors drop state on reset, but sequences
-  don't recover.
+- A reset in mid-test needs the env's reset contract (`reset_flush()`, AOU_TB_ARCH.adoc): the
+  drivers and monitors drop their state and every cut-off transaction goes back to its sequence
+  marked `aborted`. After a port reset a response to one of them is an error.
 - The monitor checks a Verilator-safe subset of AXI4. `Axi4PC` (optional, see the
   top-level README) covers the rest.
 - Verilator 5.052 builds the covergroups but `get_coverage()` returns 0. The
@@ -74,7 +76,7 @@ A VIP adapter has to keep these four points.
 
 The monitor's rules, the subordinate's W-beat count and the manager's check that a response matches a
 request are reported through `aou_unjudged::report()` (`checkers/aou_unjudged.svh`, called through
-the `` `AOU_UJ_ERROR`` macro of `pkg/aou_macros.svh`, which adds the caller's file and line): while
+the `` `AOU_UJ_ERROR`` and `` `AOU_UJ_RULE_ERROR`` macros of `pkg/aou_macros.svh`, which add the caller's file and line): while
 a test has given up on the port until its reset they are only logged. `cfg.uj_path` names the path:
 a DUT M or S port, the remote die's manager plane whose requests land on a DUT M port
 (`AOU_UJ_M_PEER`), or none (the default `AOU_UJ_NONE`, always judged); `cfg.rp` names the port or the

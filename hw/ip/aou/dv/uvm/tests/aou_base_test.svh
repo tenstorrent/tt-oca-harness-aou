@@ -205,12 +205,6 @@ class aou_base_test extends ocah_test;
     if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
     if ($value$plusargs("remote_kind=%s", rb)) cfg.set_remote_kind(rb);
     if ($value$plusargs("phases=%s", rb)) cfg.phases_en = (rb != "0");
-    // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
-    // 5.2 / 11.1); the plusarg wins over the test's configure().
-    if ($value$plusargs("user_mode=%s", rb) && !aou_axi_cfg::parse_user_mode(rb, cfg.user_mode))
-      `uvm_fatal(get_type_name(), {"+user_mode: zero, const_per_txn or per_beat, not ", rb})
-    // expected_fail.yaml scopes entries to a mode with when_re on this line.
-    `uvm_info(get_type_name(), {"user_mode=", aou_axi_cfg::user_mode_name(cfg.user_mode)}, UVM_LOW)
     void'($value$plusargs("wdata_first_pct=%d", cfg.l3_cfg.pol.wdata_first_pct));
     void'($value$plusargs("wdata_first_beats=%d", cfg.l3_cfg.pol.wdata_first_beats));
     void'($value$plusargs("act_share_pct=%d", cfg.l3_cfg.pol.act_share_pct));
@@ -234,6 +228,9 @@ class aou_base_test extends ocah_test;
               "remote die sends WriteData and ReadData in turn (+l3_data_alt=1)" :
               "remote die sends WriteData and ReadData oldest first (+l3_data_alt=0)", UVM_LOW)
     trdy_knobs();
+    if ($value$plusargs("user_mode=%s", rb))
+      `uvm_fatal(get_type_name(), {"+user_mode is no longer an option: every W and R beat has a ",
+                                   "USER value of its own"})
     env = aou_t1_env::type_id::create("env", this);
     env.cfg = cfg;
     uvm_top.set_timeout(20ms, 1);

@@ -45,6 +45,14 @@ class aou_reg_base_test extends uvm_test;
   virtual task run_body();
   endtask
 
+  // The rule ledger (scripts/rule_inventory.py), as in the T1 tests.
+  function void report_phase(uvm_phase phase);
+    string q[$];
+    super.report_phase(phase);
+    aou_rule_log::lines(q);
+    foreach (q[i]) `uvm_info(get_type_name(), q[i], UVM_NONE)
+  endfunction
+
   function void prep(aou_reg_base_seq s);
     s.rm = env.regmodel;
     s.apb_sqr = env.apb.sqr;

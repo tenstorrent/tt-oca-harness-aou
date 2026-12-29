@@ -217,6 +217,8 @@ module tb_top;
 
   for (genvar r = 0; r < RP_COUNT; r++) begin : g_rp
     localparam int W = rp_w(r);
+    assign s_axi[r].hw_resetn = rst_n;
+    assign m_axi[r].hw_resetn = rst_n;
     // S port: the manager agent drives AW/W/AR and BREADY/RREADY.
     assign s_awid[r]    = s_axi[r].awid;
     assign s_awaddr[r]  = s_axi[r].awaddr;

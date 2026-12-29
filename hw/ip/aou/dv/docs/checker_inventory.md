@@ -132,8 +132,8 @@ Rules the testbench checks beyond the two normative lists. The AXI rules are the
 | AXI-R04 | aou_axi_monitor | ARVALID stays high and the AR payload stays stable until ARREADY | 0 |  |
 | AXI-R05 | aou_axi_monitor | RVALID stays high and the R payload stays stable until RREADY | 0 |  |
 | AXI-R06 | aou_axi_monitor | A W burst has AWLEN+1 beats with WLAST on the last one only | 0 |  |
-| AXI-R07 | aou_axi_monitor | A B response matches an outstanding write ID whose AW and last W handshakes are done | 0 |  |
-| AXI-R08 | aou_axi_monitor | An R beat matches an outstanding read ID | 0 |  |
+| AXI-R07 | aou_axi_monitor | A B response matches an outstanding write ID and BVALID rises only after its AW and last W handshakes; none answers a write from before a reset | 0 |  |
+| AXI-R08 | aou_axi_monitor | An R beat matches an outstanding read ID and RVALID rises only after the AR handshake; none answers a read from before a reset | 0 |  |
 | AXI-R09 | aou_axi_monitor | RLAST is on the last beat of the read and no other | 0 |  |
 | AXI-R10 | aou_axi_monitor | An INCR burst does not cross a 4KB boundary | 0 |  |
 | AXI-R11 | aou_axi_monitor | A WRAP burst has 2/4/8/16 beats and a size-aligned start address | 0 |  |
@@ -143,8 +143,9 @@ Rules the testbench checks beyond the two normative lists. The AXI rules are the
 | AXI-R15 | aou_axi_monitor | An exclusive access is 2^n bytes up to 128; aligned to its size; at most 16 beats | 0 |  |
 | AXI-R16 | aou_axi_monitor | WSTRB is set only on the active byte lanes of each beat | 0 |  |
 | AXI-R17 | aou_axi_monitor | Every request has completed by the end of the test | 0 |  |
-| AXI-R18 | aou_axi_monitor | No VALID signal is X or Z out of reset | 0 |  |
+| AXI-R18 | aou_axi_monitor | Out of reset no VALID or READY is X or Z, nor any payload signal at its handshake; WDATA counts on strobed lanes, RDATA on the active lanes of a beat without an error | 0 |  |
 | AXI-R19 | aou_axi_monitor | On an INCR-only port (the DUT's S ports) every AW/AR burst is INCR; anything else is a test-stimulus error (AoU carries no AxBURST, the DUT supports INCR only) | 0 |  |
+| AXI-R20 | aou_axi_monitor | The VALIDs the DUT drives (B and R at an S port; AW, W and AR at an M port) are low at every clock with I_RESETN low and at the first clock after it; AOU_SW_RESET is not covered (DECISIONS D19) | 0 |  |
 | FDI-M01 | aou_bringup_model | lp_state_req matches the bringup model; in Retrain NOP or Active after NOP; NOP in LinkError, LinkReset, Disabled and Reset (the DUT never takes the link down except on an error and never restarts it: software does, on the UCIe controller); Active held across an AoU deactivation (L2; checks the DUT) | 164447412 |  |
 | FDI-M02 | aou_bringup_model | lp_wake_req matches the bringup model; low in LinkError, LinkReset, Disabled and Reset (L2; checks the DUT) | 164447412 |  |
 | FDI-M03 | aou_bringup_model | lp_clk_ack follows pl_clk_req (L2; checks the DUT) | 164447412 |  |

@@ -23,15 +23,21 @@ class aou_apb_decode_chk extends uvm_subscriber #(aou_apb_item);
 
   function void write(aou_apb_item t);
     bit [15:0] off = t.addr[15:0];
-    if (t.slverr)
+    aou_rule_log::check("REG-R21", get_type_name());
+    if (t.slverr) begin
+      aou_rule_log::fire("REG-R21", get_type_name());
       `uvm_error(get_type_name(), $sformatf("REG-R21: PSLVERR on %s", t.convert2string()))
+    end
     if (map == null || t.dir != AOU_APB_READ) return;
     if (off[1:0] == 2'b00 && map.get_reg_by_offset(uvm_reg_addr_t'(off)) != null) return;
     n_unmapped++;
-    if (t.data != 0)
+    aou_rule_log::check("REG-R22", get_type_name());
+    if (t.data != 0) begin
+      aou_rule_log::fire("REG-R22", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
           "REG-R22: unmapped offset 0x%04h read 0x%08h, expected 0 (%s)", off, t.data,
           t.convert2string()))
+    end
   endfunction
 
   function void report_phase(uvm_phase phase);

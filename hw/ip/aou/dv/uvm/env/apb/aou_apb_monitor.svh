@@ -52,10 +52,12 @@ class aou_apb_monitor extends uvm_monitor;
       end
       if (vif.mon_cb.pready !== 1'b1) begin
         waits++;
-        if (waits == cfg.max_wait_cycles + 1)
+        if (waits == cfg.max_wait_cycles + 1) begin
+          aou_rule_log::fire("APB-R14", get_type_name());
           `uvm_error(get_type_name(), $sformatf(
               "APB-R14: PREADY low for more than %0d ACCESS cycles at PADDR 0x%08h",
               cfg.max_wait_cycles, vif.mon_cb.paddr))
+        end
         continue;
       end
       publish(waits, in_transfer ? t_setup : $time);
@@ -87,6 +89,7 @@ class aou_apb_monitor extends uvm_monitor;
   endfunction
 
   function void report_phase(uvm_phase phase);
+    aou_rule_log::check("APB-R14", get_type_name(), n_transfers);
     `uvm_info(get_type_name(), $sformatf("%0d APB transfers observed", n_transfers), UVM_LOW)
   endfunction
 endclass

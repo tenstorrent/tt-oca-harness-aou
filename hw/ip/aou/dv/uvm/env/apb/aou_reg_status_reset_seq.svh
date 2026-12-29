@@ -10,6 +10,8 @@
 // an RP the build has and 0 on one it does not, every *_INFO field 0.
 //  REG-R23: each such field reads that value. A field missing from the list
 //           is reported, so a new one gets an expectation.
+//  REG-R03: writing 1 to DEST_RP_DUP, with DEST_RP unchanged, leaves it 0. The
+//           access check leaves this field out, as it follows DEST_RP.
 class aou_reg_status_reset_seq extends aou_reg_base_seq;
   `uvm_object_utils(aou_reg_status_reset_seq)
 
@@ -36,6 +38,16 @@ class aou_reg_status_reset_seq extends aou_reg_base_seq;
     if (n.len() > 5 && n.substr(n.len() - 5, n.len() - 1) == "_info") return 0;
     return -1;
   endfunction
+
+  task write_dup();
+    uvm_reg_field f = rm.dest_rp.dest_rp_dup;
+    uvm_reg_data_t v;
+    wr_reg(rm.dest_rp, base_value(rm.dest_rp) | aou_reg_policy::field_mask(f));
+    rd_reg(rm.dest_rp, v);
+    if ((v & aou_reg_policy::field_mask(f)) != 0)
+      `uvm_error(get_type_name(), $sformatf(
+          "REG-R03: DEST_RP reads 0x%08h after writing 1 to the read-only DEST_RP_DUP", v))
+  endtask
 
   task body();
     uvm_reg regs[$];
@@ -68,5 +80,6 @@ class aou_reg_status_reset_seq extends aou_reg_base_seq;
         end
       end
     end
+    write_dup();
   endtask
 endclass

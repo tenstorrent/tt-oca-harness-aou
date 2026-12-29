@@ -27,8 +27,9 @@
 // scoreboard checks that only the EXOKAY writes, and the writes where there is
 // no monitor, changed memory.
 // With `user` set (aou_attr_test +attr_user=1), every RP first runs, from each
-// side, the AXI USER rounds: with the agents' USER pattern set to all ones,
-// then a walking bit, then random (per beat, cfg.user_mode), then USER held
+// side, the AXI USER rounds: with the USER pattern of the agents on both ends of
+// the request (user_cfgs()) set to all ones,
+// then a walking bit, then random, then USER held
 // at 0, a one-beat write at the bus width (no split, one WriteData, one B), a
 // 16-beat write and read at the bus width (split into MAX_AxBURSTLEN
 // sub-bursts on the M port when the test lowered it, so the DUT merges
@@ -38,6 +39,9 @@
 // 4-byte beats, and a one-beat read. aou_t1_attr_chk compares the FLEX of
 // every DUT message with the USER value (DP-R08) and the USER the DUT's ports
 // present for the remote die's messages with their FLEX (DP-R12).
+// The remote die then sends each RP trios of same-ID writes that follow each
+// other without a gap and are raised to its bus width, so one write's WriteReq
+// reaches into the next one's bytes (adjacent_writes()).
 class aou_attr_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_attr_vseq)
 
@@ -146,33 +150,34 @@ class aou_attr_vseq extends aou_dp_vseq;
     join
   endtask
 
-  // The agent whose USER the DUT forwards for requests from this side: the
-  // S-port manager of RP r (AWUSER/ARUSER/WUSER), or the M-port subordinate
-  // of the DUT RP the remote die's plane r reaches (BUSER/RUSER).
-  function aou_axi_cfg user_cfg(bit l2r, int unsigned r);
-    int unsigned m = r;
-    if (l2r) return cfg.s_mgr_cfg[r];
-    if (r < 4) m = int'(cfg.l3_cfg.dest_rp[r]);
-    return cfg.m_sub_cfg[m];
+  // The agents whose USER crosses the link for requests from this side: the
+  // manager that sends them (AxUSER, WUSER) and the subordinate that answers
+  // (BUSER, RUSER). Local requests: the S-port manager of RP r and the remote
+  // die's memory; every RP's rounds share that one, so they set the same
+  // pattern at about the same time. Remote ones: the remote manager of plane r
+  // and the M-port subordinate of the DUT RP that plane reaches.
+  function void user_cfgs(bit l2r, int unsigned r, ref aou_axi_cfg q[$]);
+    int unsigned m = (r < 4) ? int'(cfg.l3_cfg.dest_rp[r]) : r;
+    if (l2r) q = '{cfg.s_mgr_cfg[r], cfg.remote_cfg};
+    else q = '{cfg.r_mgr_cfg[r], cfg.m_sub_cfg[m]};
   endfunction
 
   task user_rounds(bit l2r, int unsigned r);
     aou_axi_sequencer sqr = l2r ? p_sequencer.s_mgr_sqr[r] : p_sequencer.r_mgr_sqr[r];
-    aou_axi_cfg ac = user_cfg(l2r, r);
+    aou_axi_cfg acs[$];
     int unsigned bus = l2r ? cfg.rp_bytes[r] : cfg.remote_bytes_of(r);   // the requester's
     bit [2:0] sz = 3'($clog2(bus));
     bit [9:0] idb = 10'(10'h140 + 16 * r);
     bit [63:0] base = USER_BASE + 64'(r) * 64'h1_0000 + (l2r ? 64'h0 : 64'h8000);
-    aou_axi_user_pat_e pats[3] = '{AOU_AXI_USER_PAT_ONES, AOU_AXI_USER_PAT_WALK,
-                                   AOU_AXI_USER_PAT_RANDOM};
+    aou_axi_user_pat_e pats[4] = '{AOU_AXI_USER_PAT_ONES, AOU_AXI_USER_PAT_WALK,
+                                   AOU_AXI_USER_PAT_RANDOM, AOU_AXI_USER_PAT_ZERO};
     string who = $sformatf("RP%0d %s", r, l2r ? "local->remote" : "remote->local");
-    aou_axi_user_mode_e mode = ac.user_mode;
-    // Three patterns in the test's user mode, then the same set with USER held
-    // at 0 (a requester without USER): FLEX 0 in every message kind.
-    for (int i = 0; i < 4; i++) begin
+    user_cfgs(l2r, r, acs);
+    // Three patterns, then USER held at 0 (a requester without USER): FLEX 0 in
+    // every message kind.
+    foreach (pats[i]) begin
       bit [63:0] a = base + 64'(i) * 64'h2000;
-      if (i < 3) ac.user_pat = pats[i];
-      else ac.user_mode = AOU_AXI_USER_ZERO;
+      foreach (acs[k]) acs[k].set_user(pats[i]);
       user_one(sqr, AOU_AXI_WR, idb, a, sz, 8'd0, i);
       user_one(sqr, AOU_AXI_WR, idb + 10'd1, a + 64'h400, sz, 8'd15, i);
       user_one(sqr, AOU_AXI_RD, idb + 10'd1, a + 64'h400, sz, 8'd15, i);
@@ -180,10 +185,32 @@ class aou_attr_vseq extends aou_dp_vseq;
       user_one(sqr, AOU_AXI_RD, idb + 10'd2, a + 64'h800, 3'd2, 8'd7, i);
       user_one(sqr, AOU_AXI_RD, idb + 10'd3, a + 64'hC00, sz, 8'd0, i);
     end
-    ac.user_mode = mode;
-    ac.user_pat = AOU_AXI_USER_PAT_RANDOM;
-    `uvm_info(get_type_name(), $sformatf("%s: USER rounds done on a %0d-byte bus (%s)", who, bus,
-                                         aou_axi_cfg::user_mode_name(ac.user_mode)), UVM_LOW)
+    foreach (acs[k]) acs[k].set_user(AOU_AXI_USER_PAT_RANDOM);
+    if (!l2r) adjacent_writes(r, idb, base + 64'h1000);
+    `uvm_info(get_type_name(), $sformatf("%s: USER rounds done on a %0d-byte bus", who, bus),
+              UVM_LOW)
+  endtask
+
+  // Trios of writes from remote plane r with one ID, each 5 beats of 32 bytes
+  // and the next at the first one's end, as WriteReqs of the remote die's bus
+  // size (nothing to raise on a 32-byte bus). QoS, PROT and USER differ, so
+  // aou_t1_attr_chk fails when it gives an M-port burst to the wrong write.
+  task adjacent_writes(int unsigned r, bit [9:0] id, bit [63:0] base);
+    aou_t1_remote_mgr_driver drv = env.rmgr.drv[r];
+    aou_t1_rwreq_e           mode = drv.wreq_mode;
+    drv.wreq_mode = AOU_RWREQ_UPSIZE;
+    for (int i = 0; i < 16; i++) begin
+      for (int j = 0; j < 3; j++) begin
+        automatic int        n = 2 * i + j;
+        automatic bit [63:0] a = base + 64'(i % 8) * 64'h200 + 64'(j) * 64'hA0;
+        fork
+          user_one(p_sequencer.r_mgr_sqr[r], AOU_AXI_WR, id, a, 3'd5, 8'd4, n);
+        join_none
+        uvm_wait_for_nba_region();   // this one is queued before the next: address order
+      end
+      wait fork;
+    end
+    drv.wreq_mode = mode;
   endtask
 
   task user_one(aou_axi_sequencer sqr, aou_axi_dir_e dir, bit [9:0] id, bit [63:0] a,

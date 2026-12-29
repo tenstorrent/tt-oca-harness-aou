@@ -172,7 +172,23 @@ class aou_axi_selftest_test extends uvm_test;
     l4a_done.put(1);
   endtask
 
+  // The bytes a burst can touch, per type and at the wrap container's edges.
+  protected function void check_span(bit [1:0] burst, bit [63:0] addr, bit [7:0] len,
+                                     bit [63:0] exp_lo, bit [63:0] exp_hi);
+    bit [63:0] lo, hi;
+    aou_axi_txn::span_of(addr, len, 3'd6, burst, lo, hi);
+    if (lo != exp_lo || hi != exp_hi)
+      `uvm_error(get_type_name(), $sformatf(
+          "span of burst type %0d at %0h, len %0d: %0h-%0h, expected %0h-%0h", burst, addr, len,
+          lo, hi, exp_lo, exp_hi))
+  endfunction
+
   function void check_phase(uvm_phase phase);
+    check_span(AOU_AXI_INCR, 64'h1010, 8'd1, 64'h1010, 64'h107f);
+    check_span(AOU_AXI_FIXED, 64'h1010, 8'd3, 64'h1010, 64'h103f);
+    check_span(AOU_AXI_WRAP, 64'h10c0, 8'd3, 64'h1000, 64'h10ff);
+    check_span(AOU_AXI_WRAP, 64'h1000, 8'd3, 64'h1000, 64'h10ff);
+    check_span(AOU_AXI_WRAP, 64'hffff_ffff_ffff_ffc0, 8'd3, 64'hffff_ffff_ffff_ff00, '1);
     if (mgr.mon.n_b_zero == 0) `uvm_error(get_type_name(), "no B in the cycle after AW/W (#64)")
     if (mgr.mon.n_r_zero == 0) `uvm_error(get_type_name(), "no R in the cycle after AR")
     if (sb.n_l2r_wr == 0 || sb.n_l2r_rd == 0)
@@ -181,5 +197,13 @@ class aou_axi_selftest_test extends uvm_test;
       `uvm_error(get_type_name(), "scoreboard did not check every L4a response")
     if (sb.n_l2r_wr + sb.n_l2r_rd != mgr.mon.n_wr + mgr.mon.n_rd)
       `uvm_error(get_type_name(), "scoreboard and monitor counts differ")
+  endfunction
+
+  // The rule ledger (scripts/rule_inventory.py), as in the DUT tests.
+  function void report_phase(uvm_phase phase);
+    string q[$];
+    super.report_phase(phase);
+    aou_rule_log::lines(q);
+    foreach (q[i]) `uvm_info(get_type_name(), q[i], UVM_NONE)
   endfunction
 endclass

@@ -6,21 +6,23 @@ typedef class aou_split_test;   // pick_rps()
 // Stimulus for AXI request attributes across the link, both directions (plan
 // 4.26-4.28, 5.24-5.26, 4.30): every transfer steps AxQOS 0-15, AxPROT 0-7 and
 // the legal AxCACHE encodings, separately for writes and reads
-// (+dp_attr_sweep), and the AXI agents on both dies give every transaction a
-// random 16-bit AXI USER (the env default, +user_mode=const_per_txn), which
+// (+dp_attr_sweep), and the AXI agents on both dies give every request, B and
+// W or R beat a random 16-bit AXI USER of its own (aou_axi_cfg::next_user()), which
 // the remote die sends as the FLEX of its messages. The env's aou_t1_attr_chk
 // checks the attributes on both ends of the link, that the FLEX of every
 // message the DUT sends is the USER its AXI port got (AoU v0.8 5.2 / 11.1:
 // FLEX = USER[15:0] in the Basic Profile; DP-R08) and that the USER its ports
 // present for the remote die's messages is their FLEX (DP-R12), the
 // scoreboard the data, and xfer_cov.attr_cg shows every value was carried.
-// +attr_user=1 (plan 4.30) sets USER per beat (+user_mode=per_beat) and lowers
-// MAX_AxBURSTLEN to 4 beats on every RP, then runs the USER rounds of
+// +attr_user=1 (plan 4.30) lowers MAX_AxBURSTLEN to 4 beats on every RP, then
+// runs the USER rounds of
 // aou_attr_vseq first: all ones, a walking bit, random values and 0 on every
 // channel, in an unsplit one-beat write, split 16-beat bursts (several B
 // merged into one WriteResp) and, with +remote_bytes wider than the RP, reads
 // the DUT downsizes (several local R beats merged into one ReadData, which
-// carries the first beat's RUSER). l3.cg_flex counts the FLEX values seen.
+// carries the first beat's RUSER). A remote die narrower than the RP, or
+// the aggregator (aou_aggregator_test +agg_en=1), merges WriteData beats into
+// one W beat, which carries the first one's WUSER. l3.cg_flex counts the FLEX values seen.
 // +attr_excl=1 (plan 4.25, 5.23) adds the exclusive rounds of aou_attr_vseq
 // first; aou_t1_attr_chk checks each exclusive response is the subordinate's,
 // and xfer_cov.excl_cg counts EXOKAY and failed exclusives each way. The
@@ -82,8 +84,6 @@ class aou_attr_test extends aou_dp_base_test;
 
   function void configure_test();
     cfg.l3_cfg.pol.prof_pct = 50;
-    // A new USER value on every W and R beat; +user_mode= still overrides.
-    if (user != 0) cfg.user_mode = AOU_AXI_USER_PER_BEAT;
   endfunction
 
   // The error regions follow the remote die and DEST_RP, which the env draws

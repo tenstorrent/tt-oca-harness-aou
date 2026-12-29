@@ -9,7 +9,7 @@
 // aou_t1_remote_mgr). item_done() returns once the messages are queued; the
 // completed transaction goes back through put_response() and out on ap.
 // AXI USER (FLEX = USER[15:0], AoU v0.8 Basic Profile): the transaction's
-// AWUSER/ARUSER and one WUSER per W beat come from cfg.user_mode like a local
+// AWUSER/ARUSER and one WUSER per W beat come from cfg.user_pat like a local
 // manager's (unless user_fixed) and go out as the FLEX of the WriteReq/ReadReq
 // and WriteData messages; a WriteData beat that merges several W beats
 // (AOU_RWREQ_UPSIZE) carries the first one's WUSER, and the transaction keeps
@@ -120,7 +120,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
   endtask
 
-  // AWUSER/ARUSER and one WUSER per W beat from cfg.user_mode, unless the
+  // AWUSER/ARUSER and one WUSER per W beat from cfg.user_pat, unless the
   // sequence fixed them (as aou_axi_mgr_driver does).
   protected function void fill_user(aou_axi_txn t);
     t.link_wuser.delete();
@@ -130,7 +130,7 @@ class aou_t1_remote_mgr_driver extends uvm_driver #(aou_axi_txn);
                                               t.beats(), t.convert2string()))
       return;
     end
-    t.user = cfg.one_user();
+    t.user = cfg.next_user();
     if (t.dir == AOU_AXI_WR) cfg.fill_user(t.wuser, t.beats());
     else t.wuser.delete();
   endfunction
