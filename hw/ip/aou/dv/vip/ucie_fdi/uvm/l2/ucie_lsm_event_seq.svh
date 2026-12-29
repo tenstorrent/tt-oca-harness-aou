@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// Sends one link event of kind `ev_kind` (of() makes one). The ev_to,
-// ev_at, ev_in_l1, ev_gap, ev_hold_wake_ack and ev_early fields go to the
-// item's to, at, in_l1, gap, hold_wake_ack and early (ucie_lsm_item).
+// Sends one link event of kind `ev_kind` (of() makes one). The ev_to, ev_at,
+// ev_in_l1, ev_gap, ev_hold_wake_ack, ev_early and ev_then_exit fields go to
+// the item's to, at, in_l1, gap, hold_wake_ack, early and then_exit
+// (ucie_lsm_item).
 class ucie_lsm_event_seq extends uvm_sequence #(ucie_lsm_item);
   `uvm_object_utils(ucie_lsm_event_seq)
 
@@ -15,6 +16,7 @@ class ucie_lsm_event_seq extends uvm_sequence #(ucie_lsm_item);
   int unsigned    ev_gap = 0;
   bit             ev_hold_wake_ack = 1'b0;
   bit             ev_early = 1'b0;
+  bit             ev_then_exit = 1'b0;
 
   function new(string name = "ucie_lsm_event_seq");
     super.new(name);
@@ -37,6 +39,7 @@ class ucie_lsm_event_seq extends uvm_sequence #(ucie_lsm_item);
     it.gap = ev_gap;
     it.hold_wake_ack = ev_hold_wake_ack;
     it.early = ev_early;
+    it.then_exit = ev_then_exit;
     finish_item(it);
   endtask
 endclass

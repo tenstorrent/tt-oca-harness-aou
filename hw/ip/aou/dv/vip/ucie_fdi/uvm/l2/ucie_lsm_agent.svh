@@ -27,17 +27,16 @@ class ucie_lsm_agent extends uvm_agent;
   endfunction
 
   // The model's plusargs for this agent (README "Plusargs"; plusarg_int):
-  // each also takes +<name>@<this agent's full name>=<v>, and the unprefixed
-  // names of earlier versions remain as aliases.
+  // each also takes +<name>@<this agent's full name>=<v>.
   local function void read_plusargs();
     string me = get_full_name();
     int unsigned n;
     string r;
-    if (plusarg_int("ucie_react_linkerror", me, n, "react_linkerror"))
+    if (plusarg_int("ucie_react_linkerror", me, n))
       cfg.react_linkerror_en = n != 0;
     // Cycles the Adapter stays in Reset after a link-down before it restarts
     // the training on its own; a value set in the cfg stands unless this is given.
-    if (plusarg_int("ucie_sw_restart_delay", me, n, "sw_restart_delay")) cfg.sw_restart_delay = n;
+    if (plusarg_int("ucie_sw_restart_delay", me, n)) cfg.sw_restart_delay = n;
     if (plusarg_str("ucie_restart_on", me, r))
       case (r)
         "sw":     cfg.restart_on = LSM_RESTART_SW;
@@ -54,16 +53,22 @@ class ucie_lsm_agent extends uvm_agent;
           `uvm_fatal(get_type_name(), {"+ucie_down_exit: not internal, pl or either: ", r})
       endcase
     if (plusarg_int("ucie_remote_active_first_pct", me, n)) cfg.remote_active_first_pct = n;
-    if (plusarg_int("ucie_le_mid_flit_pct", me, n, "le_mid_flit_pct")) cfg.le_mid_flit_pct = n;
+    if (plusarg_int("ucie_le_mid_flit_pct", me, n)) cfg.le_mid_flit_pct = n;
+    if (plusarg_int("ucie_le_stall_pct", me, n)) cfg.le_stall_pct = n;
     if (plusarg_int("ucie_le_react_min", me, n)) cfg.le_react_min = n;
     if (plusarg_int("ucie_le_react_max", me, n)) cfg.le_react_max = n;
-    if (plusarg_int("ucie_rx_early", me, n, "fdi_rx_early")) begin
+    if (plusarg_int("ucie_rx_early", me, n)) begin
       cfg.rx_early = n;
       cfg.rx_early_pct = 100;
     end
-    if (plusarg_int("ucie_rx_early_pct", me, n, "fdi_rx_early_pct")) cfg.rx_early_pct = n;
-    if (plusarg_int("ucie_park_idle_phy", me, n, "park_idle_phy")) cfg.park_idle_phy = n != 0;
+    if (plusarg_int("ucie_rx_early_pct", me, n)) cfg.rx_early_pct = n;
+    if (plusarg_int("ucie_park_idle_phy", me, n)) cfg.park_idle_phy = n != 0;
+    if (plusarg_int("ucie_pm_refuse_pct", me, n)) cfg.pm_refuse_pct = n;
+    if (plusarg_int("ucie_pm_retrain_pct", me, n)) cfg.pm_retrain_pct = n;
     if (plusarg_int("ucie_inband_drop_clk_lag", me, n)) cfg.inband_drop_clk_lag = n;
+    if (plusarg_int("ucie_protocol_vld_lag_max", me, n)) cfg.protocol_vld_lag_max = n;
+    if (plusarg_int("ucie_phyinl_lag_max", me, n)) cfg.phyinl_lag_max = n;
+    if (plusarg_int("ucie_clk_req_tied", me, n)) cfg.clk_req_tied = n != 0;
     if (plusarg_int("ucie_fcov", me, n)) cfg.fcov_en = n != 0;
   endfunction
 
@@ -121,7 +126,11 @@ class ucie_lsm_agent extends uvm_agent;
     foreach (phy[p]) mb_vif[p] = phy[p].vif;
     if (cfg.n_phy == 1) mb_vif[1] = mb_vif[0];
     mon.mb_vif = mb_vif;
-    if (cfg.is_active) drv.mb_vif = mb_vif;
+    foreach (phy[p]) mon.mb_cfg[p] = phy[p].cfg;
+    if (cfg.is_active) begin
+      drv.mb_vif = mb_vif;
+      foreach (phy[p]) mon.gates.push_back(phy[p].cfg.gate);
+    end
     check_link_cfg();
     if (cfg.is_active) drv.seq_item_port.connect(sqr.seq_item_export);
     if (fcov != null) mon.add_observer(fcov);

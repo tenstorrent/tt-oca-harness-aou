@@ -65,13 +65,18 @@ class ucie_fdi_cfg extends uvm_object;
   // Fill FH/CRC with random bytes; the Protocol Layer must ignore them. The
   // Protocol ID and the Flit Type (Byte 0 and Byte 1 [7:6]) stay as the flit
   // has them (ucie_flit_item::randomize_adapter_bytes).
-  bit            random_adapter_bytes = 1'b0;
+  bit            random_adapter_bytes = 1'b1;
   bit            poison_cancelled = 1'b1; // cancelled copies carry random bytes
   // 512 B and up: chance a transfer is sent with fewer flits than it could
   // carry, the empty lanes zero (NOP), as an Adapter does after a gap on the
   // Link (UCIe r3.0 10.3.1). Without it a transfer is short only when the
   // sequence has no more flits ready.
   int unsigned   partial_beat_pct = 0;
+  // Random values on pl_data, pl_stream, pl_dllp and pl_dllp_ofc in the clocks
+  // where nothing says they are valid, for a Protocol Layer that must not look
+  // at them there; otherwise they hold their last value.
+  // +ucie_idle_random=0|1 overrides it.
+  bit            idle_random = 1'b0;
   // The chance the PL driver forwards a NOP flit (ucie_flit_item::make_nop:
   // Protocol ID 00b, random sequence number and Ack/Nak bits, r3.0 Table 3-5;
   // an all-zero body, §3.1) before a flit of the sequence, at every width, and from 512 B

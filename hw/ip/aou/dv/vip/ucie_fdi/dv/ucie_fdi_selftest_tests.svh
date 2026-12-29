@@ -38,7 +38,10 @@ class ucie_fdi_smoke_test extends uvm_test;
     env.fdi_cfg.stall_mid_pct = 30;
     env.fdi_cfg.random_adapter_bytes = 1'b1;
     env.fdi_cfg.partial_beat_pct = 20;
+    env.fdi_cfg.idle_random = $urandom_range(1) != 0;
     configure();
+    // Framing errors (pl_error) on this share of the RX flits, whatever the test.
+    void'($value$plusargs("error_pct=%d", env.fdi_cfg.error_pct));
   endfunction
 
   // Test-specific settings, before the agents are built.
@@ -55,13 +58,14 @@ class ucie_fdi_smoke_test extends uvm_test;
     phase.drop_objection(this);
   endtask
 
-  task traffic();
+  virtual task traffic();
     traffic_on(env, n_flits);
   endtask
 
   // n random flits into the Protocol Layer of env's link.
   protected task traffic_on(ucie_fdi_selftest_env e, int unsigned n);
     ucie_flit_seq seq = ucie_flit_seq::type_id::create("flits");
+    e.sb.seq = seq;
     for (int unsigned i = 0; i < n; i++) begin
       ucie_flit_item f = ucie_flit_item::type_id::create("payload");
       f.randomize_payload();
@@ -76,9 +80,21 @@ class ucie_fdi_smoke_test extends uvm_test;
     seq.start(e.fdi.sqr);
   endtask
 
-  // Link events alongside the traffic; none here, only the RX holds.
+  // Link events alongside the traffic; none here, only the RX holds and a stall.
   virtual task events();
     rx_holds();
+    stall_released_at_once();
+  endtask
+
+  // A stall_release() straight after stall_hold(), before pl_stallreq can have
+  // risen, must still end that stall.
+  protected task stall_released_at_once();
+    int unsigned n;
+    env.fdi.rsp.stall_hold();
+    env.fdi.rsp.stall_release(5);
+    while ((env.fdi.rsp.stall_waiting() || !env.fdi_cfg.gate.stall_idle()) && n++ < 5000)
+      @(env.pl.mb.mon_cb);
+    if (n >= 5000) `uvm_error(get_type_name(), "a stall released at once never ended")
   endtask
 
   // cfg.rx_hold at each place: where this FDI width has it, the PL driver
@@ -118,7 +134,7 @@ class ucie_fdi_smoke_test extends uvm_test;
     end
   endtask
 
-  task drain();
+  virtual task drain();
     drain_on(env);
   endtask
 
@@ -136,9 +152,13 @@ class ucie_fdi_smoke_test extends uvm_test;
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
     if (env.sb.n_tx == 0) `uvm_error(get_type_name(), "no flit looped back")
+    if (corners_due != 0) `uvm_error(get_type_name(), "a corner case asked of the top never came")
     // The traffic plans cancels on a quarter of the flits: none seen means the
     // cancel path at this width went untested.
     if (env.fdi.mon.n_rx_cancels == 0) `uvm_error(get_type_name(), "no RX flit was cancelled")
+    if (env.fdi_cfg.idle_random != (env.pl.n_idle_rand != 0))
+      `uvm_error(get_type_name(), $sformatf("idle_random %0b, %0d idle clocks with random values",
+                                            env.fdi_cfg.idle_random, env.pl.n_idle_rand))
     // A fifth of the wide RX beats are sent short: none seen means the NOP
     // lanes went untested.
     if (env.fdi_cfg.fpb() > 1 && env.fdi.mon.n_rx_nops == 0)
@@ -157,7 +177,10 @@ endclass
 // The smoke test's traffic under the Adapter's link events: Retrain, an L1
 // entry and remote exit, a clock-request wake, LinkError (entered mid-flit),
 // LinkReset and Disabled, each followed by the bringup again, and a Retrain
-// that ends in LinkError. pl_phyinrecenter reports the training here.
+// that ends in LinkError. pl_phyinrecenter reports the training here. The
+// Adapter enters L1 on its own (pm_by_adapter); ucie_fdi_pm_test has the
+// Protocol Layer request it. Flits still waiting when the LinkReset takes the
+// link down were made for the old link: the test fails if the model flushed none.
 class ucie_fdi_events_test extends ucie_fdi_smoke_test;
   `uvm_component_utils(ucie_fdi_events_test)
 
@@ -169,6 +192,7 @@ class ucie_fdi_events_test extends ucie_fdi_smoke_test;
     n_flits = 600;
     env.lsm_cfg.le_mid_flit_pct = 100;
     env.lsm_cfg.recenter_en = 1'b1;
+    env.lsm_cfg.pm_by_adapter = 1'b1;
   endfunction
 
   local task ev(ucie_lsm_ev_e kind, ucie_lsm_state_e to = LSM_UNKNOWN);
@@ -180,6 +204,7 @@ class ucie_fdi_events_test extends ucie_fdi_smoke_test;
 
   task events();
     ucie_lsm_l1_seq l1 = ucie_lsm_l1_seq::type_id::create("l1");
+    int unsigned n_dropped;
     ev(LSM_EV_IDLE);
     ev(LSM_EV_RETRAIN);
     ev(LSM_EV_IDLE);
@@ -188,7 +213,11 @@ class ucie_fdi_events_test extends ucie_fdi_smoke_test;
     ev(LSM_EV_IDLE);
     ev(LSM_EV_LINKERROR);
     ev(LSM_EV_IDLE);
+    n_dropped = env.fdi_cfg.gate.n_dropped;
     ev(LSM_EV_LINK_RESET);
+    // More flits left than one transfer holds: the sequence had one waiting.
+    if (env.sb.rx_exp.size() > 8 && env.fdi_cfg.gate.n_dropped == n_dropped)
+      `uvm_error(get_type_name(), "a flit made before the LinkReset was not flushed")
     ev(LSM_EV_IDLE);
     ev(LSM_EV_DISABLED);
     ev(LSM_EV_IDLE);
@@ -236,6 +265,28 @@ class ucie_fdi_cov_test extends ucie_fdi_events_test;
     cev(LSM_EV_IDLE);
   endtask
 
+  // A LinkReset the Adapter ends in Disabled (r3.0 §10.3.3.5 rule 2): the
+  // status must go LinkReset, Disabled, Reset.
+  protected task link_reset_to_disabled();
+    ucie_lsm_state_e seen[$];
+    bit done;
+    fork
+      begin
+        cev(LSM_EV_LINK_RESET, LSM_DISABLED);
+        done = 1'b1;
+      end
+      while (!done) begin
+        ucie_lsm_state_e s;
+        @(env.pl.mb.mon_cb);
+        s = sts_decode(env.pl.mb.mon_cb.pl_state_sts);
+        if (seen.size() == 0 || seen[$] != s) seen.push_back(s);
+      end
+    join
+    if (seen.size() < 4 || seen[1] != LSM_LINKRESET || seen[2] != LSM_DISABLED ||
+        seen[3] != LSM_RESET)
+      `uvm_error(get_type_name(), "a LinkReset with to Disabled did not go through Disabled")
+  endtask
+
   // Wait (bounded) until the link is Active again with no event running.
   protected task wait_active();
     int unsigned n;
@@ -276,8 +327,9 @@ class ucie_fdi_cov_test extends ucie_fdi_events_test;
       `uvm_error(get_type_name(), $sformatf(
                  "the Adapter stayed Active %0d clocks after lp_linkerror, le_react_min is %0d",
                  held, LO))
-    // The traffic may have ended by now; while it runs, flits must still pass.
-    if (env.sb.rx_exp.size() != 0 && env.sb.n_rx == rx0)
+    // The traffic may have ended by now; while it runs, flits must still pass,
+    // unless one waits for the Retrain after a framing error.
+    if (env.fdi_cfg.error_pct == 0 && env.sb.rx_exp.size() != 0 && env.sb.n_rx == rx0)
       `uvm_error(get_type_name(), "no RX flit delivered while the Adapter stayed Active")
     `uvm_info(get_type_name(), $sformatf(
               "lp_linkerror answered after %0d clocks in Active, %0d RX flits delivered meanwhile",
@@ -296,12 +348,17 @@ class ucie_fdi_cov_test extends ucie_fdi_events_test;
     cev(LSM_EV_RETRAIN, LSM_DISABLED);
     cev(LSM_EV_LINKERROR);
     cev(LSM_EV_LINK_RESET, LSM_LINKERROR);
+    link_reset_to_disabled();
     cev(LSM_EV_DISABLED, LSM_LINKERROR);
     cev(LSM_EV_CLK_WAKE);
+    cev(LSM_EV_RX_PAUSE);
     l1.start(env.lsm.sqr);
     // An L1 exit the Protocol Layer starts.
     cev(LSM_EV_L1_ENTRY);
     env.pl.wake_in_l1 = 1'b1;
+    wait_active();
+    // Both sides at once: the stub wakes in an L1 whose exit is on its way.
+    l1.start(env.lsm.sqr);
     wait_active();
     env.pl.wake_in_l1 = 1'b0;
     // A LinkError the Protocol Layer requests.
@@ -388,8 +445,13 @@ endclass
 // stub asks for corrupted CRCs on lp_corrupt_crc. Half of the Active entries
 // open the receiver up to 20 clocks before Active (ucie_lsm_cfg rx_early), so
 // some errors land on flits sent while the status reads Reset or Retrain.
+// +cxl_vlsm=1 adds a passive mainband agent on FDI 1, where the top shows the
+// same traffic as a CXL Adapter would: Active all through each Retrain. It must
+// see the same flits and errors and report nothing (FDI-R06).
 class ucie_fdi_error_test extends ucie_fdi_smoke_test;
   `uvm_component_utils(ucie_fdi_error_test)
+
+  ucie_fdi_agent pfdi;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -403,6 +465,20 @@ class ucie_fdi_error_test extends ucie_fdi_smoke_test;
     env.lsm_cfg.protocol = UCIE_PROTO_CXL2;
   endfunction
 
+  function void build_phase(uvm_phase phase);
+    bit vlsm;
+    super.build_phase(phase);
+    void'($value$plusargs("cxl_vlsm=%b", vlsm));
+    if (vlsm) begin
+      pfdi = ucie_fdi_agent::type_id::create("pfdi", this);
+      pfdi.cfg = ucie_fdi_cfg::type_id::create("pfdi_cfg");
+      pfdi.cfg.phy = 1;
+      pfdi.cfg.is_active = 1'b0;
+      pfdi.cfg.beat_bytes = env.fdi_cfg.beat_bytes;
+      pfdi.cfg.stream = env.fdi_cfg.stream;
+    end
+  endfunction
+
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
     env.pl.corrupt_pct = 20;
@@ -412,6 +488,15 @@ class ucie_fdi_error_test extends ucie_fdi_smoke_test;
     super.check_phase(phase);
     if (env.fdi.mon.n_rx_errors == 0) `uvm_error(get_type_name(), "no pl_error was sent")
     if (env.fdi.mon.n_tx_corrupt == 0) `uvm_error(get_type_name(), "no lp_corrupt_crc was seen")
+    if (pfdi != null) begin
+      ucie_fdi_monitor a = env.fdi.mon, p = pfdi.mon;
+      if (a.n_rx_flits != p.n_rx_flits || a.n_tx_flits != p.n_tx_flits ||
+          a.n_rx_errors != p.n_rx_errors || a.n_rx_cancels != p.n_rx_cancels)
+        `uvm_error(get_type_name(), $sformatf({"the passive monitor differs: RX flits %0d/%0d, ",
+                   "TX %0d/%0d, pl_error %0d/%0d, cancels %0d/%0d"}, a.n_rx_flits, p.n_rx_flits,
+                   a.n_tx_flits, p.n_tx_flits, a.n_rx_errors, p.n_rx_errors, a.n_rx_cancels,
+                   p.n_rx_cancels))
+    end
   endfunction
 endclass
 
@@ -1147,6 +1232,12 @@ class ucie_fdi_state_req_test extends ucie_fdi_cov_test;
       le_req(LSM_ACTIVE);
     join
     settle();
+    // ... and one that cuts an RX pause: RX flits go on after the next bringup.
+    fork
+      long_event(LSM_EV_RX_PAUSE, 400);
+      le_req(LSM_ACTIVE);
+    join
+    settle();
     env.pl.linkerror_hold = 2000;
     fork
       long_event(LSM_EV_RETRAIN, 400);
@@ -1217,6 +1308,188 @@ class ucie_fdi_state_req_test extends ucie_fdi_cov_test;
   endfunction
 endclass
 
+// Power management as UCIe has it (r3.0 §10.2.9), on the smoke test's traffic:
+// the stub requests L1 and L2 itself (ucie_pl_stub plan) and the Adapter
+//  - enters the state asked for, and leaves it on the remote die's request
+//    (LSM_EV_L1_EXIT) or the stub's Active request, L1 through Retrain, L2
+//    through Reset;
+//  - refuses with Active.PMNAK (pm_refuse_pct 100), where flits still reach the
+//    stub, and goes back to Active on the stub's request; asked again, it
+//    enters the state;
+//  - retrains instead (pm_retrain_pct 100).
+// Out of Active.PMNAK and L2 it also takes a Retrain (Active.PMNAK), LinkReset,
+// Disabled and LinkError, of the Adapter's own and as the stub's requests. The
+// remote die answers up to 30 clocks late. With +pm=gated the stub gates its
+// clock whenever it may and wakes itself for its own requests. With +pm=errors
+// 8 % of the RX flits carry a framing error (pl_error) and every request is
+// the plain one the Adapter grants: a request that finds an error outstanding
+// must end in a Retrain, never in L1 or L2 (FDI-R06). The rule
+// checks (FDI-R37, R39, R40, R70, R71) judge the states; the test fails if a
+// case was not reached or no flit came in Active.PMNAK.
+class ucie_fdi_pm_test extends ucie_fdi_smoke_test;
+  `uvm_component_utils(ucie_fdi_pm_test)
+
+  string       mode = "basic";
+  int unsigned n_nak_rx;   // RX flits delivered in Active.PMNAK
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  function void configure();
+    super.configure();
+    n_flits = 1500;
+    void'($value$plusargs("pm=%s", mode));
+    if (mode == "errors") env.fdi_cfg.error_pct = 8;
+    if (!(mode inside {"basic", "gated", "errors"}))
+      `uvm_fatal(get_type_name(), {"+pm: unknown mode ", mode})
+    env.lsm_cfg.remote_rsp_max = 30;
+  endfunction
+
+  function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    env.pl.clk_gate = mode == "gated";
+    if (mode == "gated") env.pl.clk_ack_delay = 3;
+  endfunction
+
+  local task ask(ucie_lsm_state_e in, ucie_lsm_req_e r);
+    ucie_pl_stub::plan_t p;
+    p.in = in;
+    p.req = r;
+    p.up = -1;
+    p.ignore = 1'b0;
+    env.pl.plan.push_back(p);
+    for (int n = 0; env.pl.plan.size() != 0 && n < 50000; n++) @(env.pl.lsm.mon_cb);
+    if (env.pl.plan.size() != 0) `uvm_error(get_type_name(), "a planned request was never made")
+  endtask
+
+  local task ev(ucie_lsm_ev_e kind);
+    ucie_lsm_event_seq s = ucie_lsm_event_seq::of(kind);
+    s.start(env.lsm.sqr);
+  endtask
+
+  // Until the link is Active, nothing under way (bounded).
+  local task settle();
+    int unsigned n;
+    repeat (3) @(env.pl.lsm.mon_cb);
+    while (!(env.lsm.drv.state == LSM_ACTIVE && env.lsm.drv.link_active && env.lsm.drv.idle()) &&
+           n++ < 50000)
+      @(env.pl.lsm.mon_cb);
+    if (env.lsm.drv.state != LSM_ACTIVE)
+      `uvm_error(get_type_name(), {"the link did not come back to Active from ",
+                                   env.lsm.drv.state.name()})
+  endtask
+
+  // lp_linkerror in `in`, answered, then the link brought up again.
+  local task le_req(ucie_lsm_state_e in);
+    int unsigned n0 = env.pl.n_le_answered;
+    env.pl.linkerror_in = in;
+    env.pl.linkerror_req = 1'b1;
+    for (int n = 0; env.pl.n_le_answered == n0 && n < 50000; n++) @(env.pl.lsm.mon_cb);
+    ev(LSM_EV_LINKERROR);
+  endtask
+
+  // Out of a state the stub put the link in with `r`: each way the Adapter or
+  // the stub takes the link down there.
+  local task ways_down(ucie_lsm_req_e r, ucie_lsm_state_e in);
+    ucie_lsm_ev_e evs[3] = '{LSM_EV_LINK_RESET, LSM_EV_DISABLED, LSM_EV_LINKERROR};
+    foreach (evs[i]) begin
+      ask(LSM_ACTIVE, r);
+      ev(evs[i]);
+      settle();
+    end
+    // Time enough for the stub to gate its clock first.
+    ask(LSM_ACTIVE, r);
+    repeat (60) @(env.pl.lsm.mon_cb);
+    ask(in, LSM_REQ_LINKRESET);
+    settle();
+    ask(LSM_ACTIVE, r);
+    repeat (60) @(env.pl.lsm.mon_cb);
+    ask(in, LSM_REQ_DISABLED);
+    settle();
+    ask(LSM_ACTIVE, r);
+    repeat (60) @(env.pl.lsm.mon_cb);
+    le_req(in);
+    settle();
+  endtask
+
+  task events();
+    ucie_lsm_req_e pm[2] = '{LSM_REQ_L1, LSM_REQ_L2};
+    int unsigned rx0;
+    if (mode == "errors") begin
+      env.pl.pm_exit_after = 40;
+      repeat (12)
+        foreach (pm[i]) begin
+          ask(LSM_ACTIVE, pm[i]);
+          settle();
+        end
+      return;
+    end
+    foreach (pm[i]) begin
+      // Left by the remote die, then by the Protocol Layer.
+      ask(LSM_ACTIVE, pm[i]);
+      ev(LSM_EV_IDLE);
+      ev(LSM_EV_L1_EXIT);
+      settle();
+      env.pl.pm_exit_after = 40;
+      ask(LSM_ACTIVE, pm[i]);
+      settle();
+      // Refused, then asked again.
+      env.lsm_cfg.pm_refuse_pct = 100;
+      env.pl.nak_hold = 200;
+      ask(LSM_ACTIVE, pm[i]);
+      rx0 = env.sb.n_rx;
+      while (env.lsm.drv.state == LSM_ACTIVE_PMNAK) @(env.pl.lsm.mon_cb);
+      n_nak_rx += env.sb.n_rx - rx0;
+      env.pl.nak_hold = 0;
+      env.lsm_cfg.pm_refuse_pct = 0;
+      ask(LSM_ACTIVE, pm[i]);
+      settle();
+      // Ended by a Retrain.
+      env.lsm_cfg.pm_retrain_pct = 100;
+      ask(LSM_ACTIVE, pm[i]);
+      settle();
+      env.lsm_cfg.pm_retrain_pct = 0;
+      env.pl.pm_exit_after = 0;
+    end
+    ways_down(LSM_REQ_L2, LSM_L2);
+    env.lsm_cfg.pm_refuse_pct = 100;
+    env.pl.nak_hold = 1000;
+    ask(LSM_ACTIVE, LSM_REQ_L1);
+    ev(LSM_EV_RETRAIN);
+    settle();
+    ways_down(LSM_REQ_L1, LSM_ACTIVE_PMNAK);
+    env.lsm_cfg.pm_refuse_pct = 0;
+    env.pl.nak_hold = 0;
+  endtask
+
+  function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    if (mode == "errors") begin
+      if (env.pl.n_pm + env.pl.n_pm_retrain != 24 || env.pl.n_pm == 0 || env.pl.n_pm_retrain == 0)
+        `uvm_error(get_type_name(), $sformatf({"%0d PM entries and %0d Retrains on a request; ",
+                   "expected some of each, 24 in all"}, env.pl.n_pm, env.pl.n_pm_retrain))
+      return;
+    end
+    if (env.pl.n_pm != 12 || env.lsm.drv.n_pm != 12 || env.pl.n_pm_refused != 9 ||
+        env.lsm.drv.n_pm_refused != 9 || env.pl.n_pm_retrain != 2)
+      `uvm_error(get_type_name(), $sformatf({"%0d PM entries, %0d refusals, %0d Retrains on a ",
+                 "request (driver %0d, %0d, %0d); expected 12, 9 and 2"}, env.pl.n_pm,
+                 env.pl.n_pm_refused, env.pl.n_pm_retrain, env.lsm.drv.n_pm,
+                 env.lsm.drv.n_pm_refused, env.lsm.drv.n_pm_retrain))
+    if (n_nak_rx == 0) `uvm_error(get_type_name(), "no RX flit delivered in Active.PMNAK")
+    if (mode == "gated" && (env.pl.n_gated == 0 || env.pl.n_req_gated == 0))
+      `uvm_error(get_type_name(), "the stub never gated its clock, or never woke for a request")
+  endfunction
+
+  function void report_phase(uvm_phase phase);
+    super.report_phase(phase);
+    `uvm_info(get_type_name(), $sformatf({"pm %s: %0d entries, %0d refusals, %0d Retrains, %0d RX ",
+              "flits in Active.PMNAK, %0d clocks gated"}, mode, env.pl.n_pm, env.pl.n_pm_refused,
+              env.pl.n_pm_retrain, n_nak_rx, env.pl.n_gated), UVM_NONE)
+  endfunction
+endclass
+
 // Stand-alone stalls around the Adapter's exits from Active. In Flit mode the
 // stall handshake belongs to PM entry only (UCIe r3.0 §10.3.2), and pl_trdy may
 // be high only in Active, or in LinkError during a stall handshake (Table 10-3
@@ -1263,6 +1536,11 @@ endclass
 //            it finishes the flit in the drain and acknowledges at its
 //            boundary (rule 4), and le_mid fails unless a flit was drained
 //            so;
+//  le_start  Adapter LinkErrors in which the Adapter starts the stall itself
+//            (le_stall_pct 100; no stand-alone stalls), mid-flit where a flit
+//            spans several beats, until 3 cut a TX flit (up to 40 tries). A
+//            cut flit the stub keeps presenting (+keep_partial=1) must be
+//            drained to its end;
 //  random    nothing of its own.
 // Each mode then runs the cov test's events. Besides the monitor's FDI-R43
 // (pl_trdy outside Active) and FDI-R08 (pl_stallreq falls only after
@@ -1301,13 +1579,17 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
     super.configure();
     void'($value$plusargs("stall_exit=%s", mode));
     void'($value$plusargs("stall_ack=%d", stall_ack));
-    if (!(mode inside {"directed", "req", "le_drop", "le_mid", "random"}))
+    if (!(mode inside {"directed", "req", "le_drop", "le_mid", "le_start", "random"}))
       `uvm_fatal(get_type_name(), {"+stall_exit: unknown mode ", mode})
     void'($value$plusargs("trdy_le_stall=%b", trdy_forced));
     void'($value$plusargs("hold_present=%b", hold));
     void'($value$plusargs("keep_partial=%b", keep));
     env.fdi_cfg.stall_pct = 25;
     if (mode == "le_mid") env.fdi_cfg.stall_mid_pct = 90;
+    if (mode == "le_start") begin
+      env.fdi_cfg.stall_pct = 0;
+      env.lsm_cfg.le_stall_pct = 100;
+    end
     if ($value$plusargs("stall_pct=%d", v)) env.fdi_cfg.stall_pct = v;
     env.fdi_cfg.stall_trdy_free = 1'b0;
     if ($value$plusargs("stall_trdy_free=%d", v)) env.fdi_cfg.stall_trdy_free = v != 0;
@@ -1523,16 +1805,16 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
       int unsigned n;
       bit held;
       string what = {"lp_linkerror dropped for ", rs[i].name()};
-      if (ev) what = {what, " during a Retrain's wait"};
+      if (ev != 0) what = {what, " during a Retrain's wait"};
       wait_active();
       wait_stall_held(held);
       if (held) n_le_drop_held++;
       env.pl.le_drop = 1;
       env.pl.le_drop_req = rs[i];
       fork
-        if (ev) cev(LSM_EV_RETRAIN);
+        if (ev != 0) cev(LSM_EV_RETRAIN);
         begin
-          if (ev) repeat (4) @(env.pl.mb.mon_cb);
+          if (ev != 0) repeat (4) @(env.pl.mb.mon_cb);
           env.pl.linkerror_req = 1'b1;
           while (env.pl.linkerror_req) @(env.pl.mb.mon_cb);
         end
@@ -1583,6 +1865,39 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
     wait_active();
   endtask
 
+  // Stalls the Adapter starts in LinkError (see the header).
+  local task le_start_cases();
+    int unsigned    le_mid = env.lsm_cfg.le_mid_flit_pct;
+    ucie_fdi_trdy_e pol = env.fdi_cfg.trdy_policy;
+    int unsigned    pct = env.fdi_cfg.trdy_pct;
+    int unsigned    cut = 0;
+    env.lsm_cfg.le_mid_flit_pct = 100;
+    env.fdi_cfg.trdy_policy = UCIE_TRDY_RANDOM;
+    env.fdi_cfg.trdy_pct = 25;
+    for (int k = 0; k < (env.fdi_cfg.bpf() > 1 ? 40 : 3) && cut < 3; k++) begin
+      int unsigned n = 0;
+      int unsigned s0 = env.lsm.drv.n_le_stalls;
+      int unsigned m0 = env.lsm.drv.n_le_mid_tx;
+      int unsigned f0 = env.fdi.mon.n_stalls;
+      wait_active();
+      while (env.fdi_cfg.bpf() > 1 && !env.fdi_cfg.gate.tx_busy && n++ < 50000)
+        @(env.pl.mb.mon_cb);
+      cev(LSM_EV_LINKERROR);
+      n_hit++;
+      if (env.lsm.drv.n_le_mid_tx != m0) cut++;
+      if (env.lsm.drv.n_le_stalls != s0 + 1 || env.fdi.mon.n_stalls != f0 + 1)
+        `uvm_error(get_type_name(), $sformatf(
+                   "%0d stalls started and %0d seen in one LinkError, expected 1",
+                   env.lsm.drv.n_le_stalls - s0, env.fdi.mon.n_stalls - f0))
+    end
+    if (env.fdi_cfg.bpf() > 1 && cut == 0)
+      `uvm_error(get_type_name(), "no LinkError cut a TX flit")
+    env.lsm_cfg.le_mid_flit_pct = le_mid;
+    env.fdi_cfg.trdy_policy = pol;
+    env.fdi_cfg.trdy_pct = pct;
+    wait_active();
+  endtask
+
   task events();
     fork
       watch();
@@ -1592,6 +1907,7 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
       "req":      req_cases();
       "le_drop":  le_drop_cases();
       "le_mid":   le_mid_cases();
+      "le_start": le_start_cases();
       default: ;
     endcase
     super.events();
@@ -1605,7 +1921,7 @@ class ucie_fdi_stall_exit_test extends ucie_fdi_cov_test;
       `uvm_error(get_type_name(), "no flit presented at pl_stallreq was kept up and accepted")
     if (mode == "le_mid" && env.pl.n_cut_stalled == 0)
       `uvm_error(get_type_name(), "no LinkError cut a TX flit with pl_stallreq up")
-    if (mode == "le_mid" && keep && env.pl.n_drained == 0)
+    if (mode inside {"le_mid", "le_start"} && keep && env.pl.n_drained == 0)
       `uvm_error(get_type_name(), "no flit cut by LinkError was drained to its end")
   endfunction
 
@@ -1709,11 +2025,11 @@ class ucie_fdi_legal_test extends ucie_fdi_cov_test;
 endclass
 
 // Demotes the errors of one rule to infos and counts them (ucie_fdi_neg_test);
-// those of `also`, a rule the same fault breaks on the way, are demoted
+// those of `also`, rules the same fault breaks on the way, are demoted
 // without being counted.
 class ucie_fdi_expect_catcher extends uvm_report_catcher;
   string       rule;
-  string       also;
+  string       also[$];
   int unsigned n;
 
   function new(string name = "ucie_fdi_expect_catcher");
@@ -1725,9 +2041,12 @@ class ucie_fdi_expect_catcher extends uvm_report_catcher;
     if (get_severity() == UVM_ERROR && rule != "" && m.substr(0, rule.len() - 1) == rule) begin
       n++;
       set_severity(UVM_INFO);
-    end else if (get_severity() == UVM_ERROR && also != "" &&
-                 m.substr(0, also.len() - 1) == also) begin
-      set_severity(UVM_INFO);
+    end else if (get_severity() == UVM_ERROR) begin
+      foreach (also[i])
+        if (m.substr(0, also[i].len() - 1) == also[i]) begin
+          set_severity(UVM_INFO);
+          break;
+        end
     end
     return THROW;
   endfunction
@@ -1762,10 +2081,23 @@ endclass
 // (react_en 0), so the stub's own checks must report its LinkReset request
 // in Active and its lp_linkerror unanswered (req_bound 300 here). With
 // +neg=rx_drop the model loses one RX flit across a LinkReset and says
-// nothing: as the link leaves LinkReset the test bumps the gate's epoch, so
-// the PL driver drops the flit it fetched while the link was down, as it
-// would after a reset of the layers above. A LinkReset loses no flit in this
-// model, so the scoreboard must report that one flit missing, once. The
+// nothing: the test takes the flit the LinkReset dropped back out of the gate's
+// count, so the scoreboard must report that one flit missing, once.
+// Power management (r3.0 §10.2.9): with +neg=pm_drop the stub withdraws its
+// L1 request before the status answers it, and with pm_tx it presents a flit
+// after requesting L1 (FDI-R37 both); with pm_stuck it never requests Active in
+// Active.PMNAK (FDI-R40, req_timeout 3000 here); with pm_unasked the Adapter
+// enters L1 on its own while the monitor has it follow UCIe (FDI-R70); the top
+// forces an Active.PMNAK no one asked for (pmnak, FDI-R39), a Retrain out of
+// L2 (l2_retrain, FDI-R71) and pl_inband_pres held high from L2 into Reset
+// (l2_inband, FDI-R71). With no_exit_req and no_retrain_req the stub requests
+// nothing in the Retrain after L1, or in one entered from Active (FDI-R41, R48).
+// Every other rule a monitor reports has a run here too, most by a pin the
+// top forces for a clock (see there for each): bubble, cancel, err_lost,
+// err_idle, stall_drop, ack_alone, valid_ack, ack_same, ack_mid, wake_ack,
+// wake_drop, wake_short, clk_fall, clk_late, clk_short, rx_alone, rx_sts_fall,
+// rx_late, rx_open, req_rsvd, req_retrain, vld_fall, vld_none, proto_change,
+// fmt_change, sts_rsvd, sts_reset, rx_skip and pm_stream. The
 // rule that must catch it has to fire, as often as the violation is made
 // (wake_held: the first bringup and the one after each of three LinkErrors);
 // its errors are expected and demoted. Any other error still fails the run.
@@ -1811,13 +2143,13 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
         // The Reset the top forces also re-enters LinkError from Reset with
         // no pl_clk_req (r3.0 §10.2.3.2 rule 6).
         catcher.rule = "FDI-R49";
-        catcher.also = "FDI-R21";
+        catcher.also = '{"FDI-R21"};
       end
       "clk_exit": begin
         // The forced drop also withdraws pl_clk_req before the stub's own
         // lp_clk_ack answered it, which the stub reports as well.
         catcher.rule = "FDI-R22";
-        catcher.also = "Protocol Layer stub: pl_clk_req fell";
+        catcher.also = '{"Protocol Layer stub: pl_clk_req fell", "FDI-R74"};
       end
       "le_after":    catcher.rule = "FDI-R21";
       "level":       catcher.rule = "FDI-R20";
@@ -1842,6 +2174,108 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
           `uvm_fatal(get_type_name(), "+neg=xfer needs an FDI of 256 B or more")
       end
       "trdy_down", "trdy_le": catcher.rule = "FDI-R43";
+      "rx_fall": begin
+        // It rises again with lp_rx_active_sts up by then, the same rule.
+        catcher.rule = "FDI-R25";
+        min_n = 2;
+      end
+      "rx_le": begin
+        // Reset ends without pl_clk_req; rx_active falls in it.
+        catcher.rule = "FDI-R31";
+        catcher.also = '{"FDI-R21", "FDI-R20", "FDI-R44"};
+      end
+      "rst_valid": catcher.rule = "FDI-R07";
+      "rst_wake":  catcher.rule = "FDI-R69";
+      "x_irdy", "x_valid", "x_stallack", "x_state", "x_wake", "x_clk_ack", "x_rx_sts",
+      "x_linkerror", "x_data": begin
+        catcher.rule = "FDI-R68";
+        // An unknown acknowledge is not high either.
+        if (neg == "x_clk_ack") catcher.also = '{"FDI-R19"};
+        if (neg == "x_rx_sts") catcher.also = '{"FDI-R28"};
+        if (neg == "x_data" && env.fdi_cfg.bpf() != 1)
+          `uvm_fatal(get_type_name(), "+neg=x_data needs an FDI of 256 B or more")
+      end
+      "stall_dead": begin
+        catcher.rule = "FDI-R57";
+        env.fdi_cfg.stall_timeout = 300;
+      end
+      "pm_drop": begin
+        // The Adapter, which has seen the request, still enters L1.
+        catcher.rule = "FDI-R37";
+        catcher.also = '{"FDI-R70"};
+      end
+      "pm_tx", "pm_stream": catcher.rule = "FDI-R37";
+      "pm_stuck": begin
+        catcher.rule = "FDI-R40";
+        env.lsm_cfg.req_timeout = 3000;
+        env.lsm_cfg.pm_refuse_pct = 100;
+      end
+      "pm_unasked": begin
+        catcher.rule = "FDI-R70";
+        env.lsm_cfg.pm_by_adapter = 1'b1;
+      end
+      "pmnak": catcher.rule = "FDI-R39";
+      "l2_retrain": begin
+        // The forced Retrain comes with no pl_clk_req, and L2 again from it.
+        catcher.rule = "FDI-R71";
+        catcher.also = '{"FDI-R22", "FDI-R70", "FDI-R72"};
+      end
+      "l2_inband": catcher.rule = "FDI-R71";
+      "bubble": begin
+        catcher.rule = "FDI-R02";
+        if (env.fdi_cfg.bpf() == 1)
+          `uvm_fatal(get_type_name(), "+neg=bubble needs an FDI of 128 B or less")
+      end
+      "cancel":     catcher.rule = "FDI-R05";
+      "err_lost":   catcher.rule = "FDI-R06";
+      "err_idle":   catcher.rule = "FDI-R58";
+      "stall_drop": catcher.rule = "FDI-R08";
+      "ack_alone":  catcher.rule = "FDI-R09";
+      "valid_ack":  catcher.rule = "FDI-R10";
+      "ack_same":   catcher.rule = "FDI-R12";
+      "ack_mid": begin
+        // The flit goes on under it, and it falls under pl_stallreq.
+        catcher.rule = "FDI-R13";
+        catcher.also = '{"FDI-R10", "FDI-R09"};
+      end
+      "wake_ack":   catcher.rule = "FDI-R14";
+      "wake_drop":  catcher.rule = "FDI-R15";
+      "wake_short": catcher.rule = "FDI-R73";
+      "clk_fall", "clk_late": catcher.rule = "FDI-R19";
+      "clk_short": begin
+        // The stub, whose lp_clk_ack is slow here, reports it as well.
+        catcher.rule = "FDI-R74";
+        catcher.also = '{"Protocol Layer stub: pl_clk_req fell"};
+      end
+      "rx_alone":   catcher.rule = "FDI-R26";
+      "rx_sts_fall", "rx_late": catcher.rule = "FDI-R28";
+      "rx_open": begin
+        // The forced request also rises with lp_rx_active_sts still falling, and
+        // falls unanswered.
+        catcher.rule = "FDI-R29";
+        catcher.also = '{"FDI-R25"};
+      end
+      "req_rsvd":    catcher.rule = "FDI-R46";
+      "req_retrain": catcher.rule = "FDI-R47";
+      "vld_fall", "vld_none": catcher.rule = "FDI-R65";
+      "proto_change", "fmt_change": begin
+        catcher.rule = "FDI-R65";
+        min_n = 2;  // there and back
+      end
+      "sts_rsvd": catcher.rule = "FDI-R72";
+      "sts_reset": begin
+        // Retrain again from the Reset: a second one, with no pl_clk_req.
+        catcher.rule = "FDI-R72";
+        catcher.also = '{"FDI-R22"};
+        min_n = 2;
+      end
+      "rx_skip": catcher.rule = "FDI-R34";
+      "no_exit_req", "no_retrain_req": begin
+        // No Active request in the Retrain after L1, or in one from Active: the
+        // driver's liveness bound (shortened here) reports it.
+        catcher.rule = neg == "no_exit_req" ? "FDI-R41" : "FDI-R48";
+        env.lsm_cfg.req_timeout = 3000;
+      end
       "rx_drop": begin
         catcher.rule = "RX flit not the next one sent";
         // Enough traffic that flits are still waiting when the link goes down.
@@ -1849,15 +2283,27 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
       end
       default:   `uvm_fatal(get_type_name(), {"+neg: unknown violation ", neg})
     endcase
+    // Stalls often enough for the runs that break one.
+    if (neg inside {"stall_drop", "valid_ack", "ack_same", "ack_mid"}) begin
+      env.fdi_cfg.stall_pct = 20;
+      if (neg == "ack_mid" && env.fdi_cfg.bpf() < 4)
+        `uvm_fatal(get_type_name(), "+neg=ack_mid needs an FDI of 64 B or less")
+    end
+    if (neg inside {"clk_late", "rx_late"}) env.lsm_cfg.hs_fall_timeout = 20;
+    // An acknowledge slow enough for the request to fall before it.
+    if (neg == "wake_short") env.lsm_cfg.lat_min = 2;
     uvm_report_cb::add(null, catcher);
   endfunction
 
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
     env.pl.bad = neg;
-    env.pl.early_present = neg inside {"xfer", "irdy_reset"};
-    // le_after: an acknowledge slow enough for the top to strike before it.
-    if (neg == "le_after") env.pl.clk_ack_delay = 4;
+    if (neg == "no_exit_req") env.pl.bad = "no_retrain_req";
+    env.pl.early_present = neg inside {"xfer", "irdy_reset", "pm_tx", "pm_stream"};
+    // An acknowledge slow enough for the top to strike before it.
+    if (neg inside {"le_after", "clk_short"}) env.pl.clk_ack_delay = 4;
+    if (neg inside {"clk_late", "rx_late"}) env.pl.hs_lag = 60;
+    if (neg == "stall_drop") env.pl.stall_ack_delay = 10;
     if (neg == "unanswered") env.pl.req_bound = 300;
   endfunction
 
@@ -1889,12 +2335,21 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
         nev(LSM_EV_LINK_RESET);
         return;
       end
+      "sts_rsvd", "sts_reset", "rx_skip", "rx_open", "no_retrain_req": begin
+        nev(LSM_EV_RETRAIN);
+        return;
+      end
+      "clk_late", "rx_late", "clk_short": begin
+        nev(LSM_EV_CLK_WAKE);
+        nev(LSM_EV_RETRAIN);
+        return;
+      end
       "inband_active": begin
         nev(LSM_EV_INBAND_DROP);
         return;
       end
-      "trdy_down", "trdy_le": begin
-        nev(neg == "trdy_down" ? LSM_EV_RETRAIN : LSM_EV_LINKERROR);
+      "trdy_down", "trdy_le", "rx_fall", "rx_le": begin
+        nev(neg inside {"trdy_down", "rx_fall"} ? LSM_EV_RETRAIN : LSM_EV_LINKERROR);
         return;
       end
       "wake_down", "wake_le": begin
@@ -1935,12 +2390,49 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
         while (catcher.n == n0 + 1 && env.pl.linkerror_req) @(env.pl.lsm.mon_cb);
         return;
       end
+      "pm_unasked": begin
+        fork
+          nev(LSM_EV_L1_ENTRY);
+          begin
+            while (env.pl.mb.mon_cb.pl_stallreq !== 1'b1) @(env.pl.lsm.mon_cb);
+            env.lsm_cfg.pm_by_adapter = 1'b0;
+          end
+        join
+        nev(LSM_EV_L1_EXIT);
+        return;
+      end
+      "pm_drop", "pm_tx", "pm_stream", "pm_stuck", "l2_retrain", "l2_inband", "no_exit_req": begin
+        ucie_pl_stub::plan_t p;
+        p.in = LSM_ACTIVE;
+        p.req = neg inside {"l2_retrain", "l2_inband"} ? LSM_REQ_L2 : LSM_REQ_L1;
+        p.up = -1;
+        p.ignore = 1'b0;
+        // no_exit_req: the remote die ends L1, not the stub.
+        env.pl.pm_exit_after = neg == "no_exit_req" ? 0 : 100;
+        // Longer than the bound; the stub counts clocks in a state to 1000.
+        if (neg == "pm_stuck") env.pl.nak_hold = 1001;
+        if (neg inside {"pm_tx", "pm_stream"}) begin
+          // Several flits queued, so that one is left to present too late.
+          env.fdi_cfg.tx_hold = 1'b1;
+          wait_flit_queued(env);
+          repeat (100) @(env.pl.lsm.mon_cb);
+        end
+        env.pl.plan.push_back(p);
+        env.fdi_cfg.tx_hold = 1'b0;
+        while (env.pl.plan.size() != 0) @(env.pl.lsm.mon_cb);
+        if (neg == "pm_stuck") begin
+          for (int n = 0; catcher.n == 0 && n < 5000; n++) @(env.pl.lsm.mon_cb);
+          env.pl.nak_hold = 0;
+        end
+        if (neg == "no_exit_req") nev(LSM_EV_L1_EXIT);
+        return;
+      end
       "rx_drop": begin
         fork
           begin
             while (env.lsm.drv.state != LSM_LINKRESET) @(env.pl.lsm.mon_cb);
             while (env.lsm.drv.state == LSM_LINKRESET) @(env.pl.lsm.mon_cb);
-            env.fdi_cfg.gate.epoch++;
+            env.fdi_cfg.gate.n_dropped = 0;
           end
         join_none
         wait_flit_queued(env);
@@ -1966,6 +2458,23 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
     nev(LSM_EV_LINK_RESET);
     nev(LSM_EV_DISABLED);
     env.fdi_cfg.tx_hold = 1'b0;
+  endtask
+
+  // stall_dead: the last stall of the run is never acknowledged, and the test
+  // ends right after it: the monitor must keep the run open and report it.
+  task drain();
+    super.drain();
+    if (neg != "stall_dead") return;
+    // First let a stall under way end: one already acknowledged is not it.
+    env.fdi_cfg.stall_pct = 0;
+    repeat (2) @(env.pl.mb.mon_cb);
+    while (!env.fdi_cfg.gate.stall_idle()) @(env.pl.mb.mon_cb);
+    env.pl.stall_ack_delay = 1000000;
+    env.fdi_cfg.stall_pct = 100;
+    env.fdi_cfg.stall_mid_pct = 0;
+    repeat (5) @(env.pl.mb.mon_cb iff (env.pl.mb.mon_cb.pl_stallreq === 1'b1 &&
+                                        env.pl.mb.mon_cb.lp_stallack === 1'b0));
+    if (catcher.n != 0) `uvm_error(get_type_name(), "stall_dead: reported before the test's end")
   endtask
 
   function void check_phase(uvm_phase phase);
@@ -2134,6 +2643,7 @@ class ucie_fdi_reuse_test extends ucie_fdi_events_test;
       pc.stream = env.fdi_cfg.stream;
       lc.is_active = 1'b0;
       lc.protocol = env.lsm_cfg.protocol;
+      lc.pm_by_adapter = env.lsm_cfg.pm_by_adapter;
       pfdi = ucie_fdi_agent::type_id::create("pfdi", this);
       pfdi.cfg = pc;
       plsm = ucie_lsm_agent::type_id::create("plsm", this);
@@ -2279,5 +2789,229 @@ class ucie_fdi_reuse_test extends ucie_fdi_events_test;
               "samples, %0d pl_stream checks, %0d restarts (shortest %0d clocks)"}, mode,
               cmp != null ? cmp.n_match : 0, env.pl.n_proto, env.pl.n_stream, obs0.n_restart,
               obs0.min_restart), UVM_NONE)
+  endfunction
+endclass
+
+// Domain resets in the middle of the traffic, in random order (turn_e): in
+// Active with flits under way in both directions, in a bringup (Reset with
+// pl_inband_pres 1), in L1, L2, Retrain and LinkError, each up to 5 clocks
+// after the first in which its condition held; in a bringup with a
+// pl_inband_pres drop (do_inband_drop) running beside it, at any point of it;
+// and, for a single clock each, in the clock in which such a drop would raise
+// pl_inband_pres again, while pl_wake_ack has yet to follow a fallen
+// lp_wake_req, and twice on the last beat of a half that is to be cancelled in
+// the next clock.
+// Half of the others are only 1 to 3 clocks long, the rest up to 23. After
+// each the link must come up again by itself, from outputs that are all back
+// at their reset values (the stub checks them). The scoreboard decides what a
+// reset may lose, and counts the resets by the state they came in: the test
+// fails if a state is missing, or if no flit was in flight in either
+// direction. With +links=2 the second FDI runs as a link of its own, in the
+// same reset, and each link takes every turn. +lose=1 is the negative run:
+// after the last reset one flit is taken out of the traffic, which the
+// scoreboard must report once.
+class ucie_fdi_domain_reset_test extends ucie_fdi_smoke_test;
+  `uvm_component_utils(ucie_fdi_domain_reset_test)
+
+  localparam ucie_lsm_state_e STATES[6] = '{LSM_ACTIVE, LSM_RESET, LSM_L1, LSM_L2, LSM_RETRAIN,
+                                            LSM_LINKERROR};
+  typedef enum {T_ACTIVE, T_BRINGUP, T_L1, T_L2, T_RETRAIN, T_LINKERROR, T_DROP,
+                T_DROP_RISE, T_WAKE, T_CANCEL} turn_e;
+  localparam int unsigned N_TURNS = 11;  // of each link: T_CANCEL twice
+  localparam int unsigned DROP = 30;     // clocks of a pl_inband_pres drop
+  ucie_fdi_selftest_env   envs[$];
+  ucie_fdi_expect_catcher catcher;  // +lose=1
+  local bit               resets_done;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  function void configure();
+    bit lose;
+    n_flits = 60;  // after the last reset
+    void'($value$plusargs("lose=%b", lose));
+    if (!lose) return;
+    catcher = new("catcher");
+    catcher.rule = "RX flit not the next one sent";
+    uvm_report_cb::add(null, catcher);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    int unsigned links = 1;
+    super.build_phase(phase);
+    void'($value$plusargs("links=%d", links));
+    envs.push_back(env);
+    if (links == 2) begin
+      ucie_fdi_selftest_env env1 = ucie_fdi_selftest_env::type_id::create("env1", this);
+      env1.fdi_cfg.phy = 1;
+      env1.lsm_key = "fdi_lsm1";
+      env1.fdi_cfg.beat_bytes = env.fdi_cfg.beat_bytes;
+      env1.fdi_cfg.trdy_policy = env.fdi_cfg.trdy_policy;
+      env1.fdi_cfg.partial_beat_pct = env.fdi_cfg.partial_beat_pct;
+      env1.fdi_cfg.error_pct = env.fdi_cfg.error_pct;
+      envs.push_back(env1);
+    end
+    foreach (envs[i]) begin
+      envs[i].lsm_cfg.recenter_en = 1'b1;
+      envs[i].lsm_cfg.le_mid_flit_pct = 50;
+      envs[i].lsm_cfg.le_stall_pct = 50;
+    end
+  endfunction
+
+  // Traffic on every link until the resets are over, and n_flits more.
+  task traffic();
+    foreach (envs[i])
+      fork
+        automatic ucie_fdi_selftest_env e = envs[i];
+        begin
+          while (!resets_done) traffic_on(e, 40);
+          traffic_on(e, n_flits);
+        end
+      join_none
+    wait fork;
+  endtask
+
+  task events();
+    int unsigned turns[$];  // link * N_TURNS + turn
+    for (int unsigned i = 0; i < N_TURNS * envs.size(); i++) turns.push_back(i);
+    turns.shuffle();
+    wait_up();
+    foreach (turns[i]) begin
+      ucie_fdi_selftest_env e = envs[turns[i] / N_TURNS];
+      int unsigned k = turns[i] % N_TURNS;
+      turn_e t = k > int'(T_CANCEL) ? T_CANCEL : turn_e'(k);
+      repeat ($urandom_range(200)) @(e.pl.lsm.mon_cb);
+      fork
+        case (t)
+          T_BRINGUP, T_DROP, T_DROP_RISE, T_WAKE: ev_on(e, LSM_EV_LINK_RESET);
+          T_RETRAIN:   ev_on(e, LSM_EV_RETRAIN);
+          T_LINKERROR: ev_on(e, LSM_EV_LINKERROR);
+          default: ;  // L1 and L2: the stub's request (reset_in)
+        endcase
+        reset_in(e, t);
+      join
+      wait_up();
+    end
+    resets_done = 1'b1;
+    if (catcher != null) begin
+      while (env.sb.seq.payloads.size() < 2) @(env.pl.lsm.mon_cb);
+      env.sb.seq.payloads.delete(0);
+    end
+  endtask
+
+  local task ev_on(ucie_fdi_selftest_env e, ucie_lsm_ev_e kind);
+    ucie_lsm_event_seq q = ucie_lsm_event_seq::of(kind);
+    q.start(e.lsm.sqr);
+  endtask
+
+  // Every link Active, with no event running (bounded).
+  local task wait_up();
+    foreach (envs[i]) begin
+      int unsigned n = 0;
+      do @(envs[i].pl.lsm.mon_cb);
+      while (!(envs[i].lsm.drv.state == LSM_ACTIVE && envs[i].lsm.drv.link_active &&
+               envs[i].lsm.drv.idle()) && ++n < 50000);
+      if (n == 50000)
+        `uvm_error(get_type_name(), $sformatf("link %0d did not come up", i))
+    end
+  endtask
+
+  // The link is where turn t wants the reset. in_gap: in a gap before or inside
+  // an RX flit.
+  local function bit at(ucie_fdi_selftest_env e, turn_e t, bit in_gap);
+    ucie_fdi_gate g = e.fdi_cfg.gate;
+    ucie_flit_item f = e.fdi.sqr.last_req();  // the flit on the way (up to 256 B)
+    ucie_lsm_state_e s = sts_decode(e.pl.mb.mon_cb.pl_state_sts);
+    case (t)
+      T_ACTIVE:   return s == LSM_ACTIVE && g.rx_busy && e.sb.lb_exp.size() != 0 &&
+                         !(in_gap && e.pl.mb.mon_cb.pl_valid === 1'b1);
+      T_CANCEL:   return s == LSM_ACTIVE && g.rx_busy && g.rx_idx == e.fdi_cfg.bph() - 1 &&
+                         f != null && f.cancel_h0 == UCIE_CANCEL_IDLE && f.pre_gap == 0;
+      T_WAKE:     return e.pl.lsm.mon_cb.lp_wake_req === 1'b0 &&
+                         e.pl.lsm.mon_cb.pl_wake_ack === 1'b1;
+      T_BRINGUP, T_DROP, T_DROP_RISE:
+                  return s == LSM_RESET && e.pl.lsm.mon_cb.pl_inband_pres === 1'b1;
+      T_L1:       return s == LSM_L1;
+      T_L2:       return s == LSM_L2;
+      T_RETRAIN:  return s == LSM_RETRAIN;
+      default:    return s == LSM_LINKERROR;
+    endcase
+  endfunction
+
+  // One domain reset with e's link where turn t wants it.
+  local task reset_in(ucie_fdi_selftest_env e, turn_e t);
+    bit in_gap = $urandom_range(1) != 0;
+    int unsigned left = $urandom_range(5);
+    int unsigned n;
+    int unsigned len = $urandom_range($urandom_range(1) != 0 ? 3 : 23, 1);
+    int unsigned lat_min = e.lsm_cfg.lat_min;
+    if (t inside {T_WAKE, T_CANCEL}) left = 0;
+    if (t inside {T_DROP_RISE, T_WAKE, T_CANCEL}) len = 1;
+    // T_WAKE: a wait longer than the reset. T_DROP_RISE: a drop of known length.
+    if (t inside {T_DROP_RISE, T_WAKE}) e.lsm_cfg.lat_min = e.lsm_cfg.lat_max;
+    // The drop may run only until the Protocol Layer requests Active.
+    if (t inside {T_DROP, T_DROP_RISE}) e.pl.act_delay = 200;
+    forever begin
+      // Asked again if a Retrain (after a framing error) ended the request.
+      if (t inside {T_L1, T_L2} && e.pl.plan.size() == 0 && !at(e, t, in_gap)) begin
+        ucie_pl_stub::plan_t p;
+        p.in = LSM_ACTIVE;
+        p.req = t == T_L1 ? LSM_REQ_L1 : LSM_REQ_L2;
+        p.up = -1;
+        p.ignore = 1'b0;
+        e.pl.plan.push_back(p);
+      end
+      @(e.pl.lsm.mon_cb);
+      uvm_wait_for_nba_region();  // after the PL driver has given this clock's beat
+      if (at(e, t, in_gap)) begin
+        if (left == 0) break;
+        left--;
+      end
+      if (++n == 50000) begin
+        `uvm_error(get_type_name(), $sformatf("no domain reset for %s: its place never came",
+                                              t.name()))
+        return;
+      end
+    end
+    if (t inside {T_DROP, T_DROP_RISE}) begin
+      // The bringup holds pl_clk_req and lp_clk_ack has answered it, so the drop
+      // waits for no handshake: it raises pl_inband_pres DROP + lat() clocks
+      // from here. A reset set a clock earlier is first seen in that very clock.
+      int unsigned wait_n = t == T_DROP_RISE ? DROP + e.lsm_cfg.lat_max - 1 :
+                                               $urandom_range(50, 1);
+      fork
+        e.lsm.drv.do_inband_drop(DROP);
+      join_none
+      repeat (wait_n) @(e.pl.lsm.mon_cb);
+    end
+    domain_reset = 1'b1;
+    @(e.pl.lsm.mon_cb);
+    e.pl.plan.delete();
+    e.pl.act_delay = 0;
+    repeat (len - 1) @(e.pl.lsm.mon_cb);
+    domain_reset = 1'b0;
+    e.lsm_cfg.lat_min = lat_min;
+  endtask
+
+  task drain();
+    foreach (envs[i]) drain_on(envs[i]);
+  endtask
+
+  function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    foreach (envs[i]) begin
+      ucie_fdi_selftest_sb sb = envs[i].sb;
+      foreach (STATES[j])
+        if (!sb.n_rst_in.exists(STATES[j]))
+          `uvm_error(get_type_name(), $sformatf("no domain reset with link %0d in %s", i,
+                                                STATES[j].name()))
+      if (sb.n_rst_rx == 0 || sb.n_rst_tx == 0 || sb.n_tx < n_flits)
+        `uvm_error(get_type_name(), $sformatf({"link %0d: %0d RX and %0d TX flits in flight in ",
+                   "the resets, %0d looped back; expected some, some, at least %0d"}, i,
+                   sb.n_rst_rx, sb.n_rst_tx, sb.n_tx, n_flits))
+    end
+    if (catcher != null && catcher.n != 1)
+      `uvm_error(get_type_name(), $sformatf("%0d reports of one lost flit", catcher.n))
   endfunction
 endclass

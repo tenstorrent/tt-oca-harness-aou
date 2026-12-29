@@ -41,14 +41,15 @@ package ucie_lsm_pkg;
     LSM_EV_BRINGUP,      // Reset to Active (clk_req, inband_pres, Active entry)
     LSM_EV_RETRAIN,      // Active to Retrain and back
     LSM_EV_LINKERROR,    // Active to LinkError, then Reset and bringup
-    LSM_EV_L1_ENTRY,     // stallreq/ack, Active to L1
-    LSM_EV_L1_EXIT,      // clk_req wake, back to Active
+    LSM_EV_L1_ENTRY,     // stallreq/ack, Active to L1, unasked (cfg.pm_by_adapter)
+    LSM_EV_L1_EXIT,      // the remote die leaves PM: clk_req wake, L1 or L2 back to Active
     LSM_EV_LINK_RESET,   // Active to LinkReset, then Reset and bringup
     LSM_EV_INBAND_DROP,  // inband_pres low for a while in Reset
     LSM_EV_CLK_WAKE,     // a pl_clk_req handshake
     LSM_EV_IDLE,         // wait `cycles`
     LSM_EV_DISABLED,     // Active to Disabled, then Reset and bringup
-    LSM_EV_ABORT         // a bringup or an L1 exit abandoned part-way (ucie_lsm_item::at)
+    LSM_EV_ABORT,        // a bringup or an L1 exit abandoned part-way (ucie_lsm_item::at)
+    LSM_EV_RX_PAUSE      // the rx_active handshake down and up again, the status Active throughout
   } ucie_lsm_ev_e;
 
   // Where LSM_EV_ABORT leaves the bringup or the L1 exit (ucie_lsm_driver::do_abort)
@@ -141,6 +142,26 @@ package ucie_lsm_pkg;
   // (§10.2.3.2 rules 5 to 7).
   function automatic bit lsm_gated(ucie_lsm_state_e s);
     return s inside {LSM_RESET, LSM_LINKRESET, LSM_DISABLED, LSM_L1, LSM_L2};
+  endfunction
+
+  // The legal status changes (UCIe r3.0 Table 10-4 and §10.3.3): whether `to`
+  // may follow `from` directly. Active.PMNAK is a sub-state of Active, entered
+  // and left for PM only through it (§10.2.9). LSM_UNKNOWN: a reserved code,
+  // which may never be entered.
+  function automatic bit lsm_next_ok(ucie_lsm_state_e from, ucie_lsm_state_e to);
+    // LinkError from every state, Disabled from every state but LinkError,
+    // LinkReset from every state but those two.
+    if (to == LSM_LINKERROR) return 1'b1;
+    if (to == LSM_DISABLED) return from != LSM_LINKERROR;
+    if (to == LSM_LINKRESET) return !(from inside {LSM_LINKERROR, LSM_DISABLED});
+    case (from)
+      LSM_RESET:        return to == LSM_ACTIVE;
+      LSM_ACTIVE:       return to inside {LSM_ACTIVE_PMNAK, LSM_L1, LSM_L2, LSM_RETRAIN};
+      LSM_ACTIVE_PMNAK: return to inside {LSM_ACTIVE, LSM_RETRAIN};
+      LSM_L1:           return to == LSM_RETRAIN;
+      LSM_RETRAIN:      return to == LSM_ACTIVE;
+      default:          return to == LSM_RESET;  // L2, LinkReset, Disabled, LinkError
+    endcase
   endfunction
 
   `include "l2/ucie_lsm_cfg.svh"

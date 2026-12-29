@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
+#
+# The UCIe FDI model on its own (hw/ip/aou/dv/vip/ucie_fdi), without the AoU bench
+# or its RTL: `make lint` (the rule list, Verible, Verilator) and the short set of
+# its self-test on Verilator, one per FDI feature and a few of the runs that must
+# catch a violation. The whole self-test is `make regress` in the model's dv/.
+
+name: UCIe FDI model
+
+on:
+  pull_request:
+    paths:
+      - 'hw/ip/aou/dv/vip/ucie_fdi/**'
+      - 'hw/ip/aou/dv/scripts/get_uvm_core.sh'
+      - 'hw/ip/aou/dv/scripts/get_z3.sh'
+      - '.github/tool-versions.env'
+      - '.github/workflows/ucie-fdi-model.yml'
+  push:
+    branches: [main, design]
+    paths:
+      - 'hw/ip/aou/dv/vip/ucie_fdi/**'
+      - 'hw/ip/aou/dv/scripts/get_uvm_core.sh'
+      - 'hw/ip/aou/dv/scripts/get_z3.sh'
+      - '.github/tool-versions.env'
+      - '.github/workflows/ucie-fdi-model.yml'
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  model:
+    name: Lint and self-test
+    # setup-verilator has no build for newer runner images (see uvm-smoke.yml).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Load tool versions
+        id: tools
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source .github/tool-versions.env
+          set +a
+          echo "verilator=${VERILATOR_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "verible=${VERIBLE_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Verilator
+        uses: veryl-lang/setup-verilator@v2
+        with:
+          version: ${{ steps.tools.outputs.verilator }}
+
+      - name: Install Verible
+        env:
+          VERIBLE_VERSION: ${{ steps.tools.outputs.verible }}
+        run: |
+          curl -fsSL \
+            "https://github.com/chipsalliance/verible/releases/download/${VERIBLE_VERSION}/verible-${VERIBLE_VERSION}-linux-static-x86_64.tar.gz" \
+            | tar xz -C /tmp
+          echo "/tmp/verible-${VERIBLE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Fetch uvm-core and z3
+        working-directory: hw/ip/aou/dv
+        run: |
+          ./scripts/get_uvm_core.sh
+          ./scripts/get_z3.sh
+          echo "UVM_HOME=$PWD/.deps/uvm-core" >> "$GITHUB_ENV"
+          echo "$PWD/.deps/z3/bin" >> "$GITHUB_PATH"
+
+      - name: Lint
+        working-directory: hw/ip/aou/dv/vip/ucie_fdi/dv
+        run: make lint
+
+      - name: Build the self-test
+        working-directory: hw/ip/aou/dv/vip/ucie_fdi/dv
+        run: make build SIM=verilator JOBS="$(nproc)"
+
+      - name: Run its short set
+        working-directory: hw/ip/aou/dv/vip/ucie_fdi/dv
+        run: make regress SIM=verilator RUNS=ci JOBS="$(nproc)"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ucie-fdi-model-logs
+          path: |
+            hw/ip/aou/dv/vip/ucie_fdi/dv/build/verilator/build.log
+            hw/ip/aou/dv/vip/ucie_fdi/dv/build/verilator/*/sim.log

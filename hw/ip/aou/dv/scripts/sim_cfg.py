@@ -19,6 +19,7 @@ Command line (every command takes --tb t1|reg|l3_unit|axi_selftest, default t1):
   sim_cfg.py defines --target T      the target's defines, space separated (NAME or NAME=VALUE)
   sim_cfg.py filelist --target T     +incdir+ lines and the ordered sources, then the top
   sim_cfg.py configs                 the CONFIG table (make configs)
+  sim_cfg.py vips                    home directories of the VIPs with rules of their own
   sim_cfg.py check                   validate every sim config: files exist, targets agree
                                      across the T1 and register benches, keys are the
                                      harness's
@@ -158,6 +159,18 @@ def filelist(cfg):
             sources.append(p)
     top = map_path(build["top_file"]) if build.get("top_file") else None
     return incdirs, sources, top
+
+
+def vip_homes(cfg=None):
+    """The directories of the VIPs of [build].source_lists that keep a rules.csv of their own
+    (<home>/uvm/sources.toml, <home>/rules.csv): the bench finds a VIP's rules, and its
+    scripts, wherever the sim config says it lives."""
+    homes = []
+    for sl in (cfg or load()).get("build", {}).get("source_lists", []):
+        home = os.path.dirname(os.path.dirname(map_path(sl)))
+        if os.path.exists(os.path.join(home, "rules.csv")):
+            homes.append(home)
+    return homes
 
 
 # -----------------------------------------------------------------------------
@@ -304,7 +317,7 @@ def check():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["targets", "default-target", "top", "defines", "filelist",
-                                        "configs", "check"])
+                                        "configs", "vips", "check"])
     ap.add_argument("--tb", default="t1", choices=sorted(TBS))
     ap.add_argument("--target", default=None)
     a = ap.parse_args(argv)
@@ -330,6 +343,8 @@ def main(argv=None):
             print(top)
     elif a.command == "configs":
         print_configs(cfg)
+    elif a.command == "vips":
+        print("\n".join(vip_homes(cfg)))
     return 0
 
 

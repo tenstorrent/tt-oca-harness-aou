@@ -408,19 +408,22 @@ endef
 # start time; make run warns when a source below is newer or the defines differ.
 # STALE_CHECK=0 skips it (run_list.py checks once, then runs with it off).
 STALE_CHECK ?= 1
-STALE_SOURCES = $(ROOT)/RTL $(ROOT)/csr/aou-core.rdl $(UVM_ROOT) $(SIM_CFG_FILE) $(RTL_PATCH) \
+STALE_SOURCES = $(ROOT)/RTL $(ROOT)/csr/aou-core.rdl $(UVM_ROOT) $(filter-out $(UVM_ROOT)/%,$(VIP_HOMES)) $(SIM_CFG_FILE) $(RTL_PATCH) \
   $(if $(filter 1,$(COV)),$(subst +, ,$(COV_HIER)))
 STALE_REBUILD = make build SIM=$(SIM) TB=$(TB)$(if $(filter t1 reg,$(TB)), CONFIG=$(CONFIG))$(if $(filter 1,$(COV)), COV=1)$(if $(filter 1,$(RTL_ASSERT)), RTL_ASSERT=1)$(if $(AXI4PC_ON),,$(if $(AXI4PC_DIR),$(if $(filter t1,$(TB)), AXI4PC=0)))$(if \
   $(filter 0,$(WAVES_BUILD)), WAVES_BUILD=0)$(if $(filter 0,$(T1_AXI)), T1_AXI=0)$(if $(RTL_PATCH), RTL_PATCH=$(RTL_PATCH))
 STALE_CMD = python3 -I $(UVM_ROOT)/scripts/stale_build.py --build-dir $(BUILD_DIR) --simv '$(SIMV)' \
   --defines '$(DEFINES)' --rebuild '$(STALE_REBUILD)' $(STALE_SOURCES)
 
-# Hand-written testbench sources (the generated register model is PeakRDL's style),
-# the UCIe FDI model's included, without its self-test's builds.
+# The VIPs that keep their own rules, lint and self-test (the UCIe FDI model), wherever the
+# sim config finds them.
+VIP_HOMES = $(shell python3 -I $(UVM_ROOT)/scripts/sim_cfg.py vips)
+# Hand-written testbench sources (the generated register model is PeakRDL's style), without
+# those VIPs'.
 TB_SOURCES = $(shell find $(UVM_ROOT) -path $(UVM_ROOT)/.deps -prune -o -path $(UVM_ROOT)/build -prune -o -path $(UVM_ROOT)/out -prune \
-               -o -path $(UVM_ROOT)/uvm/env/gen -prune -o -path $(UVM_ROOT)/vip/ucie_fdi/dv/build -prune -o -type f \( -name '*.sv' -o -name '*.svh' \) -print | sort)
+               -o -path $(UVM_ROOT)/uvm/env/gen -prune $(foreach h,$(VIP_HOMES),-o -path $(h) -prune) -o -type f \( -name '*.sv' -o -name '*.svh' \) -print | sort)
 
-.PHONY: help configs setup ral docs build run test cov_report fc_report check-config lint clean clean-out check-public plan_status compare rule_inventory perf_report perf_targets perf_check job-hooks stale-check build-name regress lsf-bsub
+.PHONY: help configs setup ral docs build run test cov_report fc_report check-config script-tests lint clean clean-out check-public plan_status compare rule_inventory perf_report perf_targets perf_check job-hooks stale-check build-name regress lsf-bsub
 help:
 	@printf '%s\n' \
 	  'make setup                 Fetch the pinned UVM-core, OCAH library, z3, PeakRDL, pywellen' \
@@ -454,7 +457,8 @@ help:
 	  'make perf_check            Judge out/**/perf.json against the targets (out/perf_check.md)' \
 	  'make stale-check           Warn if the build is older than its sources or defines' \
 	  'make check-config          Sim configs, testlists, rules, bug citations, RAL, plan items, coverage plan IDs and docs freshness (no simulator)' \
-	  'make lint                  check-config, ruff, then Verible and Verilator lint of the testbench' \
+	  'make script-tests          Self-tests of the Python scripts (no simulator)' \
+	  'make lint                  check-config, script-tests, ruff, then Verible and Verilator lint of the testbench' \
 	  'make check-public          List internal references before a public push' \
 	  'make clean / clean-out     Remove build/ / remove run results in out/' \
 	  'Add COV=1 to build/run/test to collect DUT code coverage (separate build dir).' \
@@ -574,14 +578,27 @@ check-config:
 	python3 -I $(UVM_ROOT)/scripts/gen_dv_docs.py --check
 	python3 -I $(UVM_ROOT)/scripts/gen_plan_items.py --check
 	python3 -I $(UVM_ROOT)/scripts/check_rules.py
+	python3 -I $(UVM_ROOT)/scripts/rule_inventory.py --check
 	python3 -I $(UVM_ROOT)/scripts/check_testlists.py
 	python3 -I $(UVM_ROOT)/scripts/check_bug_refs.py
 	python3 -I $(UVM_ROOT)/scripts/fc_report.py --check-plan-ids
 
+# The scripts' self-tests as .github/workflows/python.yml runs them, without this make's
+# own settings (some start a make). Four run at once, each into its own log; when all have
+# run, the logs are printed in order, then the names of the files that failed.
+SCRIPT_TEST_LOGS = build/script_tests
+script-tests:
+	@cd $(UVM_ROOT) && mkdir -p $(SCRIPT_TEST_LOGS) && tests=$$(ls scripts/test_*.py scripts/*/test_*.py) && \
+	{ printf '%s\n' $$tests | env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL PYTHONWARNINGS=error::DeprecationWarning \
+	    xargs -n 1 -P 4 sh -c 'log=$(SCRIPT_TEST_LOGS)/$$(basename $$1 .py).log; echo "== $$1" > $$log; \
+	      python3 $$1 >> $$log 2>&1 || { echo "FAILED: $$1" >> $$log; exit 1; }' sh; rc=$$?; \
+	  logs=$$(for t in $$tests; do echo $(SCRIPT_TEST_LOGS)/$$(basename $$t .py).log; done); \
+	  cat $$logs; grep -h '^FAILED: ' $$logs; exit $$rc; }
+
 # The T1 top is linted twice: with the DUT's parameter defaults and with
 # AOU_TX_NXT_PACKING=1 (TX_NXT_PACKING_EN, the -nxt target), so both generate
 # arms of the TX packer's output stage are elaborated.
-lint: check-config
+lint: check-config script-tests
 	@command -v ruff >/dev/null || { echo 'make lint: ruff not found; install it (pip install ruff; CI pins RUFF_VERSION in .github/tool-versions.env)' >&2; exit 1; }
 	ruff check $(ROOT)
 	verible-verilog-lint --rules_config=$(UVM_ROOT)/.rules.verible_lint \
@@ -593,6 +610,8 @@ lint: check-config
 	  --top-module $(shell $(call LINT_CFG,t1) top) $(addprefix +define+,$(call LINT_DEFINES,t1) AOU_TX_NXT_PACKING=1) \
 	  $(UVM_ROOT)/lint/verilator_lint.vlt $(call LINT_FLIST,t1)
 	bash $(UVM_ROOT)/scripts/check_checker_elaboration.sh
+	$(if $(strip $(VIP_HOMES)),,echo 'make lint: scripts/sim_cfg.py vips lists no VIP' >&2; exit 1;) \
+	$(foreach h,$(VIP_HOMES),$(MAKE) --no-print-directory -C $(h)/dv lint UVM_HOME=$(UVM_CORE_ROOT) &&) true
 
 test: build
 	@$(MAKE) --no-print-directory run

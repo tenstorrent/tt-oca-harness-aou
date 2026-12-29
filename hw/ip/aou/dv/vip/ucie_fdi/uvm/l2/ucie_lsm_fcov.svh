@@ -17,14 +17,18 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
     EV_RETRAIN_TO_DISABLED, EV_LINKERROR, EV_LINKERROR_MID_FLIT, EV_LINKERROR_ON_REQUEST,
     EV_L1_ENTRY, EV_L1_EXIT, EV_L1_EXIT_ON_WAKE, EV_LINK_RESET, EV_LINK_RESET_TO_LINKERROR,
     EV_DISABLED, EV_DISABLED_TO_LINKERROR, EV_INBAND_DROP, EV_CLK_WAKE, EV_ABORT,
-    EV_RETRAIN_ON_ERROR, EV_LINKERROR_ON_REQUEST_LATE
+    EV_RETRAIN_ON_ERROR, EV_LINKERROR_ON_REQUEST_LATE, EV_LINK_RESET_TO_DISABLED,
+    EV_STALL_IN_LINKERROR, EV_RX_PAUSE
   } ev_e;
 
   // The Protocol Layer's requests the driver answers (UCIe r3.0 Table 10-4),
   // as cg_request bins: LinkReset and Disabled on lp_state_req and LinkError on
   // lp_linkerror, by the state they were answered in; a LinkError that cut an
   // Adapter event short; a LinkReset or Disabled answered through Active; and
-  // the exit from LinkReset, Disabled and LinkError on the Active request.
+  // the exit from LinkReset, Disabled and LinkError on the Active request. For
+  // PM (§10.2.9): L1 and L2 entered, refused or ended by a Retrain, and the
+  // Active request that ends each. What was asked in Active.PMNAK counts as
+  // Active.
   typedef enum int {
     RQ_LINKRESET_IN_ACTIVE, RQ_LINKRESET_IN_RETRAIN, RQ_LINKRESET_IN_L1, RQ_LINKRESET_IN_RESET,
     RQ_DISABLED_IN_ACTIVE, RQ_DISABLED_IN_RETRAIN, RQ_DISABLED_IN_L1, RQ_DISABLED_IN_RESET,
@@ -32,12 +36,15 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
     RQ_LINKERROR_IN_RESET, RQ_LINKERROR_IN_ACTIVE, RQ_LINKERROR_IN_RETRAIN, RQ_LINKERROR_IN_L1,
     RQ_LINKERROR_IN_LINKRESET, RQ_LINKERROR_IN_DISABLED,
     RQ_LINKERROR_CUTS_EVENT, RQ_VIA_ACTIVE,
-    RQ_EXIT_LINKRESET_ON_ACTIVE, RQ_EXIT_DISABLED_ON_ACTIVE, RQ_EXIT_LINKERROR_ON_ACTIVE
+    RQ_EXIT_LINKRESET_ON_ACTIVE, RQ_EXIT_DISABLED_ON_ACTIVE, RQ_EXIT_LINKERROR_ON_ACTIVE,
+    RQ_L1_IN_ACTIVE, RQ_L2_IN_ACTIVE, RQ_PM_REFUSED, RQ_PM_RETRAIN, RQ_ACTIVE_IN_L1,
+    RQ_ACTIVE_IN_L2, RQ_LINKRESET_IN_L2, RQ_DISABLED_IN_L2, RQ_LINKERROR_IN_L2
   } rq_ans_e;
 
   bit [7:0]    tr;        // {previous, current} pl_state_sts
   logic [3:0]  hs_sts;    // pl_state_sts when a handshake completed
-  int unsigned rx_code;   // 0/1 entry in Reset/Retrain, 2/3 exit in Active/LinkError
+  // 0/1/4 entry in Reset/Retrain/Active, 2/3 exit in Active (or Active.PMNAK)/LinkError
+  int unsigned rx_code;
   ev_e         ev;
   int unsigned ab_at;     // abort: 0 Reset, 1 after the wake, 2 after the Active request, 3 in L1
   int unsigned ab_to;     // abort: 0 LinkError, 1 LinkReset, 2 Disabled, 3 Reset
@@ -74,6 +81,17 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       bins l1_linkreset = {8'h49};
       bins l1_disabled = {8'h4C};
       bins linkreset_disabled = {8'h9C};
+      bins active_l2 = {8'h18};
+      bins l2_reset = {8'h80};
+      bins l2_linkerror = {8'h8A};
+      bins l2_linkreset = {8'h89};
+      bins l2_disabled = {8'h8C};
+      bins active_pmnak = {8'h13};
+      bins pmnak_active = {8'h31};
+      bins pmnak_retrain = {8'h3B};
+      bins pmnak_linkerror = {8'h3A};
+      bins pmnak_linkreset = {8'h39};
+      bins pmnak_disabled = {8'h3C};
     }
   endgroup
 
@@ -83,6 +101,7 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       bins reset = {4'h0};
       bins active = {4'h1};
       bins l1 = {4'h4};
+      bins l2 = {4'h8};
       bins linkreset = {4'h9};
       bins linkerror = {4'hA};
       bins disabled = {4'hC};
@@ -94,6 +113,7 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
     cp_state: coverpoint hs_sts {
       bins reset = {4'h0};
       bins l1 = {4'h4};
+      bins l2 = {4'h8};
       bins retrain = {4'hB};
     }
   endgroup
@@ -104,6 +124,7 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       bins entry_in_retrain = {1};
       bins exit_in_active = {2};
       bins exit_in_linkerror = {3};
+      bins entry_in_active = {4};
     }
   endgroup
 
@@ -150,6 +171,15 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       bins exit_linkreset_on_active = {RQ_EXIT_LINKRESET_ON_ACTIVE};
       bins exit_disabled_on_active = {RQ_EXIT_DISABLED_ON_ACTIVE};
       bins exit_linkerror_on_active = {RQ_EXIT_LINKERROR_ON_ACTIVE};
+      bins l1_in_active = {RQ_L1_IN_ACTIVE};
+      bins l2_in_active = {RQ_L2_IN_ACTIVE};
+      bins pm_refused = {RQ_PM_REFUSED};
+      bins pm_retrain = {RQ_PM_RETRAIN};
+      bins active_in_l1 = {RQ_ACTIVE_IN_L1};
+      bins active_in_l2 = {RQ_ACTIVE_IN_L2};
+      bins linkreset_in_l2 = {RQ_LINKRESET_IN_L2};
+      bins disabled_in_l2 = {RQ_DISABLED_IN_L2};
+      bins linkerror_in_l2 = {RQ_LINKERROR_IN_L2};
     }
   endgroup
 
@@ -171,11 +201,14 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       bins l1_exit_on_wake = {EV_L1_EXIT_ON_WAKE};
       bins link_reset = {EV_LINK_RESET};
       bins link_reset_to_linkerror = {EV_LINK_RESET_TO_LINKERROR};
+      bins link_reset_to_disabled = {EV_LINK_RESET_TO_DISABLED};
       bins disabled = {EV_DISABLED};
       bins disabled_to_linkerror = {EV_DISABLED_TO_LINKERROR};
       bins clk_wake = {EV_CLK_WAKE};
       bins abort = {EV_ABORT};
       bins retrain_on_error = {EV_RETRAIN_ON_ERROR};
+      bins stall_in_linkerror = {EV_STALL_IN_LINKERROR};
+      bins rx_pause = {EV_RX_PAUSE};
     }
   endgroup
 
@@ -229,9 +262,12 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       cg_wake.sample();
     end
     if (cur.rx_active_req != prev.rx_active_req) begin
-      if (cur.rx_active_req) rx_code = prev.sts == LSM_RETRAIN ? 1 : 0;
-      else rx_code = prev.sts == LSM_LINKERROR ? 3 : 2;
-      cg_rx_active.sample();
+      if (cur.rx_active_req)
+        rx_code = prev.sts == LSM_RETRAIN ? 1 : prev.sts == LSM_RESET ? 0 : 4;
+      else
+        rx_code = prev.sts == LSM_LINKERROR ? 3 :
+                  prev.sts inside {LSM_ACTIVE, LSM_ACTIVE_PMNAK} ? 2 : 5;
+      if (rx_code != 5) cg_rx_active.sample();  // 5: an exit in Reset or Retrain, no bin
     end
     if (cur.sts == LSM_RESET && cur.req == LSM_REQ_ACTIVE) begin
       if (prev.sts != LSM_RESET) sample_rq(2);
@@ -284,10 +320,13 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
       LSM_EV_LINKERROR:   ev = EV_LINKERROR;
       LSM_EV_L1_ENTRY:    ev = EV_L1_ENTRY;
       LSM_EV_L1_EXIT:     ev = EV_L1_EXIT;
-      LSM_EV_LINK_RESET:  ev = it.to == LSM_LINKERROR ? EV_LINK_RESET_TO_LINKERROR : EV_LINK_RESET;
+      LSM_EV_LINK_RESET:
+        ev = it.to == LSM_LINKERROR ? EV_LINK_RESET_TO_LINKERROR :
+             it.to == LSM_DISABLED ? EV_LINK_RESET_TO_DISABLED : EV_LINK_RESET;
       LSM_EV_DISABLED:    ev = it.to == LSM_LINKERROR ? EV_DISABLED_TO_LINKERROR : EV_DISABLED;
       LSM_EV_INBAND_DROP: ev = EV_INBAND_DROP;
       LSM_EV_CLK_WAKE:    ev = EV_CLK_WAKE;
+      LSM_EV_RX_PAUSE:    ev = EV_RX_PAUSE;
       LSM_EV_ABORT: begin
         ev = EV_ABORT;
         ab_at = it.in_l1 ? 3 : it.at == LSM_AB_RESET ? 0 : it.at == LSM_AB_WAKE ? 1 : 2;
@@ -303,9 +342,10 @@ class ucie_lsm_fcov extends uvm_object implements ucie_lsm_observer;
 
   // What the driver does on its own: a LinkError entered mid-flit, or one the
   // Protocol Layer requested (lp_linkerror), also when it stays Active for a
-  // while first (cfg.le_react_max), an L1 exit the Protocol Layer
+  // while first (cfg.le_react_max), a stall started in LinkError
+  // (cfg.le_stall_pct), an L1 exit the Protocol Layer
   // started (lp_wake_req in L1), and a Retrain after a framing error
-  // (pl_error).
+  // (pl_error); and the exit that ends an L1 entry event with then_exit.
   function void sample_own(ev_e e);
     ev = e;
     cg_event.sample();

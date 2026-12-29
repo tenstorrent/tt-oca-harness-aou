@@ -1,0 +1,148 @@
+# The self-test's runs: <name> <test> [<plusargs>]. `make regress` runs them all,
+# `make regress RUNS=ci` the short set: the names that start with "ci.". A name that
+# starts with "x." drives unknown values and is skipped on Verilator, which has none.
+ci.smoke          ucie_fdi_smoke_test
+smoke_b32         ucie_fdi_smoke_test +beat_bytes=32 +trdy=random
+smoke_b128        ucie_fdi_smoke_test +beat_bytes=128 +trdy=bursty +wake_comb=1
+smoke_b256        ucie_fdi_smoke_test +beat_bytes=256 +trdy=random
+ci.smoke_b512     ucie_fdi_smoke_test +beat_bytes=512 +trdy=random
+smoke_b1024       ucie_fdi_smoke_test +beat_bytes=1024 +trdy=bursty
+ci.events         ucie_fdi_events_test
+events_b128       ucie_fdi_events_test +beat_bytes=128 +trdy=bursty
+events_b1024      ucie_fdi_events_test +beat_bytes=1024
+ci.cov            ucie_fdi_cov_test +trdy=holes
+cov_b32           ucie_fdi_cov_test +beat_bytes=32 +trdy=random
+cov_b128          ucie_fdi_cov_test +beat_bytes=128 +trdy=bursty
+cov_b256          ucie_fdi_cov_test +beat_bytes=256 +trdy=random
+cov_b512          ucie_fdi_cov_test +beat_bytes=512 +trdy=bursty
+cov_b1024         ucie_fdi_cov_test +beat_bytes=1024 +trdy=random
+nop               ucie_fdi_nop_test
+nop_tx_b512       ucie_fdi_nop_test +beat_bytes=512 +nop_tx=1
+error             ucie_fdi_error_test +cxl_vlsm=1
+error_b256        ucie_fdi_error_test +beat_bytes=256
+error_b512        ucie_fdi_error_test +beat_bytes=512
+error_down        ucie_fdi_state_req_test +state_req=basic +error_pct=20
+ci.legal          ucie_fdi_legal_test
+legal_b256        ucie_fdi_legal_test +beat_bytes=256 +trdy=random
+clk_req           ucie_fdi_clk_req_test
+clk_req_hold      ucie_fdi_clk_req_test +clk_hold=1
+req_held          ucie_fdi_reset_req_test +reset_req=held
+req_early         ucie_fdi_reset_req_test +reset_req=early
+req_restart       ucie_fdi_reset_req_test +reset_req=restart
+req_either        ucie_fdi_reset_req_test +reset_req=either
+req_rx_first      ucie_fdi_reset_req_test +reset_req=rx_first
+req_drop          ucie_fdi_reset_req_test +reset_req=drop +clk_comb=1
+req_drop_lag      ucie_fdi_reset_req_test +reset_req=drop +ucie_inband_drop_clk_lag=8
+req_drop_overlap  ucie_fdi_reset_req_test +reset_req=drop_overlap
+ci.state_basic    ucie_fdi_state_req_test +state_req=basic
+state_gated       ucie_fdi_state_req_test +state_req=gated
+state_exit_pl     ucie_fdi_state_req_test +state_req=exit_pl
+state_exit_either ucie_fdi_state_req_test +state_req=exit_either
+state_via_active  ucie_fdi_state_req_test +state_req=via_active
+ci.pm             ucie_fdi_pm_test
+pm_gated          ucie_fdi_pm_test +pm=gated +trdy=random
+pm_b32            ucie_fdi_pm_test +beat_bytes=32
+pm_b1024          ucie_fdi_pm_test +beat_bytes=1024 +trdy=bursty
+pm_errors         ucie_fdi_pm_test +pm=errors
+pm_errors_b256    ucie_fdi_pm_test +pm=errors +beat_bytes=256
+ci.stall_directed ucie_fdi_stall_exit_test +stall_exit=directed
+stall_hold        ucie_fdi_stall_exit_test +stall_exit=directed +hold_present=1 +beat_bytes=256
+stall_req         ucie_fdi_stall_exit_test +stall_exit=req
+stall_le_drop     ucie_fdi_stall_exit_test +stall_exit=le_drop
+stall_le_mid      ucie_fdi_stall_exit_test +stall_exit=le_mid
+stall_le_mid_keep ucie_fdi_stall_exit_test +stall_exit=le_mid +keep_partial=1 +beat_bytes=32
+ci.stall_le_start ucie_fdi_stall_exit_test +stall_exit=le_start
+stall_le_keep     ucie_fdi_stall_exit_test +stall_exit=le_start +keep_partial=1 +beat_bytes=32
+stall_le_b256     ucie_fdi_stall_exit_test +stall_exit=le_start +hold_present=1 +beat_bytes=256
+stall_random      ucie_fdi_stall_exit_test +stall_exit=random +stall_trdy_free=1
+stall_trdy_le     ucie_fdi_stall_exit_test +stall_exit=directed +trdy_le_stall=1
+ties              ucie_fdi_pm_test +wake_tied=1 +ucie_clk_req_tied=1
+reuse_passive     ucie_fdi_reuse_test +reuse=passive
+reuse_two_link    ucie_fdi_reuse_test +reuse=two_link +ucie_le_mid_flit_pct@uvm_test_top.env1.lsm=0
+reuse_mirror      ucie_fdi_reuse_test +reuse=mirror
+reuse_park        ucie_fdi_reuse_test +reuse=park
+reuse_restart     ucie_fdi_reuse_test +reuse=restart
+ci.domain_reset   ucie_fdi_domain_reset_test
+domain_reset_b32  ucie_fdi_domain_reset_test +beat_bytes=32 +trdy=random
+domain_reset_b512 ucie_fdi_domain_reset_test +beat_bytes=512 +trdy=bursty
+domain_reset_err  ucie_fdi_domain_reset_test +error_pct=5
+ci.domain_reset_2 ucie_fdi_domain_reset_test +links=2
+neg_reset_loss    ucie_fdi_domain_reset_test +lose=1
+ci.neg_dllp       ucie_fdi_neg_test +neg=dllp
+ci.neg_retimer    ucie_fdi_neg_test +neg=retimer
+ci.neg_stream     ucie_fdi_neg_test +neg=stream
+ci.neg_nop_tx     ucie_fdi_neg_test +neg=nop_tx
+neg_corrupt_mid   ucie_fdi_neg_test +neg=corrupt_mid
+neg_corrupt_h0    ucie_fdi_neg_test +neg=corrupt_h0
+neg_corrupt_proto ucie_fdi_neg_test +neg=corrupt_proto
+neg_clk_ack       ucie_fdi_neg_test +neg=clk_ack
+neg_irdy_reset    ucie_fdi_neg_test +neg=irdy_reset
+neg_wake          ucie_fdi_neg_test +neg=wake
+neg_wake_held     ucie_fdi_neg_test +neg=wake_held
+neg_xfer          ucie_fdi_neg_test +neg=xfer +beat_bytes=256
+neg_trdy_down     ucie_fdi_neg_test +neg=trdy_down
+neg_trdy_le       ucie_fdi_neg_test +neg=trdy_le
+neg_rx_fall       ucie_fdi_neg_test +neg=rx_fall
+neg_rx_le         ucie_fdi_neg_test +neg=rx_le
+neg_rst_valid     ucie_fdi_neg_test +neg=rst_valid
+neg_rst_wake      ucie_fdi_neg_test +neg=rst_wake
+neg_stall_dead    ucie_fdi_neg_test +neg=stall_dead
+x.neg_irdy        ucie_fdi_neg_test +neg=x_irdy
+x.neg_wake        ucie_fdi_neg_test +neg=x_wake
+x.neg_valid       ucie_fdi_neg_test +neg=x_valid
+x.neg_stallack    ucie_fdi_neg_test +neg=x_stallack
+x.neg_state       ucie_fdi_neg_test +neg=x_state
+x.neg_clk_ack     ucie_fdi_neg_test +neg=x_clk_ack
+x.neg_rx_sts      ucie_fdi_neg_test +neg=x_rx_sts
+x.neg_linkerror   ucie_fdi_neg_test +neg=x_linkerror
+x.neg_data        ucie_fdi_neg_test +neg=x_data +beat_bytes=256
+neg_le_exit       ucie_fdi_neg_test +neg=le_exit
+neg_rx_inactive   ucie_fdi_neg_test +neg=rx_inactive
+neg_clk_exit      ucie_fdi_neg_test +neg=clk_exit
+neg_le_after      ucie_fdi_neg_test +neg=le_after
+neg_level         ucie_fdi_neg_test +neg=level
+neg_inband_active ucie_fdi_neg_test +neg=inband_active
+neg_held_forever  ucie_fdi_neg_test +neg=held_forever
+neg_no_restart    ucie_fdi_neg_test +neg=no_restart
+neg_wake_down     ucie_fdi_neg_test +neg=wake_down
+neg_wake_le       ucie_fdi_neg_test +neg=wake_le
+ci.neg_pm_drop    ucie_fdi_neg_test +neg=pm_drop
+neg_pm_tx         ucie_fdi_neg_test +neg=pm_tx
+neg_pm_stuck      ucie_fdi_neg_test +neg=pm_stuck
+neg_pm_unasked    ucie_fdi_neg_test +neg=pm_unasked
+neg_pmnak         ucie_fdi_neg_test +neg=pmnak
+neg_l2_retrain    ucie_fdi_neg_test +neg=l2_retrain
+neg_l2_inband     ucie_fdi_neg_test +neg=l2_inband
+neg_unanswered    ucie_fdi_neg_test +neg=unanswered
+ci.neg_rx_drop    ucie_fdi_neg_test +neg=rx_drop
+ci.neg_bubble     ucie_fdi_neg_test +neg=bubble
+neg_cancel        ucie_fdi_neg_test +neg=cancel
+neg_err_lost      ucie_fdi_neg_test +neg=err_lost
+neg_err_idle      ucie_fdi_neg_test +neg=err_idle
+neg_stall_drop    ucie_fdi_neg_test +neg=stall_drop
+neg_ack_alone     ucie_fdi_neg_test +neg=ack_alone
+neg_valid_ack     ucie_fdi_neg_test +neg=valid_ack
+neg_ack_same      ucie_fdi_neg_test +neg=ack_same
+neg_ack_mid       ucie_fdi_neg_test +neg=ack_mid
+neg_wake_ack      ucie_fdi_neg_test +neg=wake_ack
+neg_wake_drop     ucie_fdi_neg_test +neg=wake_drop
+ci.neg_wake_short ucie_fdi_neg_test +neg=wake_short
+neg_clk_fall      ucie_fdi_neg_test +neg=clk_fall
+neg_clk_late      ucie_fdi_neg_test +neg=clk_late
+neg_clk_short     ucie_fdi_neg_test +neg=clk_short
+neg_rx_alone      ucie_fdi_neg_test +neg=rx_alone
+neg_rx_sts_fall   ucie_fdi_neg_test +neg=rx_sts_fall
+neg_rx_late       ucie_fdi_neg_test +neg=rx_late
+neg_rx_open       ucie_fdi_neg_test +neg=rx_open
+neg_req_rsvd      ucie_fdi_neg_test +neg=req_rsvd
+neg_req_retrain   ucie_fdi_neg_test +neg=req_retrain
+neg_vld_fall      ucie_fdi_neg_test +neg=vld_fall
+neg_vld_none      ucie_fdi_neg_test +neg=vld_none
+neg_proto_change  ucie_fdi_neg_test +neg=proto_change
+neg_fmt_change    ucie_fdi_neg_test +neg=fmt_change
+neg_sts_rsvd      ucie_fdi_neg_test +neg=sts_rsvd
+ci.neg_sts_reset  ucie_fdi_neg_test +neg=sts_reset
+neg_rx_skip       ucie_fdi_neg_test +neg=rx_skip
+neg_no_exit_req   ucie_fdi_neg_test +neg=no_exit_req
+neg_no_retrain    ucie_fdi_neg_test +neg=no_retrain_req
+neg_pm_stream     ucie_fdi_neg_test +neg=pm_stream

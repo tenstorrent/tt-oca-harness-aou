@@ -28,6 +28,13 @@
 // 512 B up NOPs in further lanes of a transfer. A stand-alone NOP goes through
 // uncancelled, or is cancelled and replayed, or is cancelled and never
 // replayed (Table 10-3 pl_flit_cancel); the Protocol Layer must deliver none.
+//
+// With cfg.idle_random the signals that mean something only with their valid
+// (pl_data and pl_stream with pl_valid, pl_dllp and pl_dllp_ofc with
+// pl_dllp_valid, r3.0 Table 10-3) take new random values whenever pl_valid
+// falls, from the first time the Receiver is open after a reset. Until then
+// they are 0, as everything is out of reset (§10.2.1). pl_flit_cancel and
+// pl_error mean something in every clock and are never random.
 class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
   `uvm_component_utils(ucie_fdi_pl_driver)
 
@@ -35,11 +42,14 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
   ucie_fdi_cfg cfg;
 
   local bit cancel_next;  // the next beat carries pl_flit_cancel
-  local int unsigned epoch;  // gate epoch when the current item was fetched
+  local int unsigned epoch;  // the link the current item was made for (gate epoch)
   // Random bytes for the cancelled copies of a half (cfg.poison_cancelled),
   // refilled for every flit that has a cancel.
   local ucie_flit_item poison;
   local ucie_flit_item lanes[$];  // the flits of the transfer being driven
+  local bit idle_live;   // the idle values are random (cfg.idle_random), not those of reset
+  local bit idle_new;    // ... and due for new ones: pl_valid has just been high
+  local bit at_reset;    // the reset values are driven
   local bit nop_drop;  // the transfer is a NOP the driver cancels and never replays
 
   int unsigned n_nops;          // NOP flits forwarded (cfg.nop_pct), lanes included
@@ -55,28 +65,25 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
   task run_phase(uvm_phase phase);
     vif.drv_cb.pl_valid <= 1'b0;
     vif.drv_cb.pl_flit_cancel <= 1'b0;
-    vif.drv_cb.pl_data <= '0;
     vif.drv_cb.pl_error <= 1'b0;
-    // Tied: the stream ID, and no DLLPs or Retimer credits (not modelled).
-    vif.drv_cb.pl_stream <= cfg.stream;
-    vif.drv_cb.pl_dllp <= '0;
+    // No DLLPs or Retimer credits (not modelled).
     vif.drv_cb.pl_dllp_valid <= 1'b0;
-    vif.drv_cb.pl_dllp_ofc <= 1'b0;
     vif.drv_cb.pl_retimer_crd <= 1'b0;
+    reset_values();
     forever begin
       seq_item_port.try_next_item(req);
       if (req == null) begin
         idle_cycle(1'b0);
         continue;
       end
-      epoch = cfg.gate.epoch;
+      epoch = made_for(req);
       wait_open();
       if (cfg.nop_pct != 0 && epoch == cfg.gate.epoch && $urandom_range(99) < cfg.nop_pct) begin
         send_nop();
         wait_open();
       end
       if (epoch != cfg.gate.epoch) begin
-        `uvm_info(get_type_name(), "flit fetched before a link reset dropped", UVM_MEDIUM)
+        drop(1);
         seq_item_port.item_done();
         continue;
       end
@@ -103,8 +110,21 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
     return n;
   endfunction
 
+  // The gate epoch the flit belongs to.
+  local function int unsigned made_for(ucie_flit_item it);
+    return it.epoch < 0 ? cfg.gate.epoch : it.epoch;
+  endfunction
+
+  local function void drop(int unsigned n);
+    cfg.gate.n_dropped += n;
+    `uvm_info(get_type_name(), $sformatf("%0d flit(s) made before a reset or link down dropped", n),
+              UVM_MEDIUM)
+  endfunction
+
+  // Until a flit may start, or the link it was made for is gone.
   local task wait_open();
-    while (!(cfg.gate.rx_open() && vif.drv_cb.rst_n === 1'b1)) idle_cycle(1'b0);
+    while (epoch == cfg.gate.epoch && !(cfg.gate.rx_open() && vif.drv_cb.rst_n === 1'b1))
+      idle_cycle(1'b0);
   endtask
 
   // A NOP transfer of its own (cfg.nop_pct): through uncancelled, cancelled
@@ -142,7 +162,8 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
       end
       seq_item_port.try_next_item(it);
       if (it == null) break;
-      lanes.push_back(it);
+      if (made_for(it) == cfg.gate.epoch) lanes.push_back(it);
+      else drop(1);
       seq_item_port.item_done();
     end
   endtask
@@ -178,10 +199,50 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
     endcase
   endfunction
 
+  // The payload signals in reset: 0, but for a pl_stream tied to its value
+  // (§10.2.1), which it is unless it takes random idle values.
+  local function void reset_values();
+    vif.drv_cb.pl_data <= '0;
+    vif.drv_cb.pl_stream <= cfg.idle_random ? '0 : cfg.stream;
+    vif.drv_cb.pl_dllp <= '0;
+    vif.drv_cb.pl_dllp_ofc <= 1'b0;
+    idle_live = 1'b0;
+    at_reset = 1'b1;
+  endfunction
+
+  // The payload signals in a clock without pl_valid (see the header).
+  local function void idle_values();
+    ucie_fdi_beat_t b = '0;
+    if (vif.drv_cb.rst_n !== 1'b1) begin
+      if (!at_reset) reset_values();
+      return;
+    end
+    if (!idle_live) begin
+      if (!cfg.idle_random || !cfg.gate.rx_open()) return;
+      idle_live = 1'b1;
+      idle_new = 1'b1;
+    end
+    if (!idle_new) return;
+    idle_new = 1'b0;
+    at_reset = 1'b0;
+    for (int unsigned i = 0; i < cfg.beat_bytes; i += 4) b[8*i +: 32] = $urandom();
+    vif.drv_cb.pl_data <= b;
+    vif.drv_cb.pl_stream <= 8'($urandom());
+    vif.drv_cb.pl_dllp <= $urandom();
+    vif.drv_cb.pl_dllp_ofc <= 1'($urandom());
+  endfunction
+
   local task idle_cycle(bit cancel);
+    idle_values();
     vif.drv_cb.pl_valid <= 1'b0;
     vif.drv_cb.pl_flit_cancel <= cancel;
     @(vif.drv_cb);
+  endtask
+
+  // n idle cycles before a beat, cut short by a reset, so that the caller sees
+  // the reset and drops the flit even if it is shorter than the gap.
+  local task gap(int unsigned n);
+    for (int unsigned i = 0; i < n && vif.drv_cb.rst_n === 1'b1; i++) idle_cycle(1'b0);
   endtask
 
   // After a framing error: L2 retrains the link (it closes the gate, takes the
@@ -193,14 +254,19 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
   // layers above).
   local task wait_retrain(output bit ok);
     int unsigned n;
-    bit closed = !cfg.gate.rx_open();
-    cfg.gate.retrain_req = cfg.gate.rx_open();
+    // An RX pause in Active (gate.rx_off) is no Retrain.
+    bit closed = !cfg.gate.rx_link();
+    cfg.gate.retrain_req = cfg.gate.rx_link();
+    cfg.gate.replay_wait = 1'b1;
     cfg.gate.rx_busy = 1'b0;
     while (!(closed && cfg.gate.rx_open())) begin
       if (vif.drv_cb.rst_n !== 1'b1 || cfg.gate.abort || epoch != cfg.gate.epoch) begin
         if (cfg.gate.abort) cfg.gate.n_abandoned += n_lane_flits();
-        `uvm_info(get_type_name(), "link down while waiting to replay after pl_error; flit dropped",
+        else cfg.gate.n_dropped += n_lane_flits();
+        `uvm_info(get_type_name(),
+                  "reset or link down while waiting to replay after pl_error; flit dropped",
                   UVM_MEDIUM)
+        cfg.gate.replay_wait = 1'b0;
         ok = 1'b0;
         return;
       end
@@ -209,9 +275,10 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
         break;
       end
       idle_cycle(1'b0);
-      closed |= !cfg.gate.rx_open();
+      closed |= !cfg.gate.rx_link();
     end
     cfg.gate.rx_busy = 1'b1;
+    cfg.gate.replay_wait = 1'b0;
     ok = 1'b1;
   endtask
 
@@ -297,7 +364,7 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
       end
     end
 
-    repeat (it.pre_gap) idle_cycle(1'b0);
+    gap(it.pre_gap);
     foreach (lanes[l]) lanes[l].t_start = $time;
     cancel_next = 1'b0;
     foreach (seg_half[s]) begin
@@ -310,11 +377,12 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
         // A VALID cancel rides on this half's first beat: no gap before it.
         if (!(b == 0 && cancel_next) && !(s == 0 && b == 0) &&
             $urandom_range(99) < it.beat_gap_pct)
-          repeat ($urandom_range(it.max_beat_gap, 1)) idle_cycle(1'b0);
+          gap($urandom_range(it.max_beat_gap, 1));
         // No stop between a half's last beat and a cancel on the next beat.
         if (!(b == 0 && cancel_next)) rx_hold_wait(idx);
         if (vif.drv_cb.rst_n !== 1'b1 || cfg.gate.abort) begin
           if (cfg.gate.abort) cfg.gate.n_abandoned += n_lane_flits();
+          else cfg.gate.n_dropped += n_lane_flits();
           `uvm_info(get_type_name(), cfg.gate.abort ? "LinkError during a flit; flit abandoned" :
                                      "reset during a flit; flit dropped", UVM_MEDIUM)
           // A half that failed CRC is still cancelled in the cycle after its last
@@ -323,7 +391,10 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
           cancel_next = 1'b0;
           return;
         end
+        idle_new = 1'b1;
+        at_reset = 1'b0;
         vif.drv_cb.pl_valid <= 1'b1;
+        vif.drv_cb.pl_stream <= cfg.stream;
         vif.drv_cb.pl_flit_cancel <= cancel_next;
         vif.drv_cb.pl_data <= beat(idx, cancelled && cfg.poison_cancelled && !nop_drop);
         vif.drv_cb.pl_error <= s == err_seg && b == err_beat;
@@ -336,7 +407,9 @@ class ucie_fdi_pl_driver extends uvm_driver #(ucie_flit_item);
           // The half is taken back: in the clock of its cancel, and while
           // waiting for a Retrain, name the beat given next.
           cfg.gate.rx_idx = s + 1 < seg_half.size() ? seg_half[s + 1] * bph : 0;
-          idle_cycle(1'b1);
+          // Not in a reset, whose first clock may be this one: the check before
+          // the next beat, or wait_retrain, drops the flit in it.
+          if (vif.drv_cb.rst_n === 1'b1) idle_cycle(1'b1);
         end
         UCIE_CANCEL_VALID: cancel_next = 1'b1;
         default: ;

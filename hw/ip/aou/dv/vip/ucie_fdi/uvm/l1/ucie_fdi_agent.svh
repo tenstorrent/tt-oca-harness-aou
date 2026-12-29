@@ -9,7 +9,7 @@ class ucie_fdi_agent extends uvm_agent;
 
   ucie_fdi_cfg                       cfg;
   virtual ucie_fdi_mb_if #(.DATA_W(BUS_W)) vif;
-  uvm_sequencer #(ucie_flit_item)    sqr;
+  ucie_flit_sequencer                sqr;
   ucie_fdi_pl_driver                 drv;
   ucie_fdi_tx_responder              rsp;
   ucie_fdi_monitor                   mon;
@@ -39,6 +39,7 @@ class ucie_fdi_agent extends uvm_agent;
     // The model's plusargs (README "Plusargs"; plusarg_int: also
     // +<name>@<this agent's full name>=<v>).
     if (plusarg_int("ucie_nop_pct", get_full_name(), n)) cfg.nop_pct = n;
+    if (plusarg_int("ucie_idle_random", get_full_name(), n)) cfg.idle_random = n != 0;
     if (plusarg_int("ucie_fcov", get_full_name(), n)) cfg.fcov_en = n != 0;
     mon = ucie_fdi_monitor::type_id::create("mon", this);
     mon.cfg = cfg;
@@ -49,7 +50,8 @@ class ucie_fdi_agent extends uvm_agent;
       mon.fcov = fcov;
     end
     if (cfg.is_active) begin
-      sqr = uvm_sequencer #(ucie_flit_item)::type_id::create("sqr", this);
+      sqr = ucie_flit_sequencer::type_id::create("sqr", this);
+      sqr.gate = cfg.gate;
       drv = ucie_fdi_pl_driver::type_id::create("drv", this);
       rsp = ucie_fdi_tx_responder::type_id::create("rsp", this);
       drv.cfg = cfg;
