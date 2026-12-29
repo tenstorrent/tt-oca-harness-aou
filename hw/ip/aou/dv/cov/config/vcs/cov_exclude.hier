@@ -160,7 +160,6 @@
 -node tb_top.u_dut.*.u_aou_tx_core.w_profile_cfg
 
 // AOU_TX_CORE: Each signal appears only at its declaration in AOU_TX_CORE.sv.
-// RTL/AOU_TX_CORE.sv:412-452,580
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_ar_rp
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_araddr
 -node tb_top.u_dut.*.u_aou_tx_core.w_aou_fifo_arcache
