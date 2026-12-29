@@ -69,7 +69,8 @@ class aou_dp_knobs extends uvm_object;
   // +dp_size=0,2,7 +dp_len=0,15 +dp_align=aligned|unaligned|any
   // +dp_strb=full|random|mixed|partial|sparse|zero +dp_ids=random|same|unique|high
   // +dp_max_id=N (the highest ID before the random and unique patterns map it)
-  // +dp_per_id=N (unique IDs wrap so that N outstanding requests share each)
+  // +dp_per_id=N (unique IDs wrap so that N outstanding requests share each; at most
+  // the manager's outstanding limit)
   // +dp_batch=N +dp_loopback=0|1 +dp_buf_pct=N +dp_qos=0,5,10,15 +dp_attr_sweep=0|1
   // +dp_full_size=0|1 (0 lets a test that defaults to bus-wide transfers take +dp_size)
   function void apply_plusargs();

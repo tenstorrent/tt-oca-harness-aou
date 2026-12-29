@@ -105,8 +105,13 @@ class aou_dp_seq extends aou_axi_rand_seq;
       aou_dp_knobs::DP_ID_UNIQUE: begin
         int unsigned hi = knobs.max_id;
         if (knobs.per_id != 0) begin
-          hi = (wr ? p_sequencer.cfg.max_wr_outstanding : p_sequencer.cfg.max_rd_outstanding) /
-               knobs.per_id - 1;
+          int unsigned lim = wr ? p_sequencer.cfg.max_wr_outstanding :
+                                  p_sequencer.cfg.max_rd_outstanding;
+          if (knobs.per_id > lim)
+            `uvm_fatal(get_type_name(), $sformatf(
+                "+dp_per_id=%0d is above the manager's limit of %0d outstanding %s",
+                knobs.per_id, lim, wr ? "writes" : "reads"))
+          hi = lim / knobs.per_id - 1;
         end
         next_id = (32'(next_id) >= hi) ? 10'd0 : next_id + 10'd1;
         return p_sequencer.cfg.map_id(next_id);
