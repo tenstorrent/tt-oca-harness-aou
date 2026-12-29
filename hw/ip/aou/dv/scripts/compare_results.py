@@ -81,8 +81,9 @@ def split_status(status):
 
 
 # +aou_config names the build's CONFIG, which the key already carries from the
-# build directory; whether an entry spells it out must not split the comparison.
-REDUNDANT_ARG = re.compile(r"^\+aou_config=")
+# build directory, and +aou_scenario the entry the run is of; whether an entry or
+# a run by hand spells one out must not split the comparison.
+REDUNDANT_ARG = re.compile(r"^\+aou_(config|scenario)=")
 
 
 def norm_args(text):

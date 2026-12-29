@@ -75,6 +75,7 @@ class Compare(unittest.TestCase):
     def test_norm_args_drops_the_config_name(self):
         self.assertEqual(compare_results.norm_args("+perf_scn=S1 +aou_config=1x512-sp64"), "+perf_scn=S1")
         self.assertEqual(compare_results.norm_args("+aou_config=1x512-sp64"), "")
+        self.assertEqual(compare_results.norm_args("+a=1 +aou_scenario=t.a-1"), "+a=1")
 
     def test_build_key_separates_configs(self):
         base, _ = compare_results.load([self.base])

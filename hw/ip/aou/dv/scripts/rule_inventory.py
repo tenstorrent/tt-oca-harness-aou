@@ -410,7 +410,7 @@ def main(argv=None):
         lines += ["", "## Additional AoU, FDI and AXI rules", "",
                   "Rules the testbench checks beyond the two normative lists. The AXI rules are the "
                   "port monitor's; each is broken on purpose in the AXI self-test "
-                  "(`aou_axi_selftest_neg_test`).", "",
+                  "(`aou_axi_selftest_neg_test`; AXI-R18 only on a four-state simulator).", "",
                   "| Rule | Checker | Rule (summary) | Checks | Fired |", "|---|---|---|---|---|"]
         for k in extra:
             who, _, _ = primary_of(rules[k])

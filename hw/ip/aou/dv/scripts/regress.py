@@ -5,24 +5,28 @@
 
     make regress [SIM=vcs|verilator] [RID=<rid>] [CONFIGS="<config> ..."] [COV=1]
                  [RTL_PATCH=<abs path>] [ITEMS="<group|scenario> ..."] [RUN_JOBS=N]
-                 [BENCHES="t1 reg assert l3_unit axi_selftest"] [STEPS=build,run,summary]
+                 [BENCHES="t1 reg assert xprop l3_unit axi_selftest"] [STEPS=build,run,summary]
                  [LISTS="all,-perf"] [RERUN_FAILED=<rid>] [DRY_RUN=1]
 
 (or python3 scripts/regress.py --help for the same options). The steps, in order:
 
   build    make build for every build the regression needs: the T1 and register benches
            for every CONFIG (COV=1 builds with coverage), RTL_ASSERT=1 for every CONFIG
-           that has a <CONFIG>-assert target, and the two model unit benches (l3_unit,
+           that has a <CONFIG>-assert target, on VCS the X-propagation build (XPROP=tmerge)
+           of the first CONFIG, and the two model unit benches (l3_unit,
            axi_selftest).
   run      scripts/run_list.py once per build: T1 runs every testlist all.toml includes
            (--per-list) except the assertions list, which runs on the -assert builds; the
-           register bench runs registers.toml, the unit benches their own lists. A build
-           that already has results for this RID is skipped, so repeating the step after
-           an interruption runs only what is missing.
+           X-propagation build runs the xprop group of lifecycle.toml (the core reset under
+           traffic); the register bench runs registers.toml, the unit benches their own
+           lists. A build that has results for every run it plans is skipped, so repeating
+           the step under the same RID after an interruption runs only what is missing.
+           Results are counted per scenario, not per seed: new seeds (--fresh-seeds)
+           need a new RID.
   cov      (COV=1) make cov_report per CONFIG for this RID's passing runs (the register
            bench's folded in), then the union over the CONFIGs: code coverage (VCS urg,
            or verilator_coverage) and functional coverage (fc_report.py).
-  summary  One table per bench (T1, reg, assert, l3_unit, axi_selftest) of PASS, XFAIL,
+  summary  One table per bench (T1, reg, assert, xprop, l3_unit, axi_selftest) of PASS, XFAIL,
            FAIL and XPASS from the results CSVs run_list.py wrote, with every FAIL and
            XPASS run listed and the command that reruns it with waves. A run whose
            simulator never started (NOSTART) counts as FAIL.
@@ -32,17 +36,29 @@ on PATH every build and run_list.py is started at once and each job is submitted
 through LSF; with LSF=0 they run one after another on this host. Whatever else is
 given to make regress (LSF_QUEUE, AXI4PC=0, LSF_EXTRA_OPTS, ...) reaches those makes.
 
-The unit benches have no DUT, so they build without coverage under COV=1.
+The unit benches have no DUT, so they build without coverage under COV=1; so does the
+X-propagation build.
 
 Logs, the exact commands, the state, summary.md and plan_status.md (the test-plan
 status of this RID's runs, scripts/plan_status.py --rid, with the bins behind each
 stimulus-shape item when there is a coverage union) go to out/regress/<RID>/; the run
 directories and results CSVs are where make run and run_list.py put them,
 out/<build>/. The exit status is 1 when any run is FAIL or XPASS, when a build
-produced no results or when a step failed, else 0.
+produced no results or when a step failed, with or without the summary step, else 0.
+Nothing to run is not a PASS: an ITEMS name no selected bench defines, an ITEMS scenario
+no selected build runs, a selection that leaves no build and a RERUN_FAILED RID without
+results, or with a selected build it was to run but has no results for, stop the
+regression (exit status 2). When regress.py did not start that RID, there is no record
+of its builds, so every selected build without results stops it; the message gives the
+BENCHES and CONFIGS that have results. A RERUN_FAILED RID without a FAIL or XPASS run
+has nothing to rerun, which is said (exit status 0); a failed scenario its build no
+longer runs stops the regression (exit status 2).
+With ITEMS, a build that would skip every one of them (scenarios pinned to another target)
+is left out, and a group of which no build runs a scenario is noted.
 """
 
 import argparse
+import collections
 import csv
 import glob
 import json
@@ -57,6 +73,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import passing_runs  # noqa: E402
+import run_list  # noqa: E402
 import sim_cfg  # noqa: E402
 import testlist  # noqa: E402
 
@@ -64,11 +81,14 @@ UVM_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = sim_cfg.ROOT
 MAKE = os.environ.get("MAKE") or shutil.which("gmake") or "make"
 STEPS = ("build", "run", "cov", "summary")
-BENCHES = ("t1", "reg", "assert", "l3_unit", "axi_selftest")
-SECTION = {"t1": "T1", "reg": "reg", "assert": "assert", "l3_unit": "l3_unit",
+BENCHES = ("t1", "reg", "assert", "xprop", "l3_unit", "axi_selftest")
+SECTION = {"t1": "T1", "reg": "reg", "assert": "assert", "xprop": "xprop",
+           "l3_unit": "l3_unit",
            "axi_selftest": "axi_selftest"}
 ASSERT_LIST = "testlists/assertions.toml"
 T1_LIST = "testlists/all.toml"
+# The X-propagation runs: the group XPROP_GROUP of XPROP_LIST on the XPROP=XPROP_MODE build.
+XPROP_LIST, XPROP_GROUP, XPROP_MODE = "testlists/lifecycle.toml", "xprop", "tmerge"
 RID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 VERDICTS = ("PASS", "XFAIL", "FAIL")
 
@@ -78,7 +98,7 @@ class Unit:
 
     def __init__(self, bench, config=None):
         self.bench, self.config = bench, config
-        self.tb = "t1" if bench in ("t1", "assert") else bench
+        self.tb = "t1" if bench in ("t1", "assert", "xprop") else bench
         self.target = None
         if config:
             self.target = config + ("-assert" if bench == "assert" else "")
@@ -88,6 +108,12 @@ class Unit:
     @property
     def label(self):
         return f"{self.bench}-{self.config}" if self.config else self.bench
+
+
+def last_error(e):
+    """Why a report script failed: the last line it wrote to stderr, else the exception."""
+    err = (getattr(e, "stderr", None) or "").strip()
+    return err.splitlines()[-1] if err else str(e)
 
 
 def die(msg):
@@ -111,15 +137,20 @@ def build_vars(args, u):
     if u.config:
         out.append(f"CONFIG={u.config}")
     out.append(f"RTL_ASSERT={1 if u.bench == 'assert' else 0}")
+    if u.bench == "xprop":
+        out.append(f"XPROP={XPROP_MODE}")
     if args.rtl_patch and u.config:
         out.append(f"RTL_PATCH={args.rtl_patch}")
     return out
 
 
-def list_names(path):
-    """The group and scenario names a testlist (with its includes) defines."""
+def list_names(path, group=None):
+    """The names a testlist (with its includes) defines, each with its scenarios: a group's
+    members, or a scenario itself. With group, only that group and its members."""
     tests, groups = testlist.load(os.path.join(UVM_ROOT, path))
-    return set(tests) | set(groups)
+    if group:
+        tests, groups = groups[group], {group: groups[group]}
+    return {**{t: [t] for t in tests}, **groups}
 
 
 def stem(path):
@@ -156,12 +187,23 @@ def read_rows(out_root, build, rid):
     return rows
 
 
-def planned_runs(args, u):
-    """The runs run_list.py plans for a build (its --dry-run), or None if it cannot say."""
+def planned_names(args, u):
+    """The scenario of each run run_list.py plans for a build (its --dry-run), or None if it cannot say."""
     p = subprocess.run(run_cmd(args, u) + ["--dry-run"], cwd=UVM_ROOT, capture_output=True,
                        text=True, check=False)
+    names = re.findall(r"^run +(\S+) seed=", p.stdout, re.M)
     m = re.search(r"^(\d+) run\(s\)", p.stdout, re.M)
-    return int(m.group(1)) if m else None
+    return names if m and int(m.group(1)) == len(names) else None
+
+
+def planned_results(args, u, rows):
+    """(results the planned runs have in rows, runs planned), both None if run_list.py cannot say.
+    Counted per scenario: under a reused RID, rows may be those of other scenarios."""
+    names = planned_names(args, u)
+    if names is None:
+        return None, None
+    left = collections.Counter(names) - collections.Counter(r.get("name") or r.get("test") for r in rows)
+    return len(names) - sum(left.values()), len(names)
 
 
 def verdict(status):
@@ -179,6 +221,21 @@ def failed_names(out_root, build, rid):
         if (base == "FAIL" or xpass) and name not in names:
             names.append(name)
     return names
+
+
+def rerun_selections(args, configs, have, lost):
+    """The BENCHES and CONFIGS that cover the builds with results (have) and none of the lost
+    ones: one selection for the benches that lack the same configurations."""
+    groups = {}
+    for bench in dict.fromkeys(u.bench for u in have):
+        groups.setdefault(frozenset(u.config for u in lost if u.bench == bench), []).append(bench)
+    out = []
+    for left_out, benches in groups.items():
+        sel = f'BENCHES="{" ".join(benches)}"'
+        if left_out or args.configs:
+            sel += f' CONFIGS="{" ".join(c for c in configs if c not in left_out)}"'
+        out.append(sel)
+    return out
 
 
 def plan(args):
@@ -203,6 +260,8 @@ def plan(args):
                 notes.append(f"{b}: no DUT, so built and run without coverage")
         if "assert" in benches:
             notes.append("assert: the -assert builds are run without coverage")
+        if "xprop" in benches and args.sim == "vcs":
+            notes.append("xprop: the X-propagation build is run without coverage")
 
     units = []
     for b in benches:
@@ -213,6 +272,12 @@ def plan(args):
             left = [c for c in configs if c not in assert_configs]
             if left:
                 notes.append(f"assert: no -assert target for {' '.join(left)}")
+        elif b == "xprop":
+            # X-propagation is a VCS feature, and one configuration is enough for the reset path.
+            if args.sim == "vcs":
+                units += [Unit(b, c) for c in configs[:1]]
+            else:
+                notes.append("xprop: X-propagation builds need SIM=vcs; skipped")
         else:
             units.append(Unit(b))
 
@@ -221,35 +286,86 @@ def plan(args):
     all_lists = set(map(stem, t1_includes + [sim_cfg.load(tb)["testlist"]["path"]
                                              for tb in ("reg", "l3_unit", "axi_selftest")]))
     selected = select_lists(args.lists, all_lists) if args.lists else all_lists
-    kept = []
+    kept, defined, ran, have, lost = [], {}, set(), [], []
+    # The builds the regression to rerun built or ran; None when it left no record of them.
+    before = load_state(os.path.join(args.out_root, "regress", args.rerun_failed)) if args.rerun_failed else {}
+    before = {*before.get("builds", {}), *before.get("runs", {})} or None
     for u in units:
         if u.bench == "t1":
             agg, full = T1_LIST, [lst for lst in t1_includes if lst != ASSERT_LIST]
         elif u.bench == "assert":
             agg = full = ASSERT_LIST
+        elif u.bench == "xprop":
+            agg = full = XPROP_LIST
         else:
             agg = full = sim_cfg.load(u.tb)["testlist"]["path"]
         full = full if isinstance(full, list) else [full]
         if args.rerun_failed:
             u.build = make("build-name", *build_vars(args, u)).split()[-1]
+            if not read_rows(args.out_root, u.build, args.rerun_failed):
+                if before is None or u.build in before:
+                    lost.append(u)
+                notes.append(f"{u.label}: no results for rid {args.rerun_failed}; not rerun")
+                continue
+            have.append(u)
             names = failed_names(args.out_root, u.build, args.rerun_failed)
             if not names:
                 notes.append(f"{u.label}: no FAIL or XPASS in rid {args.rerun_failed}; not rerun")
                 continue
             u.lists, u.items = [agg], names
+            # With an unknown plan the run step fails, so only a known one can hide a scenario.
+            runs = planned_names(args, u)
+            gone = [n for n in names if n not in runs] if runs is not None else []
+            if gone:
+                die(f"{u.build} no longer runs {' '.join(gone)}, which failed in rid {args.rerun_failed} "
+                    "(pinned to another target since, or blocked); rerun the other scenarios with ITEMS")
         elif args.items:
-            have = list_names(agg)
-            items = [i for i in args.items if i in have]
+            names = list_names(agg, XPROP_GROUP if u.bench == "xprop" else None)
+            for i in args.items:
+                defined.setdefault(i, set()).update(names.get(i, []))
+            items = [i for i in args.items if i in names]
             if not items:
                 notes.append(f"{u.label}: none of ITEMS defined in {agg}; skipped")
                 continue
             u.lists, u.items = [agg], items
+            # Scenarios pinned to another target: a build for them would only count as missing.
+            runs = planned_names(args, u)
+            if runs == []:
+                notes.append(f"{u.label}: skips every ITEMS scenario it defines (another target, or blocked); "
+                             "not built")
+                continue
+            # A build whose plan is unknown is kept, and the summary reports it.
+            ran.update(runs if runs is not None else [n for i in items for n in names[i]])
         else:
             u.lists = [lst for lst in full if stem(lst) in selected]
             if not u.lists:
                 notes.append(f"{u.label}: none of its testlists selected by LISTS; skipped")
                 continue
+            if u.bench == "xprop":
+                u.items = [XPROP_GROUP]
         kept.append(u)
+    unknown = [i for i in args.items if not defined.get(i)]
+    if unknown:
+        die(f"no selected bench defines ITEMS {' '.join(unknown)}")
+    idle = [i for i in args.items if not defined[i] & ran]
+    scenarios = [i for i in idle if i in defined[i]]
+    if scenarios:
+        die(f"no selected build runs ITEMS {' '.join(scenarios)} (pinned to another target, or blocked)")
+    notes += [f"no selected build runs a scenario of group {i}" for i in idle]
+    if args.rerun_failed and not have:
+        die(f"no results for RERUN_FAILED rid {args.rerun_failed} in the selected builds")
+    if lost:
+        rid = args.rerun_failed
+        msg = f"rid {rid} has no results for {' '.join(u.build for u in lost)}; "
+        if before is None:
+            # A failed build leaves nothing with the RID, so it looks like one that was never asked for.
+            msg += (f"there is no record of the builds of rid {rid} (regress/{rid}/state.json), so they may have "
+                    "failed. If it never had them, ")
+        else:
+            msg += f"complete it (RID={rid}), or "
+        sels = rerun_selections(args, configs, have, lost)
+        msg += "leave them out with" + (", each under its own RID" if len(sels) > 1 else "") + ":"
+        die("\n  ".join([msg, *sels]))
     for u in kept:
         if not u.build:
             u.build = make("build-name", *build_vars(args, u)).split()[-1]
@@ -268,6 +384,8 @@ def run_cmd(args, u):
         cmd += ["--target", u.target]
     if args.rtl_patch and u.config:
         cmd += ["--rtl-patch", args.rtl_patch]
+    if u.bench == "xprop":
+        cmd += ["--xprop", XPROP_MODE]
     if args.reseed:
         cmd += ["--reseed", str(args.reseed)]
     if args.fresh_seeds:
@@ -495,13 +613,16 @@ def rerun_hint(args, u, r):
         cmd.append(f"CONFIG={u.config}")
     if u.bench == "assert":
         cmd.append("RTL_ASSERT=1")
+    if u.bench == "xprop":
+        cmd.append(f"XPROP={XPROP_MODE}")
     if args.cov == "1" and u.bench in ("t1", "reg"):
         cmd.append("COV=1")
     if args.rtl_patch and u.config:
         cmd.append(f"RTL_PATCH={args.rtl_patch}")
     cmd += [f"TEST={r.get('test')}", f"SEED={r.get('seed')}"]
-    if r.get("plusargs"):
-        cmd.append(f"PLUSARGS={r['plusargs']}")
+    plusargs = " ".join(a for a in (r.get("plusargs"), run_list.scenario_arg(u.tb, r.get("name"))) if a)
+    if plusargs:
+        cmd.append(f"PLUSARGS={plusargs}")
     cmd += [f"RID={args.rid}-w", "WAVES=1"]
     return shlex.join(cmd)
 
@@ -541,11 +662,14 @@ def summary(args, units, notes, state, regdir):
                 c["XPASS"] += xpass
                 if base == "FAIL" or xpass:
                     bad.append((u, r))
-            want = planned_runs(args, u)
-            if want is not None and c["runs"] < want:
+            have, want = planned_results(args, u, rows)
+            if want is None:
+                missing.append(f"{u.build}: the number of runs planned is unknown "
+                               f"(run_list.py --dry-run failed: {shlex.join(run_cmd(args, u))})")
+            elif have < want:
                 rc = state.get("runs", {}).get(u.build)
-                missing.append(f"{u.build}: {c['runs']} of {want} runs have results (drained or "
-                               f"interrupted{'' if rc is None else f', run_list.py rc={rc}'}; see "
+                missing.append(f"{u.build}: {have} of {want} runs have results (drained, "
+                               f"interrupted or not run{'' if rc is None else f', run_list.py rc={rc}'}; see "
                                f"{os.path.join(regdir, 'logs', 'run-' + u.label + '.log')})")
             for k in c:
                 sec[k] += c[k]
@@ -587,10 +711,22 @@ def summary(args, units, notes, state, regdir):
                        + (["--fc", fc] if os.path.exists(fc) else [])
                        # The builds the summary counts, so both reports use the same runs.
                        + [x for b in counted for x in ("--build", b)],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         lines += ["## Test-plan status", "", f"- {ps}", ""]
     except (OSError, subprocess.CalledProcessError) as e:
-        lines += ["## Test-plan status", "", f"- not written: {e}", ""]
+        lines += ["## Test-plan status", "", f"- not written: {last_error(e)}", ""]
+    # The checker rules no run of this regression evaluated: not proven, however green it is.
+    never = os.path.join(regdir, "never_evaluated.md")
+    try:
+        if not counted:
+            raise OSError("no build's results counted")
+        p = subprocess.run([sys.executable, os.path.join(UVM_ROOT, "scripts", "rule_inventory.py"),
+                            "--out-dir", args.out_root, "--rid", args.rid, "--never", never]
+                           + [x for b in counted for x in ("--build", b)],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        lines += ["## Checker rules never evaluated", "", f"- {p.stdout.splitlines()[0]}", f"- {never}", ""]
+    except (OSError, subprocess.CalledProcessError) as e:
+        lines += ["## Checker rules never evaluated", "", f"- not written: {last_error(e)}", ""]
     ok = not bad and not missing and not state.get("cov_failed")
     lines.append(f"Result: {'PASS' if ok else 'FAIL'}: {total['runs']} runs, {total['PASS']} PASS, "
                  f"{total['XFAIL']} XFAIL, {total['FAIL']} FAIL, {total['XPASS']} XPASS"
@@ -686,6 +822,11 @@ def main(argv=None):
     print(head)
     for n in notes:
         print(f"regress: note: {n}")
+    if not units:
+        if args.rerun_failed:
+            print(f"regress: nothing to rerun: no FAIL or XPASS run in rid {args.rerun_failed}")
+            return 0
+        die("the selection leaves nothing to build or run")
 
     if args.dry_run:
         total = 0
@@ -745,10 +886,10 @@ def main(argv=None):
             for u in units:
                 if "build" in steps and u not in units_ok:
                     continue
-                have = len(read_rows(args.out_root, u.build, args.rid))
-                if have:
+                rows = read_rows(args.out_root, u.build, args.rid)
+                if rows:
                     # A drained or interrupted run_list.py leaves results short of its plan.
-                    want = planned_runs(args, u)
+                    have, want = planned_results(args, u, rows)
                     if want is not None and have >= want:
                         print(f"regress: run {u.label}: {u.build} has results for rid {args.rid}; skipped")
                         continue
@@ -772,6 +913,11 @@ def main(argv=None):
             state["cov_failed"] = failed
             save_state(regdir, state)
         print(f"regress: {step} done in {fmt_s(time.time() - t0)}", flush=True)
+    if "summary" not in steps:
+        # The summary judges the results; without it, a failed build or run_list.py call still fails.
+        kinds = ("builds", "runs") if "run" in steps else ("builds",)
+        rc = int(any(state.get(k, {}).get(u.build) for k in kinds for u in units)
+                 or ("cov" in steps and bool(state.get("cov_failed"))))
     print(f"regress: rid {args.rid} took {fmt_s(time.time() - t_start)}; logs in {regdir}")
     return rc
 

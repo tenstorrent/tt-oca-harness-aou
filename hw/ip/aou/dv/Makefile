@@ -88,7 +88,7 @@ COV_EL ?= $(UVM_ROOT)/cov/config/vcs/cov_exclude.el
 # XPROP instead. COV_FSM_RESET=1 keeps them, in a -fsmrst build.
 COV_FSM_RESET ?= 0
 # XPROP=tmerge|xmerge builds VCS with X-propagation on the DUT only (X-prop builds
-# get their own directory, -xprop-<mode>). Run reset tests on it (README "Reset transitions and X-propagation").
+# get their own directory, -xprop-<mode>). scripts/regress.py runs the xprop group on it (README "Reset transitions and X-propagation").
 XPROP ?=
 ifneq ($(filter-out tmerge xmerge,$(XPROP)),)
 $(error XPROP must be tmerge or xmerge)
