@@ -89,7 +89,8 @@ the `uvm-ieee-2020-2.0` pin below; the sweep on that library was not completed.
 - **Coverage.** Code coverage (`COV=1`, the passing-runs-only merge,
   `cov/config/vcs/cov_exclude.hier`, the `urg -map` of the register bench, the
   FSM reset filter), the functional coverage report (`make fc_report`) and
-  X-propagation builds (`XPROP`) exist standalone through the Makefile only.
+  X-propagation builds (`XPROP`) exist standalone only, through the Makefile and
+  `scripts/regress.py`.
   The harness's `--cov` and `coverage_policy.toml` are not wired.
 - **Arm Axi4PC.** The optional Axi4PC binding (`AXI4PC`, `.deps/BP063/`) is
   compiled in by the Makefile only: the sim configs carry the bench's own

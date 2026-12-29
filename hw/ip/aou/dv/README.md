@@ -28,9 +28,9 @@ Trieu and Quang Le (VNCHIPLabs); see [Acknowledgements](#acknowledgements).
 
 | Need | Why | Notes |
 | --- | --- | --- |
-| Python 3.12 or later | every script | TOML is read with the standard library's `tomllib`; `scripts/bugs/*` also need PyYAML (`pip install -r requirements.txt` at the repository root) |
+| Python 3.12 or later | every script | TOML is read with the standard library's `tomllib`; `make lint`, `make script-tests` and `scripts/bugs/*` also need PyYAML (`pip install -r requirements.txt` at the repository root) |
 | Ruff | `ruff check`, `make lint` | Lints the Python scripts with the rule set in the repository's `ruff.toml`; CI pins the version in `.github/tool-versions.env` (`RUFF_VERSION`, `.github/workflows/python.yml`) |
-| GNU Make, Git, a C++ compiler | the standalone flow | |
+| GNU Make, Git, a C++20 compiler | the standalone flow | Verilator builds compile C++20 with coroutines (`--timing`); g++ 8 is too old |
 | Verilator 5.052 or later | `SIM=verilator` | CI builds the version pinned in `.github/tool-versions.env` (`VERILATOR_VERSION`, `.github/workflows/uvm-smoke.yml`); `--timing` and `randomize()` through z3 |
 | Verible (`verible-verilog-lint`) | `make lint` | The version CI pins in `.github/tool-versions.env` (`VERIBLE_VERSION`) |
 | VCS | `SIM=vcs` | The default when `vcs` is on `PATH`; the full regressions and coverage run here |
@@ -46,11 +46,11 @@ make setup                                   # one-time: uvm-core, ocah_lib, z3,
 make test                                    # build TB=t1 CONFIG=1x512-sp64, run aou_sanity_test
 make build SIM=verilator                     # or SIM=vcs; TB=reg|l3_unit|axi_selftest for the other tops
 make run TEST=aou_dp_random_test SEED=3 PLUSARGS='+dp_dir=both'
-python3 scripts/run_list.py --items smoke    # the bring-up gate (4 scenarios)
+python3 scripts/run_list.py --items smoke    # the bring-up gate (3 scenarios)
 python3 scripts/run_list.py --items functional -j 16 --rid nightly
 python3 scripts/run_list.py --target 4x512-sp64 -j 16   # every scenario on one target
 make check-config                            # sim configs, testlists, rules, RAL, plan items and docs freshness (what CI runs before building)
-make lint                                    # check-config, ruff, Verible and Verilator lint, FDI checker guards
+make lint                                    # check-config, script self-tests, ruff, Verible and Verilator lint, FDI checker guards
 ```
 
 `--items` takes a scenario name or a testlist group (`smoke`, `ci`, the areas `g1a`,
@@ -88,11 +88,13 @@ What it does, in steps (`STEPS=build,run,summary`, plus `cov` with `COV=1`):
 
 1. **build**: `make build` of the T1 bench (`TB=t1`) and the register bench (`TB=reg`)
    for every configuration (`make configs`), the `RTL_ASSERT=1` build of every
-   configuration with a `<CONFIG>-assert` target, and the two model unit benches
-   (`TB=l3_unit`, `TB=axi_selftest`): 44 builds.
+   configuration with a `<CONFIG>-assert` target, on VCS the X-propagation build
+   (`XPROP=tmerge`) of the first configuration, and the two model unit benches
+   (`TB=l3_unit`, `TB=axi_selftest`): 45 builds on VCS, 44 on Verilator.
 2. **run**: one `scripts/run_list.py` per build, with `--per-list`: T1 runs every
    testlist `all.toml` includes except `assertions.toml`, which runs on the `-assert`
-   builds; the register bench runs `registers.toml` and the unit benches their own
+   builds; the X-propagation build runs the `xprop` group (one run, the core reset
+   under traffic); the register bench runs `registers.toml` and the unit benches their own
    lists. That is about 11,000 runs on VCS (10,830 T1, 357 register, 54 assertion, 22 unit).
 3. **cov** (`COV=1` only): `make cov_report` per configuration for this RID's
    passing runs, the register bench's folded in, then the union over the
@@ -103,7 +105,7 @@ What it does, in steps (`STEPS=build,run,summary`, plus `cov` with `COV=1`):
    only where its shape matches (urg warns `UCAPI-MAP-SHAPEMISMATCH` for the rest);
    read the union's instance rows, not its module-definition table, which holds the
    first configuration's modules only.
-4. **summary**: a table per bench (T1, reg, assert, l3_unit, axi_selftest) of runs, PASS,
+4. **summary**: a table per bench (T1, reg, assert, xprop, l3_unit, axi_selftest) of runs, PASS,
    XFAIL, FAIL and XPASS from the results CSVs, every FAIL and XPASS run with its run
    directory and the `make run ... WAVES=1` line that repeats it, and an overall
    result. A run whose simulator never started (`NOSTART`) counts as FAIL. The exit
@@ -124,7 +126,7 @@ regression's CPU. Two such runs over every configuration each kept 97-99.7% of t
 functional bins the full regression reaches on that configuration, and came within about
 a point of its line, condition and branch coverage, some configurations above it: new seeds
 draw new RP mappings, so they cover a little different code each time.
-Use it for quick turnaround; the full regression, with every seed, stays the sign-off.
+Use it for quick turnaround; the full regression, with every seed, stays the reference.
 `run_list.py --fresh-seeds` prints the key that drew the seeds, and `--seed-key <key>`
 draws the same seeds again; each run's seed is in the results either way.
 
@@ -141,14 +143,14 @@ them, in `out/<build>/`.
 | `SIM` | `vcs` if on `PATH`, else `verilator` | Simulator |
 | `RID` | `r<yymmdd>-<hhmm>` | Regression ID; repeat it to resume |
 | `CONFIGS` | every configuration | Configurations, space separated |
-| `BENCHES` | `t1 reg assert l3_unit axi_selftest` | Benches to build and run |
-| `ITEMS` | everything | Groups or scenarios, run on every bench whose testlist defines them (`ITEMS="smoke ci assertions"` is the quick check) |
+| `BENCHES` | `t1 reg assert xprop l3_unit axi_selftest` | Benches to build and run (`xprop` on VCS only) |
+| `ITEMS` | everything | Groups or scenarios, run on every bench whose testlist defines them (`ITEMS="smoke ci assertions"` is the quick check); a build that skips them all (pinned to another target) is left out; a name none of them defines, or a scenario no selected build runs, is an error; a group of which none runs a scenario is only noted |
 | `COV` | 0 | 1: coverage builds and runs, then the `cov` step |
 | `RTL_PATCH` | none | Absolute path of a candidate RTL fix ([below](#building-against-a-candidate-rtl-fix)) |
 | `RUN_JOBS` | 8 (LSF), CPU count | Runs in flight per `run_list.py` |
 | `STEPS` | `build,run,summary` (`,cov`) | The steps to do, in their fixed order |
 | `LISTS` | every testlist | Testlists by name, comma separated: `all` is every list and `-name` drops one (`all,-perf`) |
-| `RERUN_FAILED` | none | An earlier RID: run only its scenarios with a FAIL or XPASS run |
+| `RERUN_FAILED` | none | An earlier RID: run only its scenarios with a FAIL or XPASS run; runs of that RID that have no result are not rerun: resume it first; stops when a selected build of that RID has no results, and gives the `BENCHES` and `CONFIGS` that have them; also stops when a build no longer runs a scenario that failed on it |
 | `COV_MEM` | `16GB` | LSF memory of each coverage job, always with a unit |
 | `DRY_RUN` | 0 | 1: print the plan, build and run nothing |
 
@@ -157,9 +159,10 @@ Anything else on the `make regress` command line (`LSF=0`, `LSF_EXTRA_OPTS`, `AX
 set them in the environment (`LSF_EXTRA_OPTS=... python3 scripts/regress.py ...`).
 
 To **resume** an interrupted regression, repeat it with the same `RID`, leaving out the
-steps already done: `make regress RID=full1 STEPS=run,summary`. A build that already has
-results for that RID is skipped, so only the unfinished lists run again (from their
-start). `STEPS=summary` reprints the summary. To **rerun the failures**, give a new RID:
+steps already done: `make regress RID=full1 STEPS=run,summary`. A build that has
+results for every run it plans is skipped, so only the unfinished lists run again (from their
+start). Results are counted per scenario, not per seed: new seeds (`--fresh-seeds`) need a new RID.
+`STEPS=summary` reprints the summary. To **rerun the failures**, give a new RID:
 `make regress RID=full1b RERUN_FAILED=full1` rebuilds only the builds that had a FAIL or
 XPASS and runs every seed of each failing scenario; a single run is repeated with the
 `make run` line the summary prints for it. `python3 scripts/test_regress.py` tests the
@@ -190,7 +193,7 @@ python3 tools/dv/run_dv.py --dut aou --framework uvm --items all --target 4x512-
 
 The runner's regression mode draws random seeds; a seed-exact sweep for
 comparison with a standalone regression goes through `scripts/sweep.py`, and
-`scripts/judge_run.py` grades the harness run directories with the bench's
+`scripts/judge_run.py` (with `--expect`, the number of runs the sweep prints) grades the harness run directories with the bench's
 grader so `scripts/compare_results.py` can compare the two. The harness side
 is a consumer: nothing of the bench moves there, and a later aou-rtl tag is
 re-vendored without harness-side work beyond the pin.
@@ -233,8 +236,8 @@ into one book with Asciidoctor.
 ## Build configurations
 
 `CONFIG` selects the build parameters of the T1 bench (`TB=t1`) and the register
-bench (`TB=reg`): RP count, AXI data width per RP, `FDI_CONFIG` and, in `-nxt`
-configurations, `TX_NXT_PACKING_EN`. Build and
+bench (`TB=reg`): RP count, AXI data width per RP, `FDI_CONFIG`, `TX_NXT_PACKING_EN` and, in the T1 bench,
+RX FIFO depths and outstanding limits. Build and
 output directories are named after it (`build/vcs-t1-1x512-sp64`,
 `out/vcs-t1-1x512-sp64`). `make configs` prints this table.
 
@@ -245,18 +248,18 @@ output directories are named after it (`build/vcs-t1-1x512-sp64`,
 | `3x512-sp64` | 3 | 512 each | FDI_CFG_SP_64B | 1 | An RP count that is not a power of two |
 | `4xmix4211-sp128` | 4 | 1024, 512, 256, 256 | FDI_CFG_SP_128B | 1 | Mixed widths, every local width (plan items 14.x), 128-byte FDI |
 | `4xmix2144-sp64` | 4 | 512, 256, 1024, 1024 | FDI_CFG_SP_64B | 1 | Mixed widths with RP2 and RP3 at 1024 bits; with `4xmix4211-sp128`, every RP at every local width |
-| `2xmix41-sp128` | 2 | 1024, 256 | FDI_CFG_SP_128B | 1 | A 1024-bit and a 256-bit RP sharing one 128-byte FDI (a common product case) |
+| `2xmix41-sp128` | 2 | 1024, 256 | FDI_CFG_SP_128B | 1 | A 1024-bit and a 256-bit RP sharing one 128-byte FDI (a common product case), with `TX_NXT_PACKING_EN` 1: the registered output stage of the two-step TX packer. No build has the default packer output with two RPs on one 128-byte PHY: `4xmix4211-sp128` has it with four RPs, `1x1024-sp128` with one, and `2xmix-tp64_128` with two RPs on two PHYs |
 | `1x256-sp32` | 1 | 256 | FDI_CFG_SP_32B | 1 | Narrowest RP and FDI (the RTL's default FDI_CONFIG) |
 | `2xmix-tp64_128` | 2 | 512, 1024 | FDI_CFG_TP_64B_128B | 2 | Two-PHY FDI, two RPs, mixed widths |
 | `2x512-tp32_64` | 2 | 512 each | FDI_CFG_TP_32B_64B | 2 | Two-PHY FDI with a 32-byte PHY0, two RPs at one width |
 | `1x512-sp64-nxt` | 1 | 512 | FDI_CFG_SP_64B | 1 | `TX_NXT_PACKING_EN` 1: the registered TX packer output stage |
-| `2xmix-sp64-rxf` | 2 | 1024, 256 | FDI_CFG_SP_64B | 1 | Non-default RX FIFO depth per RP and class, RX FIFO register slices off (plan 3.25) |
+| `2xmix-sp64-rxf` | 2 | 1024, 256 | FDI_CFG_SP_64B | 1 | Non-default RX FIFO depth per RP and class, RX FIFO register slices off (plan 3.25); outstanding limits 21 per S port and 48 per M port and direction instead of 32. No build has the changed depths with the default limits: `4xmix-sp256` has the default limits with the default depths |
 | `1x1024-sp128` | 1 | 1024 | FDI_CFG_SP_128B | 1 | One 1024-bit RP on a 128-byte FDI: the zero-load latency reference (MAS 8.1 Table 8, `aou_perf_test +perf_mode=rxlat`) |
 | `1x1024-sp256` | 1 | 1024 | FDI_CFG_SP_256B | 1 | 256-byte FDI: one flit per cycle, one-step TX packer, 48 granules decoded per cycle, whole-flit cancel |
 | `1x1024-sp256-nxt` | 1 | 1024 | FDI_CFG_SP_256B | 1 | `1x1024-sp256` with `TX_NXT_PACKING_EN` 1: the registered output stage of the one-step TX packer, which also sends a MsgCredit field with every flit |
 | `2x1024-sp256` | 2 | 1024, 1024 | FDI_CFG_SP_256B | 1 | Two 1024-bit RPs on a 256-byte FDI: two full-width beats per cycle are more than one flit carries |
 | `4xmix-sp256` | 4 | 1024, 512, 256, 512 | FDI_CFG_SP_256B | 1 | Mixed widths, every local width, 256-byte FDI |
-| `4xmix-sp256-rxf` | 4 | 1024, 512, 256, 512 | FDI_CFG_SP_256B | 1 | `4xmix-sp256` with non-default RX FIFO depths (`AOU_RX_FIFO_ALT`) |
+| `4xmix-sp256-rxf` | 4 | 1024, 512, 256, 512 | FDI_CFG_SP_256B | 1 | `4xmix-sp256` with non-default RX FIFO depths (`AOU_RX_FIFO_ALT`) and an outstanding limit of its own for every RP and direction (`AOU_MO_CNT_ALT`, plan 8.17) |
 
 Reading a name:
 
@@ -270,8 +273,14 @@ Reading a name:
 - `-nxt`: `TX_NXT_PACKING_EN` 1 (`AOU_TX_NXT_PACKING=1`): the TX flit packer
   computes each chunk from its look-ahead state and registers it before the FDI
   output; the default (0) drives the chunk combinationally from the flit buffer.
+  `2xmix41-sp128` has it on as well.
 - `-rxf`: non-default RX FIFO depths (`AOU_T1_RX_DEPTH` in `uvm/env/aou_t1_env_pkg.sv`,
   W and R in granules), passed to `AOU_TOP` under the `AOU_RX_FIFO_ALT` define.
+  `2xmix-sp64-rxf` also sets `RPn_S_*_MO_CNT` to 21 (`AOU_S_MO_CNT`) and
+  `RPn_M_*_MO_CNT` to 48 (`AOU_M_MO_CNT`): unequal, and no powers of two.
+  `4xmix-sp256-rxf` gives each of the 16 parameters its own value, 18 to 30 at the S
+  ports and 20 to 49 at the M ports (`AOU_MO_CNT_ALT`; `AOU_T1_S_MO_CNT` and
+  `AOU_T1_M_MO_CNT` in the same package), so a mix-up of RPs or directions shows.
 - `sp256`: `FDI_CFG_SP_256B`, a 2048-bit FDI carrying one flit per cycle. The
   `AOU_FDI_CHECKER` supports 32/64/128-byte beats only, so these builds have no
   checker (`aou_t1_env_cfg.fdi_chk_en` is off).
@@ -296,6 +305,82 @@ Darwin the Makefile adds the SDK's `malloc/` directory for uvm-core's
 `<malloc.h>`; without `pkg-config`, or to use other paths, set `VL_HOST_CFLAGS`
 and `VL_HOST_LDFLAGS`.
 
+### Validating on macOS
+
+CI runs on Linux only, and no full pass of these steps on a Mac is on record. The commands
+themselves were checked on Linux, with `make` for `gmake` and `nproc` for
+`sysctl -n hw.ncpu`, except the installation and the `ci` group. Work through them in order, in
+one shell, and stop at the first step that fails: the later ones need it.
+
+**1. Install the tools.** The Xcode command line tools bring the compiler, Homebrew the rest;
+Verible's macOS build, for Apple silicon only, comes from its release page. The pins are in `.github/tool-versions.env`.
+Homebrew may install another Verilator than the pin: 5.052 or later will do, but report it. In zsh, first run `setopt interactive_comments`, or the comments below break the
+commands. `xcode-select --install` reports an error if the tools are installed; otherwise wait for
+its installer to finish.
+
+```sh
+xcode-select --install
+brew install python@3.12 make verilator lz4 pkgconf
+git clone https://github.com/tenstorrent/tt-oca-harness-aou.git   # then check out the branch to validate
+cd tt-oca-harness-aou
+source .github/tool-versions.env
+python3.12 -m venv "$HOME/aou-venv" && source "$HOME/aou-venv/bin/activate"
+pip install -r requirements.txt "ruff==$RUFF_VERSION"
+mkdir -p "$HOME/verible"
+curl -fsSL "https://github.com/chipsalliance/verible/releases/download/$VERIBLE_VERSION/verible-$VERIBLE_VERSION-macOS.tar.gz" | tar xz -C "$HOME/verible"
+export PATH="$PATH:$(dirname "$(find "$HOME/verible" -name verible-verilog-lint | head -1)")"
+```
+
+**2. Record the versions.** Every command must answer. Python must be 3.12 or later, `gmake` 4 or
+later; Ruff and Verible must match the pins.
+
+```sh
+cat .github/tool-versions.env
+sw_vers; uname -m; xcode-select -p; clang++ --version
+python3 --version; gmake --version; verilator --version; ruff --version
+verible-verilog-lint --version; pkg-config --modversion liblz4
+```
+
+**3. Run the steps,** cheapest first. A step passes when its command exits with status 0
+(`echo $?`) and shows what its comment says.
+
+```sh
+jobs=$(sysctl -n hw.ncpu)
+cd hw/ip/aou/dv
+gmake setup            # fills .deps/ (needs the network); a note that Axi4PC is absent is fine
+gmake script-tests     # no line starts with "FAILED: "
+gmake check-config     # exit status only
+gmake lint             # repeats the two above, then Ruff, Verible and Verilator report nothing
+
+# The UCIe FDI model on its own, as .github/workflows/ucie-fdi-model.yml runs it
+export UVM_HOME="$PWD/.deps/uvm-core" PATH="$PATH:$PWD/.deps/z3/bin"
+gmake -C vip/ucie_fdi/dv lint
+gmake -C vip/ucie_fdi/dv build SIM=verilator JOBS="$jobs"
+gmake -C vip/ucie_fdi/dv regress SIM=verilator RUNS=ci JOBS="$jobs"   # "regress: all <n> runs passed"
+
+# The T1 bench and its three smoke scenarios
+gmake build SIM=verilator TB=t1 CONFIG=1x512-sp64 JOBS="$jobs" LSF=0
+python3 scripts/run_list.py --sim verilator --tb t1 --target 1x512-sp64 --items smoke -j "$jobs" --rid mac   # every line of the summary says PASS
+```
+
+**4. Optional, much longer:** the `ci` group and the register bench, as
+`.github/workflows/uvm-smoke.yml` runs them on this build. Each scenario ends in PASS or XFAIL.
+
+```sh
+python3 scripts/run_list.py --sim verilator --tb t1 --target 1x512-sp64 --items ci --reseed 1 -j "$jobs" --rid macci
+gmake build SIM=verilator TB=reg JOBS="$jobs" LSF=0
+python3 scripts/run_list.py --sim verilator --tb reg --items registers --reseed 1 -j "$jobs" --rid macci
+```
+
+**5. Report** the commit, the macOS version and chip, the versions from step 2 and the result of
+every step. For a failure add the command, its first error message and the log: the terminal output
+for a `gmake build` of the bench, `vip/ucie_fdi/dv/build/verilator/build.log` for the FDI model's,
+`sim.log` and `verdict.txt` in the run directory (`out/<build>/<run>/`), or
+`build/script_tests/<test>.log`. To tell a known failure from a macOS one, look at
+`expected_fail.yaml` (its failures are reported as XFAIL), at the UVM smoke workflow's run of the
+same commit on Linux, and at the repository's open issues. A scenario that fails on both systems
+is not a macOS fault.
+
 `SIM=verilator`, `SIM=vcs`, `SIM=xcelium` or `SIM=questa` selects the simulator.
 The default is VCS when `vcs` is on PATH, otherwise Verilator. Verilator and VCS
 are the supported flows; Xcelium has a basic build and run without coverage, and
@@ -318,11 +403,11 @@ in the build directory, and `make build` fails unless it is 0. So a failed build
 reported as a failed build even where the scheduler returns 0 for a failed job.
 
 Run-time plusargs go in `PLUSARGS` (for example
-`make run TEST=aou_fdi_t1_linkdown_spec_test PLUSARGS=+sw_restart_delay=0`).
+`make run TEST=aou_fdi_t1_linkdown_spec_test PLUSARGS=+ucie_sw_restart_delay=0`).
 After LinkError, LinkReset or Disabled -> Reset the link is restarted by
 software on the UCIe controller, never by the DUT (integration guide §6.6.2):
 the L2 Adapter model stays in Reset for `sw_restart_delay` cycles
-(`+sw_restart_delay=N`, 0 trains at once; random in [50:1500] by default) and
+(`+ucie_sw_restart_delay=N`, 0 trains at once; random in [50:1500] by default) and
 then trains again by itself, and the bringup model checks that the DUT requests
 nothing meanwhile (FDI-M01/M02). An AoU deactivation leaves the link Active
 (FDI-M06).
@@ -367,26 +452,25 @@ and an acknowledge before those beats finish. Core reset cancels the remaining b
 The bench progress limit counts eligible clocks without progress within one request,
 not total request duration (`+tx_drain_limit=N`, default 100, 0 off). The count does not check beat contents.
 `+stall_held` and `+le_drain` start a stand-alone stall in Active. This
-is stress beyond UCIe Flit mode. The drain in LinkError is a separate UCIe
+is stress beyond UCIe Flit mode; the legal form, a stall the Adapter starts in LinkError
+itself, runs in any test that enters LinkError (`+ucie_le_stall_pct`). The drain in LinkError is a separate UCIe
 behavior: the Adapter keeps `pl_stallreq` until the DUT acknowledges (UCIe r3.0 §10.3.2
 rule 3), drops it 0 to 40 clocks later, and leaves LinkError only once the handshake has
 ended. With `+stall_held=1` the reset follows an acknowledged stall and cuts no TX
 flit. Otherwise a software reset while the Adapter is Active can still cut a TX flit.
 `+loops=N` repeats the other modes. Each loop ends with the link restarted, the DUT
-reprogrammed and activated, and checked traffic both ways; the RX flit framing
-check (T1-C42) judges the first flit of the new link, and leaves out the flits
-the Adapter delivers while `O_FDI_FSM_STATE` reports LinkError, which the DUT
-drops (integration guide, FDI RX flush). `env.cg_sw_reset_link` shows where
-each reset landed.
+reprogrammed and activated, and checked traffic both ways, which fails if the
+DUT's RX path does not start the new link at the start of a flit (integration
+guide, FDI RX flush). `env.cg_sw_reset_link` shows where each reset landed.
 
 `+pclk_ps=<period in ps>` sets the APB clock of the T1 and register benches
 (default 10000, 100 MHz; the core clock stays 1 GHz). The APB bridge is
 asynchronous (integration guide 8.5.3), so the testlists try slow (40000),
 fast (600) and near-equal (1013) PCLK:CLK ratios (plan 11.17).
 
-`+v0p9draft` holds the DUT to expectations that AoU adds after v0.7.1, as the v0.9
-draft words them (a placeholder until v0.9 is accepted); the DUT implements v0.7.1.
-Today that is what may share an Activation message's flit (4.4) on the DUT's flits,
+`+v0p9draft` holds the DUT to expectations of the AoU v0.9 draft, as the draft words them
+(a placeholder until v0.9 is accepted). The DUT speaks AoU v0.8 except for the ERROR
+activation state, and places Activation messages by v0.7.1's rule. Today the switch covers what may share an Activation message's flit (4.4) on the DUT's flits,
 AOU-R6: one CrdtGrant after an ActivateReq/Ack, or responses after a DeactivateReq;
 nothing follows a DeactivateAck. Without it the DUT is held to v0.7.1's rule (at most one
 Activation message per flit, at G0). The v0.8 limit of 2 other Misc messages per
@@ -452,18 +536,22 @@ The profile stays the main steer; two plusargs refine it:
 
 Same seed, one thing changed: an override changes only what it names. Every knob group, and
 inside the feature group every feature, draws from a random stream of its own, seeded from the
-run's seed, the test's name, the build configuration (`+aou_config`, which `make run` passes) and
+run's seed, the scenario's name (`+aou_scenario=<testlist entry>`, which `run_list.py` passes; the
+test's class without it), the build configuration (`+aou_config`, which `make run` passes) and
 the stream's name (`uvm/env/aou_t1_draw.svh`), and none of them touches the simulator's own random
-state that the traffic draws from. So each build draws its own configuration for a given seed, and
-"same seed, one thing changed" holds within one build. So a failing seed rerun with
+state that the traffic draws from. So each scenario and build draws its own configuration for a
+given seed, and "same seed, one thing changed" holds within one of each. To repeat a regression's
+run with `make run`, add its `+aou_scenario` to `PLUSARGS` (the regression summary's rerun line and
+the run's `run.sh` have it). So a failing seed rerun with
 `+feat=early:off` or `+fdi_wts=stress` keeps its remote die and every other group's and feature's
 values, and the draw leaves the traffic's random choices alone;
 only the named group or feature differs (and whatever depends on it by rule: the aggregator caps
-the write split, a forced `always:on` turns early response on). The streams are `fdi`, `axi`,
+the write split, a forced `always:on` turns early response on). The streams are `fdi`, `fdi.rx_first`, `axi`,
 `resp`, `remote`, `remote.profile`, `remote.grants`, `rp_map`, `phase`, `sw_restart`, `aw_ahead`,
-`addr_far`, `id_far`, `fill_over.<rp>.<dir>`, `remote_err`, `rp_map_bad` and `feat.<name>` for
-each `+feat` name. A new choice is drawn after a stream's existing values or from a stream of its
-own, so adding it leaves every earlier choice of the same seed as it was.
+`addr_far`, `id_far`, `fill_over.<rp>.<dir>`, `remote_err`, `rp_map_bad`,
+`fdi.rx_early`, `fdi.pid`, `fdi.le_stall`, `fdi.idle`, `resp.layout`, `resp.credit`, `resp.wreq`,
+`data_order`, `active_phy`, `mrp_slow`, `redraw.<n>` and `feat.<name>` for each `+feat` name.
+A new choice is drawn after a stream's existing values or from a stream of its own, so adding it leaves every earlier choice of the same seed as it was.
 
 An unknown group, feature or profile name is fatal. Precedence, lowest first: `+profile`,
 `+<group>_wts`, `+feat`, the test's own settings (its `configure()`, its pinned features), then
@@ -475,6 +563,10 @@ and ends with the `+feat` in effect; `env.cg_stim_draw` / `env.cg_stim_phase` co
 override, `cg_stim_draw` leaves the profile and its crosses unsampled).
 
 Traffic and remote-die knobs (run time, any T1 test):
+- `+redraw_pct=N`: on N% of the reactivations that follow a completed deactivation with
+  nothing outstanding, the RP mapping, `DEST_RP`, splitter, aggregator and QoS arbitration
+  are drawn again and written before the activation (0: off). Without it the
+  activate/deactivate and link event tests use the profile's share and the others none.
 - Address and ID breadth, drawn per seed (`aou_t1_env_cfg::draw_breadth()`; the run log's
   `traffic windows moved by` line shows the draw). On half the seeds the random traffic's
   address windows move by one random offset of 2^39 or more, clear of the bench's fixed traffic
@@ -536,6 +628,10 @@ Traffic and remote-die knobs (run time, any T1 test):
 - `+early_slow_pct=N` (`aou_early_bresp_test`): the share of writes the remote die answers 300 to
   600 cycles late, so held early Bs get judged; default 30 with one ID for every write
   (`+dp_ids=same`), else 0; 0 with `+early_full`.
+- `+axi_idle=random|quiet` and `+apb_idle=random|quiet`: whether the bench's AXI
+  agents and its APB driver put random values on a channel's payload while VALID
+  (PSEL) is low, or leave it unchanged. Without them each AXI port and the APB
+  driver draw one of the two per seed.
 - `+small_size_pct=N`: N% of requests are small, register-like accesses
   (AxSIZE below 5), both from the S ports and from the remote die. The default
   is 0: ordinary random requests are 32 bytes up to the bus (AxSIZE 5 or more),
@@ -571,12 +667,22 @@ Traffic and remote-die knobs (run time, any T1 test):
   other builds, and an error when the test never has the DUT DISABLED with no S-port
   transaction outstanding.
 - `+remote_wreq=awsize|upsize|dut_like`: how the remote die sizes its
-  WriteReqs and WriteData; all three are legal.
+  WriteReqs and WriteData: AWSIZE and the smallest WriteData that holds a beat, a
+  narrow write raised to its bus width, or AWSIZE with WriteData at its bus width, as
+  the DUT sends it. All three are legal: a WriteData's DLENGTH gives its own length (AoU
+  v0.8 5.4), and AXI4 lets a modifiable write be widened. The `resp` group draws one per seed.
+- `+l3_layout=dut|sparse|single|split|random`: how the remote die lays messages into
+  flits: as the DUT does; with empty granules between messages in random order; one
+  message per flit; every message cut at one drawn granule; or all of it drawn. The `resp`
+  group draws it (`dut` on 90% of the seeds in `default`, half in `stress`, all in `perf`).
+- `+l3_credit=dut|hdr|grant|mixed|slow`: how the remote die returns credit: as the DUT
+  does; only in the flit header's MsgCredit; only in CrdtGrant messages; either, picked per
+  flit; or as the DUT does but late. Drawn like the layout; WriteData credit is never late.
 - `+remote_max_burst=2^n`: the remote splitter's longest burst (default 256).
   `+remote_max_burst_rand=1` re-picks it whenever the remote is idle.
-- The remote die's AXI managers send random USER (their FLEX, AoU v0.8 5.2) on most seeds;
-  on a share of them (the `resp` group: 9% in `default`, 30% in `stress`) no USER, all ones
-  or a walking one instead, a third each. The `stimulus:` line shows it as `user=`.
+- The AXI agents of both dies give every request, B and W or R beat a random USER of its own
+  on every seed (AoU v0.8 5.2 carries it as FLEX). No USER (0), all ones and a walking one are
+  rounds of `aou_attr_test +attr_user=1`.
 - `+remote_profile_pct=N`: on N% of the seeds the remote die announces a profile other than
   the Basic Profile for each of its RPs in every ActivateReq (AoU v0.8 Ch. 11; the DUT
   stores it in `PROFILE_RMT_RPn` and nothing acts on it), each RP's ProfileID, Rev and Opt
@@ -602,7 +708,8 @@ Traffic and remote-die knobs (run time, any T1 test):
   (`+perf_l3_one_msg=1`) sets 0.
 
 FDI corner knobs (run time, `testlists/fdi.toml`; without them a seed takes HOLES
-mostly, sometimes RANDOM or BURSTY, and sometimes random stalls, see
+mostly, sometimes RANDOM or BURSTY, and few seeds (5% in `default`, 20% in `stress`)
+stand-alone stalls, which go beyond UCIe Flit mode ([DECISIONS.md](docs/DECISIONS.md) D21), see
 `aou_t1_env_cfg::fdi_knobs`): `+fdi_trdy=always|random|holes|bursty`,
 `+fdi_stall_pct=N` stand-alone stalls, `+fdi_stall_mid_pct=N` the share raised
 inside a DUT TX flit, `+fdi_stall_trdy_free=1` lets `pl_trdy` drop between
@@ -613,21 +720,33 @@ inside a DUT TX flit, `+fdi_stall_trdy_free=1` lets `pl_trdy` drop between
 `+ucie_nop_pct=N` (the Adapter forwards a NOP flit before N% of the RX flits: uncancelled,
 cancelled and replayed, or cancelled and never replayed, UCIe r3.0 Table 10-3; 0, the
 default, sends none; `l1.cg_fdi_nop` shows they were reached),
-`+le_mid_flit_pct=N` (Adapter LinkErrors entered mid-flit, UCIe r3.0 §10.3.3.7),
+`+ucie_le_mid_flit_pct=N` (Adapter LinkErrors entered mid-flit, UCIe r3.0 §10.3.3.7),
 `+ucie_le_react_min=N +ucie_le_react_max=N` (the Adapter stays Active, still passing
 flits, for a drawn number of clocks in that range after the DUT's `lp_linkerror` before
 it reports LinkError, UCIe r3.0 Table 10-3; 0, the default, reports it at the next flit
 boundary),
+`+ucie_le_stall_pct=N` (in N% of the LinkErrors entered from Active the Adapter starts a stall
+handshake there and drains what the DUT still presents, UCIe r3.0 §10.3.3.7; without it 50 on
+half of the seeds, 0 on the rest),
+`+ucie_idle_random=0|1` (random `pl_data`, `pl_stream` and DLLP values while nothing marks
+them valid; without it drawn per seed, half each),
 `+early_down_pct=N` (`aou_link_event_test`: N% of its L1 cycles, default 25, are an early
 link-down instead, the remote die taking the link down in the first clock of L1 or as the link
 trains again; 0 turns it off),
-`+fdi_rx_early=N` (on every Active entry from Reset or Retrain the Adapter may forward RX
+`+ucie_rx_early=N` (on every Active entry from Reset or Retrain the Adapter may forward RX
 flits for 0 to N cycles, drawn per entry, after the rx_active handshake while `pl_state_sts`
 still reads Reset or Retrain, as UCIe r3.0 §10.2.7 rule 3 allows when the remote die went
-Active first; `+fdi_rx_early_pct=N` makes it N% of the entries. Without them the FDI profile
+Active first; `+ucie_rx_early_pct=N` makes it N% of the entries. Without them the FDI profile
 group turns it on, at 40 cycles on half of the entries, for 20% of the seeds in `default`, 50%
-in `stress` and none in `perf`) and, in
-two-PHY builds, `+active_phy=1 +park_idle_phy=1` (the unselected PHY stays in Reset,
+in `stress` and none in `perf`),
+`+fdi_error_pct=N` (N% of the RX flits meet a framing error the Adapter detects: `pl_error`
+on one transfer of a 128B half, the half cancelled, a Retrain, then the replay, UCIe r3.0
+Table 10-3; drawn only while the Receiver is active, so with `+ucie_rx_early` also on flits
+before Active, where the Retrain follows once the link is Active; 0, the default, sends none.
+The DUT has no `pl_error` input and sees the cancel, the Retrain and the replay; the FDI
+model's `cg_rx_early` error bins and its end-of-test count of errors before Active show the
+early case was reached) and, in
+two-PHY builds, `+active_phy=1 +ucie_park_idle_phy=1` (the unselected PHY stays in Reset,
 so state and stalls must come from the selected one). The FDI link-stress test
 (`aou_fdi_t1_link_stress_test`) takes `+fdi_trdy` and the `+fdi_stall_*` knobs too,
 applied after its own defaults: a `pl_trdy` policy drawn uniformly from the four for
@@ -720,8 +839,12 @@ python3 scripts/run_list.py --sim vcs --target 1x512-sp64 --rid nightly -j 8 \
   --per-list --items g1a link
 ```
 
-`--rtl-patch` and `--cov` pick the build as the make variables of the same
-names do.
+`--rtl-patch`, `--cov` and `--xprop` pick the build as the make variables of the same
+names do. `--test <class>` with a class no selected scenario runs is an error, as is a
+testlist selection without a scenario; a selection whose scenarios are all skipped on
+the build runs nothing, says so and exits 0. On a T1 build without Arm's Axi4PC a note
+at the start and beside the result says that only the bench's own subset of the AXI4
+rules judged the runs.
 
 Your own bsub options go in `LSF_EXTRA_OPTS`. Every build and run appends it
 after the site's options (`LSF_SITE_OPTS` in `site/site.mk`), for example to keep
@@ -808,7 +931,10 @@ uvm-core are excluded; the T1 top is linted with the DUT's parameter defaults
 and again with `AOU_TX_NXT_PACKING=1`, the `-nxt` build), after `scripts/check_rules.py`, which fails when a rule
 ID the testbench emits has no row in `uvm/env/checkers/rules.csv` or a row's ID is never
 emitted (rows checked `via`, by construction, not checked or N/A excepted; any
-other exception goes in its `EXEMPT` list with the reason). New code follows [CODING_GUIDELINES.md](CODING_GUIDELINES.md)
+other exception goes in its `EXEMPT` list with the reason). The UCIe FDI model keeps its own
+rule list, rule check and lint configuration; `make lint` runs them from wherever the sim
+config's `source_lists` find the model, and the GitHub workflow `ucie-fdi-model.yml` runs its
+lint and self-test without the bench. New code follows [CODING_GUIDELINES.md](CODING_GUIDELINES.md)
 and gets no lint waivers; `.verible_waivers` and `lint/verilator_lint.vlt` only
 list findings in files inherited from PR 80 and the vendored FDI checker.
 
@@ -816,7 +942,8 @@ Python is checked with `ruff check`, run from the repository root: `ruff.toml` t
 holds a small rule set aimed at defects (pyflakes, bugbear, permissive file modes,
 shell command lines, `eval`, unsafe YAML loading), not style. `make lint` runs it too. The GitHub workflow
 `python.yml` runs ruff and every script self-test (`scripts/test_*.py`,
-`scripts/bugs/test_*.py`) on Python 3.12.
+`scripts/bugs/test_*.py`) on Python 3.12; `make script-tests`, part of `make lint`, runs the
+self-tests too.
 
 ## Optional: Arm AXI4 protocol assertions
 
@@ -983,15 +1110,21 @@ Reset correctness is checked instead with an X-propagation build (D10):
 ```sh
 make build XPROP=tmerge                  # or xmerge (more pessimistic)
 make run XPROP=tmerge TEST=aou_reset_test PLUSARGS='+reset=core +when=traffic' WAVES=1
+python3 scripts/run_list.py --xprop tmerge --items xprop   # the regression's run
 ```
+
+`scripts/regress.py` on VCS builds it for the first configuration and runs the `xprop`
+group of `testlists/lifecycle.toml` on it (bench `xprop`).
 
 `XPROP` (VCS only, `TB=t1` or `reg`) instruments only the DUT (`<top>.u_dut`, an
 X-prop configuration file written to the build directory) and builds into
 `<build>-xprop-<mode>`; the default build is unchanged. The build directory's
 `xprop.log` and `unifiedInference.log` list what was instrumented and which flops
 have an asynchronous reset. In the run, the bench's X checks (AXI and APB
-monitors) fail on an X reaching a DUT output, and the waves show any register
-still X after reset is released.
+monitors, T1-C49 for the FDI flit stream (`lp_valid`, `lp_irdy`, the protocol header,
+message headers, write strobes and reserved bits) and the UCIe FDI model's FDI-R68 for
+the FDI controls) fail on an X reaching those DUT outputs, and the waves show any
+register still X after reset is released.
 
 ## Test-plan status
 
@@ -1073,7 +1206,7 @@ to a checkout. Simulations never need it; they read the committed table.
 - `uvm/env/perf/perf_overrides.yaml` widens the tolerance of single targets, each
   with a measured structural reason. It is empty by default.
 - `make perf_check` judges every `out/**/perf.json` (docs/PERF_JSON.md) against
-  the table (PASS, BELOW, ABOVE, NO_TARGET) and, with `D2D_COMPARE` set,
+  the table (PASS, BELOW, ABOVE, NO_TARGET), fails when there is none to judge and, with `D2D_COMPARE` set,
   reports drift between the table and the live model plus each run's own model
   and message-mix error. `make perf_report` adds the model, ratio and verdict per
   build and active PHY.
@@ -1097,7 +1230,8 @@ AXI handshake to the FDI beat carrying its first granule. Both write
 `+perf_l3_one_msg=1` makes the remote die send one message per flit at G0
 (in the idle windows, a WriteReq with its first WriteData in one flit) and `+perf_w_before_aw=1`
 drives AW and W in the same cycle: that run's idle windows are MAS 8.1
-Table 8. `scripts/rx_lat_compare.py --base <perf.txt|dir> --new <perf.txt|dir>`
+Table 8, and `make perf_report` compares the two, per channel. The MAS gives
+measured figures, not limits, so a difference is reported and fails no run. `scripts/rx_lat_compare.py --base <perf.txt|dir> --new <perf.txt|dir>`
 tabulates two runs side by side (`--markdown`, `--metric avg|min|max`).
 
 ## Checker inventory
@@ -1106,20 +1240,32 @@ tabulates two runs side by side (`--markdown`, `--metric avg|min|max`).
 primary checker (`checker`), any cross-checks (`secondary`) and a scope: DUT
 (the rule binds the DUT), MODEL (it binds the partner our models play, which
 are self-checked or obey it by construction) or N/A (this DUT's interface cannot
-exercise it). A checker written `via AOU-Rn` reports under that rule's ID.
+exercise it). A checker written `via AOU-Rn` reports under that rule's ID. The rules of the
+FDI itself (`FDI-Rnn`) are the UCIe FDI model's, in `vip/ucie_fdi/rules.csv`, where a rule
+binds the Protocol Layer (here the DUT) or the Adapter (the model); the inventory reads both.
 A checker belongs to the environment and is passive, so its rule is checked in
 every test that reaches it; tests provide stimulus. [AGENTS.md](AGENTS.md)
 ("Where checks live") gives the rule and its carve-outs.
 
-Every checker counts its evaluations and violations in a rule ledger
-(`uvm/env/checkers/aou_rule_log.svh`), and each T1 run prints it at the end as
+The environment's checkers count their evaluations and violations in a rule ledger
+(`uvm/env/checkers/aou_rule_log.svh`), and each T1 and register-bench run prints it at the end as
 `RULE-LEDGER <rule> <checker> checks=<n> fires=<n>` lines. `make rule_inventory`
 collects them from the runs under `out/` and writes `docs/checker_inventory.md`.
 For the AoU specification's 45 checkable rules and 41 FDI handshake rules from
 UCIe r3.0 chapter 10, it gives the primary checker, the test that exercises it
 most, and the evidence: fires in a negative test, and checks in passing runs.
 The summary lists the rules with no checker, two primaries, a checker that
-never runs, or one that never fired.
+never runs, or one that never fired. `make check-config` fails when `--refresh` (below) would
+change the file (`scripts/rule_inventory.py --check`). After a
+change to a `rules.csv`, `scripts/rule_inventory.py --refresh` brings the file up to date
+without any runs, keeping the evidence of the rules whose checker is the same.
+`scripts/rule_inventory.py --never <file>`
+(`--help`) writes another list: every rule of the bench's and the UCIe FDI model's
+`rules.csv` that no passing or expected-fail run of the T1 and register benches evaluated,
+with its checker; a regression writes it as `out/regress/<RID>/never_evaluated.md`. A rule is in it
+because no stimulus reached it or because its check does not count in the ledger: the APB
+interface's assertions (APB-R01 to APB-R13), UVM's register reset sequence and most checks that
+a sequence makes only report a violation.
 
 ## RTL assertions
 

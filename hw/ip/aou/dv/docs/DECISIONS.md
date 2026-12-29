@@ -273,14 +273,23 @@ Scope says whom a rule binds: **DUT** (checked on the DUT's outputs), **MODEL**
 (binds the partner our models play; self-checked or held by construction) or
 **N/A** (this DUT's interface can't exercise it). A rule on a path a test has given
 up on until its reset is logged, not reported (D22); its row doesn't repeat that.
-Each checker counts its
+Each checker of the environment counts its
 evaluations and violations in a rule ledger printed at the end of every run,
 and `make rule_inventory` turns the ledgers into
 [checker_inventory.md](checker_inventory.md).
 
+The `FDI-Rn` rows live with the UCIe FDI model (`vip/ucie_fdi/rules.csv`, with a check
+of its own), so that the model can move without the bench; there the scope names the
+side, Protocol Layer or Adapter. What only this DUT must do on the FDI is an `FDI-Mn`
+rule of the bench.
+
 Negative tests stay strict through an expectation registry: a test declares
 which rule IDs or interrupts it expects and how many times, a report catcher
-demotes exactly those, and any other error still fails.
+demotes exactly those, and any other error still fails. An expectation for an
+injected fault that a reset ends is declared until that reset
+(`expect_until_reset()`): the core reset judges its count and withdraws it, so the
+same report later in the test is an error. It can also name the traffic direction
+the fault is in, so that the DUT breaking the same rule is not excused.
 
 **Why.**
 
@@ -319,17 +328,18 @@ the inventory rather than forgotten.
 
 **Decision.**
 
-- **AoU.** AoU v0.8 decides behaviour. The bench checks the DUT against the
-  v0.7 wire format the RTL implements, and can switch to v0.8, where the RTL is
-  heading. The switch is the `spec_rev` field of the env and L3 configs;
-  v0.8-only rules (message layout, the Activation message's profile fields, the
-  ERROR state) are checked only under v0.8 and appear as such in the inventory.
-  Until the DUT targets v0.8 they run between two L3 models on the L3 unit bench
-  (`+L3_SPEC=v0.8`, group `v0p8`), and v0.8 features the DUT lacks are gaps for
-  the owners.
+- **AoU.** AoU v0.8 decides behaviour, and the bench checks the DUT against it:
+  `spec_rev` of the env config is v0.8, so the four-granule ActivateReq with the
+  profile fields and FLEX as AXI USER are judged on the DUT in every test. Of the
+  v0.8 features the DUT lacks only the ERROR activation state, a gap for the
+  owners; its rules run between two L3 models on the L3 unit bench
+  (`+L3_SPEC=v0.8`, group `v0p8`). Activation messages may share a flit by
+  v0.7.1's rule unless `+v0p9draft` is given (D21).
 - **UCIe.** FDI behaviour follows UCIe r3.0 chapter 10 (FDI). FDI signals
-  added after r1.1 (Management Transport, vendor-defined bits) are out of
-  scope: AOU_TOP has no such ports and the DUT has no system management
+  AOU_TOP has no ports for are out of scope: the Adapter's error reports, the
+  negotiated protocol and flit format, link speed and width, `pl_phyinrecenter`
+  and `pl_phyinl1`, the stream ID, the sideband configuration bus, and the
+  signals added after r1.1 (Management Transport, vendor-defined bits)
   (AOU_VPLAN, deferred items).
 - **AXI scope: INCR bursts only.** The DUT supports INCR bursts and nothing
   else. AoU's WriteReq and ReadReq carry no AxBURST field (AoU 2.5; the Basic
@@ -368,9 +378,9 @@ Retrain NOP/Active rule of FDI-M01, the Adapter's LinkReset and Disabled) now
 always runs. A DUT whose state codes disagree with UCIe is a DUT bug, not a
 bench mode. The `*_spec_test` names stay: they name the UCIe-only scenarios.
 
-**Why.** v0.7 is what the DUT claims, so checking it against v0.8 would report
-intended behaviour as bugs, while v0.8 support keeps the bench useful when the
-RTL moves (and the work goes back to the public repository). A bench that
+**Why.** The DUT speaks the v0.8 message formats, so a bench held to v0.7 would
+report them as errors or leave them unchecked; the one state it lacks is reported
+as a gap instead of failing every activation-error test. A bench that
 follows the RTL where documents are silent would encode the RTL's choices as
 truth; one that blocks on every question would never finish. The interim
 expectation makes the choice explicit and reviewable, and the draft carries the
@@ -585,7 +595,7 @@ yet carries the `blocked` tag and its reason in the sidecar; `run_list.py` and
 
 **Decision.** `CONFIG` selects the T1 (and register bench) build parameters: RP
 count, data width per RP, `FDI_CONFIG`, `TX_NXT_PACKING_EN` (and, in `-rxf`, the RX FIFO
-parameters). Seventeen configurations exist (three more, `1x512-sp64-p512`,
+parameters and the outstanding limits). Seventeen configurations exist (three more, `1x512-sp64-p512`,
 `4xmix4211-sp128-p512` and `4xmix4211-sp128-p256`, built
 `AXI_PEER_DIE_MAX_DATA_WD` below 1024 until that parameter became a localparam
 fixed at the AoU maximum; see the amendment below):
@@ -597,18 +607,18 @@ fixed at the AoU maximum; see the amendment below):
 | 3x512-sp64 | 3 | 512 each | 1 (SP_64B) | An RP count that is not a power of two |
 | 4xmix4211-sp128 | 4 | 1024, 512, 256, 256 | 2 (SP_128B) | Mixed widths, every local width, 1024-bit FDI |
 | 4xmix2144-sp64 | 4 | 512, 256, 1024, 1024 | 1 (SP_64B) | Mixed widths, RP2/RP3 at 1024 bits; two 1024-bit RPs on a 512-bit FDI |
-| 2xmix41-sp128 | 2 | 1024, 256 | 2 (SP_128B) | A 1024-bit and a 256-bit RP sharing one 128-byte FDI |
+| 2xmix41-sp128 | 2 | 1024, 256 | 2 (SP_128B) | A 1024-bit and a 256-bit RP sharing one 128-byte FDI; `TX_NXT_PACKING_EN` 1 |
 | 1x256-sp32 | 1 | 256 | 0 (SP_32B) | Narrowest RP and FDI |
 | 2xmix-tp64_128 | 2 | 512, 1024 | 4 (TP_64B_128B) | Two-PHY FDI, two RPs, mixed widths |
 | 2x512-tp32_64 | 2 | 512 each | 3 (TP_32B_64B) | Two-PHY FDI with a 256-bit PHY0, two RPs at one width |
 | 1x512-sp64-nxt | 1 | 512 | 1 (SP_64B) | `TX_NXT_PACKING_EN` 1: the registered TX packer output stage |
-| 2xmix-sp64-rxf | 2 | 1024, 256 | 1 (SP_64B) | Non-default RX FIFO depths, RX FIFO register slices off |
+| 2xmix-sp64-rxf | 2 | 1024, 256 | 1 (SP_64B) | Non-default RX FIFO depths, RX FIFO register slices off; outstanding limits 21 (S ports) and 48 (M ports) |
 | 1x1024-sp128 | 1 | 1024 | 2 (SP_128B) | One 1024-bit RP on a 128-byte FDI: the zero-load latency reference (MAS 8.1 Table 8) |
 | 1x1024-sp256 | 1 | 1024 | 5 (SP_256B) | 256-byte FDI: one flit per cycle, 48 granules decoded per cycle, whole-flit cancel |
 | 1x1024-sp256-nxt | 1 | 1024 | 5 (SP_256B) | 1x1024-sp256 with `TX_NXT_PACKING_EN` 1: the registered output stage of the one-step TX packer |
 | 2x1024-sp256 | 2 | 1024, 1024 | 5 (SP_256B) | Two 1024-bit RPs on a 256-byte FDI: two full-width beats per cycle are more than one flit carries |
 | 4xmix-sp256 | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | Mixed widths, every local width, 256-byte FDI |
-| 4xmix-sp256-rxf | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | 4xmix-sp256 with non-default RX FIFO depths |
+| 4xmix-sp256-rxf | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | 4xmix-sp256 with non-default RX FIFO depths and an outstanding limit of its own for every RP and direction |
 
 Names describe the configuration and refer to nothing else:
 
@@ -620,12 +630,24 @@ Names describe the configuration and refer to nothing else:
   built with `TWO_PHY`).
 - `-nxt`: `TX_NXT_PACKING_EN` 1 (`AOU_TX_NXT_PACKING=1`): the other value of the
   AOU_TX_CORE output-stage parameter, a registered flit chunk computed from the
-  packer's look-ahead state. Every other build takes the RTL default, 0.
+  packer's look-ahead state. `2xmix41-sp128` has it on too, for the two-step packer
+  of a 128-byte FDI and for several RPs. Every other build takes the RTL default, 0.
+  So no build has the default with two RPs on one 128-byte PHY; the nearest are
+  `4xmix4211-sp128` (four RPs), `1x1024-sp128` (one) and `2xmix-tp64_128` (two PHYs).
 - `-rxf`: the integrator's RX FIFO parameters changed: a different depth per RP and
   class (AW/AR/B in messages, W/R in granules; MAS 3.9) and the request/response
   `RX_*_FIFO_RS_EN` 0. The other builds keep the RTL defaults, so the advertised
   credit is checked against the integration guide's defaults there and against
-  these depths here.
+  these depths here. `2xmix-sp64-rxf` also changes the outstanding limits, 32 in
+  the builds with default RX FIFO depths: `RPn_S_*_MO_CNT` 21 and
+  `RPn_M_*_MO_CNT` 48, unequal and no powers of two, so that the ID tables'
+  pointers wrap short of their range and a use of the wrong limit shows.
+  `4xmix-sp256-rxf` gives every RP and direction its own limits
+  (`AOU_MO_CNT_ALT`), so that a mix-up of two RPs, or of reads and writes, shows
+  too: it has all four RPs, and `4xmix-sp256` is the same build with 32
+  everywhere. The S-port values stay at or below 32, since the fill scenarios
+  offer twice the limit from 64 address slots; the M-port values stay below the
+  64 requests that the remote die has in flight there.
 
 The set is pairwise, not a cross product: every pair of RP count, local width and
 FDI width that matters appears in some build, and every `FDI_CONFIG` value is
@@ -644,7 +666,11 @@ coverage merges into T1's.
 **Why.** Width conversion, multi-RP arbitration and FDI configurations are where
 the DUT's parameterization lives, and a single build covers only one point of
 each. A full cross product would multiply build and regression cost for little
-gain. The integration guide puts no constraint on RP widths per `FDI_CONFIG`, so
+gain. No build puts a 1024-bit RP or more than two RPs on a 32-byte FDI: the TX
+packer works in the same step for a 32- and a 64-byte FDI, so the 64-byte builds
+with those RPs reach the same packing logic, and the 32-byte builds the
+half-width output. The integration guide puts no constraint on RP widths per
+`FDI_CONFIG`, so
 `2x512-tp32_64` keeps 512-bit RPs and differs from `2xmix-tp64_128` in the FDI
 pair alone. Every pairing of a local RP width and a remote RP width (256, 512,
 1024) is legal, and the remote's width is not known when the DUT is built, so
@@ -731,8 +757,17 @@ twice.
   Reset: the UCIe Adapter leaves L1 through Retrain, with its next-state line
   and branch), go in
   `cov/config/vcs/cov_exclude.el`, which `make cov_report` passes to
-  `urg -elfile` (`COV_EL=` reports without it). Each item carries its reason;
-  URG's checksums drop an item whose RTL has changed, so it is reviewed again.
+  `urg -elfile` (`COV_EL=` reports without it). Each item carries its reason,
+  and the items of a module are reviewed again when its RTL changes. URG
+  applies an item by its number only in the module variant whose checksum its
+  block names. Everywhere else, and in a merge by module definition for a
+  module with several variants, URG excludes the one object with the item's
+  checksum (a hash of its statement or branch), or skips the item with a
+  warning when no object or more than one has it. So an item whose statement
+  is dead in one variant but live in another names its variant exactly and
+  carries an item checksum that matches no object, and a merge by module
+  definition is checked against the per-configuration reports (the file's
+  header).
   Code reachable only by illegal stimulus stays a hole: illegal stimulus is out
   of scope, not dead code. First entries: the six time-out arms of
   `AOU_ACTIVATION_CTRL` that #108's abort pre-empts.
@@ -741,8 +776,8 @@ twice.
   state makes (`-cm_fsmresetfilter`, `cov/config/vcs/cov_fsm_reset.filter`;
   `COV_FSM_RESET=1` keeps them). Hitting them needs resets at cycle-exact
   moments and shows only that the reset branch runs. Reset correctness is
-  checked instead by running the reset tests on an X-propagation build
-  (`XPROP=tmerge|xmerge`) and checking that no DUT output or state register is
+  checked instead by running the core reset under traffic on an X-propagation build
+  (`XPROP=tmerge|xmerge`; every full VCS regression does, bench `xprop`) and checking that no DUT output or state register is
   X after reset is released.
 - **Functional coverage is counted by the bench.** Every testbench covergroup
   feeds a coverage service that counts bins itself and writes `fc.json` per run;
@@ -755,11 +790,10 @@ twice.
   it is ignored or made illegal in the service, not waived.
 - **Spec-revision bins are reported apart (maintainer decision, 2026-11-03).** Bins
   for behaviour of a spec revision the RTL doesn't implement carry its tag
-  (`v0.8`; `v0.9draft` for the shared Activation-flit layouts of the v0.9 draft
+  (`v0.8`, now only the ERROR activation state; `v0.9draft` for the shared Activation-flit layouts of the v0.9 draft
   of AoU 4.4) and stay out of the headline figure until the DUT targets that
-  revision; the reports total them apart. The v0.8 rule set runs on the L3 unit
-  bench (`+L3_SPEC=v0.8`, group `v0p8`), since the DUT implements the v0.7 wire
-  format. `rare` (deliberately infrequent stimulus) stays in the headline.
+  revision; the reports total them apart. The ERROR state's rules run on the L3
+  unit bench (`+L3_SPEC=v0.8`, group `v0p8`). `rare` (deliberately infrequent stimulus) stays in the headline.
 - **Closure.** Closure is measured on the union of every configuration. The
   open closure work is in the verification plan's road-map (`AOU_VPLAN.adoc`).
 - **Owner rulings from the coverage-closure review (2026-10-14).** The review's
@@ -1242,6 +1276,10 @@ request, and must a flit already in its TX path be dropped?
   response presented before the reset and not accepted after it) are retired,
   with every expected-fail entry that rested on them, and so is the bench's
   support for an RTL-side guard that would have kept the ports AXI-clean.
+- That covers the software reset only. While I_RESETN is low, and at the first clock
+  after it, the VALIDs the DUT drives must be low (AXI4 A3.1.2; AXI-R20). The
+  integration guide (3.1.1) lets a VALID drop without its handshake at a reset, not
+  stay high in it.
 
 **Why.** The owner's decision (2026-10-25): an error that needs AOU_SW_RESET or
 I_RESETN loses every AXI transaction in flight or queued in the block, and the
@@ -1251,9 +1289,10 @@ mechanism. That is now what the MAS (7.3.6) and the integration guide (3.1.1,
 checkers that expected the DUT to keep the AXI protocol through it, were testing
 a contract the IP does not offer; the stalls, shifted W-to-AW pairing and
 orphan responses they reported were the bench's own doing. Modelling the reset
-peers the integration guide requires makes those scenarios pass and leaves
-T1-L29 (the RX FIFOs are empty at the release of AOU_SW_RESET, and no beat held
-across it reaches an M port) as the one DUT-side check of the software reset.
+peers the integration guide requires makes those scenarios pass. What the DUT
+owes after the reset is checked at its ports: nothing held across it is
+delivered (the scoreboard, AXI-R07, AXI-R08) and the link activates again
+(T1-V02).
 
 **Where.** `tb/tb_top.sv`, `tb/aou_axi4pc_gate.sv`, `uvm/env/aou_t1_env.svh`
 (`reset_flush`, `sw_reset_window`), `uvm/env/aou_base_test_seq.svh`
@@ -1264,8 +1303,10 @@ across it reaches an M port) as the one DUT-side check of the software reset.
 **Consequences.** A test that wants the DUT's ports to stay protocol-clean across
 AOU_SW_RESET has no such expectation to lean on. The RX FIFOs (AOU_FIFO_RP) are
 on the core reset together with AOU_CORE, so nothing the reset lost is presented
-on a port afterwards; the managers' stale window and the Axi4PC gate stay as
-defensive measures only, and `aou_sw_reset` is write-only and self-clearing in
+on a port afterwards. A response to a request from before the reset is an error: the
+managers and the port monitors forget everything at a bus reset and take no late
+response (AXI-R07, AXI-R08). The Axi4PC gate stays as a defensive measure only, and
+`aou_sw_reset` is write-only and self-clearing in
 the RDL (a write of 1 resets the bit with every other SFR).
 
 ## D20. Stimulus profiles steer the per-seed choices; stress varies over time
@@ -1278,7 +1319,14 @@ the RDL (a write of 1 resets the bit with every other SFR).
   per group: `perf` (ideal stimulus), `default` (mostly the expected
   configuration, a small share of odd cases on every group) and `stress` (odd
   cases common, phases on). A test names its profile; `+profile` overrides it;
-  the test's `configure()` and the individual plusargs still win.
+  the test's `configure()` and the individual plusargs still win. The weights of
+  all three are in one table, AOU_TB_ARCH.adoc "Stimulus profiles".
+- Each choice draws from a stream of its own, keyed by the seed, the scenario's
+  testlist name, the build configuration and the choice, so scenarios that share
+  a test class and a seed still draw apart.
+- The remote die is another implementation, not a copy of the DUT: how it lays
+  out flits, returns credit and sizes write data is drawn too, rare in `default`
+  and common in `stress`.
 - A new random feature joins a group and gets a weight in every profile, instead
   of rolling its own odds and being switched off test by test.
 - Stress varies over time: phases of full rate, the seed's own draw and heavy
@@ -1351,14 +1399,28 @@ to pin. Traffic shape is still each test's own.
 - **ACTIVATE_START in L1 or Retrain.** The write starts the activation
   handshake and its timer and does not wake the link; the handshake completes
   when the link is Active again. A time-out while the link stays down is
-  acceptable. The bench checks that the write leaves the link in L1 and that
-  the handshake completes once the link is Active again; no check exercises
-  the timer or a time-out.
+  acceptable. The bench checks that the write alone does not wake the link
+  from L1 (the bring-up model), that INT_ACTIVATE_START, which would wake it,
+  does not rise between the write and ENABLED, and that the handshake
+  completes once the link is Active again. One scenario of the time-out test
+  stays in L1 past the time-out (T1-L17, T1-L61, T1-L62).
+- **L1 ends on any pl_clk_req.** The DUT requests Active on every `pl_clk_req`
+  in L1 (integrator guide, "Supported State Transitions"), also when the
+  Adapter raises it only to show a level change such as `pl_phyinl1` (UCIe
+  r3.0 §10.2.3.2 rule 5). UCIe neither asks for that request nor forbids it,
+  so the bench accepts it and expects the full exit; no test may rely on L1
+  lasting until the Adapter ends it (`aou_l1_exit_seq`), unless it holds
+  `pl_phyinl1` back, for which UCIe sets no bound.
 - **QoS and the write watchdog.** QoS orders requests (MAS 3.2.1). A lower
   tier's WriteData may go ahead of a higher tier's when that write has no W
   beat ready. The write watchdog expires at most once per core reset.
 - **Stimulus limits.** Requests narrower than 32 bytes (AxSIZE below 5) are
   tested, but in few seeds and runs.
+- **Stand-alone stalls.** The bench stalls the DUT's TX (`pl_stallreq`) in Active with no
+  state change on 5% of the seeds in the `default` profile and 20% in `stress`. This
+  is an exception to "legal traffic only": in Flit mode UCIe r3.0 §10.3.2 has the
+  handshake only on the way to a power-management state. A stall that starts in
+  LinkError (§10.3.3.7) is legal and has no such limit.
 - **Early write response.** With early response on (MAS 3.7), the DUT does
   not hold a later read of the same bytes behind a write it has already
   answered. AXI4 A6.5 puts that duty on the component that answers early; the
@@ -1372,7 +1434,13 @@ the implementation, the DUT's documents are silent, or the use case decides
 what is worth testing. Stating the expectation lets the checks be strict about
 everything else, and the owners can still change it.
 
-**Rejected.** *Treating each choice as a DUT bug until the owners rule*: it
+The stand-alone stalls stay because every Protocol Layer must have the stall logic, L1
+entries alone would exercise it seldom, and it had a real bug that they found. They are
+rare because UCIe does not define them in this mode.
+
+**Rejected.** *Removing the stand-alone stalls*: the stall checks would stay, with
+almost nothing to exercise them under traffic.
+*Treating each choice as a DUT bug until the owners rule*: it
 would hold failures open on behaviour the specifications allow. *Checking
 behaviour only illegal stimulus reaches*: the bench drives only legal AXI and
 UCIe FDI traffic, and illegal stimulus is out of scope.
@@ -1456,8 +1524,9 @@ expectation changes to match it and cites the source.
   then it leaves the response out of its count and keeps judging. It also drops its
   count of remote requests when the remote die corrupts a request on purpose (a
   malformed message, whose receiver reaction the spec leaves implementation-defined,
-  AoU v0.8 8.3.3) or a link loss leaves requests unanswered. The write-watchdog checker stops checking
-  WRITE_RESP_DONE on an RP after a WriteResp with no write outstanding. Both are cases
+  AoU v0.8 8.3.3) or a link loss leaves requests unanswered. The write-watchdog checker
+  stands down after the same stray response of the remote die, and after a link loss
+  with a write or its response under way. Both are cases
   where the checker's own count can no longer be kept; neither judges anything the
   record gives up.
 - On a given-up M port that includes the port's AXI monitor and subordinate (W beats
@@ -1475,23 +1544,20 @@ expectation changes to match it and cites the source.
   (when a B may come relative to the remote completion, the early table's limits and
   the capture of a remote error), the narrow-ReadData
   and attribute rules for that RP's requests, the credit-progress rules for its
-  requests and WriteData, and the subordinate-side completion-status rules (for every RP:
-  SLV_TR_COMPLETE is one bit). Left on for a given-up S port, among others: the checks
+  requests and WriteData, the subordinate-side completion-status rules and the write
+  watchdog's interrupt (for every RP: SLV_TR_COMPLETE is one bit, INT_EARLY_WDT_ERR one
+  pin). Left on for a given-up S port, among others: the checks
   of the RP's requests on their way out (such as WriteData order on the DUT's TX,
   the RP routing and wire IDs of requests, the WriteData width the remote die receives,
-  the per-RP request count) and the write watchdog. The
+  the per-RP request count). The
   illegal input is a response and no test issues a request on that port in its
-  window, so they see only requests the DUT accepted before it. That the watchdog's
-  handshake never sees a stray B while the subordinate-side ID check is on is taken
-  from the RTL (it takes the stray B and drops it, masking its BVALID on the way to
-  the watchdog), not from the spec or MAS. For the
+  window, so they see only requests the DUT accepted before it. For the
   activation handshake it is the rule that the DUT waits for the remote die's
   DeactivateAck, and the out-of-sequence rule (AOU-R40), expected from the give-up to
   the reset. A test that gives up on a port with traffic of its own in flight ends
   that traffic as aborted first.
-- The reset ends the window. After it, new traffic on every RP is judged in full (a
-  local manager still takes one late response on the ID of a request aborted before
-  the reset as the stale one), and the RP must report no mismatch (checked where the
+- The reset ends the window. After it, new traffic on every RP is judged in full, a
+  late response to a request from before the reset included (an error, D19), and the RP must report no mismatch (checked where the
   ID-mismatch tests read its status after the reset); after an
   activation message the link must come back ENABLED, carry traffic and deactivate.
 - What the DUT does in the window is recorded in the test's header and
@@ -1545,6 +1611,46 @@ the checkers would have reported is still logged as "not judged", so a reader ca
 it. If the owners make an outcome in the window a guarantee, the window shrinks to what
 remains undefined and the guaranteed part becomes checks. A test that injects new kinds
 of illegal input uses the same call.
+
+## D23. Timing the documents leave open: observe, justify, bound
+
+**Decision.** Where the documents give a condition, a count or a threshold but no exact
+cycle at the ports, a checker does three things and no more:
+
+1. *Observe* the event at the ports or in a documented register.
+2. *Justify* it: some documented cause must explain it. An event without one fails.
+3. *Bound* it: an event that must happen fails when it is late by a margin well above
+   any legal delay.
+
+None of these checks predicts the cycle. Where a legal cause cannot be ruled out from the ports, the
+event is accepted, and the checker's header says what that can hide.
+
+| Check | Justify | Bound | What it can miss |
+|---|---|---|---|
+| Write watchdog (FEAT-R23, R24) | when the interrupt rises, some RP may have had a write outstanding and no handshake for the programmed count | the interrupt comes within a settling margin of the latest cycle the count can end | an interrupt late by less than the margin, or by less than the doubt about when a response reached the watchdog |
+| Quiet window before a DeactivateReq (T1-L46) | the window has passed since the last credited message, or had passed before responses that alone followed it (this second case follows the RTL; the MAS says that such a response keeps the window open) | none: how much later the DeactivateReq comes is the design's choice | a window cut short behind a response sent after an earlier window had passed |
+| Responses before a DeactivateReq (T1-L60, AOU-R33) | every request sent ahead of it is answered: at the subordinate ports (T1-L60; an early write response counts), by the remote die (AOU-R33) | none | a late response that another write's early response stands in for; a response taken between the decision and the DeactivateReq |
+| Write arbitration under Round-Robin (T1-C50) | none | a write that can go is passed over by at most 64 writes of other RPs | an unfair order that stays below the limit |
+
+**Why.** An exact check of such a delay encodes the present RTL. It breaks on a legal
+design change, or it needs a model of the design's internal order, with allowances that
+grow with each new case. Injected faults that break the function are caught without it.
+
+**Rejected.**
+
+- *Cycle-exact expectations from a copy of the design's counter.* They need signals
+  inside the DUT, or guess when it saw an event.
+- *An exact quiet window.* It fails a correct DUT whose response went out late for want of
+  credit.
+- *Tracking the credit behind each response for the quiet window.* It failed no correct
+  DUT in the runs made and failed more of the runs with an injected fault (252
+  against 216), but it found no fault that the time-out sweep doesn't also catch, it was
+  much longer, and its allowance for the credit's path had no documented basis.
+
+**Consequences.** A missed small delay is not a reason to tighten one of these checks, and
+a false report is not a reason to remove one: correct the justification or the
+margin. A change of direction needs a document that promises the timing, or a fault
+that breaks the function and that no check catches.
 
 ## Open items
 

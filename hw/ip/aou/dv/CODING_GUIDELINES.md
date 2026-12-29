@@ -40,7 +40,7 @@ checks the rest.
 - Report through `` `uvm_info/warning/error/fatal `` only, never `$display`.
   The report ID is the class name. A checker's report starts with its rule ID
   (`AOU-R16:`, `FDI-R12:`, `AXI-R03:`), and the rule appears in
-  `checkers/rules.csv`.
+  `checkers/rules.csv` (the UCIe FDI model's in its own `rules.csv`).
 - No `#delay` in classes. Time passes through clocking blocks, with one
   clocking block per clock domain. Reset belongs to the clock/reset agent.
 - Each scenario declares the test-plan IDs it covers under its name in
