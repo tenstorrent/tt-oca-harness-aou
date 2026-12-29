@@ -243,6 +243,12 @@ class aou_t1_sw_isr extends uvm_component;
     write_init(act ? rm.aou_init.activate_start : rm.aou_init.deactivate_start);
   endtask
 
+  // A write of 1 to INT_ACTIVATE_START that the test asks for; it keeps the
+  // start bits still pending.
+  task clear_act_irq();
+    write_init(rm.aou_init.int_activate_start);
+  endtask
+
   task read_reg(uvm_reg rg, output uvm_reg_data_t v);
     aou_reg_base_seq s = aou_reg_base_seq::type_id::create("s");
     s.rm = rm;

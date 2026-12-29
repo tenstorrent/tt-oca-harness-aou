@@ -52,7 +52,14 @@
 // in aou_t1_crd_flow_chk. The starved stream keeps at most 4 transactions in
 // flight per manager, below the managers' outstanding limits, so it never holds
 // a manager's other requests back. Then the grant comes and everything drains.
-// The modes are exclusive, in this order of precedence: +fair, +hold_wreq_rp,
+// +partner=initiator|responder (AoU v0.8 6.3): a remote die that implements only
+// half of the message channels and so never grants credit for the others. An
+// initiator never receives requests or write data, a responder never receives
+// read data or write responses. Reads and writes run in the one direction such a
+// die supports, for longer than the shortest MsgCredit time-out (which must not
+// fire: the other classes' grants arrived), and again after a DEACTIVATE and a new
+// ACTIVATE.
+// The modes are exclusive, in this order of precedence: +fair, +partner, +hold_wreq_rp,
 // then +starve_rp, +limit and +beside; +deact applies only when none is set.
 class aou_zero_credit_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_zero_credit_vseq)
@@ -73,8 +80,14 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     int starve = arg_int("starve_rp", -1);
     int unsigned limit = arg_int("limit", 0);
     int hold_rp = arg_int("hold_wreq_rp", -1);
+    string partner;
     if (arg_int("fair", 0) != 0) begin
       fair_bursts();
+      return;
+    end
+    partner = arg_str("partner", "");
+    if (partner != "") begin
+      half_partner(partner);
       return;
     end
     if (hold_rp >= 0) begin
@@ -243,6 +256,55 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     sw_deactivate();
   endtask
 
+  task half_partner(string kind);
+    int unsigned past_tmo = (1 << 18) + (1 << 18) / 25;
+    bit [AOU_CC_NUM-1:0] absent = '0;
+    aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("f");
+    aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named("short");
+    aou_t1_dir_e dir;
+    case (kind)
+      "initiator": begin
+        dir = AOU_T1_R2L;
+        absent[AOU_CC_WREQ] = 1'b1;
+        absent[AOU_CC_RREQ] = 1'b1;
+        absent[AOU_CC_WDATA] = 1'b1;
+      end
+      "responder": begin
+        dir = AOU_T1_L2R;
+        absent[AOU_CC_RDATA] = 1'b1;
+        absent[AOU_CC_WRESP] = 1'b1;
+      end
+      default: `uvm_fatal(get_type_name(), {"+partner=initiator|responder, not ", kind})
+    endcase
+    p.wr_pct = 50;
+    `uvm_info(get_type_name(), $sformatf("half-channel remote die (%s only): %s traffic", kind,
+                                         dir.name()), UVM_LOW)
+    link_up();
+    f.msgcredit_timeout = 0;
+    program_cfg(f);
+    foreach (absent[c]) if (absent[c]) cfg.l3_cfg.rx_depth[c] = 0;
+    env.l3.model.crd.reset_link();
+    for (int unsigned epoch = 0; epoch < 2; epoch++) begin
+      sw_activate();
+      traffic(dir, num_txns, p);
+      if (epoch == 0) begin
+        wait_cycles(past_tmo);
+        traffic(dir, num_txns, p);
+      end
+      foreach (absent[c])
+        for (int unsigned r = 0; absent[c] && r < cfg.n_rp; r++)
+          if (env.l3.model.crd.rx_outstanding[r][c] != 0)
+            `uvm_error(get_type_name(), $sformatf(
+                       "T1-L12: %0d %s credits outstanding on RP%0d, none granted",
+                       env.l3.model.crd.rx_outstanding[r][c],
+                       aou_cc_name(aou_cred_class_e'(c)), r))
+      drain();
+      sw_deactivate();
+    end
+    check_field(p_sequencer.regs.lp_linkreset.msgcredit_err, 0, "T1-L57",
+                "the remote die granted credit for the channels it has");
+  endtask
+
   task hold_wreq(int unsigned hr);
     int unsigned hold = arg_int("hold", 3000);
     aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named("short");
@@ -330,10 +392,11 @@ class aou_zero_credit_vseq extends aou_link_base_vseq;
     if (n_traffic == 0)
       `uvm_error(get_type_name(), $sformatf("T1-L11: traffic completed with no %s credit",
                                             aou_cc_name(c)))
-    if (env.l3.model.crd.rx_outstanding[0][c] != 0)
-      `uvm_error(get_type_name(), $sformatf("T1-L12: %0d %s credits outstanding, none granted",
-                                            env.l3.model.crd.rx_outstanding[0][c],
-                                            aou_cc_name(c)))
+    for (int unsigned r = 0; r < cfg.n_rp; r++)
+      if (env.l3.model.crd.rx_outstanding[r][c] != 0)
+        `uvm_error(get_type_name(), $sformatf(
+                   "T1-L12: %0d %s credits outstanding on remote RP%0d, none granted",
+                   env.l3.model.crd.rx_outstanding[r][c], aou_cc_name(c), r))
     if (arg_int("deact", 0) != 0) begin
       deact_pending(c, grant, depth0);
       return;

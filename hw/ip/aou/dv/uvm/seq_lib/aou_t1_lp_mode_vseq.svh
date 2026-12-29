@@ -7,10 +7,9 @@
 // fully-gated mode, with the heartbeat disabled). Traffic must pass in both
 // modes. TX_LP_MODE is static configuration (T1-LP03), so each mode is its
 // own activation session: deactivate, program, activate.
-// The idle count is judged against the cycles the Adapter could take a beat
-// (pl_trdy high, no stall), so the pl_trdy policy a seed draws doesn't
-// decide it: with TX_LP_MODE=0 the DUT must send at least one flit per 16 such
-// cycles, the same rate as one flit per 16 cycles with pl_trdy always high.
+// With TX_LP_MODE=0 aou_t1_lp_cfg_chk judges the rate over the whole session
+// (T1-LP01: no Adapter-ready cycle without a beat); this sequence makes sure
+// that the session has an idle window with enough such cycles to show it.
 class aou_t1_lp_mode_vseq extends aou_base_test_seq;
   `uvm_object_utils(aou_t1_lp_mode_vseq)
 
@@ -64,17 +63,12 @@ class aou_t1_lp_mode_vseq extends aou_base_test_seq;
     `uvm_info(get_type_name(), $sformatf({"idle DUT flits in %0d cycles: LP off %0d ",
                                           "(%0d Adapter-ready), LP on %0d (%0d Adapter-ready)"},
                                          window, n_off, ready_off, n_on, ready_on), UVM_LOW)
-    // Rejects a window too thin to judge: with almost no ready cycles the rate
-    // check below would pass on almost no flits. The policies the bench draws
-    // stay far above this; only an extreme +trdy override could come near it.
+    // Rejects a window too thin to judge. The policies the bench draws stay far
+    // above this; only an extreme +fdi_trdy override could come near it.
     if (ready_off < window / 16)
       `uvm_error(get_type_name(), $sformatf(
                  "T1-LP01: only %0d of %0d cycles had pl_trdy high, too few to judge",
                  ready_off, window))
-    if (n_off < ready_off / 16)
-      `uvm_error(get_type_name(), $sformatf(
-                 "T1-LP01: %0d flits in %0d Adapter-ready cycles with TX_LP_MODE=0",
-                 n_off, ready_off))
     if (n_on > 4)
       `uvm_error(get_type_name(), $sformatf(
                  "T1-LP02: %0d idle flits with TX_LP_MODE=1, threshold 0", n_on))

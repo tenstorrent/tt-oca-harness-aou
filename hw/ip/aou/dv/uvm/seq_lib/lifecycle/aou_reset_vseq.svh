@@ -12,8 +12,12 @@
 //                                   } their values on I_PRESETN alone
 //   +when   idle, traffic (transactions in flight), activating (inside the
 //           activation handshake: an ActivateReq has crossed and its
-//           ActivateAck has not, see open_handshake()), queued (DUT TX queue
-//           held non-empty by zero WREQ credit).
+//           ActivateAck has not, see open_handshake()), deactivating (inside
+//           the deactivation handshake, likewise; a drawn reset is then core,
+//           apb or both, as the software reset takes the link down first and
+//           so never lands inside), queued (DUT TX queue held non-empty by
+//           zero WREQ credit).
+// A pin reset meant to land inside a handshake that did not is an error.
 // After the reset software checks the registers, reprograms, brings the
 // link up and activates; in-flight transactions count as aborted and all
 // later traffic must complete with correct data.
@@ -29,18 +33,28 @@
 // (T1-L59). The activation after it is started by the remote die alone, so
 // software must then service the real INT_ACTIVATE_START (7.3.5), and traffic
 // must pass.
-// Knobs: +reset=sw|core|apb|both|rand +when=idle|traffic|activating|queued|
-// rand +act_side=dut|remote|rand (whose ActivateReq is unanswered when the
-// reset comes while activating) +loops +act_irq_in_reset=0|1 +T1_TXN.
+// With +hold_rx=1 (+when=traffic) every M port stops taking requests and every S
+// port stops taking write responses HOLD_RX cycles before the reset, until
+// after it. Requests and write responses then wait in the DUT's receive FIFOs
+// when the reset comes. One that outlives it is an M-port request or an S-port B
+// that nothing asked for, which the AXI, scoreboard and request-map checks report.
+// Knobs: +reset=sw|core|apb|both|rand +when=idle|traffic|activating|
+// deactivating|queued|rand +act_side=dut|remote|rand (whose ActivateReq or
+// DeactivateReq is unanswered when the reset comes inside the handshake)
+// +loops +act_irq_in_reset=0|1 +hold_rx=0|1 +T1_TXN.
 class aou_reset_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_reset_vseq)
+
+  localparam int unsigned HOLD_RX = 400;
 
   aou_t1_feature_cfg f;
   bit                queued;     // WREQ credit withheld for the current loop
   bit                act_irq;    // +act_irq_in_reset
+  bit                hold_rx;    // +hold_rx
   bit                injected;   // the event of +act_irq_in_reset was raised
   bit                watching;   // T1-L59 window: core reset until software has reprogrammed it
   string             held;       // the handshake open_handshake() holds open ("": none)
+  bit                deact;      // it is a deactivation
   uvm_reg_field      prog_f[$];
   int                prog_v[$];
 
@@ -50,11 +64,14 @@ class aou_reset_vseq extends aou_link_base_vseq;
 
   task body();
     string resets[4] = '{"sw", "core", "apb", "both"};
-    string whens[4] = '{"idle", "traffic", "activating", "queued"};
+    string whens[5] = '{"idle", "traffic", "activating", "deactivating", "queued"};
     int unsigned loops = arg_range("loops", 1, 3);
     string r_arg = arg_str("reset", "rand");
     string w_arg = arg_str("when", "rand");
     act_irq = arg_int("act_irq_in_reset", 0) != 0;
+    hold_rx = arg_int("hold_rx", 0) != 0;
+    if (hold_rx && w_arg != "traffic")
+      `uvm_fatal(get_type_name(), "+hold_rx=1 needs +when=traffic")
     pick_config();
     link_up();
     program_cfg(f);
@@ -66,11 +83,13 @@ class aou_reset_vseq extends aou_link_base_vseq;
     sw_activate();
     for (int unsigned i = 0; i < loops; i++) begin
       string rs = (r_arg == "rand") ? resets[$urandom_range(3)] : r_arg;
-      string wh = (w_arg == "rand") ? whens[$urandom_range(3)] : w_arg;
+      string wh = (w_arg == "rand") ? whens[$urandom_range(4)] : w_arg;
+      if (r_arg == "rand" && wh == "deactivating" && rs == "sw") rs = resets[$urandom_range(3, 1)];
       `uvm_info(get_type_name(), $sformatf("loop %0d/%0d: %s reset while %s", i + 1, loops,
                                            rs, wh), UVM_LOW)
       setup(wh);
       do_reset(rs);
+      if (hold_rx) hold_ports(1'b0);
       wait_traffic();
       drain();
       check_traffic(num_txns);
@@ -95,7 +114,6 @@ class aou_reset_vseq extends aou_link_base_vseq;
     note(rm.lp_linkreset.ack_time_out_value, f.ack_timeout);
     note(rm.lp_linkreset.msgcredit_time_out_value, f.msgcredit_timeout);
     note(rm.aou_interrupt_mask.int_early_resp_mask, 1);
-    note(rm.aou_interrupt_mask.int_mi0_id_mismatch_mask, 1);
     note(rm.axi_split_tr_rp0.max_arburstlen, f.split_ar[0]);
     note(rm.axi_split_tr_rp0.max_awburstlen, f.split_aw[0]);
   endfunction
@@ -120,6 +138,10 @@ class aou_reset_vseq extends aou_link_base_vseq;
       "traffic": begin
         traffic_nb(AOU_T1_BOTH_DIRS, num_txns);
         wait_cycles($urandom_range(600, 20));
+        if (hold_rx) begin
+          hold_ports(1'b1);
+          wait_cycles(HOLD_RX);
+        end
       end
       "activating": begin
         string sides[2] = '{"dut", "remote"};
@@ -127,6 +149,12 @@ class aou_reset_vseq extends aou_link_base_vseq;
         sw_deactivate();
         ensure_link();
         open_handshake((sd == "rand") ? sides[$urandom_range(1)] : sd);
+      end
+      "deactivating": begin
+        string sides[2] = '{"dut", "remote"};
+        string sd = arg_str("act_side", "rand");
+        check_traffic(num_txns);
+        open_deactivation((sd == "rand") ? sides[$urandom_range(1)] : sd);
       end
       "queued": begin
         aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named("short");
@@ -147,7 +175,14 @@ class aou_reset_vseq extends aou_link_base_vseq;
     endcase
   endtask
 
+  // on: every M port refuses AW, W and AR and every S port B (+hold_rx).
+  function void hold_ports(bit on);
+    foreach (cfg.m_sub_cfg[r]) cfg.m_sub_cfg[r].hold_req = on;
+    foreach (env.s_mgr[r]) env.s_mgr[r].drv.hold_b = on;
+  endfunction
+
   task do_reset(string rs);
+    int unsigned n_in = env.status.n_reset_in_hs[deact];
     if (!act_irq || rs == "apb") begin
       reset_core(rs);
     end else begin
@@ -161,6 +196,16 @@ class aou_reset_vseq extends aou_link_base_vseq;
       watching = 1'b0;
       if (!injected)
         `uvm_fatal(get_type_name(), "+act_irq_in_reset: the reset window was never reached")
+    end
+    if (held != "" && rs != "sw" && env.status.n_reset_in_hs[deact] == n_in)
+      `uvm_error(get_type_name(), $sformatf("the %s reset did not land inside the %s handshake",
+                                            rs, deact ? "deactivation" : "activation"))
+    if (deact) begin
+      close_deactivation(rs == "apb");
+      if (rs == "apb") begin
+        sw_activate();
+        return;
+      end
     end
     close_handshake();
     if (rs == "apb") begin
@@ -237,6 +282,89 @@ class aou_reset_vseq extends aou_link_base_vseq;
         `uvm_error(get_type_name(), "T1-L05: no INT_ACTIVATE_START after a remote ActivateReq")
     end
     wait_cycles($urandom_range(400, 0));
+  endtask
+
+  // The same inside a deactivation, from ENABLED with the traffic done: a
+  // DeactivateReq has crossed and its DeactivateAck has not.
+  //   dut:    the DUT's (software's DEACTIVATE_START), which the remote die
+  //           does not answer, nor does it send its own;
+  //   remote: the remote die's, received by the DUT (INT_DEACTIVATE_START,
+  //           which software answers with DEACTIVATE_START as usual), whose
+  //           DeactivateAck the Adapter holds back until the reset.
+  task open_deactivation(string side);
+    int unsigned n = 0;
+    int unsigned rises0 = irq_rises("INT_DEACTIVATE_START");
+    aou_link_ctrl lnk = env.l3.model.lnk;
+    `uvm_info(get_type_name(), {"holding the deactivation handshake open: ", side,
+                                " DeactivateReq unanswered"}, UVM_LOW)
+    held = side;
+    deact = 1'b1;
+    env.sw_isr.wait_idle();
+    case (side)
+      "dut": begin
+        cfg.l3_cfg.auto_deactivate = 1'b0;
+        cfg.l3_cfg.auto_deact_ack = 1'b0;
+        env.sw_isr.quiesce();
+        env.sw_isr.write_start(1'b0);
+        while (!lnk.dreq_rcvd && n++ < cfg.act_timeout) wait_cycles(1);
+      end
+      "remote": begin
+        bit ok;
+        hold_tx();
+        fork
+          release_at_reset();
+        join_none
+        lnk.request_deactivate();
+        env.l3.model.maybe_release_deact();
+        env.l3.model.kick();
+        while (irq_rises("INT_DEACTIVATE_START") == rises0 && n++ < cfg.act_timeout)
+          wait_cycles(1);
+        // The DUT keeps DEACTIVATE_START through I_PRESETN alone, and needs it
+        // to finish.
+        poll(p_sequencer.regs.aou_init.deactivate_start, 1, ok);
+        if (!ok)
+          `uvm_error(get_type_name(), "software set no DEACTIVATE_START on INT_DEACTIVATE_START")
+      end
+      default: `uvm_fatal(get_type_name(), {"unknown +act_side ", side})
+    endcase
+    if (n > cfg.act_timeout) begin
+      if (side == "dut")
+        `uvm_error(get_type_name(), "T1-L13: the DUT's DeactivateReq never reached the remote die")
+      else
+        `uvm_error(get_type_name(), "T1-L06: no INT_DEACTIVATE_START after a remote DeactivateReq")
+    end
+    wait_cycles($urandom_range(400, 0));
+  endtask
+
+  // After the reset: the remote die answers again. A core reset ended the
+  // deactivation. I_PRESETN alone did not (kept = 1): it completes, both sides
+  // reach DISABLED, and software, whose service the reset cancelled, clears
+  // INT_DEACTIVATE_START and lets its managers issue again.
+  task close_deactivation(bit kept);
+    aou_link_ctrl lnk = env.l3.model.lnk;
+    if (held == "remote") begin
+      release_tx();
+    end else begin
+      cfg.l3_cfg.auto_deactivate = 1'b1;
+      cfg.l3_cfg.auto_deact_ack = 1'b1;
+      if (kept) begin
+        lnk.answer_deact_req();
+        env.l3.model.maybe_release_deact();
+        env.l3.model.kick();
+      end
+    end
+    held = "";
+    deact = 1'b0;
+    if (!kept) return;
+    fork
+      wait_l3(AOU_LS_DISABLED, cfg.act_timeout);
+      env.status.wait_act_state(1'b0, cfg.act_timeout);
+    join
+    if (!l3_ok || !env.status.act_ok)
+      `uvm_error(get_type_name(), "T1-L24: the deactivation did not complete after I_PRESETN alone")
+    if (env.status.vif.mon_cb.int_deactivate_start === 1'b1)
+      wr(p_sequencer.regs.aou_init.int_deactivate_start, 1);
+    env.sw_isr.hold_requests(1'b0);
   endtask
 
   // The Adapter takes the DUT's flits again once a reset asserts or the link

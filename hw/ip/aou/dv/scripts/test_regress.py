@@ -155,7 +155,7 @@ class Regress(unittest.TestCase):
     def test_run_summary_resume_rerun(self):
         items = ("--items", "smoke assertions")
         p = self.regress("--sim", "vcs", "--rid", "r1", *items,
-                         FAKE_FAIL="aou_fdi_t1_bringup_test", FAKE_XPASS="aou_reg_hw_reset_test")
+                         FAKE_FAIL="aou_t1_deact_test", FAKE_XPASS="aou_reg_hw_reset_test")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertEqual(len(self.calls("build")), 5)    # t1, reg, assert, l3_unit, axi_selftest
         self.assertIn("RTL_ASSERT=1", " ".join(self.calls("build")))
@@ -164,14 +164,15 @@ class Regress(unittest.TestCase):
         for sec in ("## T1", "## reg", "## assert", "## l3_unit", "## axi_selftest"):
             self.assertIn(sec, summary)
         t1 = planned("t1", "testlists/all.toml", "smoke assertions")
-        nf = t1.count("aou_fdi_t1_bringup_test")
+        nf = t1.count("aou_t1_deact_test")
         reg = planned("reg", "testlists/registers.toml", "smoke")
         nx = reg.count("aou_reg_hw_reset_test")
         self.assertTrue(nf and nx)
         self.assertIn(f"| vcs-t1-1x512-sp64 | {len(t1)} | {len(t1) - nf} | 0 | {nf} | 0 |", summary)
         self.assertIn(f"| vcs-reg-1x512-sp64 | {len(reg)} | {len(reg)} | 0 | 0 | {nx} |", summary)
-        self.assertIn("FAIL vcs-t1-1x512-sp64 aou_fdi_t1_bringup_test", summary)
-        self.assertIn("TEST=aou_fdi_t1_bringup_test SEED=", summary)
+        self.assertIn("FAIL vcs-t1-1x512-sp64 aou_t1_deact_test", summary)
+        self.assertIn("TEST=aou_t1_deact_test SEED=", summary)
+        # The scenario's name seeds its configuration draw, so the rerun line names it.
         self.assertIn("Result: FAIL", summary)
         self.assertTrue(os.path.exists(os.path.join(self.out, "regress", "r1", "commands.sh")))
         runs = len(self.calls("run"))
@@ -189,7 +190,7 @@ class Regress(unittest.TestCase):
         self.assertEqual(len(self.calls("build")), 7)
         new = [c for c in self.calls("run") if "RID=r2" in c]
         self.assertEqual(sorted({c.split("TEST=")[1].split()[0] for c in new}),
-                         ["aou_fdi_t1_bringup_test", "aou_reg_hw_reset_test"])
+                         ["aou_reg_hw_reset_test", "aou_t1_deact_test"])
         self.assertIn("Result: PASS", p.stdout)
 
     def test_partial_results(self):

@@ -111,10 +111,11 @@ class aou_err_base_vseq extends aou_link_base_vseq;
 
   // AXI_SLV_ID_MISMATCH_ERR_RPn.AXI_SLV_ID_MISMATCH_EN (MAS 7.2.2). Software
   // writes it only while the activation FSM is DISABLED and no AXI traffic
-  // is outstanding on that RP.
-  task enable_slv_id_check();
+  // is outstanding on that RP. Off is written too: the seed's features may
+  // have turned the check on.
+  task set_slv_id_check(bit on);
     for (int unsigned r = 0; r < cfg.n_rp; r++)
-      wr(rpf("axi_slv_id_mismatch_err", r, "axi_slv_id_mismatch_en"), 1);
+      wr(rpf("axi_slv_id_mismatch_err", r, "axi_slv_id_mismatch_en"), int'(on));
   endtask
 
   // ---------------------------------------------------------------------

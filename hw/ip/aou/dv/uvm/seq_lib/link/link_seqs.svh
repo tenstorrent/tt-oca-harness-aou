@@ -6,6 +6,7 @@
 `include "link/aou_link_act_deact_vseq.svh"
 `include "link/aou_link_force_deact_vseq.svh"
 `include "link/aou_zero_credit_vseq.svh"
+`include "link/aou_crd_usable_vseq.svh"
 `include "link/aou_credit_return_vseq.svh"
 `include "link/aou_act_after_deact_vseq.svh"
 `include "link/aou_rx_credit_vseq.svh"
@@ -15,4 +16,3 @@
 `include "link/aou_act_flit_vseq.svh"
 `include "link/aou_act_profile_vseq.svh"
 `include "link/aou_deact_decision_vseq.svh"
-`include "link/aou_crd_usable_vseq.svh"

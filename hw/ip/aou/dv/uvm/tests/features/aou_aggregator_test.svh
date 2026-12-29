@@ -12,7 +12,7 @@
 // shapes and the scoreboard the bytes (WDATA/WSTRB merge, R split and RLAST
 // regeneration). +agg_need=<beat bytes>:<RP bytes> makes the checker require
 // that promotion
-// (17.3: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
+// (17.2: +dp_size=5 +agg_need=32:128 on a build with a 1024-bit RP).
 // +split_aw/+split_ar set each RP's split as in aou_split_test (a value, sweep,
 // illegal or per_rp); unset, the split is drawn. With a long write split and
 // +dp_len above 16 beats, the aggregator merges bursts longer than 16 beats.

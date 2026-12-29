@@ -514,6 +514,19 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1"]
 
+# Four activations without a core reset and new arbitration settings before each:
+# the order must follow the new ones (Port or AXI QoS, drawn per activation). The
+# timer's values outlast the rounds, so a stale timer does not show here.
+[[tests]]
+name = "aou_qos_order_test.qos_tiers-3.qos_bounds-1.qos_sessions-4"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+qos_tiers=3", "+qos_bounds=1", "+qos_sessions=4"]
+
 [[tests]]
 name = "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote"
 module = { uvm = "aou_qos_order_test" }
@@ -927,7 +940,8 @@ args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
 # checker can rarely show that a promoted request met another lane. The
 # Port QoS rank rounds draw on half the seeds an arrangement whose High
 # requests meet the other lanes at their lane's Low level; +qos_by_lane=1
-# takes it on every seed, so the regression's own seed reaches that decision.
+# takes it on every seed. Its first round issues High before Low, so any seed
+# reaches that decision.
 [[tests]]
 name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-2"
 module = { uvm = "aou_qos_order_test" }
@@ -1005,9 +1019,9 @@ args = ["+st_bp=all", "+small_size_pct=5"]
 # only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Each entry reaches
 # its combination with explicit controls (+feat, +remote_kind, +remote_wts, a
 # test's pins), not with a seed chosen for what it draws: the draw is a
-# function of the seed, the test's class and the build configuration
+# function of the seed, the scenario's name and the build configuration
 # (uvm/env/aou_t1_draw.svh), and a seed keeps its draw only across small
-# changes. The one exception says so.
+# changes.
 #
 # The stress profile with software deactivating while traffic is in flight both
 # ways, on any build: software polls AOU_INIT through each deactivation, so the
@@ -1295,23 +1309,6 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+mode=tov", "+feat=lp:mode0"]
 
-# A deactivation after a long idle at DEACTIVATE_TIME_OUT_VALUE 5 (env.cg_quiet
-# x_tov_quiet v[5],long_quiet: quiet for over four 256-cycle windows). The test
-# deactivates some 60 times, with traffic or without at random, so a loop
-# without traffic deactivates long after the DUT last sent a credited message;
-# +feat=tmo:on draws the time-out values, and seed 18 draws 5 (no plusarg sets
-# the deactivation time-out alone in a random test). The exception above: the
-# bin is also reached in some 25 other runs of the regression, so this entry
-# only adds to them.
-[[tests]]
-name = "aou_act_after_deact_test.feat-tmo_on"
-module = { uvm = "aou_act_after_deact_test" }
-target = "1x512-sp64"
-seed = 18
-tags = ["stress"]
-run_modes = ["stress"]
-args = ["+feat=tmo:on"]
-
 # Random traffic both ways with the DUT's check of the remote die's response IDs
 # on, on every RP (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2; env.cg_feat cp_idchk on);
 # the rest of the regression runs it off on most seeds. A conforming remote die
@@ -1383,6 +1380,7 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-promote",
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1",
+  "aou_qos_order_test.qos_tiers-3.qos_bounds-1.qos_sessions-4",
   "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote",
   "aou_qos_order_test.arb_mode-1.qos_tiers-eq01",
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_prior0-1",
@@ -1452,7 +1450,6 @@ tests = [
   "aou_zero_credit_test.credit-wreq.feat-lp_mode0",
   "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
   "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
-  "aou_act_after_deact_test.feat-tmo_on",
   "aou_dp_random_test.feat-idchk_on.4x512-sp64",
   "aou_qos_order_test.arb_mode-1.qos_tiers-hhl.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-hhl.qos_bounds-1.4xmix4211-sp128",

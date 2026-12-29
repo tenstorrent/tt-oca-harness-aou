@@ -17,6 +17,11 @@
 // makes the out-of-step Req/Ack an error and 8.4 transmits nothing in that
 // state. An invalid ActivateReq raises no
 // INT_ACTIVATE_START (MAS 7.2.3/7.3.5).
+// With the mask set nothing asks for LinkReset, so the link stays up, and the
+// activation FSM is DISABLED after the invalid message (MAS 7.3): there a second
+// message with another opcode MAS 7.2.3 lists as invalid in DISABLED follows
+// before software clears the error, and INVALID_ACTMSG_INFO must then hold the
+// later opcode (MAS 7.2.3: it reports the latest one).
 // The remaining opcodes (an ActivateAck in DISABLED, a DeactivateAck in
 // ENABLED) are ones MAS §7.2.3 does not list as invalid but AoU v0.8 8.3.3
 // calls out of step: no compliant peer sends them, and no detection is
@@ -205,6 +210,14 @@ class aou_invalid_actmsg_vseq extends aou_link_base_vseq;
                    "T1-L15: %0d answers to an invalid %s in %s, expected none%s", acks,
                    op_name(op), s.name(), env.lsm.drv.n_le_react != le0 ?
                    " (the Adapter entered LinkError on lp_linkerror)" : ""))
+      if (mask) begin
+        bit [3:0] op2 = (op == AOU_DEACT_ACK) ? AOU_DEACT_REQ : AOU_DEACT_ACK;
+        `uvm_info(get_type_name(), $sformatf("%s before the error is cleared", op_name(op2)),
+                  UVM_LOW)
+        inject(op_name(op2));
+        wait_cycles(1000);
+        check_linkreset_status("invalid_actmsg_err", int'(op2));
+      end
     end else begin
       // Not invalid by the MAS but out of step by the spec: no detection is
       // documented, so nothing is judged. The log records what the DUT did

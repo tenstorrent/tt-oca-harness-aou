@@ -140,39 +140,44 @@ run_modes = ["fdi"]
 # the DUT must drop its own (FDI-R02/R43/R44/R45 after recovery, AOU_FDI_CHECKER, and
 # with traffic the scoreboard).
 [[tests]]
-name = "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100"
+name = "aou_fdi_t1_link_stress_test.ucie_le_mid_flit_pct-100"
 module = { uvm = "aou_fdi_t1_link_stress_test" }
 target = "1x512-sp64"
 seed = 1
 reseed = 3
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+le_mid_flit_pct=100"]
+args = ["+ucie_le_mid_flit_pct=100"]
 
 # RX flits before Active (18.19): once rx_active req and sts are both 1 the Receiver is
 # Active even in Reset and Retrain (UCIe r3.0 10.2.7 rule 3), so a legal Adapter forwards
-# flits there when the remote die went Active first. +fdi_rx_early=40 opens the RX mainband
+# flits there when the remote die went Active first. +ucie_rx_early=40 opens the RX mainband
 # 0 to 40 cycles early on every Active entry from Reset or Retrain (the default and stress
 # profiles do it on a share of seeds); the DUT must keep those flits (scoreboard), with
 # and without mid-flit LinkErrors before them. On every target: the SP_32B and two-PHY
-# builds pair PHY beats before the decoder.
+# builds pair PHY beats before the decoder. +fdi_error_pct=10 on the first adds the
+# Adapter's framing errors (UCIe r3.0 Table 10-3 pl_error, legal while both rx_active
+# signals are 1, so also on early flits): the flagged half is cancelled and replayed only
+# after a Retrain (after Active, for an error before it); the FDI model's cg_rx_early
+# error bins show the early case was reached. The DUT has no pl_error input and must
+# drop the cancelled half.
 [[tests]]
-name = "aou_fdi_t1_link_stress_test.fdi_rx_early-40"
+name = "aou_fdi_t1_link_stress_test.ucie_rx_early-40.fdi_error_pct-10"
 module = { uvm = "aou_fdi_t1_link_stress_test" }
 seed = 1
 reseed = 3
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+fdi_rx_early=40"]
+args = ["+ucie_rx_early=40", "+fdi_error_pct=10"]
 
 [[tests]]
-name = "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40"
+name = "aou_fdi_t1_link_stress_test.ucie_le_mid_flit_pct-100.ucie_rx_early-40"
 module = { uvm = "aou_fdi_t1_link_stress_test" }
 seed = 1
 reseed = 3
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+le_mid_flit_pct=100", "+fdi_rx_early=40"]
+args = ["+ucie_le_mid_flit_pct=100", "+ucie_rx_early=40"]
 
 # The link events under a fixed pl_trdy policy and a high stall rate from the command
 # line: the plusargs replace the test's own random policy and 2% stall rate.
@@ -187,13 +192,13 @@ run_modes = ["fdi"]
 args = ["+fdi_trdy=bursty", "+fdi_stall_pct=20"]
 
 [[tests]]
-name = "aou_link_event_test.event-linkerror.le_mid_flit_pct-100"
+name = "aou_link_event_test.event-linkerror.ucie_le_mid_flit_pct-100"
 module = { uvm = "aou_link_event_test" }
 seed = 1
 reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+event=linkerror", "+le_mid_flit_pct=100"]
+args = ["+event=linkerror", "+ucie_le_mid_flit_pct=100"]
 
 # Disabled (18.18): Adapter-initiated entry and exit with AoU traffic. O_FDI_LINK_UP
 # drops (FDI-M06), the DUT requests nothing (FDI-M01), and traffic resumes after
@@ -236,85 +241,85 @@ tags = ["fdi"]
 run_modes = ["fdi"]
 args = ["+event=sw_disable", "+cut_late_grant=1", "+l3_late_adv_hold=60"]
 
-# Two-PHY with PHY1 active (18.25): +park_idle_phy keeps PHY0 in Reset with its
+# Two-PHY with PHY1 active (18.25): +ucie_park_idle_phy keeps PHY0 in Reset with its
 # mainband closed, so the DUT must follow PHY1's pl_state_sts (the bringup model,
 # FDI-M01/M05/M06, follows I_PHY_TYPE) and PHY1's stalls (L1 entry, random stalls);
 # PHY0 must stay quiet (FDI-R44 on its monitor: no lp_irdy in Reset).
 [[tests]]
-name = "aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_t1_slice_test.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_t1_slice_test" }
 target = "2xmix-tp64_128"
 seed = 1
 reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+active_phy=1", "+park_idle_phy=1"]
+args = ["+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128"
+name = "aou_dp_random_test.dp_dir-both.active_phy-1.ucie_park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128"
 module = { uvm = "aou_dp_random_test" }
 target = "2xmix-tp64_128"
 seed = 1
 reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+dp_dir=both", "+active_phy=1", "+park_idle_phy=1", "+fdi_trdy=holes", "+fdi_stall_pct=5", "+fdi_stall_mid_pct=50"]
+args = ["+dp_dir=both", "+active_phy=1", "+ucie_park_idle_phy=1", "+fdi_trdy=holes", "+fdi_stall_pct=5", "+fdi_stall_mid_pct=50"]
 
 [[tests]]
-name = "aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_link_event_test.event-l1.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_link_event_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+event=l1", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+event=l1", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_link_event_test.event-retrain.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_link_event_test.event-retrain.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_link_event_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+event=retrain", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+event=retrain", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+name = "aou_t1_slice_test.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_t1_slice_test" }
 target = "2x512-tp32_64"
 seed = 1
 reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+active_phy=1", "+park_idle_phy=1"]
+args = ["+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64"
+name = "aou_dp_random_test.dp_dir-both.active_phy-1.ucie_park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64"
 module = { uvm = "aou_dp_random_test" }
 target = "2x512-tp32_64"
 seed = 1
 reseed = 2
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+dp_dir=both", "+active_phy=1", "+park_idle_phy=1", "+fdi_trdy=holes", "+fdi_stall_pct=5", "+fdi_stall_mid_pct=50"]
+args = ["+dp_dir=both", "+active_phy=1", "+ucie_park_idle_phy=1", "+fdi_trdy=holes", "+fdi_stall_pct=5", "+fdi_stall_mid_pct=50"]
 
 [[tests]]
-name = "aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+name = "aou_link_event_test.event-l1.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_link_event_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+event=l1", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+event=l1", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_link_event_test.event-retrain.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+name = "aou_link_event_test.event-retrain.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_link_event_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["fdi"]
 run_modes = ["fdi"]
-args = ["+event=retrain", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+event=retrain", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[groups]]
 name = "fdi"
@@ -331,20 +336,20 @@ tests = [
   "aou_dp_packing_test.dp_pack-crossflit.l1_cancel_pct-50.l1_cancel_mix-1",
   "aou_dp_random_test.dp_dir-both.l1_cancel_pct-40.l1_cancel_mix-1.fdi_trdy-holes.fdi_stall_pct-8.fdi_stall_mid_pct-50.fdi_stall_trdy_free-1",
   "aou_fdi_t1_link_stress_test",
-  "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100",
-  "aou_fdi_t1_link_stress_test.fdi_rx_early-40",
-  "aou_fdi_t1_link_stress_test.le_mid_flit_pct-100.fdi_rx_early-40",
+  "aou_fdi_t1_link_stress_test.ucie_le_mid_flit_pct-100",
+  "aou_fdi_t1_link_stress_test.ucie_rx_early-40.fdi_error_pct-10",
+  "aou_fdi_t1_link_stress_test.ucie_le_mid_flit_pct-100.ucie_rx_early-40",
   "aou_fdi_t1_link_stress_test.fdi_trdy-bursty.fdi_stall_pct-20",
-  "aou_link_event_test.event-linkerror.le_mid_flit_pct-100",
+  "aou_link_event_test.event-linkerror.ucie_le_mid_flit_pct-100",
   "aou_link_event_test.event-disabled",
   "aou_link_event_test.event-sw_disable",
   "aou_link_event_test.event-sw_disable.cut_late_grant-1.l3_late_adv_hold-60",
-  "aou_t1_slice_test.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
-  "aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128",
-  "aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
-  "aou_link_event_test.event-retrain.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
-  "aou_t1_slice_test.active_phy-1.park_idle_phy-1.2x512-tp32_64",
-  "aou_dp_random_test.dp_dir-both.active_phy-1.park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64",
-  "aou_link_event_test.event-l1.active_phy-1.park_idle_phy-1.2x512-tp32_64",
-  "aou_link_event_test.event-retrain.active_phy-1.park_idle_phy-1.2x512-tp32_64",
+  "aou_t1_slice_test.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128",
+  "aou_dp_random_test.dp_dir-both.active_phy-1.ucie_park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2xmix-tp64_128",
+  "aou_link_event_test.event-l1.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128",
+  "aou_link_event_test.event-retrain.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128",
+  "aou_t1_slice_test.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_dp_random_test.dp_dir-both.active_phy-1.ucie_park_idle_phy-1.fdi_trdy-holes.fdi_stall_pct-5.fdi_stall_mid_pct-50.2x512-tp32_64",
+  "aou_link_event_test.event-l1.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_link_event_test.event-retrain.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64",
 ]

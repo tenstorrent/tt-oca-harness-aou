@@ -47,6 +47,7 @@ class aou_stress_test extends aou_dp_base_test;
     void'($value$plusargs("st_stall_max=%d", stall_max));
     if (stall_max < 40)
       `uvm_fatal(get_type_name(), $sformatf("+st_stall_max=%0d is below 40", stall_max))
+    cfg.plain_link();
     case (pol)
       "sparse": l3.pol.set_sparse();
       "min":    l3.pol.set_min_density();

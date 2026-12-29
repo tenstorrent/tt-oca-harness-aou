@@ -3,9 +3,8 @@
 
 // TX low-power mode with traffic (MAS §7.1 "Low Power mode"; plan 21.2-21.7).
 // DUT flits are counted over an idle window after the link settles:
-//   TX_LP_MODE=0                 flits keep flowing: at least a quarter of
-//                                the flit slots (the L1 model inserts trdy
-//                                holes);
+//   TX_LP_MODE=0                 a flit at every FDI opportunity, judged by
+//                                aou_t1_lp_cfg_chk (T1-LP01);
 //   TX_LP_MODE=1, threshold 0    fully gated: no flit while idle;
 //   TX_LP_MODE=1, threshold T    a heartbeat: at least one flit and at most
 //                                ceil(W / max(T+1, flit cycles)) + 1
@@ -42,9 +41,6 @@ class aou_lp_mode_traffic_vseq extends aou_link_base_vseq;
     check_traffic(num_txns);
     idle_flits(win);
     base = idle_n;
-    if (base < win / flit_cyc / 4)
-      `uvm_error(get_type_name(), $sformatf("T1-L20: TX_LP_MODE=0 but %0d flits in %0d cycles",
-                                            base, win))
     reprogram(1'b1, thr);
     check_traffic(num_txns);
     idle_flits(win);
@@ -64,10 +60,6 @@ class aou_lp_mode_traffic_vseq extends aou_link_base_vseq;
     end
     reprogram(1'b0, -1);
     idle_flits(win);
-    lp = idle_n;
-    if (lp < win / flit_cyc / 4)
-      `uvm_error(get_type_name(), $sformatf("T1-L20: %0d idle flits after TX_LP_MODE returned to 0",
-                                            lp))
     sw_deactivate();
   endtask
 

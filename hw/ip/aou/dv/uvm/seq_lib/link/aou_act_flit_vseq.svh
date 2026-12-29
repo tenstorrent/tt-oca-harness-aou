@@ -17,7 +17,10 @@
 //              (DEACTIVATE_TIME_OUT_VALUE 0: 8 cycles); software sets
 //              DEACTIVATE_START mid-stream, so the
 //              DeactivateReq leaves in a gap and the next response follows it
-//              within a flit time. g sweeps 9..12 (default 12 loops).
+//              within a flit time. g sweeps 9..12 (default 12 loops). A
+//              request the remote die issues after its own DeactivateReq waits
+//              for the next activation (AoU v0.8 8.4), so the link is activated
+//              again before the sequence waits for the traffic to end.
 class aou_act_flit_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_act_flit_vseq)
 
@@ -68,12 +71,14 @@ class aou_act_flit_vseq extends aou_link_base_vseq;
     traffic_nb(AOU_T1_R2L, 12, p);
     wait_cycles(100);
     deactivate(AOU_T1_BY_APB, 1'b0);
-    wait_traffic();
+    // DISABLED: every response of this deactivation has gone, so the spacing
+    // has done its work. Requests still waiting are answered at random timing.
     foreach (cfg.m_sub_cfg[r]) begin
       cfg.m_sub_cfg[r].timing.apply(AOU_AXI_TIMING_RANDOM);
       env.stim.release_rp(r);
     end
     ensure_link();
     sw_activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
+    wait_traffic();
   endtask
 endclass

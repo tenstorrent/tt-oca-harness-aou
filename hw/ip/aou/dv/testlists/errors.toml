@@ -100,33 +100,33 @@ args = ["+state=enabled", "+mask=1"]
 # recovers instead (an Adapter LinkError from the test). The invalid
 # ActivateReq gets no ActivateAck either way (AoU v0.8 8.3.3/8.4).
 [[tests]]
-name = "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0"
+name = "aou_invalid_actmsg_test.state-deactivate.op-act_req.ucie_react_linkerror-0"
 module = { uvm = "aou_invalid_actmsg_test" }
 seed = 1
 tags = ["errors"]
 run_modes = ["errors"]
-args = ["+state=deactivate", "+op=act_req", "+react_linkerror=0"]
+args = ["+state=deactivate", "+op=act_req", "+ucie_react_linkerror=0"]
 
 # T1-L15 (no ActivateAck to an invalid ActivateReq) with pl_trdy holes and low
 # runs, so the DUT's TX output stage is busy when the invalid ActivateReq
 # arrives.
 [[tests]]
-name = "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8"
+name = "aou_invalid_actmsg_test.state-deactivate.op-act_req.fdi_trdy-bursty.burst_max-8.reps-8"
 module = { uvm = "aou_invalid_actmsg_test" }
 seed = 1
 reseed = 4
 tags = ["errors"]
 run_modes = ["errors"]
-args = ["+state=deactivate", "+op=act_req", "+trdy=bursty", "+burst_max=8", "+reps=8"]
+args = ["+state=deactivate", "+op=act_req", "+fdi_trdy=bursty", "+burst_max=8", "+reps=8"]
 
 [[tests]]
-name = "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8"
+name = "aou_invalid_actmsg_test.state-enabled.op-act_req.fdi_trdy-random.trdy_pct-40.reps-8"
 module = { uvm = "aou_invalid_actmsg_test" }
 seed = 1
 reseed = 4
 tags = ["errors"]
 run_modes = ["errors"]
-args = ["+state=enabled", "+op=act_req", "+trdy=random", "+trdy_pct=40", "+reps=8"]
+args = ["+state=enabled", "+op=act_req", "+fdi_trdy=random", "+trdy_pct=40", "+reps=8"]
 
 [[tests]]
 name = "aou_linkreset_timeout_test.src-act_ack"
@@ -181,6 +181,17 @@ seed = 1
 tags = ["errors"]
 run_modes = ["errors"]
 args = ["+src=msgcredit", "+tmo=0,1,2,4"]
+
+# The act_ack time-out with the link in L1. On the default build only: neither the
+# timer nor the bring-up controller depends on the RPs or the FDI width.
+[[tests]]
+name = "aou_linkreset_timeout_test.l1-1.src-act_ack.1x512-sp64"
+module = { uvm = "aou_linkreset_timeout_test" }
+target = "1x512-sp64"
+seed = 1
+tags = ["errors"]
+run_modes = ["errors"]
+args = ["+l1=1", "+src=act_ack"]
 
 [[tests]]
 name = "aou_linkreset_timeout_test.mask-1.src-act_ack"
@@ -255,7 +266,7 @@ run_modes = ["errors"]
 
 [[groups]]
 name = "errors"
-expected_count = 25
+expected_count = 26
 tests = [
   "aou_invalid_actmsg_test.state-all.op-all",
   "aou_invalid_actmsg_test.state-enabled",
@@ -265,9 +276,9 @@ tests = [
   "aou_invalid_actmsg_test.state-disabled",
   "aou_invalid_actmsg_test.mask-1",
   "aou_invalid_actmsg_test.state-enabled.mask-1",
-  "aou_invalid_actmsg_test.state-deactivate.op-act_req.react_linkerror-0",
-  "aou_invalid_actmsg_test.state-deactivate.op-act_req.trdy-bursty.burst_max-8.reps-8",
-  "aou_invalid_actmsg_test.state-enabled.op-act_req.trdy-random.trdy_pct-40.reps-8",
+  "aou_invalid_actmsg_test.state-deactivate.op-act_req.ucie_react_linkerror-0",
+  "aou_invalid_actmsg_test.state-deactivate.op-act_req.fdi_trdy-bursty.burst_max-8.reps-8",
+  "aou_invalid_actmsg_test.state-enabled.op-act_req.fdi_trdy-random.trdy_pct-40.reps-8",
   "aou_linkreset_timeout_test.src-act_ack",
   "aou_linkreset_timeout_test.src-deact_ack",
   "aou_linkreset_timeout_test.src-msgcredit",
@@ -277,6 +288,7 @@ tests = [
   "aou_linkreset_timeout_test.mask-1.src-act_ack",
   "aou_linkreset_timeout_test.mask-1.src-deact_ack",
   "aou_linkreset_timeout_test.mask-1.src-msgcredit",
+  "aou_linkreset_timeout_test.l1-1.src-act_ack.1x512-sp64",
   "aou_msgcredit_shared_grant_test",
   "aou_msgcredit_shared_grant_test.act_share_pct-0",
   "aou_rx_msg_error_test",

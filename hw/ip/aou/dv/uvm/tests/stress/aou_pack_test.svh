@@ -98,6 +98,8 @@ class aou_pack_test extends aou_dp_base_test;
 
   function void configure_test();
     aou_packer_policy pol = cfg.l3_cfg.pol;
+    cfg.plain_link();
+    cfg.plain_wreq();
     case (pk)
       "crossflit": begin
         pol.split_at = $urandom_range(7, 1);

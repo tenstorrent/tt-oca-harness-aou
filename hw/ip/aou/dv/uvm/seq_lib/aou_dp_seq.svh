@@ -99,11 +99,16 @@ class aou_dp_seq extends aou_axi_rand_seq;
     return p;
   endfunction
 
-  protected function bit [9:0] pick_id();
+  protected function bit [9:0] pick_id(bit wr);
     case (knobs.ids)
       aou_dp_knobs::DP_ID_SAME:   return knobs.id_value;
       aou_dp_knobs::DP_ID_UNIQUE: begin
-        next_id = (int'(next_id) >= int'(knobs.max_id)) ? 10'd0 : next_id + 10'd1;
+        int unsigned hi = knobs.max_id;
+        if (knobs.per_id != 0) begin
+          hi = (wr ? p_sequencer.cfg.max_wr_outstanding : p_sequencer.cfg.max_rd_outstanding) /
+               knobs.per_id - 1;
+        end
+        next_id = (32'(next_id) >= hi) ? 10'd0 : next_id + 10'd1;
         return p_sequencer.cfg.map_id(next_id);
       end
       aou_dp_knobs::DP_ID_HIGH:   return 10'($urandom_range(10'h3FF, 10'h3F0));
@@ -159,7 +164,7 @@ class aou_dp_seq extends aou_axi_rand_seq;
     else if (knobs.align == aou_dp_knobs::DP_ALIGN_ANY && $urandom_range(1) == 1)
       off += $urandom_range(nb - 1);
     t.dir   = wr ? AOU_AXI_WR : AOU_AXI_RD;
-    t.id    = pick_id();
+    t.id    = pick_id(wr);
     t.addr  = base + 64'(off);
     t.len   = 8'(ln);
     t.size  = 3'(sz);

@@ -17,7 +17,14 @@
 // we advertise after our own DeactivateAck and that cross the final one
 // (late_adv), the DUT's narrower MAS 7.3.1 credit windows (T1-C45: request
 // credits stop with its DeactivateAck's flit, response credits with its
-// DeactivateReq's), and v0.8's ERROR state with its recovery.
+// DeactivateReq's), and v0.8's ERROR state with its recovery. A write handed
+// over once our DeactivateReq is queued or sent keeps its WriteData back with
+// its WriteReq until the next activation, while the data of a write already
+// requested still goes. No new request goes ahead of a queued DeactivateReq
+// either; one already partly sent finishes. An activation without an initial
+// CrdtGrant is AOU-R24 even after one that had it, unless the link is lost.
+// Told what the DUT has received, the model reports credit spent before it
+// arrived (AOU-R16), but not when the two crossed.
 class aou_l3_link_test extends aou_l3_unit_base_test;
   `uvm_component_utils(aou_l3_link_test)
 
@@ -33,9 +40,13 @@ class aou_l3_link_test extends aou_l3_unit_base_test;
     early_credit_and_traffic();
     deact_rules();
     deact_crossing();
+    deact_late_write();
+    deact_req_queued();
     deact_credit_rules();
     late_credits();
     deact_window_rules();
+    initial_grant_rules();
+    delivery_rules();
     act_share_rules();
     error_v08();
     phase.drop_objection(this);
@@ -45,6 +56,46 @@ class aou_l3_link_test extends aou_l3_unit_base_test;
                      input aou_spec_rev_e rev = AOU_SPEC_V07);
     a = mk_model("A", mk_cfg("A", rev));
     b = mk_model("B", mk_cfg("B", rev));
+  endfunction
+
+  // B activates and deactivates four times: with its initial CrdtGrant, without
+  // it (credit in flit headers only), with it again, and without it on a link
+  // that is lost before the deactivation.
+  function void initial_grant_rules();
+    aou_l3_model a, b;
+    pair(a, b);
+    b.cfg.pol.cred_method = AOU_CRM_HDR;
+    chk.expect_rule("AOU-R24");
+    chk.clear_counts();
+    for (int unsigned k = 0; k < 4; k++) begin
+      b.cfg.initial_grant = k inside {0, 2};
+      a.lnk.request_activate();
+      void'(exchange(a, b));
+      both(a, b, AOU_LS_ENABLED, $sformatf("activation %0d", k));
+      expect_true(a.crd.tx_cred[0][AOU_CC_WREQ] == 64, "B's credit has arrived");
+      if (k == 3) begin
+        a.link_down();
+        b.link_down();
+        a.recover();
+        b.recover();
+      end else begin
+        a.lnk.request_deactivate();
+        a.maybe_release_deact();
+        void'(exchange(a, b));
+      end
+      both(a, b, AOU_LS_DISABLED, $sformatf("end of activation %0d", k));
+      expect_true(chk.total() == (k == 0 ? 0 : 1) && chk.count("AOU-R24") == chk.total(),
+                  $sformatf("activation %0d: %0d AOU-R24, %0d findings", k,
+                            chk.count("AOU-R24"), chk.total()));
+    end
+    a.check_end();
+    expect_true(chk.total() == 1, "nothing to report in DISABLED");
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    a.check_end();
+    expect_true(chk.count("AOU-R24") == 2, "an open activation without a CrdtGrant at the end");
+    chk.unexpect_rule("AOU-R24");
+    chk.clear_counts();
   endfunction
 
   function void both(aou_l3_model a, aou_l3_model b, aou_link_state_e s, string what);
@@ -186,6 +237,191 @@ class aou_l3_link_test extends aou_l3_unit_base_test;
     chk.clear_counts();
   endfunction
 
+  function void send_write(aou_l3_model m, int unsigned beats, bit with_req = 1'b1);
+    aou_msg_wreq w = aou_msg_wreq::type_id::create("w");
+    w.len = 8'(beats - 1);
+    if (with_req) m.send(w);
+    repeat (beats) m.send(aou_msg_wdata::type_id::create("d"));
+  endfunction
+
+  // Flits of m, built but not delivered, until it has nothing to send: the
+  // WriteReq and WriteData messages in them.
+  function void sent_writes(aou_l3_model m, output int unsigned n_req, output int unsigned n_data);
+    n_req = 0;
+    n_data = 0;
+    for (int unsigned n = 0; n < 20 && m.pk.has_work(); n++) begin
+      aou_flit f = m.pk.build();
+      m.post_tx(f);
+      foreach (f.msgs[i]) begin
+        if (f.msgs[i].cred_class() == AOU_CC_WREQ) n_req++;
+        if (f.msgs[i].cred_class() == AOU_CC_WDATA) n_data++;
+      end
+    end
+  endfunction
+
+  // Writes handed to A once its DeactivateReq is queued or sent.
+  function void deact_late_write();
+    aou_l3_model a, b;
+    aou_msg_wreq w = aou_msg_wreq::type_id::create("w");
+    aou_flit f;
+    int unsigned n_req, n_data;
+    // After the DeactivateReq: nothing of the write goes until the next activation.
+    pair(a, b);
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    a.lnk.request_deactivate();
+    a.maybe_release_deact();
+    f = a.pk.build();
+    a.post_tx(f);
+    expect_true(a.lnk.dreq_sent, "A's DeactivateReq is out");
+    send_write(a, 2);
+    b.rx_flit(copy_flit(f));
+    void'(exchange(a, b));
+    both(a, b, AOU_LS_DISABLED, "a write handed over after A's DeactivateReq");
+    expect_true(a.pk.queued_msgs() == 3, "the WriteReq and its WriteData wait in DISABLED");
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    both(a, b, AOU_LS_ENABLED, "activation for the waiting write");
+    expect_true(a.pk.queued_msgs() == 0 && b.dut_wr_out[0] == 1, "the waiting write has gone");
+    expect_true(chk.total() == 0, "the late write raises no finding");
+
+    // The data of a write already requested still goes after the DeactivateReq.
+    pair(a, b);
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    w.len = 8'd1;
+    a.send(w);
+    sent_writes(a, n_req, n_data);
+    expect_true(n_req == 1 && n_data == 0, "a WriteReq without its data yet");
+    a.lnk.queue_op(AOU_DEACT_REQ);
+    sent_writes(a, n_req, n_data);
+    expect_true(a.lnk.dreq_sent, "DeactivateReq behind the open WriteReq");
+    send_write(a, 2, 1'b0);
+    send_write(a, 2);
+    sent_writes(a, n_req, n_data);
+    expect_true(n_req == 0 && n_data == 2,
+                $sformatf("only the open write's 2 WriteData go: %0d WriteReq, %0d WriteData",
+                          n_req, n_data));
+
+    // A WriteReq without credit: its data goes first in ENABLED, but not once
+    // the DeactivateReq is queued behind a message that spans into its flit.
+    pair(a, b);
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    a.crd.tx_cred[0][AOU_CC_WREQ] = 0;
+    send_write(a, 1);
+    sent_writes(a, n_req, n_data);
+    expect_true(n_req == 0 && n_data == 1, "WriteData ahead of its WriteReq in ENABLED");
+    pair(a, b);
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    a.crd.tx_cred[0][AOU_CC_WREQ] = 0;
+    repeat (2) begin
+      aou_msg_rdata d = aou_msg_rdata::type_id::create("d");
+      d.dlength = AOU_DL_1024;
+      a.send(d);
+    end
+    a.post_tx(a.pk.build());
+    expect_true(a.pk.carry_g.size() > 0, "a ReadData spans into the next flit");
+    a.lnk.queue_op(AOU_DEACT_REQ);
+    send_write(a, 1);
+    sent_writes(a, n_req, n_data);
+    expect_true(a.lnk.dreq_sent && n_req == 0 && n_data == 0,
+                "no WriteData without its WriteReq ahead of the queued DeactivateReq");
+    chk.clear_counts();
+  endfunction
+
+  // A answers two of B's reads of 128 bytes, and the second ReadData spans
+  // into A's next flit. A's DeactivateReq is then queued behind it.
+  function void queue_behind_span(output aou_l3_model a, output aou_l3_model b);
+    pair(a, b);
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    repeat (3) begin
+      aou_msg_rreq r = aou_msg_rreq::type_id::create("r");
+      r.size = 3'd7;
+      b.send(r);
+    end
+    void'(exchange(a, b));
+    repeat (2) send_rdata(a);
+    a_to_b(a, b);
+    expect_true(a.pk.carry_g.size() > 0, "a ReadData spans into the next flit");
+    a.lnk.request_deactivate();
+    a.maybe_release_deact();
+    expect_true(a.lnk.queued(AOU_DEACT_REQ), "A's DeactivateReq waits behind the ReadData");
+  endfunction
+
+  function void send_rdata(aou_l3_model m);
+    aou_msg_rdata d = aou_msg_rdata::type_id::create("d");
+    d.dlength = AOU_DL_1024;
+    d.last = 1'b1;
+    m.send(d);
+  endfunction
+
+  // Requests handed to A while its DeactivateReq is queued behind a message
+  // that spans into the next flit.
+  function void deact_req_queued();
+    aou_l3_model a, b;
+    aou_msg_wreq w = aou_msg_wreq::type_id::create("w");
+    // No request goes ahead of the DeactivateReq; a response still does.
+    queue_behind_span(a, b);
+    send_write(a, 2);
+    a.send(aou_msg_rreq::type_id::create("r"));
+    send_rdata(a);
+    a_to_b(a, b);
+    expect_true(!a.lnk.dreq_sent && b.dut_wr_out[0] == 0 && b.dut_rd_out[0] == 0,
+                $sformatf("no request ahead of the queued DeactivateReq: %0d write(s), %0d read(s)",
+                          b.dut_wr_out[0], b.dut_rd_out[0]));
+    expect_true(b.our_rd_out[0] == 0, "the last ReadData goes ahead of the DeactivateReq");
+    void'(exchange(a, b));
+    both(a, b, AOU_LS_DISABLED, "requests handed over with A's DeactivateReq queued");
+    expect_true(a.pk.queued_msgs() == 4, "both requests and the WriteData wait in DISABLED");
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    both(a, b, AOU_LS_ENABLED, "activation for the waiting requests");
+    expect_true(a.pk.queued_msgs() == 0 && b.dut_wr_out[0] == 1 && b.dut_rd_out[0] == 1,
+                "the waiting requests have gone");
+    expect_true(chk.total() == 0, "the held requests raise no finding");
+
+    // The link is lost with the DeactivateReq queued: nothing stays held.
+    queue_behind_span(a, b);
+    send_write(a, 1);
+    a.link_down();
+    b.link_down();
+    a.recover();
+    b.recover();
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    send_write(a, 1);
+    void'(exchange(a, b));
+    both(a, b, AOU_LS_ENABLED, "activation after the link loss");
+    expect_true(a.pk.queued_msgs() == 0 && b.dut_wr_out[0] == 1, "a write after the link loss");
+    expect_true(chk.total() == 0, "the link loss raises no finding");
+
+    // A WriteReq half sent as the DeactivateReq is queued finishes, and its
+    // data goes (deact_own_open: out of protocol, so B reports AOU-R33).
+    pair(a, b);
+    a.lnk.request_activate();
+    void'(exchange(a, b));
+    a.cfg.deact_own_open = 1'b1;
+    a.cfg.pol.start_granule = 46;
+    a.send(w);
+    a_to_b(a, b);
+    a.cfg.pol.start_granule = -1;
+    expect_true(a.pk.carry_g.size() > 0, "a WriteReq spans into the next flit");
+    chk.expect_rule("AOU-R33");
+    a.lnk.request_deactivate();
+    a.maybe_release_deact();
+    send_write(a, 1, 1'b0);
+    void'(exchange(a, b));
+    expect_true(b.dut_wr_out[0] == 1 && a.pk.queued_msgs() == 0,
+                "the half-sent WriteReq and its WriteData arrive");
+    both(a, b, AOU_LS_DISABLED, "the DeactivateReq behind a half-sent WriteReq");
+    expect_true(chk.total() == 1 && chk.count("AOU-R33") == 1, "only AOU-R33 is reported");
+    chk.unexpect_rule("AOU-R33");
+    chk.clear_counts();
+  endfunction
+
   // B's DeactivateReq and A's second write cross on the link: B already had
   // the first write when it sent DeactivateReq, the second arrives after.
   function void deact_crossing();
@@ -220,6 +456,69 @@ class aou_l3_link_test extends aou_l3_unit_base_test;
     expect_true(b.dut_wr_late[0] == 0, "the DUT's DeactivateReq closes the crossing window");
     chk.unexpect_rule("AOU-R33");
     chk.clear_counts();
+  endfunction
+
+  // A (which judges) and B (the DUT) until both are idle, each flit received as
+  // it is sent; A is told of each delivery.
+  function void exchange_told(aou_l3_model a, aou_l3_model b, time t);
+    for (int unsigned n = 0; n < 200 && (a.pk.has_work() || b.pk.has_work()); n++) begin
+      if (a.pk.has_work()) deliver(a, b, built(a), t);
+      if (b.pk.has_work()) dut_flit(a, b, t);
+    end
+  endfunction
+
+  function aou_flit built(aou_l3_model m);
+    aou_flit f = m.pk.build();
+    m.post_tx(f);
+    return f;
+  endfunction
+
+  function void deliver(aou_l3_model a, aou_l3_model b, aou_flit f, time t);
+    aou_flit d = copy_flit(f);
+    d.t_beat = '{t};
+    a.flit_delivered(d);
+    b.rx_flit(copy_flit(f));
+  endfunction
+
+  function void dut_flit(aou_l3_model a, aou_l3_model b, time t);
+    aou_flit f = copy_flit(built(b));
+    f.t_beat = '{t, t + 20};
+    a.rx_flit(f);
+  endfunction
+
+  function void delivery_rules();
+    aou_l3_model a, b;
+    aou_flit f;
+    chk.clear_counts();
+    // A's credit is for two WriteReqs. B's third one, sent at 100, spends credit
+    // that A returned in a flit that begins later (late) or earlier (crossing).
+    chk.expect_rule("AOU-R16");
+    for (int unsigned late = 0; late < 2; late++) begin
+      aou_l3_cfg c = mk_cfg("A");
+      c.rx_depth[AOU_CC_WREQ] = 8;
+      a = mk_model("A", c);
+      b = mk_model("B", mk_cfg("B"));
+      a.dlv_en = 1'b1;
+      a.lnk.request_activate();
+      exchange_told(a, b, 10);
+      repeat (2) b.send(aou_msg_wreq::type_id::create("w"));
+      exchange_told(a, b, 20);
+      foreach (a.rx_q[i]) if (a.rx_q[i].msg_type == AOU_MT_WREQ) a.consume(a.rx_q[i]);
+      f = built(a);
+      b.rx_flit(copy_flit(f));
+      b.send(aou_msg_wreq::type_id::create("w"));
+      dut_flit(a, b, 100);
+      expect_true(a.dut_wr_out[0] == 3 && a.spent_q.size() == 1 && chk.total() == 0,
+                  "B spent credit A has not seen delivered");
+      f = copy_flit(f);
+      f.t_beat = '{late != 0 ? 110 : 90};
+      a.flit_delivered(f);
+      expect_true(a.spent_q.size() == 0 && chk.count("AOU-R16") == late && chk.total() == late,
+                  $sformatf("credit %s: %0d AOU-R16", late != 0 ? "late" : "crossing",
+                            chk.count("AOU-R16")));
+      chk.clear_counts();
+    end
+    chk.unexpect_rule("AOU-R16");
   endfunction
 
   // One flit from B to A, with B's header MsgCredit replaced by mc (-1: as built).

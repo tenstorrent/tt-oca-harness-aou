@@ -28,11 +28,20 @@
 //      back and, for a request, no higher QoS tier legally served first;
 //      restarted by any message of the class on that RP) without
 //      sending (stuck). So the bench's own delays, backpressure and slow
-//      returns of another class never read as a DUT that stopped. An RP that
-//      is neither once the offered traffic has completed, or after
-//      drain_timeout/2 cycles without progress, is not judged (logged);
+//      returns of another class never read as a DUT that stopped. When every RP
+//      is one or the other the step waits SPENT_WAIT more cycles: a DUT that
+//      counts more credit than it was granted has work left to overspend with
+//      (AOU-R16). An RP that is neither after drain_timeout/2 cycles in which
+//      nothing moved and the bench held nothing back is judged too if a port on
+//      it still has offered work; one whose offered work completed is not
+//      judged (logged);
 //   4. the model checks T1-C47 on the judged RPs, then the remote die
 //      advertises the class again and the traffic drains.
+// With fill set (aou_credit_return_vseq, an over-grant test) each class is
+// first granted to more than twice what the DUT's TX credit counter holds, on
+// the idle link: the counter must saturate at its maximum (AoU v0.8 6.4). The
+// steps above then judge that the DUT uses all of that maximum (T1-C47: a
+// counter that wrapped or went back to zero holds less) and no more (AOU-R16).
 // Bounded: a few dozen transactions per RP and class, a counter per RP.
 // The step is skipped (with a log line) when it can't judge the DUT: the
 // check is off (+crd_usable=0 or a test's configure()), the run already has
@@ -46,6 +55,10 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
   `uvm_object_utils(aou_crd_usable_vseq)
 
   localparam int unsigned BURST = 16;
+  bit fill = 1'b0;   // overfill each class's counter first (header)
+  localparam int unsigned SPENT_WAIT = 100;
+
+  protected bit busy[AOU_T1_RP_COUNT];   // the work offered at port x has not completed
 
   function new(string name = "aou_crd_usable_vseq");
     super.new(name);
@@ -118,6 +131,7 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
       if (env.crd_chk.need(x, c) > need[w]) need[w] = env.crd_chk.need(x, c);
     end
     if (mask == '0 || ports == '0) return;
+    if (fill) overfill(c, rps);
     m.crd.hold(c, 1'b1);
     // Enough transactions on each port to exceed the credit of its wire RP.
     for (int unsigned w = 0; w < AOU_RP_MAX; w++) begin
@@ -132,10 +146,37 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
               UVM_MEDIUM)
     offer(c, rsp, mask, n);
     wait_judged(c, ports, rps, need);
+    // A DUT that counts past its maximum goes on sending: give it the time to.
+    if (fill) wait_cycles(cfg.l3_cfg.cred_usable_quiet);
     m.check_cred_usable(c, rps, need);
+    if (fill) m.sample_dut_saturate(c, rps);
     m.crd.hold(c, 1'b0);
     m.kick();
     wait_traffic();
+  endtask
+
+  // Grants class c on each RP of rps until more than twice the DUT counter's
+  // maximum is outstanding (a counter with no saturation, a bit wider than the
+  // maximum needs, wraps past zero), and waits until the DUT has it.
+  protected task overfill(aou_cred_class_e c, bit rps[AOU_RP_MAX]);
+    aou_credit_mgr crd = env.l3.model.crd;
+    int unsigned mx = cfg.l3_cfg.dut_tx_cred_max;
+    bit left;
+    foreach (rps[w])
+      if (rps[w]) crd.inject_overgrant(w, c, 2 * mx + 128 - crd.rx_outstanding[w][c]);
+    env.l3.model.kick();
+    for (int unsigned i = 0; i < cfg.drain_timeout; i++) begin
+      wait_cycles(1);
+      left = 1'b0;
+      foreach (rps[w]) if (rps[w] && crd.rx_pending[w][c] != 0) left = 1'b1;
+      if (!left) break;
+    end
+    if (left)
+      `uvm_error(get_type_name(), $sformatf("%s: over-grant not sent in %0d cycles",
+                                            aou_cc_name(c), cfg.drain_timeout))
+    // The last flit's way through the FDI and the DUT's receive path.
+    wait_cycles(200);
+    foreach (rps[w]) if (rps[w]) crd.dut_saturated(w, c);
   endtask
 
   // n transactions of the shape class c needs on every port of mask (the
@@ -161,11 +202,14 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
       s.max_len = s.min_len;
       s.strb_mode = AOU_AXI_STRB_FULL;
       n_traffic++;
+      busy[x] = 1'b1;
       fork
+        automatic int unsigned xx = x;
         automatic aou_axi_rand_seq ss = s;
         automatic aou_axi_sequencer sqr = rsp ? p_sequencer.r_mgr_sqr[x] : p_sequencer.s_mgr_sqr[x];
         begin
           ss.start(sqr);
+          busy[xx] = 1'b0;
           n_traffic--;
           traffic_ev.trigger();
         end
@@ -174,8 +218,9 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
   endtask
 
   // Waits until every wire RP of rps is spent or stuck (see the header);
-  // clears the RPs that are neither when the offered traffic completes or
-  // nothing has progressed for drain_timeout/2 cycles. A port's T1-C43 wait
+  // clears the RPs that are neither when the work offered on them completes.
+  // One that is neither with work left once nothing has progressed for
+  // drain_timeout/2 cycles stays: the DUT stopped. A port's T1-C43 wait
   // counts from its value when the class was held (a wait left over from the
   // test does not count), or from 0 once a message restarts it.
   protected task wait_judged(aou_cred_class_e c, bit [3:0] ports, inout bit rps[AOU_RP_MAX],
@@ -203,14 +248,21 @@ class aou_crd_usable_vseq extends aou_base_test_seq;
             stuck[w] < cfg.l3_cfg.cred_usable_quiet)
           open = 1'b1;
       end
-      if (!open) return;
+      if (!open) begin
+        wait_cycles(SPENT_WAIT);
+        return;
+      end
       if (n_traffic == 0 || stalled(pm, im) >= cfg.drain_timeout / 2) break;
     end
     foreach (rps[w]) begin
       if (rps[w] && crd.rx_outstanding[w][c] >= need[w] &&
           stuck[w] < cfg.l3_cfg.cred_usable_quiet) begin
+        bit work = 1'b0;
+        for (int unsigned x = 0; x < cfg.n_rp; x++)
+          if (ports[x] && busy[x] && env.crd_chk.wire_of(x, c) == int'(w)) work = 1'b1;
+        if (work) continue;
         `uvm_info(get_type_name(), $sformatf({"T1-C47 RP%0d %s not judged: %0d granules ",
-                  "left and the DUT never stopped with work of the class waiting"}, w,
+                  "left and the work offered on it completed"}, w,
                   aou_cc_name(c), crd.rx_outstanding[w][c]), UVM_LOW)
         rps[w] = 1'b0;
       end

@@ -6,6 +6,7 @@
 // every transaction survive. Then L1 entry/exit and a clk_req wake: software
 // first lets the traffic finish and deactivates AoU, since L1 is entered only
 // from DISABLED (MAS 7.3.6), and activates again afterwards for more traffic.
+// The Adapter ends L1, or the DUT does first (aou_l1_exit_seq).
 class aou_t1_link_event_vseq extends aou_base_test_seq;
   `uvm_object_utils(aou_t1_link_event_vseq)
 
@@ -25,8 +26,7 @@ class aou_t1_link_event_vseq extends aou_base_test_seq;
     drain();
     deactivate(AOU_T1_BY_RANDOM);
     link_event(LSM_EV_L1_ENTRY);
-    wait_cycles(200);
-    link_event(LSM_EV_L1_EXIT);
+    l1_exit();
     link_event(LSM_EV_CLK_WAKE);
     activate(AOU_T1_BY_RANDOM, AOU_T1_ORDER_RANDOM);
     traffic(AOU_T1_BOTH_DIRS, num_txns / 2 + 1, null);

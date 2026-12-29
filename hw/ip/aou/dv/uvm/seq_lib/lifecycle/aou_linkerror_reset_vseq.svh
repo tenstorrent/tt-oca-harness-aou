@@ -85,8 +85,7 @@
 // tenstorrent/tt-oca-harness-aou#211), which the FDI monitor checks (FDI-R09).
 // Interrupts: a LinkError request from software finds AoU ENABLED, so
 // INT_FDI_LINK_DOWN rises once for it; the DUT's own request raises
-// INT_REQ_LINKRESET instead; an M-port ID mismatch after the reset is
-// tolerated as in the link-event test.
+// INT_REQ_LINKRESET instead.
 // Coverage: env.cg_sw_reset_link (where each reset landed).
 class aou_linkerror_reset_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_linkerror_reset_vseq)
@@ -107,7 +106,6 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
   bit          adapter_ok;    // result of wait_adapter()
   bit          stall_held;    // +stall_held
   string       le_drain;      // +le_drain
-  protected bit stall_done;   // the stall request_stall() made has its acknowledge
   // The Adapter settings the loops change, as the test found them.
   protected int unsigned sv_dwell_min;
   protected int unsigned sv_dwell_max;
@@ -142,10 +140,6 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
       `uvm_fatal(get_type_name(), {"unknown +le_drain=", le_drain})
     if (le_drain != "off" && (stall_held || a_arg != "rand" || !(c_arg inside {"adapter", "rand"})))
       `uvm_fatal(get_type_name(), "+le_drain needs +cause=adapter, no +reset_at and no +stall_held")
-    // The reset drops the local M ports' transactions (MAS 7.3.6), so a beat
-    // a subordinate still presents answers no request and reads as an ID
-    // mismatch, which software clears each time (aou_link_event_vseq).
-    expect_event("INT_MI0_ID_MISMATCH", 0, 0);
     sv_dwell_min = cfg.lsm_cfg.dwell_min;
     sv_dwell_max = cfg.lsm_cfg.dwell_max;
     sv_rebringup = cfg.lsm_cfg.rebringup_after_down;
@@ -202,7 +196,7 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
       cfg.fdi_cfg[p].stall_pct = 0;
     end
     foreach (cfg.fdi_cfg[p])
-      while (cfg.fdi_cfg[p].gate.stall_busy && n++ < STATE_WAIT) wait_cycles(1);
+      while (!cfg.fdi_cfg[p].gate.stall_idle() && n++ < STATE_WAIT) wait_cycles(1);
   endtask
 
   protected function bit stall_open(int unsigned phy);
@@ -210,22 +204,16 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
            env.fdi[phy].vif.mon_cb.lp_stallack === 1'b1;
   endfunction
 
-  // The Adapter model requests a stall; stall_done is set once the DUT has
-  // acknowledged it, or when a reset of the interface ended it.
+  // The Adapter model requests a stall and holds it until stall_release().
   protected task request_stall(int unsigned phy);
-    stall_done = 1'b0;
-    fork
-      begin
-        env.fdi[phy].rsp.stall_begin(1'b1);
-        stall_done = 1'b1;
-      end
-    join_none
+    env.fdi[phy].rsp.stall_hold();
   endtask
 
-  // Bounded wait for stall_done.
-  protected task wait_stall_done(int unsigned timeout);
+  // Until the DUT has acknowledged that stall, or a reset of the interface
+  // ended it; bounded.
+  protected task wait_stall_ack(int unsigned phy, int unsigned timeout);
     int unsigned n = 0;
-    while (!stall_done && n++ < timeout) wait_cycles(1);
+    do wait_cycles(1); while (env.fdi[phy].rsp.stall_waiting() && n++ < timeout);
   endtask
 
   // Whether the core reset took effect where the test aimed it, from what the
@@ -282,15 +270,10 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
                     {"core reset %s the drain on PHY%0d: %0d beats taken, the flit had %0d of ",
                      "%0d left, stall acknowledged %0b"}, place, phy, taken, cut,
                     cfg.fdi_cfg[phy].bpf(), acked), UVM_LOW)
-        // The request falls only once the DUT has acknowledged (UCIe r3.0
-        // 10.3.2 rule 3): 0 to 40 clocks after it, or as soon as it comes. A
-        // DUT that never acknowledges keeps the Adapter in LinkError, which
-        // the FDI monitor reports (FDI-R57) and restart() sees.
-        wait_stall_done(STATE_WAIT);
-        if (stall_done) wait_cycles($urandom_range(40));
-        fork
-          env.fdi[phy].rsp.stall_end();
-        join_none
+        // The model lets the request fall only once the DUT has acknowledged
+        // (UCIe r3.0 10.3.2 rule 3). A DUT that never does keeps the Adapter in
+        // LinkError, which the FDI monitor reports (FDI-R57) and restart() sees.
+        env.fdi[phy].rsp.stall_release($urandom_range(40));
       end
     join
   endtask
@@ -338,7 +321,10 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
     end else begin
       n_linkreset++;
       expect_event("INT_REQ_LINKRESET", n_linkreset, n_linkreset);
-      expect_event("AOU-R40", 0, 0);
+      // The reset can land inside the flit that carries the message, and the
+      // rest of the flit follows it: the report may come after the reset, so
+      // restart() withdraws this, once the link is down.
+      expect_event("AOU-R40", 0, 0, "->DUT");
       inject("act_req");
     end
     while (env.brg_vif.mon_cb.fdi_fsm_state !== FDI_STS_LINKERROR && n++ < STATE_WAIT)
@@ -368,7 +354,7 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
         // reset_under_stall() reports the miss.
         if (stall_held) begin
           request_stall(lc.active_phy);
-          wait_stall_done(STATE_WAIT);
+          wait_stall_ack(lc.active_phy, STATE_WAIT);
         end
         wait_cycles($urandom_range(40));
       end
@@ -496,7 +482,7 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
           repeat ($urandom_range(bpf - at - 1, 1)) trdy_pulse(fc);
         end else if (place == "after" && bpf > 1) begin
           fc.trdy_pct = $urandom_range(100, 30);
-          wait_stall_done(DRAIN_WAIT);
+          wait_stall_ack(phy, DRAIN_WAIT);
         end
         wait_cycles($urandom_range(40));
         reset_under_stall(phy, place);
@@ -515,6 +501,8 @@ class aou_linkerror_reset_vseq extends aou_link_base_vseq;
     if (!(env.lsm.drv.state == LSM_RESET && env.lsm.drv.idle()))
       `uvm_error(get_type_name(), $sformatf("Adapter %s, not in Reset, %0d cycles on",
                                             env.lsm.drv.state.name(), n))
+    // No flit of the lost link is left to arrive.
+    env.expects.remove("AOU-R40");
     lc.le_react_min = 0;
     lc.le_react_max = 0;
     lc.dwell_min = sv_dwell_min;

@@ -27,7 +27,14 @@
 // checks that it is set again, and ends with I_RESETN/I_PRESETN. A DUT that
 // takes the orphan anyway (within 500 cycles) has the clear checked to clear
 // the status, and the scenario ends with AOU_SW_RESET and the local agents'
-// reset instead.
+// reset instead. In place of that clear, on odd seeds for RP0 and RP2 and on
+// even ones for RP1 and RP3, a second orphan of the same kind with another ID
+// follows while the error is still set: its ID
+// must replace the first's in the INFO field (MAS 7.2.2: the latest mismatch).
+// If the DUT does not take the second one within 500 cycles, its report is not
+// judged and the scenario ends with I_RESETN/I_PRESETN.
+// The clear is not judged there, because the second orphan can wait inside the
+// DUT behind what the first one left on the path and set the error again.
 // sub: the remote die sends a WriteResp, then a ReadData, for no request of
 // RP r. AXI_SLV_ID_MISMATCH_EN is set while the activation FSM is still
 // DISABLED (MAS 7.2.2). The DUT must set AXI_SLV_BID/RID_MISMATCH_ERR with the
@@ -42,14 +49,13 @@
 // table still takes the stray as a completion, which MAS 7.2.2 leaves
 // uncontained, and with the check off nothing is checked: there the bench
 // gives up on the S port until the reset. The test keeps the mapping off
-// (aou_id_mismatch_test), so every S-port injection in the lists is contained.
+// (aou_id_mismatch_test), so an S-port injection is contained unless +slv_en=0.
 // The scenario ends with AOU_SW_RESET with the local agents' reset, the
 // recovery MAS 7.2.2 gives: it clears the subordinate-side ID checker, its
 // status and captured ID with the AXI port logic of every RP, so the status
 // must then read clear. With the checker disabled the error bits stay 0 and
 // the RP raises no INT_SI0_ID_MISMATCH (MAS 7.2.2), which +slv_en=0 checks;
-// what the DUT does with the stray response itself is not defined, and no list
-// runs the test with +slv_en=0.
+// what the DUT does with the stray response itself is not defined.
 // With +mask=1 the interrupt mask is set first: the status bit is still set
 // but the interrupt stays low until the mask is cleared (interrupt = status &
 // ~mask: the mask only suppresses the interrupt signal, MAS 7.2.2). On the M
@@ -107,6 +113,16 @@
 // after the same window the report is checked again. With a merged route or
 // the check off the S port is given up as above, so what becomes of the stray
 // there is not checked.
+// With +bready_low=1 (+side=sub with +kind=b and +inflight=1) the stray
+// WriteResp meets a full path: the local manager on RP r keeps BREADY low, the
+// remote die releases the responses it held, and once it has answered
+// the two writes in flight it sends the stray. The two-entry register slice
+// behind the ID check then holds both real write responses, so the stray waits
+// in front of it (MAS 7.2.2: it is dropped and reported when the slice has room).
+// The manager lets BREADY go; every request in flight must complete, the
+// stray must be reported as above and must never reach the port. The case is
+// counted (env.cg_stray_rsp) only when the status still read clear before
+// BREADY was released, which shows that the stray waited.
 // Four DUT behaviours are seen in the M-port window: after the held responses
 // are released the DUT reports a second ID mismatch on the RP (the interrupt
 // rises again, although every released response answers a real request);
@@ -126,7 +142,7 @@
 // with an +inflight_txns below 2: none of these is supported.
 // Knobs: +side=all|mgr|sub +kind=all|b|r +mask=0|1 +slv_en=0|1 +detect_only=0|1
 // and +blk_hold=<cycles> +blk_txns=<n> +inflight=0|1 +split=<n> +inflight_txns=<n>
-// and +rready_low=0|1.
+// and +rready_low=0|1 +bready_low=0|1.
 class aou_id_mismatch_vseq extends aou_err_base_vseq;
   `uvm_object_utils(aou_id_mismatch_vseq)
 
@@ -135,6 +151,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   bit detect_only;
   bit inflight;
   bit rready_low;
+  bit bready_low;
   string side;
   int unsigned accept_wait = 500;
   // Traffic left waiting on the M-port mismatch block before its clear.
@@ -162,13 +179,19 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     detect_only = arg_int("detect_only", 0) != 0;
     inflight = arg_int("inflight", 0) != 0;
     rready_low = arg_int("rready_low", 0) != 0;
+    bready_low = arg_int("bready_low", 0) != 0;
     if (inflight && (side == "all" || masked || detect_only || !slv_en))
       `uvm_fatal(get_type_name(), {"+inflight=1 is supported only with +side=mgr or sub, ",
                                    "+mask=0, +slv_en=1 and +detect_only=0"})
     if (rready_low && !(inflight && side == "sub"))
       `uvm_fatal(get_type_name(), "+rready_low=1 is supported only with +side=sub +inflight=1")
+    if (bready_low && !(inflight && side == "sub" && kind == "b"))
+      `uvm_fatal(get_type_name(), {"+bready_low=1 is supported only with +side=sub +kind=b ",
+                                   "+inflight=1"})
     if (inflight) begin
       inflight_txns = arg_int("inflight_txns", 16);
+      if (bready_low && inflight_txns < 4)
+        `uvm_fatal(get_type_name(), "+bready_low=1 needs at least 4 +inflight_txns")
       if (inflight_txns < 2)
         `uvm_fatal(get_type_name(), $sformatf({"+inflight_txns=%0d: at least 2 are needed, ",
                    "one write and one read in flight"}, inflight_txns))
@@ -183,7 +206,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     if (side inside {"all", "sub"} && slv_en) expect_event("INT_SI0_ID_MISMATCH", 1, 0);
     link_up();
     // MAS 7.2.2: program the checker while DISABLED, before any AXI traffic.
-    if (side inside {"all", "sub"} && slv_en) enable_slv_id_check();
+    if (side inside {"all", "sub"}) set_slv_id_check(slv_en);
     if (inflight) program_split();
     sw_activate();
     check_traffic(num_txns);
@@ -267,7 +290,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     `uvm_info(get_type_name(), "containing: I_RESETN and I_PRESETN, then re-activation", UVM_LOW)
     hard_reset(AOU_T1_RST_BOTH, 1'b0);
     link_up();
-    if (which inside {"all", "sub"} && slv_en) enable_slv_id_check();
+    if (which inside {"all", "sub"}) set_slv_id_check(slv_en);
     if (inflight) program_split();
     activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
     setup_regs(which);
@@ -362,6 +385,12 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       detect_then_reset(what, rp, rd, id);
       return;
     end
+    // Taken: a second mismatch before software clears the first, or the clear,
+    // in turn by seed and RP.
+    if (((aou_t1_draw::run_seed() + rp) & 1) != 0) begin
+      second_orphan(rp, rd, id, what);
+      return;
+    end
     load_before_clear = 1'b1;
     check_and_clear(what,
                     rpf("error_info", rp, rd ? "split_rid_mismatch_err" : "split_bid_mismatch_err"),
@@ -371,6 +400,44 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
                     p_sequencer.regs.aou_interrupt_mask.int_mi0_id_mismatch_mask,
                     "INT_MI0_ID_MISMATCH", id);
     load_before_clear = 1'b0;
+    recover(rp, what, 1'b0);
+  endtask
+
+  // The DUT took an orphan with ID id0 on RP rp's M port: its report, then a
+  // second orphan with another ID, whose report must replace it, then the reset.
+  task second_orphan(int unsigned rp, bit rd, bit [9:0] id0, string what0);
+    aou_axi_sub_driver drv = env.m_sub[rp].drv;
+    uvm_reg_field err = rpf("error_info", rp,
+                            rd ? "split_rid_mismatch_err" : "split_bid_mismatch_err");
+    uvm_reg_field other = rpf("error_info", rp,
+                              rd ? "split_bid_mismatch_err" : "split_rid_mismatch_err");
+    uvm_reg_field info = rpf("error_info", rp,
+                             rd ? "split_rid_mismatch_info" : "split_bid_mismatch_info");
+    uvm_reg_field mask = p_sequencer.regs.aou_interrupt_mask.int_mi0_id_mismatch_mask;
+    int unsigned taken = drv.n_orphan_taken;
+    int unsigned n = 0;
+    bit [9:0] id;
+    string what;
+    check_detected(what0, err, other, info, mask, "INT_MI0_ID_MISMATCH", id0, 1'b1);
+    do id = inflight ? stray_id(cfg.r_mgr_cfg[src_rp(rp)]) : 10'($urandom_range(10'h3FF));
+    while (id == id0 || drv.id_busy(rd, id));
+    what = $sformatf("%s, then ID %0h", what0, id);
+    `uvm_info(get_type_name(), {"second orphan ", what}, UVM_LOW)
+    drv.inject_orphan(rd, id, AOU_AXI_OKAY);
+    while (drv.n_orphan_taken == taken && n++ < accept_wait) wait_cycles(1);
+    // Not taken: the DUT may only be backed up behind what the first one left on
+    // the path, so this ID may not have reached its check. Only the recovery is
+    // judged.
+    if (drv.n_orphan_taken == taken) begin
+      `uvm_info(get_type_name(), {what, ": the second was not taken; its report is not judged"},
+                UVM_LOW)
+      skip_plane = -1;
+      release_holds();
+      contain(side);
+      check_recovered(rp, what, 1'b0);
+      return;
+    end
+    check_detected(what, err, other, info, mask, "INT_MI0_ID_MISMATCH", id, 1'b1);
     recover(rp, what, 1'b0);
   endtask
 
@@ -425,7 +492,7 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     `uvm_info(get_type_name(), {"recovering: AOU_SW_RESET with the local AXI agents, after ",
               what}, UVM_LOW)
     sw_reset(last_prog, 1'b0);
-    if (side inside {"all", "sub"} && slv_en) enable_slv_id_check();
+    if (side inside {"all", "sub"}) set_slv_id_check(slv_en);
     activate(AOU_T1_BY_APB, AOU_T1_DUT_FIRST);
     setup_regs(side);
     check_recovered(rp, what, s_side);
@@ -519,7 +586,10 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
   // +inflight: the local manager on RP rp issues writes and reads to the
   // remote die, which holds back its responses until at least one of each
   // waits. ok is 0 when the bench could not get there (reported).
+  // With +bready_low the batch is two halves, one write and reads each, in
+  // address windows of their own: exactly two writes.
   task sub_inflight(int unsigned rp, output bit ok);
+    aou_t1_traffic_cfg p = inflight_profile(4'(1) << rp);
     int unsigned n = 0;
     ok = 1'b0;
     if (!l2r_reach(rp)) begin
@@ -528,7 +598,16 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     end
     env.l3.hold_responses();
     held_remote = 1'b1;
-    traffic_nb(AOU_T1_L2R, inflight_txns, inflight_profile(4'(1) << rp));
+    if (!bready_low) begin
+      traffic_nb(AOU_T1_L2R, inflight_txns, p);
+    end else begin
+      aou_t1_traffic_cfg q = inflight_profile(4'(1) << rp);
+      p.wr_pct = 0;
+      q.wr_pct = 0;
+      q.base = p.base + p.span;
+      traffic_nb(AOU_T1_L2R, inflight_txns - inflight_txns / 2, p);
+      traffic_nb(AOU_T1_L2R, inflight_txns / 2, q);
+    end
     while ((env.l3.n_held[0] == 0 || env.l3.n_held[1] == 0) && n++ < 20000) wait_cycles(1);
     if (env.l3.n_held[0] == 0 || env.l3.n_held[1] == 0) begin
       `uvm_error(get_type_name(), $sformatf({"RP%0d: no write and read held at the remote die ",
@@ -566,6 +645,20 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       `uvm_info(get_type_name(), $sformatf("RP%0d: local manager holds RREADY low", rp), UVM_LOW)
       env.s_mgr[rp].drv.hold_rready = 1'b1;
     end
+    // +bready_low: the real responses go first and back up behind BREADY.
+    if (bready_low) begin
+      int unsigned w0 = env.l3.writes_done;
+      int unsigned n = 0;
+      `uvm_info(get_type_name(), $sformatf("RP%0d: local manager holds BREADY low", rp), UVM_LOW)
+      env.s_mgr[rp].drv.hold_b = 1'b1;
+      release_holds();
+      while (env.l3.writes_done < w0 + 2 && n++ < 20000) wait_cycles(1);
+      if (env.l3.writes_done < w0 + 2)
+        `uvm_error(get_type_name(), $sformatf({"RP%0d: %0d writes answered by the remote die in ",
+                   "%0d cycles, 2 are needed ahead of the stray"}, rp, env.l3.writes_done - w0, n))
+      wait_wresps_sent();
+      wait_cycles(300);
+    end
     `uvm_info(get_type_name(), {"unrequested ", what}, UVM_LOW)
     if (is_rd) begin
       aou_msg_rdata m = aou_msg_rdata::type_id::create("bogus_r");
@@ -581,8 +674,21 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
       send_rsp_to_port(m, rp);
     end
     env.l3.model.kick();
-    env.stim.sample_stray_rsp(1'b1, is_rd, !inflight ? 0 : is_rd && rready_low ? 3 : 1);
+    if (!bready_low)
+      env.stim.sample_stray_rsp(1'b1, is_rd, !inflight ? 0 : is_rd && rready_low ? 3 : 1);
     wait_wresps_sent();
+    if (bready_low) begin
+      uvm_reg_data_t v;
+      wait_cycles(300);
+      rd(err, v);
+      if (v == 0 && cfg.s_mgr_cfg[rp].vif.mon_cb.bvalid === 1'b1)
+        env.stim.sample_stray_rsp(1'b1, 1'b0, 3);
+      `uvm_info(get_type_name(), $sformatf("RP%0d: local manager releases BREADY (the stray %s)",
+                rp, (v == 0) ? "waits" : "is reported already"), UVM_LOW)
+      env.s_mgr[rp].drv.hold_b = 1'b0;
+      wait_traffic();
+      what = {what, ", behind a held BREADY"};
+    end
     if (!(is_rd && rready_low)) begin
       wait_cycles(300);
     end else begin

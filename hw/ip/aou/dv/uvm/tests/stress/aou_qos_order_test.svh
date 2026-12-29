@@ -47,6 +47,10 @@
 //                        requests arriving after release, which the
 //                        round-robin judgement needs
 //   +qos_rounds=N
+//   +qos_sessions=N      N activations with +qos_rounds rounds each and the
+//                        arbitration settings drawn again between them, with
+//                        no core reset (tier-order rounds, no +qos_merge);
+//                        without +arb_mode each takes Port or AXI QoS
 //   +qos_merge=1         every port merged onto one lane (MAS 3.10.4), so the
 //                        round's requests meet at the merge group's arbiter
 //                        and only that lane carries traffic; judged from when
@@ -61,7 +65,8 @@
 //                        +qos_tiers=3): 1 always puts the High tier on the
 //                        group's other port and the Low tier on the lane's
 //                        owner, so the High requests meet the other lanes
-//                        at the lane's Low level; 0 never does; by default
+//                        at the lane's Low level, in the first round with
+//                        High issued before Low; 0 never does; by default
 //                        half the seeds do (aou_qos_order_vseq)
 class aou_qos_order_test extends aou_dp_base_test;
   `uvm_component_utils(aou_qos_order_test)
