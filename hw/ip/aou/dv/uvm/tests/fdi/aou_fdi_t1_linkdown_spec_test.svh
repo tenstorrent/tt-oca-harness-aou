@@ -14,7 +14,8 @@
 //    same, with flits around them;
 // 3. a Retrain that ends in LinkReset, and one that ends in Disabled, instead
 //    of Active (UCIe r3.0 Figure 10-19: both may follow any state but
-//    LinkError);
+//    LinkError); then a LinkReset that goes on to Disabled (UCIe r3.0
+//    §10.3.3.5 rule 2): O_FDI_FSM_STATE must follow the second report;
 // 4. I_SW_LINKERROR_INJECT: lp_linkerror, the Adapter enters LinkError and
 //    holds it while lp_linkerror is 1 (FDI-R49), then leaves on its own;
 //    the DUT holds the link down until AOU_SW_RESET (the base test's
@@ -143,6 +144,8 @@ class aou_fdi_t1_linkdown_spec_test extends aou_fdi_t1_bringup_test;
     down_event(LSM_EV_RETRAIN, LSM_LINKRESET);
     send_flits(2, 25);
     down_event(LSM_EV_RETRAIN, LSM_DISABLED);
+    send_flits(2, 25);
+    down_event(LSM_EV_LINK_RESET, LSM_DISABLED);
     send_flits(2, 25);
     // The Adapter reacts to lp_linkerror by itself (react_linkerror_en); the
     // event afterwards only runs the bringup.

@@ -102,19 +102,29 @@ package aou_t1_env_pkg;
       '{4{'{44, 44, AOU_T1_RX_WR_DEPTH, AOU_T1_RX_WR_DEPTH, 44}}};
   localparam int AOU_T1_RX_RS_EN = 1;
 `endif
-  // Outstanding limits the top builds AOU_TOP with (integration guide section 2;
-  // the defaults unless a build defines AOU_M_MO_CNT or AOU_S_MO_CNT). M_RD_MO_CNT
-  // and M_WR_MO_CNT size each RP's M-port pending-ID tables, S_WR_MO_CNT its
-  // early-response table; the checkers take their limits from here.
-`ifdef AOU_M_MO_CNT
-  localparam int AOU_T1_M_MO_CNT = `AOU_M_MO_CNT;
+  // Outstanding limits per RP and direction ([rp][0] writes, [rp][1] reads): the
+  // RPn_S_*_MO_CNT and RPn_M_*_MO_CNT the top builds AOU_TOP with, from which the
+  // checkers, the stimulus and the bins take theirs. The integration guide
+  // (section 2) allows up to 1021 writes and 1023 reads at an S port and 1000 of
+  // each at an M port. AOU_MO_CNT_ALT gives every parameter a value of its own;
+  // otherwise all S ports have AOU_S_MO_CNT and all M ports AOU_M_MO_CNT, 32 (the
+  // default of AOU_TOP) when not defined.
+`ifdef AOU_MO_CNT_ALT
+  localparam bit AOU_T1_MO_OWN = 1'b1;
+  localparam int AOU_T1_S_MO_CNT[4][2] = '{'{21, 27}, '{30, 23}, '{19, 29}, '{25, 18}};
+  localparam int AOU_T1_M_MO_CNT[4][2] = '{'{45, 37}, '{26, 41}, '{43, 20}, '{31, 49}};
 `else
-  localparam int AOU_T1_M_MO_CNT = 32;
-`endif
+  localparam bit AOU_T1_MO_OWN = 1'b0;
 `ifdef AOU_S_MO_CNT
-  localparam int AOU_T1_S_MO_CNT = `AOU_S_MO_CNT;
+  localparam int AOU_T1_S_MO_CNT[4][2] = '{4{'{2{`AOU_S_MO_CNT}}}};
 `else
-  localparam int AOU_T1_S_MO_CNT = 32;
+  localparam int AOU_T1_S_MO_CNT[4][2] = '{4{'{2{32}}}};
+`endif
+`ifdef AOU_M_MO_CNT
+  localparam int AOU_T1_M_MO_CNT[4][2] = '{4{'{2{`AOU_M_MO_CNT}}}};
+`else
+  localparam int AOU_T1_M_MO_CNT[4][2] = '{4{'{2{32}}}};
+`endif
 `endif
   // Outstanding bursts per direction the Arm Axi4PC checker on each DUT port can
   // track (Makefile AXI4PC_MAXBURSTS). The remote die's bursts are capped so the
@@ -226,9 +236,7 @@ package aou_t1_env_pkg;
   `include "aou_t1_link_obs_fc_bins.svh"
   `include "aou_t1_rx_fifo_chk.svh"
   `include "aou_t1_force_deact_chk.svh"
-  `include "aou_t1_rx_align_chk.svh"
   `include "aou_t1_tx_drain_chk.svh"
-  `include "aou_t1_rx_granule_chk.svh"
   `include "aou_t1_stim_fc_bins.svh"
   `include "aou_t1_stim_ctl.svh"
   `include "aou_t1_tx_lane_fc_bins.svh"

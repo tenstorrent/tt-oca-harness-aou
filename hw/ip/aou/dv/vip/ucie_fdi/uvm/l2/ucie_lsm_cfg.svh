@@ -41,15 +41,36 @@ class ucie_lsm_cfg extends uvm_object;
   // Cycles to wait for a Protocol Layer request or acknowledge (a liveness bound: among
   // them the NOP->Active in Reset, FDI-R33); 0 waits forever.
   int unsigned  req_timeout = 20000;
+  // Cycles the Adapter waits for the flits in progress, and a stand-alone
+  // stall under way, to end before it leaves Active; then it reports an error
+  // and leaves anyway (0: waits forever).
+  int unsigned  flit_end_timeout = 100000;
   // Answer the Protocol Layer's requests (UCIe r3.0 Table 10-4): lp_state_req
+  // L1 and L2 in Active and Active in L1, L2 and Active.PMNAK (§10.2.9),
   // LinkReset and Disabled wherever the table says "Yes", lp_linkerror in
   // every state (with react_linkerror_en too), the Active request that ends
-  // LinkReset, Disabled or LinkError (with down_exit_on PL or EITHER), its PM
-  // exit, and with restart_on PL or EITHER the NOP->Active that restarts a
+  // LinkReset, Disabled or LinkError (with down_exit_on PL or EITHER), and
+  // with restart_on PL or EITHER the NOP->Active that restarts a
   // link left in Reset. A request answered while an Adapter event runs
   // abandons the event. 0: the Adapter only runs its own events.
   bit           react_en = 1'b1;
   bit           react_linkerror_en = 1'b1;
+  // Chance (percent) an L1 or L2 request is refused with Active.PMNAK, as when
+  // the remote die answers PMNAK (UCIe r3.0 §10.2.9; §3.6 lets a protocol
+  // other than PCIe and CXL always refuse), or ended by a Retrain, as when
+  // the link retrains meanwhile (§10.2.9) or the remote die asked for the other
+  // PM state (r4.0 §10.2.9, Implementation Note). What is left of 100 enters
+  // the state asked for. A test may change them during the run.
+  // +ucie_pm_refuse_pct=N, +ucie_pm_retrain_pct=N.
+  int unsigned  pm_refuse_pct = 0;
+  int unsigned  pm_retrain_pct = 0;
+  // 1: for a Protocol Layer that never requests PM. The Adapter then enters L1
+  // on its own (LSM_EV_L1_ENTRY, ucie_lsm_l1_seq, and LSM_EV_ABORT with in_l1),
+  // which UCIe does not have (§10.3.3.2 rule 2 has it wait for lp_state_req L1),
+  // lp_wake_req in L1 starts the exit (so it must be low there: not for a
+  // Protocol Layer that ties it to 1), and lp_state_req L1 and L2 are not
+  // answered. 0 (default): PM as §10.2.9 has it.
+  bit           pm_by_adapter = 1'b0;
   // What ends LinkReset, Disabled and LinkError (-> Reset). LSM_EXIT_INTERNAL:
   // the Adapter's internal request after the dwell (software clearing the
   // error, a reset pin; r3.0 §10.3.3.5 rule 1, §10.3.3.6, §10.3.3.7);
@@ -64,8 +85,9 @@ class ucie_lsm_cfg extends uvm_object;
   // §10.3.3.7: "a minimum residency time in LinkError of 16 ms"). A scaled
   // stand-in for simulation: 16 ms would be millions of clocks.
   int unsigned  linkerror_min_res = 200;
-  // The remote die's answer to a LinkReset or Disabled request the Adapter
-  // passes on over the sideband (r3.0 §10.3.3.8 Implementation Note): 0
+  // The remote die's answer to an L1, L2, LinkReset or Disabled request the
+  // Adapter passes on over the sideband (r3.0 §10.2.9, §10.3.3.8 Implementation
+  // Note; the status changes only once it has answered, r4.0 §10.3.3.6): 0
   // answers at once (after the Adapter's own latency), N an extra delay drawn
   // in [0:N] clocks for the sideband response. No delay when the link is
   // already down and not training (Reset without pl_inband_pres, LinkReset),
@@ -106,6 +128,14 @@ class ucie_lsm_cfg extends uvm_object;
   // boundary, while a flit is in flight in either direction (UCIe r3.0
   // §10.3.3.7 needs neither a stall nor a boundary). +ucie_le_mid_flit_pct.
   int unsigned  le_mid_flit_pct = 0;
+  // Clocks such a LinkError waits for a flit in flight before it is entered at
+  // a flit boundary instead.
+  int unsigned  mid_flit_wait = 5000;
+  // Chance the Adapter, once in LinkError from Active, performs a stall handshake
+  // there: it drains what the Protocol Layer still presents, the rest of a flit
+  // the LinkError cut included, and drops it (UCIe r3.0 §10.3.3.7).
+  // +ucie_le_stall_pct=N.
+  int unsigned  le_stall_pct = 0;
   // Clocks the Adapter takes to enter LinkError on an lp_linkerror that finds
   // the link Active, drawn in [le_react_min:le_react_max] for each answer.
   // UCIe has the Adapter pass the request on to RDI and move its own state
@@ -137,8 +167,9 @@ class ucie_lsm_cfg extends uvm_object;
 
   // What the Adapter reports as negotiated and how the link runs (UCIe r3.0
   // Table 10-3). The format is always Format 6
-  // (pl_protocol_flitfmt 0110b); pl_protocol_vld rises with pl_inband_pres and
-  // falls on the next entry to LinkError or Reset. FDI has no rate of its own:
+  // (pl_protocol_flitfmt 0110b); pl_protocol_vld rises up to
+  // protocol_vld_lag_max clocks after pl_inband_pres and falls on the next
+  // entry to LinkError or Reset. FDI has no rate of its own:
   // pl_speedmode and pl_max_speedmode only report the PHY's rate as an
   // encoding. The defaults: Streaming, the pl_speedmode encoding for 32 GT/s,
   // a x16 module.
@@ -146,6 +177,25 @@ class ucie_lsm_cfg extends uvm_object;
   bit [2:0]     speedmode = 3'b101;    // pl_speedmode: 101b, the encoding for 32 GT/s
   bit           max_speedmode = 1'b0;  // pl_max_speedmode: 0, a PHY rate of at most 32 GT/s
   bit [2:0]     lnk_cfg = 3'b010;      // pl_lnk_cfg: x16
+  // Clocks from pl_inband_pres rising to pl_protocol_vld, drawn in
+  // [0:protocol_vld_lag_max] for each rise. Table 10-3 ties pl_protocol_vld to
+  // the protocol being determined, not to pl_inband_pres, and §10.2.8 step 2
+  // lets the Protocol Layer wait for it before it requests Active. The Adapter
+  // raises it without waiting for that request, and enters Active only after
+  // a clock in Reset with both signals 1. 0: with pl_inband_pres.
+  // +ucie_protocol_vld_lag_max=N.
+  int unsigned  protocol_vld_lag_max = 8;
+  // Clocks from pl_state_sts reading L1 or L2 to pl_phyinl1 or pl_phyinl2,
+  // drawn in [phyinl_lag_min:phyinl_lag_max] for each entry: the two report the RDI state,
+  // which follows the FDI's (§10.2.9). A late rise finds the Protocol Layer in
+  // a state where it may gate its clocks, so it comes with a pl_clk_req
+  // handshake of its own (§10.2.3.2 rule 5). A PM state left before then never
+  // shows it. 0: with the status. +ucie_phyinl_lag_max=N.
+  int unsigned  phyinl_lag_min = 0;
+  int unsigned  phyinl_lag_max = 16;
+  // 1: pl_clk_req is tied to 1, in reset too, as Table 10-3 permits an Adapter
+  // without dynamic clock gating. +ucie_clk_req_tied=1.
+  bit           clk_req_tied = 1'b0;
   // pl_phyinrecenter: 0 holds it low (no training reported). 1 raises it while
   // the link trains, from the bringup's pl_clk_req handshake to Active, and in
   // Retrain (r3.0 Table 10-3: training, or the Adapter not yet Active).
@@ -213,14 +263,18 @@ class ucie_lsm_cfg extends uvm_object;
     return $sformatf({"n_phy=%0d active_phy=%0d lat=[%0d:%0d] auto_bringup=%0b ",
                       "clk_hold=%0b restart_on=%s sw_restart_delay=%0d ",
                       "remote_active_first_pct=%0d down_exit_on=%s linkerror_min_res=%0d ",
+                      "pm_by_adapter=%0b pm_refuse=%0d%% pm_retrain=%0d%% ",
                       "remote_rsp_max=%0d linkdown_via_active_pct=%0d inband_drop_clk_lag=%0d ",
-                      "le_react=[%0d:%0d] rx_early=%0d%%/%0d ",
+                      "le_react=[%0d:%0d] rx_early=%0d%%/%0d protocol_vld_lag_max=%0d ",
+                      "phyinl_lag=[%0d:%0d] clk_req_tied=%0b ",
                       "protocol=%04b speedmode=%03b max_speedmode=%0b lnk_cfg=%03b recenter=%0b"},
                      n_phy, active_phy, lat_min, lat_max, auto_bringup,
                      clk_req_hold_bringup, restart_on.name(), sw_restart_delay,
                      remote_active_first_pct, down_exit_on.name(), linkerror_min_res,
+                     pm_by_adapter, pm_refuse_pct, pm_retrain_pct,
                      remote_rsp_max, linkdown_via_active_pct, inband_drop_clk_lag,
-                     le_react_min, le_react_max, rx_early_pct, rx_early, protocol,
-                     speedmode, max_speedmode, lnk_cfg, recenter_en);
+                     le_react_min, le_react_max, rx_early_pct, rx_early,
+                     protocol_vld_lag_max, phyinl_lag_min, phyinl_lag_max, clk_req_tied,
+                     protocol, speedmode, max_speedmode, lnk_cfg, recenter_en);
   endfunction
 endclass

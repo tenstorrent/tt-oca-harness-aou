@@ -10,7 +10,7 @@ interface aou_irq_if (input logic clk);
   logic int_mi0_id_mismatch;
   logic int_early_resp_err;
   // Early-response write-transaction watchdog, INT_EARLY_WDT_ERR (PR #89),
-  // counted by aou_t1_status; aou_t1_wdt_chk checks it through aou_wdt_if.
+  // counted by aou_t1_status; aou_t1_irq_chk checks it through aou_wdt_if.
   logic int_early_wdt_err;
   logic int_activate_start;
   logic int_deactivate_start;
@@ -19,14 +19,10 @@ interface aou_irq_if (input logic clk);
   logic int_fdi_link_down;
   logic act_st_disabled;
   logic act_st_enabled;
-  // White-box: AOU_CORE's per-type subordinate ID-mismatch aggregates, which
-  // AOU_CORE_TOP ORs into INT_SI0_ID_MISMATCH (main #76).
-  logic slv_rid_agg;
-  logic slv_bid_agg;
 
   clocking mon_cb @(posedge clk);
     input rst_n, int_req_linkreset, int_si0_id_mismatch, int_mi0_id_mismatch,
           int_early_resp_err, int_early_wdt_err, int_activate_start, int_deactivate_start,
-          int_fdi_link_down, act_st_disabled, act_st_enabled, slv_rid_agg, slv_bid_agg;
+          int_fdi_link_down, act_st_disabled, act_st_enabled;
   endclocking
 endinterface

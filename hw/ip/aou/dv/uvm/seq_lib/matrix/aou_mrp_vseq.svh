@@ -7,9 +7,9 @@
 //   seq        one RP after another, in list order (12.5, 12.7)
 //   interleave every listed RP at once, back to back, with an arbitration
 //              window on aou_mrp_chk (12.6, 12.8)
-//   indep      +mrp_slow (default: the last listed RP with traffic) gets slow
-//              local agents while the other listed RPs with traffic run at full
-//              rate (independence window); then all at once. The remote die's
+//   indep      +mrp_slow (default: a listed RP with traffic, drawn per seed)
+//              gets slow local agents while the other listed RPs with traffic
+//              run at full rate (independence window); then all at once. The remote die's
 //              traffic is launched by the DUT RP it reaches (its DEST_RP), so
 //              the slowed M port gets it in the slow launch.
 //   crd_rr     +mrp_loops rounds: with the DUT's TX held, remote-die requests
@@ -32,7 +32,7 @@ class aou_mrp_vseq extends aou_dp_vseq;
   aou_mrp_chk  chk;
   string       scn = "interleave";
   int unsigned rps[$];
-  int          slow = -1;   // +mrp_slow; -1: the last listed RP with traffic
+  int          slow = -1;   // +mrp_slow; -1: drawn from the listed RPs with traffic
 
   function new(string name = "aou_mrp_vseq");
     super.new(name);
@@ -167,8 +167,10 @@ class aou_mrp_vseq extends aou_dp_vseq;
           `uvm_fatal(get_type_name(), $sformatf(
                      "indep needs two listed RPs with traffic; a %0d-RP remote die leaves %p of %p",
                      cfg.l3_cfg.rp_count, live, rps))
-        if (slow < 0) slow = live[live.size() - 1];
-        else if (slow >= cfg.n_rp || !carries(slow))
+        if (slow < 0) begin
+          aou_t1_draw d = new("mrp_slow");
+          slow = live[d.below(live.size())];
+        end else if (slow >= cfg.n_rp || !carries(slow))
           `uvm_fatal(get_type_name(), $sformatf(
                      "+mrp_slow=%0d: that RP has no route to the %0d-RP remote die", slow,
                      cfg.l3_cfg.rp_count))

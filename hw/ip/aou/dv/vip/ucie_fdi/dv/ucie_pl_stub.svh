@@ -8,9 +8,10 @@
 //    (UCIe r3.0 §10.2.3.2, §10.2.7); with `hs_lag` they fall that many clocks
 //    after their request does (rule 3 and rule 4 give no time); lp_clk_ack
 //    rises `clk_ack_delay` clocks after pl_clk_req (at least one). A
-//    pl_clk_req that falls before lp_clk_ack has answered it is an error: the
-//    handshake is a full one, and only the acknowledge shows the Protocol
-//    Layer saw what the request covers (§10.2.3.2 rules 3 and 5).
+//    pl_clk_req that falls before lp_clk_ack has answered it is an error (the
+//    same clock is allowed): the handshake is a full one, and only the
+//    acknowledge shows the Protocol Layer saw what the request covers
+//    (§10.2.3.2 rules 3 and 5).
 //  - With `clk_gate` the stub gates its clock whenever r3.0 §10.2.3 lets it:
 //    in Reset, LinkReset, Disabled or L1 with pl_clk_req and lp_clk_ack low,
 //    nothing presented, no stall under way and nothing left to do (in Reset:
@@ -25,6 +26,8 @@
 //    pl_inband_pres is 1, and in Active and Retrain (§10.2.3.1); low in L1, so
 //    the Adapter's PM exit stays its own (the self-test's L1 events), unless
 //    `wake_in_l1` asks the stub to start the exit itself (r3.0 §10.2.9).
+//    It never withdraws lp_wake_req before pl_wake_ack has answered it: the
+//    two are a full handshake (§10.2.3.1).
 //  - `linkerror_req` raises lp_linkerror in `linkerror_in` (Active by
 //    default; LSM_UNKNOWN: any state but LinkError; out of Active from the
 //    state's second clock, in Reset with `linkerror_up` 0 or 1 only before
@@ -54,6 +57,15 @@
 //    one here would mean the request was answered wrongly. One Table 10-4 ignores
 //    (`ignore`) is made for 20 clocks, and the status must not become the
 //    requested state then or in the 20 clocks after.
+//    An entry may also ask for L1 or L2, in Active (r3.0 §10.2.9): the stub
+//    lets the flit under way finish, starts no other, and holds the request
+//    until the status is that state, Active.PMNAK, Retrain or LinkError; any
+//    other state is an error. It keeps taking RX flits meanwhile. In
+//    Active.PMNAK it requests Active after `nak_hold` clocks and may send
+//    flits, as in Active. In L1 and L2 it requests Active, with lp_wake_req,
+//    after `pm_exit_after` clocks (0: it leaves the exit to the Adapter).
+//    n_pm and n_pm_refused count the entries and refusals, n_pm_retrain those
+//    a Retrain ended.
 //  - With `clk_gate`, a request of its own (lp_linkerror, a plan entry) due
 //    in a state where it is clock gated wakes the stub after `gated_wait`
 //    gated clocks, as lp_wake_req needs no clock (r3.0 §10.2.3.1);
@@ -65,7 +77,8 @@
 //    §10.3.3.7).
 //  - lp_state_req: in Reset NOP, then Active once pl_wake_ack is high
 //    (§10.2.8 step 2, §10.3.3.1 rule 1); Active in Active; in Retrain NOP for
-//    a clock, then Active (§10.3.3.4 rule 1); L1 in L1; NOP elsewhere. With `wake_late` it requests
+//    a clock, then Active (§10.3.3.4 rule 1); L1 in L1 and L2 in L2 until it
+//    asks for the exit; NOP elsewhere. With `wake_late` it requests
 //    Active in Reset without waiting for pl_wake_ack and raises lp_wake_req a
 //    clock after the request (r3.0 §10.2.3.1 rule 5 orders them no further).
 //  - Requests around Reset (UCIe r3.0 §10.3.3.1 rule 1, Table 10-4, §10.3.3.8):
@@ -139,7 +152,10 @@
 //    flit with a non-zero Protocol ID and an all-zero payload, which the
 //    scoreboard skips.
 //  - lp_stream is tied to `stream`; no DLLPs or Retimer credits. pl_stream,
-//    relevant with pl_valid (r3.0 Table 10-3), must carry `stream` then.
+//    relevant with pl_valid (r3.0 Table 10-3), must carry `stream` then. The
+//    RX signals, pl_state_sts, pl_trdy, pl_stallreq and the link-state signals
+//    must be 0 out of reset (§10.2.1; pl_stream may be tied, and pl_clk_req,
+//    which is not checked).
 //  - The negotiated protocol (r3.0 Table 10-3 pl_protocol_vld): pl_protocol
 //    and pl_protocol_flitfmt are sampled and stored in Reset with
 //    pl_protocol_vld and pl_inband_pres 1, kept until Reset with
@@ -173,7 +189,16 @@
 //    request from a link-down into Reset for good, so the Adapter never sees
 //    a request to leave Reset (no `held_cycles` check then); "wake_down" makes
 //    the plan's requests in a clock-gated state without lp_wake_req, and
-//    "wake_le" raises lp_linkerror there without it (r3.0 §10.2.3.1).
+//    "wake_le" raises lp_linkerror there without it (r3.0 §10.2.3.1);
+//    "pm_drop" goes back to Active 2 clocks after the plan's PM request, and
+//    "pm_tx" (with `early_present`) presents a flit a clock after it (r3.0
+//    §10.2.9, both); "pm_stream" (with `early_present`) goes on presenting
+//    flits back to back through it; "bubble" withdraws lp_valid and lp_irdy for
+//    a clock inside a flit, then sends the flit from its start (r3.0 §10.2.4);
+//    "no_retrain_req" requests nothing in Retrain (§10.3.3.4 rule 1);
+//    "clk_late" and "rx_late" apply `hs_lag` to lp_clk_ack or
+//    lp_rx_active_sts only; "vld_none" requests Active without waiting for
+//    pl_protocol_vld.
 class ucie_pl_stub extends uvm_component;
   `uvm_component_utils(ucie_pl_stub)
 
@@ -184,6 +209,8 @@ class ucie_pl_stub extends uvm_component;
   bit [3:0]    protocol = UCIE_PROTO_STREAMING;    // the pl_protocol to expect
   int unsigned n_proto;      // pl_protocol samples taken (one per Reset with pl_inband_pres)
   int unsigned n_stream;     // RX beats whose pl_stream was checked
+  int unsigned n_idle_rand;  // clocks with no RX beat and another value on pl_stream
+  local bit    rst_q;        // still in reset in the last clock
 
   uvm_analysis_imp #(ucie_flit_item, ucie_pl_stub) rx_imp;
 
@@ -235,7 +262,7 @@ class ucie_pl_stub extends uvm_component;
   // Requests of its own (see the header).
   typedef struct {
     ucie_lsm_state_e in;      // the state to make it in
-    ucie_lsm_req_e   req;     // LinkReset or Disabled
+    ucie_lsm_req_e   req;     // LinkReset or Disabled; L1 or L2 (in Active)
     int              up;      // in Reset: -1 any, 0 before pl_inband_pres, 1 after
     bit              ignore;  // Table 10-4 ignores it there
   } plan_t;
@@ -255,6 +282,12 @@ class ucie_pl_stub extends uvm_component;
   int unsigned     le_drop;       // drop lp_linkerror after this many clocks (0: hold it)
   ucie_lsm_req_e   le_drop_req = LSM_REQ_LINKRESET;  // ... and request this instead
   int unsigned     n_le_dropped;  // lp_linkerror dropped before LinkError (le_drop)
+  // Power management (see the header).
+  int unsigned     pm_exit_after;
+  int unsigned     nak_hold;
+  int unsigned     n_pm;
+  int unsigned     n_pm_refused;
+  int unsigned     n_pm_retrain;
   local bit [MAX_BEATS_PER_FLIT-1:0] cc_mask;  // the transfers of cur with lp_corrupt_crc
   bit          bad_done;
 
@@ -346,11 +379,15 @@ class ucie_pl_stub extends uvm_component;
       state_req(mb.mon_cb.pl_state_sts);
       linkerror(mb.mon_cb.pl_state_sts);
       requests();
+      // The handshake's request stays until its acknowledge (last word on it).
+      if (lsm.mon_cb.lp_wake_req === 1'b1 && lsm.mon_cb.pl_wake_ack !== 1'b1)
+        lsm.lp_wake_req <= 1'b1;
       tx(mb.mon_cb.pl_state_sts);
     end
   endtask
 
   local function void drive_reset();
+    rst_q = 1'b1;
     lsm.lp_state_req <= 4'h0;
     lsm.lp_wake_req <= 1'b0;
     lsm.lp_clk_ack <= 1'b0;
@@ -419,13 +456,13 @@ class ucie_pl_stub extends uvm_component;
     ucie_lsm_state_e s = sts_decode(mb.mon_cb.pl_state_sts);
     if (!frozen) begin
       bit asked = lsm.mon_cb.lp_state_req === req_code(LSM_REQ_ACTIVE);
-      bit idle = st == LSM_RESET ? !inband_seen || asked : st == LSM_L1 ? !wake_in_l1 : 1'b1;
+      bit no_work = st == LSM_RESET ? !inband_seen || asked : !own_exit(st);
       // Awake for a request of its own: stays awake until it is made.
       if (own_woke) begin
         creq_q = creq;
         return 1'b0;
       end
-      if (!(lsm_gated(st) && s == st && !creq && !ack && idle && st_cycles >= 2 && !presenting &&
+      if (!(lsm_gated(st) && s == st && !creq && !ack && no_work && st_cycles >= 2 && !presenting &&
             mb.mon_cb.lp_valid !== 1'b1 && !stallack && mb.mon_cb.pl_stallreq !== 1'b1)) begin
         creq_q = creq;
         return 1'b0;
@@ -447,7 +484,7 @@ class ucie_pl_stub extends uvm_component;
     end
     gst = s;
     creq_q = creq;
-    if (ack || st == LSM_L1 && wake_in_l1) begin
+    if (ack || own_exit(st)) begin
       // Clocks back (pl_clk_req, or the stub's own PM exit, which needs no
       // clock: lp_wake_req): from the next clock it follows the link again.
       frozen = 1'b0;
@@ -461,6 +498,11 @@ class ucie_pl_stub extends uvm_component;
     end
     n_gated++;
     return 1'b1;
+  endfunction
+
+  // The stub leaves this PM state by itself.
+  local function bit own_exit(ucie_lsm_state_e s);
+    return s == LSM_L1 && wake_in_l1 || s inside {LSM_L1, LSM_L2} && pm_exit_after != 0;
   endfunction
 
   local function void track_state(ucie_lsm_state_e s);
@@ -513,6 +555,7 @@ class ucie_pl_stub extends uvm_component;
   // (see the header).
   local function void negotiated();
     if (st == LSM_RESET && !inband_seen) proto_held = 1'b0;
+    if (st == LSM_RESET && inband_seen && bad == "vld_none") proto_held = 1'b1;
     if (st == LSM_RESET && inband_seen && lsm.mon_cb.pl_protocol_vld === 1'b1 && !proto_held) begin
       proto_held = 1'b1;
       n_proto++;
@@ -522,6 +565,17 @@ class ucie_pl_stub extends uvm_component;
                    "(Format 6)"}, lsm.mon_cb.pl_protocol, lsm.mon_cb.pl_protocol_flitfmt,
                    protocol))
     end
+    if (rst_q && (mb.mon_cb.pl_data !== '0 || mb.mon_cb.pl_error !== 1'b0 ||
+                  mb.mon_cb.pl_flit_cancel !== 1'b0 || mb.mon_cb.pl_valid !== 1'b0 ||
+                  mb.mon_cb.pl_trdy !== 1'b0 || mb.mon_cb.pl_stallreq !== 1'b0 ||
+                  mb.mon_cb.pl_state_sts !== FDI_STS_RESET || lsm.mon_cb.pl_wake_ack !== 1'b0 ||
+                  lsm.mon_cb.pl_inband_pres !== 1'b0 || lsm.mon_cb.pl_rx_active_req !== 1'b0 ||
+                  lsm.mon_cb.pl_protocol_vld !== 1'b0 || lsm.mon_cb.pl_phyinl1 !== 1'b0 ||
+                  lsm.mon_cb.pl_phyinl2 !== 1'b0 || lsm.mon_cb.pl_phyinrecenter !== 1'b0 ||
+                  !(mb.mon_cb.pl_stream inside {8'h00, stream})))
+      `uvm_error(get_type_name(), "Protocol Layer stub: a pl_* signal not 0 out of reset (§10.2.1)")
+    rst_q = 1'b0;
+    if (mb.mon_cb.pl_valid === 1'b0 && !(mb.mon_cb.pl_stream inside {8'h00, stream})) n_idle_rand++;
     if (mb.mon_cb.pl_valid === 1'b1) begin
       n_stream++;
       if (mb.mon_cb.pl_stream !== stream)
@@ -537,11 +591,13 @@ class ucie_pl_stub extends uvm_component;
   local function void handshakes();
     bit creq = lsm.mon_cb.pl_clk_req === 1'b1;
     bit rreq = lsm.mon_cb.pl_rx_active_req === 1'b1;
+    int unsigned clk_lag = bad == "rx_late" ? 0 : hs_lag;
+    int unsigned rx_lag = bad == "clk_late" ? 0 : hs_lag;
     clk_low = creq ? 0 : clk_low + 1;
     clk_high = creq ? clk_high + 1 : 0;
     rx_low = rreq ? 0 : rx_low + 1;
     if (creq && lsm.mon_cb.lp_clk_ack === 1'b1) clk_acked = 1'b1;
-    if (!creq && creq_h && !clk_acked)
+    if (!creq && creq_h && !clk_acked && lsm.mon_cb.lp_clk_ack !== 1'b1)
       `uvm_error(get_type_name(), {"Protocol Layer stub: pl_clk_req fell before lp_clk_ack ",
                  "answered it (UCIe r3.0 §10.2.3.2 rules 3 and 5)"})
     if (!creq) clk_acked = 1'b0;
@@ -557,8 +613,8 @@ class ucie_pl_stub extends uvm_component;
     end
     rreq_q = rreq;
     lsm.lp_clk_ack <= creq && (clk_high >= clk_ack_delay || lsm.mon_cb.lp_clk_ack === 1'b1) ||
-                      lsm.mon_cb.lp_clk_ack === 1'b1 && !creq && clk_low < hs_lag;
-    lsm.lp_rx_active_sts <= rreq || lsm.mon_cb.lp_rx_active_sts === 1'b1 && rx_low < hs_lag;
+                      lsm.mon_cb.lp_clk_ack === 1'b1 && !creq && clk_low < clk_lag;
+    lsm.lp_rx_active_sts <= rreq || lsm.mon_cb.lp_rx_active_sts === 1'b1 && rx_low < rx_lag;
     if (bad == "clk_ack" && !bad_done && n_sent >= 8 && st == LSM_ACTIVE && !creq &&
         lsm.mon_cb.lp_clk_ack !== 1'b1) begin
       bad_done = 1'b1;
@@ -574,7 +630,7 @@ class ucie_pl_stub extends uvm_component;
   // Whether early_present may present a flit in this state (see above).
   local function bit may_present();
     case (st)
-      LSM_ACTIVE, LSM_RETRAIN, LSM_LINKERROR: return 1'b1;
+      LSM_ACTIVE, LSM_ACTIVE_PMNAK, LSM_RETRAIN, LSM_LINKERROR: return 1'b1;
       LSM_LINKRESET, LSM_DISABLED: return bad == "irdy_reset" || st_cycles < down_present;
       LSM_RESET: return (st_from == LSM_LINKERROR ||
                          bad == "irdy_reset" && st_from inside {LSM_LINKRESET, LSM_DISABLED}) &&
@@ -620,12 +676,18 @@ class ucie_pl_stub extends uvm_component;
       end
       LSM_RETRAIN: begin
         lsm.lp_wake_req <= 1'b1;
-        lsm.lp_state_req <= nop_seen ? act : nop;
+        lsm.lp_state_req <= nop_seen && bad != "no_retrain_req" ? act : nop;
         nop_seen = 1'b1;
       end
-      LSM_L1: begin
-        lsm.lp_wake_req <= wake_in_l1;
-        lsm.lp_state_req <= req_code(LSM_REQ_L1);
+      LSM_ACTIVE_PMNAK: begin
+        lsm.lp_wake_req <= 1'b1;
+        if (st_cycles >= nak_hold) lsm.lp_state_req <= act;
+        nop_seen = 1'b0;
+      end
+      LSM_L1, LSM_L2: begin
+        bit leave = pm_exit_after != 0 && st_cycles >= pm_exit_after;
+        lsm.lp_wake_req <= leave || wake_in_l1 && st == LSM_L1;
+        lsm.lp_state_req <= leave ? act : sts;  // the same codes on both signals
         nop_seen = 1'b0;
       end
       default: begin
@@ -795,39 +857,69 @@ class ucie_pl_stub extends uvm_component;
     return 1'b1;
   endfunction
 
+  // The next plan entry asks for L1 or L2, now or as soon as the TX is idle:
+  // no new flit.
+  local function bit pm_block();
+    return plan_due(st) && !plan[0].ignore && plan[0].req inside {LSM_REQ_L1, LSM_REQ_L2};
+  endfunction
+
+  local static function ucie_lsm_state_e req_state(ucie_lsm_req_e r);
+    case (r)
+      LSM_REQ_L1:        return LSM_L1;
+      LSM_REQ_L2:        return LSM_L2;
+      LSM_REQ_LINKRESET: return LSM_LINKRESET;
+      default:           return LSM_DISABLED;
+    endcase
+  endfunction
+
   // A request of its own is due in `s` (gate_check wakes for it).
   local function bit own_due(ucie_lsm_state_e s);
     return le_due(s) || plan_due(s);
   endfunction
 
-  // The plan's LinkReset and Disabled requests (see the header); last word on
+  // The plan's requests (see the header); last word on
   // lp_state_req and lp_wake_req this clock.
   local function void requests();
     ucie_lsm_state_e to;
+    bit pm = pm_block();
     if (!req_on) begin
       if (!plan_due(st) || holding && st == LSM_RESET) return;
       // In Reset only after a NOP of at least one clock (Table 10-4 note a).
       if (st == LSM_RESET && lsm.mon_cb.lp_state_req !== req_code(LSM_REQ_NOP)) return;
+      if (pm && presenting && bad != "pm_stream") return;  // the flit under way first
       req_on = 1'b1;
       req_le = 1'b0;
       req_wait = 0;
       if (own_woke) n_req_gated++;
       own_woke = 1'b0;
       if (plan[0].ignore) begin
-        ign_st = plan[0].req == LSM_REQ_LINKRESET ? LSM_LINKRESET : LSM_DISABLED;
+        ign_st = req_state(plan[0].req);
         ign_watch = 40;
       end
       `uvm_info(get_type_name(), $sformatf("Protocol Layer stub: requests %s in %s%s",
                 plan[0].req.name(), st.name(), plan[0].ignore ? " (ignored there)" : ""),
                 UVM_MEDIUM)
     end
-    to = plan[0].req == LSM_REQ_LINKRESET ? LSM_LINKRESET : LSM_DISABLED;
+    to = req_state(plan[0].req);
     req_wait++;
     if (lsm.mon_cb.lp_linkerror === 1'b1) req_le = 1'b1;
-    if (!plan[0].ignore && st == LSM_LINKERROR && !req_le)
+    if (!plan[0].ignore && !(plan[0].req inside {LSM_REQ_L1, LSM_REQ_L2}) &&
+        st == LSM_LINKERROR && !req_le)
       `uvm_error(get_type_name(), $sformatf({"Protocol Layer stub: lp_state_req %s made in %s ",
                  "led to LinkError, which the stub did not request (UCIe r3.0 Table 10-4)"},
                  plan[0].req.name(), plan[0].in.name()))
+    if (plan[0].req inside {LSM_REQ_L1, LSM_REQ_L2} && st != LSM_ACTIVE) begin
+      if (st == to) n_pm++;
+      else if (st == LSM_ACTIVE_PMNAK) n_pm_refused++;
+      else if (st == LSM_RETRAIN) n_pm_retrain++;
+      else if (st != LSM_LINKERROR)
+        `uvm_error(get_type_name(), $sformatf({"Protocol Layer stub: lp_state_req %s in Active ",
+                   "led to %s (UCIe r3.0 §10.2.9)"}, plan[0].req.name(), st.name()))
+      void'(plan.pop_front());
+      req_on = 1'b0;
+      return;
+    end
+    if (bad == "pm_drop" && pm && req_wait > 2) return;  // state_req() asks for Active again
     if (plan[0].ignore ? req_wait > 20 || st != plan[0].in : st == to || st == LSM_LINKERROR) begin
       if (plan[0].ignore) n_ignored++;
       else n_down++;
@@ -851,7 +943,9 @@ class ucie_pl_stub extends uvm_component;
   local function void tx(logic [3:0] sts);
     bit trdy = mb.mon_cb.pl_trdy === 1'b1;
     bit stallreq = mb.mon_cb.pl_stallreq === 1'b1;
-    bit active = sts == FDI_STS_ACTIVE;
+    bit active = fdi_sts_active(sts);
+    bit pm = pm_block() && !(bad == "pm_tx" && req_on && req_wait > 1) && bad != "pm_stream";
+    bit bubble;
     bit rx_on = mb.mon_cb.rx_active === 1'b1;
     int unsigned bpf = beats_per_flit(beat_bytes);
     bit done = 1'b0;
@@ -874,6 +968,11 @@ class ucie_pl_stub extends uvm_component;
           n_drained++;
         end
       end
+    end
+    if (bad == "bubble" && !bad_done && n_sent >= 8 && active && beat != 0) begin
+      bad_done = 1'b1;
+      bubble = 1'b1;
+      beat = 0;
     end
     if (!active && beat != 0 && !(keep_partial && sts == FDI_STS_LINKERROR)) begin
       // Cut off mid-flit (a LinkError): send the whole flit again later.
@@ -899,10 +998,12 @@ class ucie_pl_stub extends uvm_component;
       stallack = 1'b0;
     end
     if (!stallreq) sa_armed = 1'b0;
-    if (beat != 0) begin
+    if (bubble) begin
+      presenting = 1'b0;
+    end else if (beat != 0) begin
       presenting = 1'b1;
     end else begin
-      if (cur.size() == 0 && txq.size() != 0) begin
+      if (cur.size() == 0 && txq.size() != 0 && !pm) begin
         int unsigned fpb = flits_per_beat(beat_bytes);
         if (bad == "nop_tx" && !bad_done && n_sent >= 8) begin
           bad_done = 1'b1;
@@ -915,9 +1016,10 @@ class ucie_pl_stub extends uvm_component;
         cc_mask = corrupt_plan();
       end
       if (early_present || hold_present)
-        presenting = cur.size() != 0 && !stallack && (!stallreq || keep) && may_present();
+        presenting = cur.size() != 0 && !stallack && (!stallreq || keep) && may_present() &&
+                     (!pm || keep);
       else
-        presenting = cur.size() != 0 && active && rx_on && trdy && !stallack && !stallreq;
+        presenting = !pm && cur.size() != 0 && active && rx_on && trdy && !stallack && !stallreq;
     end
     if (presenting && !active) n_presented_down++;
     misbehave(presenting && beat == 0 && !bad_done && bad inside {"dllp", "retimer", "stream"} &&

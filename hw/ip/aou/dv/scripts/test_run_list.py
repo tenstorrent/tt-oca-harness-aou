@@ -435,6 +435,23 @@ class RunListControl(unittest.TestCase):
         for argv in self.make_args():
             self.assertIn("LSF_EXTRA_OPTS=" + excl, argv)
 
+    def test_scenario_name_passed(self):
+        # Two entries of one class: each run names its own entry, after the entry's arguments.
+        lst = os.path.join(self.dir, "scn.toml")
+        with open(lst, "w", encoding="utf-8") as fh:
+            fh.write('schema_version = 1\n[[tests]]\nname = "t_a"\nmodule = { uvm = "t_a" }\nseed = 1\n\n'
+                     '[[tests]]\nname = "t_a.k-1"\nmodule = { uvm = "t_a" }\nseed = 2\nargs = ["+k=1"]\n')
+        proc, _ = self.start([lst], sleep=0.1)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 0, text)
+        got = sorted(a for argv in self.make_args() for a in argv if a.startswith("PLUSARGS="))
+        self.assertEqual(got, ["PLUSARGS=+aou_scenario=t_a", "PLUSARGS=+k=1 +aou_scenario=t_a.k-1"])
+
+    def test_scenario_arg_t1_only(self):
+        self.assertEqual(run_list.scenario_arg("t1", "t_a.k-1"), "+aou_scenario=t_a.k-1")
+        self.assertEqual(run_list.scenario_arg("t1", ""), "")
+        self.assertEqual(run_list.scenario_arg("reg", "t_a"), "")
+
     def test_stale_build_warned_once(self):
         lst = self.runlist("a", [("t_a", 3)])
         warning = "WARNING: STALE BUILD /x/build/vcs-t1-1x512-sp64"
@@ -446,6 +463,67 @@ class RunListControl(unittest.TestCase):
         for argv in self.make_args():
             self.assertIn("STALE_CHECK=0", argv)
             self.assertIn("RTL_PATCH=/x/fix.patch", argv)
+
+    def test_xprop_forwarded(self):
+        lst = self.runlist("a", [("t_a", 1)])
+        proc, _ = self.start([lst], "--xprop", "tmerge", sleep=0.1)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 0, text)
+        self.assertTrue(all("XPROP=tmerge" in argv for argv in self.make_args()))
+        proc, _ = self.start([lst], sleep=0.1)
+        self.finish(proc)
+        self.assertFalse(any(a.startswith("XPROP") for argv in self.make_args() for a in argv))
+
+    def test_unknown_test_is_an_error(self):
+        # A misspelt --test used to run nothing and exit 0.
+        lst = self.runlist("a", [("t_a", 1), ("t_ab", 1)])
+        for opts in (("--test", "t_"), ("--test", "t_abc"), ("--test", "t_ab", "--items", "t_a", "--")):
+            proc, _ = self.start([lst], *opts, sleep=0.1)
+            rc, text = self.finish(proc)
+            self.assertEqual(rc, 2, text)
+            self.assertIn("no selected scenario runs that test class", text)
+        proc, _ = self.start([lst], "--test", "t_a", sleep=0.1)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("1/1 PASS", text)
+
+    def test_all_skipped_says_so(self):
+        path = os.path.join(self.dir, "skip.toml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write('schema_version = 1\n[[tests]]\nname = "t_a"\ntarget = "other"\n')
+        proc, _ = self.start([path], "--test", "t_a")
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("nothing to run: all 1 selected scenario(s) are skipped", text)
+
+    def test_empty_list_is_an_error(self):
+        # A list without scenarios used to run nothing and exit 0.
+        path = os.path.join(self.dir, "empty.toml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("schema_version = 1\n")
+        for opts in ((), ("--dry-run",)):
+            proc, _ = self.start([path], *opts, sleep=0.1)
+            rc, text = self.finish(proc)
+            self.assertEqual(rc, 2, text)
+            self.assertIn("no scenario in", text)
+        # Beside a list that has some, it is no error.
+        proc, _ = self.start([path, self.runlist("a", [("t_a", 1)])], sleep=0.1)
+        rc, text = self.finish(proc)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("1/1 PASS", text)
+
+    def test_missing_axi4pc_named(self):
+        lst = self.runlist("a", [("t_a", 1)])
+        proc, _ = self.start([lst], sleep=0.1)
+        _, text = self.finish(proc)
+        self.assertEqual(text.count("has no Arm Axi4PC"), 2, text)    # at the start and by the result
+        for build, noted in (("vcs-t1-1x512-sp64", True), ("vcs-t1-1x512-sp64-axi4pc", False),
+                             ("vcs-t1-1x512-sp64-axi4pc-nowaves", False),
+                             ("vcs-t1-1x512-sp64-fix-axi4pc", True),
+                             ("vcs-t1-1x512-sp64-noaxi", False), ("vcs-t1-1x512-sp64-noaxi-cov", False),
+                             ("vcs-t1-1x512-sp64-axi4pc-fix-x", False)):
+            self.assertEqual(bool(run_list.axi4pc_note("t1", build)), noted, build)
+        self.assertEqual(run_list.axi4pc_note("l3_unit", "vcs-l3_unit"), "")
 
     def test_bad_value_ignored(self):
         lst = self.runlist("a", [("t_a", 3)])

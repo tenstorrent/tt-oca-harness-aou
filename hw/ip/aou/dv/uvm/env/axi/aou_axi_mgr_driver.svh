@@ -11,6 +11,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   aou_axi_cfg cfg;
 
   protected aou_axi_vif_t vif;
+  protected aou_axi_idle  idle;
   protected mailbox #(aou_axi_mgr_item) aw_mb;
   protected mailbox #(aou_axi_mgr_item) w_mb;
   protected mailbox #(aou_axi_mgr_item) ar_mb;
@@ -20,19 +21,17 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
   protected semaphore rd_tok;
   protected bit [1023:0] data_mask;
   protected bit [127:0]  strb_mask;
-  // Responses still owed for transactions a reset aborted, per ID. The reset
-  // loses them, and the DUT sends none for them (its RX FIFOs reset with the
-  // core); this manager's recovery still tolerates one: for stale_window
-  // after the flush a response on such an ID is taken to be the stale one
-  // (AXI keeps responses in order per ID) and dropped, and new transactions on
-  // that ID wait until it has come or the window has passed. An entry is null
-  // once its transaction has gone back to the sequence. Without a bus reset
-  // (abort_traffic) the flush cannot take
-  // back a request that is presented but not yet handed over: it reaches the
-  // DUT later and really executes. Such a transaction goes back only when its
-  // stale response is dropped (or the window passes), so its sequence keeps
-  // the addresses reserved meanwhile and cannot issue an overlapping
-  // transaction.
+  // Responses still owed for transactions abort_traffic() ended with no reset, per
+  // ID: the DUT keeps them and answers. For stale_window after the flush a response
+  // on such an ID is taken to be the owed one (AXI keeps responses in order per ID)
+  // and dropped, and new transactions on that ID wait until it has come or the
+  // window has passed. An entry is null once its transaction has gone back to the
+  // sequence. The flush cannot take back a request that is presented but not yet
+  // handed over: it reaches the DUT later and really executes. Such a transaction
+  // goes back only when its response is dropped (or the window passes), so its
+  // sequence keeps the addresses reserved meanwhile and cannot issue an
+  // overlapping transaction. After a bus reset nothing is owed (integration
+  // guide 3.1.1): a response that comes anyway is an error.
   time                   stale_window = 10us;
   protected aou_axi_mgr_item stale_b[bit [9:0]][$];
   protected aou_axi_mgr_item stale_r[bit [9:0]][$];
@@ -76,6 +75,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     int n;
     if ($value$plusargs("aw_ahead=%d", n)) aw_ahead_fixed = n;
     vif       = cfg.vif;
+    idle      = new(get_full_name());
     wr_tok    = new(cfg.max_wr_outstanding);
     rd_tok    = new(cfg.max_rd_outstanding);
     data_mask = {1024{1'b1}} >> (1024 - 8 * cfg.data_bytes);
@@ -142,13 +142,13 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
 
   // Reset contract: every queued or in-flight transaction ends now with
   // aborted = 1 (returned through put_response so sequences continue and
-  // appended to `aborted` for the scoreboard). Items that never reached the
-  // bus are dropped; responses the DUT still sends for the others are dropped
-  // too (stale_window). bus_reset (the port's own reset: I_RESETN or
-  // AOU_SW_RESET, which the local agents share with the DUT's ports): the
-  // channel threads also restart with idle outputs once the reset is over.
+  // appended to `aborted` for the scoreboard). bus_reset (the port's own
+  // reset: I_RESETN or AOU_SW_RESET, which the local agents share with the DUT's
+  // ports): the channel threads also restart with idle outputs once the reset is
+  // over, and no response to anything before it is accepted any more.
   // Otherwise (abort_traffic: no reset) a burst whose AW or W has started is
-  // still driven to completion, as AXI requires.
+  // still driven to completion, as AXI requires, and the responses the DUT still
+  // sends for what reached the bus are dropped (stale_window).
   function void reset_flush(ref aou_axi_txn aborted[$], input bit bus_reset = 1'b1);
     aou_axi_mgr_item it;
     aou_axi_mgr_item aw_l[$];
@@ -162,14 +162,20 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       foreach (aw_l[i]) if (!aw_l[i].untouched) void'(aw_mb.try_put(aw_l[i]));
       foreach (w_l[j]) if (!w_l[j].untouched) void'(w_mb.try_put(w_l[j]));
     end
+    if (bus_reset) begin
+      // The DUT has lost what an earlier abort_traffic() left it owing, too.
+      release_held_all();
+      stale_b.delete();
+      stale_r.delete();
+      n_owed = 0;
+    end
     // Without a reset the DUT still answers what reached the bus: owed until
-    // it has. A reset drops whatever the DUT had.
-    if (bus_reset) n_owed = 0;
+    // it has.
     foreach (wr_os[k]) begin
       it = wr_os[k];
-      if (!bus_reset && !it.untouched) n_owed++;
-      if (!it.untouched && (!bus_reset || (it.addr_done && it.w_done))) begin
-        if (!bus_reset && !(it.addr_done && it.w_done)) begin
+      if (!bus_reset && !it.untouched) begin
+        n_owed++;
+        if (!(it.addr_done && it.w_done)) begin
           hold(it, aborted);
           stale_b[it.txn.id].push_back(it);
           continue;
@@ -181,9 +187,9 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
     foreach (rd_os[k]) begin
       it = rd_os[k];
-      if (!bus_reset && !it.untouched) n_owed++;
-      if (!it.untouched && (!bus_reset || it.addr_done)) begin
-        if (!bus_reset && !it.addr_done) begin
+      if (!bus_reset && !it.untouched) begin
+        n_owed++;
+        if (!it.addr_done) begin
           hold(it, aborted);
           stale_r[it.txn.id].push_back(it);
           continue;
@@ -195,8 +201,8 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     end
     wr_os.delete();
     rd_os.delete();
-    stale_until = $time + stale_window;
     if (bus_reset) flush_ev.trigger();
+    else stale_until = $time + stale_window;
   endfunction
 
   // Within stale_window a response on an ID with a stale count is taken as
@@ -242,8 +248,9 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     else wr_tok.put(1);
   endfunction
 
-  // The window has passed: held transactions go back without their response.
-  protected function void release_expired();
+  // Held transactions go back without their response: the window has passed, or a
+  // reset lost them.
+  protected function void release_held_all();
     foreach (stale_b[id]) foreach (stale_b[id][k]) if (stale_b[id][k] != null) begin
       release_held(stale_b[id][k], 1'b0);
       stale_b[id][k] = null;
@@ -287,7 +294,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     repeat (n) @(vif.mgr_cb);
   endtask
 
-  // AWUSER/ARUSER and one WUSER per W beat from cfg.user_mode, unless the
+  // AWUSER/ARUSER and one WUSER per W beat from cfg.user_pat, unless the
   // sequence fixed them (user_fixed; a write then needs one wuser per beat).
   protected function void fill_user(aou_axi_txn t);
     if (t.user_fixed) begin
@@ -296,7 +303,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
                                               t.beats(), t.convert2string()))
       return;
     end
-    t.user = cfg.one_user();
+    t.user = cfg.next_user();
     if (t.dir == AOU_AXI_WR) cfg.fill_user(t.wuser, t.beats());
     else t.wuser.delete();
   endfunction
@@ -331,6 +338,46 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     vif.mgr_cb.arprot  <= '0;
     vif.mgr_cb.arqos   <= '0;
     vif.mgr_cb.aruser  <= '0;
+    idle_aw();
+    idle_w();
+    idle_ar();
+  endfunction
+
+  // The payload of a channel whose VALID has just gone low (aou_axi_idle).
+  protected function void idle_aw();
+    if (!idle.on) return;
+    vif.mgr_cb.awid    <= 10'(idle.next32());
+    vif.mgr_cb.awaddr  <= idle.next64();
+    vif.mgr_cb.awlen   <= 8'(idle.next32());
+    vif.mgr_cb.awsize  <= 3'(idle.next32());
+    vif.mgr_cb.awburst <= 2'(idle.next32());
+    vif.mgr_cb.awlock  <= 1'(idle.next32());
+    vif.mgr_cb.awcache <= 4'(idle.next32());
+    vif.mgr_cb.awprot  <= 3'(idle.next32());
+    vif.mgr_cb.awqos   <= 4'(idle.next32());
+    vif.mgr_cb.awuser  <= 16'(idle.next32());
+  endfunction
+
+  protected function void idle_ar();
+    if (!idle.on) return;
+    vif.mgr_cb.arid    <= 10'(idle.next32());
+    vif.mgr_cb.araddr  <= idle.next64();
+    vif.mgr_cb.arlen   <= 8'(idle.next32());
+    vif.mgr_cb.arsize  <= 3'(idle.next32());
+    vif.mgr_cb.arburst <= 2'(idle.next32());
+    vif.mgr_cb.arlock  <= 1'(idle.next32());
+    vif.mgr_cb.arcache <= 4'(idle.next32());
+    vif.mgr_cb.arprot  <= 3'(idle.next32());
+    vif.mgr_cb.arqos   <= 4'(idle.next32());
+    vif.mgr_cb.aruser  <= 16'(idle.next32());
+  endfunction
+
+  protected function void idle_w();
+    if (!idle.on) return;
+    vif.mgr_cb.wdata <= idle.next_data() & data_mask;
+    vif.mgr_cb.wstrb <= {idle.next64(), idle.next64()} & strb_mask;
+    vif.mgr_cb.wlast <= 1'(idle.next32());
+    vif.mgr_cb.wuser <= 16'(idle.next32());
   endfunction
 
   // Every loop polls its mailbox at a clock edge, so a drive always lands right
@@ -364,6 +411,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       it.addr_done  = 1'b1;
       n_aw_hs++;
       vif.mgr_cb.awvalid <= 1'b0;
+      idle_aw();
     end
   endtask
 
@@ -423,6 +471,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       it.txn.t_addr = $time;
       it.addr_done  = 1'b1;
       vif.mgr_cb.arvalid <= 1'b0;
+      idle_ar();
     end
   endtask
 
@@ -439,6 +488,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
         d = cfg.timing.w_valid.next();
         if (d > 0) begin
           vif.mgr_cb.wvalid <= 1'b0;
+          idle_w();
           wait_cycles(d);
         end
         vif.mgr_cb.wdata  <= it.txn.data[i] & data_mask;
@@ -451,6 +501,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       it.txn.t_wlast = $time;
       it.w_done = 1'b1;
       vif.mgr_cb.wvalid <= 1'b0;
+      idle_w();
     end
   endtask
 
@@ -461,7 +512,7 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
       rdy = (cnt == 0) && !fill_hold(1'b0) && !hold_b;
       vif.mgr_cb.bready <= rdy;
       @(vif.mgr_cb);
-      if (stale_held != 0 && $time > stale_until) release_expired();
+      if (stale_held != 0 && $time > stale_until) release_held_all();
       if (rdy && vif.mgr_cb.bvalid === 1'b1) begin
         complete_b(vif.mgr_cb.bid, vif.mgr_cb.bresp, vif.mgr_cb.buser);
         cnt = cfg.timing.b_ready.next();
@@ -528,8 +579,8 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     aou_axi_txn t;
     if (is_stale(1'b0, id)) begin
       drop_stale(1'b0, id);
-      `uvm_info(get_type_name(), $sformatf("B ID %0h for a write a reset aborted; dropped", id),
-                UVM_MEDIUM)
+      `uvm_info(get_type_name(), $sformatf(
+          "B ID %0h for a write ended without a reset; dropped", id), UVM_MEDIUM)
       return;
     end
     foreach (wr_os[k]) begin
@@ -556,8 +607,8 @@ class aou_axi_mgr_driver extends uvm_driver #(aou_axi_txn);
     aou_axi_txn t;
     if (is_stale(1'b1, id)) begin
       if (last) drop_stale(1'b1, id);
-      `uvm_info(get_type_name(), $sformatf("R ID %0h for a read a reset aborted; dropped", id),
-                UVM_MEDIUM)
+      `uvm_info(get_type_name(), $sformatf(
+          "R ID %0h for a read ended without a reset; dropped", id), UVM_MEDIUM)
       return;
     end
     foreach (rd_os[k]) begin

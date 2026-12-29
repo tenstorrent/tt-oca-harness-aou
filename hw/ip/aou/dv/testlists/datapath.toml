@@ -148,6 +148,26 @@ tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_pack=crossflit"]
 
+# Framing errors, Retrain and replay while messages span flits: one build with
+# narrow transfers, one with whole flits per transfer.
+[[tests]]
+name = "aou_dp_packing_test.dp_pack-crossflit.fdi_error_pct-5.1x256-sp32"
+module = { uvm = "aou_dp_packing_test" }
+target = "1x256-sp32"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_pack=crossflit", "+fdi_error_pct=5"]
+
+[[tests]]
+name = "aou_dp_packing_test.dp_pack-crossflit.fdi_error_pct-5.1x1024-sp256"
+module = { uvm = "aou_dp_packing_test" }
+target = "1x1024-sp256"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_pack=crossflit", "+fdi_error_pct=5"]
+
 [[tests]]
 name = "aou_dp_packing_test.dp_pack-granule"
 module = { uvm = "aou_dp_packing_test" }
@@ -186,6 +206,17 @@ tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_dir=both"]
 
+# 12.26: the RP mapping enabled with port 0 on lane 3, on a one-RP build, where
+# ASYMMETRIC_RP_PROC_CON has no effect (MAS 3.10.3).
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.rp_map-1cf.1x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "1x512-sp64"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_dir=both", "+rp_map=1cf"]
+
 [[tests]]
 name = "aou_dp_random_test.dp_dir-both.dp_profile-stall"
 module = { uvm = "aou_dp_random_test" }
@@ -197,7 +228,7 @@ args = ["+dp_dir=both", "+dp_profile=stall"]
 
 # 9.20: the local subordinate answers 600 cycles late while the remote die keeps up
 # to 128 requests in flight: the M-port pending-ID tables fill to M_RD_MO_CNT and
-# M_WR_MO_CNT (32) and back-pressure, with no error and no lost transfer (FEAT-R22).
+# M_WR_MO_CNT and back-pressure, with no error and no lost transfer (FEAT-R22).
 # The read runs on 1x512-sp64 and 4xmix4211-sp128 face a 1024-bit remote die that
 # reads at full width, so every read in service on a narrower RP is downsized and
 # the downsizer's read table fills too.
@@ -260,6 +291,50 @@ reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_mfull=600", "+dp_wr_pct=100"]
+
+# The same on the build whose M ports take 48 requests, no power of two: the
+# pending-ID tables fill and wrap at 48, and not at the S ports' limit of 21.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.2xmix-sp64-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "2xmix-sp64-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=0", "+remote_bytes=128", "+dp_full_size=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.2xmix-sp64-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "2xmix-sp64-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=100"]
+
+# 8.17: the same on the build whose four RPs each have limits of their own, 20 to
+# 49, different for reads and writes. Every RP must reach its own limit
+# (+dp_fill_all=1), so the remote die has all four RPs. The read aggregator is off:
+# with a short read split its table, which counts bursts, fills at fewer requests.
+# The writes are answered after 2000 cycles: a slow subordinate needs more than 600
+# to take 43 writes on the 256-bit port.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix-sp256-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix-sp256-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=0", "+feat=agg:off", "+remote_rp_count=4", "+dp_fill_all=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-2000.dp_wr_pct-100.4xmix-sp256-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix-sp256-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=2000", "+dp_wr_pct=100", "+remote_rp_count=4", "+dp_fill_all=1"]
 
 # 9.20 on the other likely builds, with deep downsized reads: the remote die is
 # wider than the M port it reads through, so all 32 reads the M port keeps in
@@ -330,7 +405,7 @@ args = ["+dp_sfull=1", "+dp_wr_pct=0", "+feat=idchk:on"]
 # 8.1, 12.23: twice the S-port limit offered with the responses held, legal with
 # early response and the ID check off. On multi-RP builds the remote die has
 # fewer RPs and the ports are merged onto its lanes, so a merged port's ID remap
-# table fills (distinct IDs; one ID in the dp_ids-same entry) and holds AW or AR
+# table fills (distinct IDs; one ID in the dp_ids-same entries) and holds AW or AR
 # until an entry frees. The idchk-on entry reaches the ID checker's hold at the
 # limit instead.
 [[tests]]
@@ -351,14 +426,26 @@ tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_sfull=2", "+dp_wr_pct=0", "+feat=idchk:off"]
 
+# One ID for every request, reads and writes apart, with all ports merged onto one
+# lane: a table entry fills up, and the request that takes its last count can still be
+# waiting for READY. The reads run with the perf profile's AXI timing, so that the
+# ports compete for the lane.
 [[tests]]
-name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off"
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.axi_wts-perf"
 module = { uvm = "aou_dp_outstanding_test" }
 seed = 1
-reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
-args = ["+dp_sfull=2", "+dp_ids=same", "+feat=idchk:off,early:off"]
+args = ["+dp_sfull=2", "+dp_ids=same", "+dp_wr_pct=0", "+remote_rp_count=1", "+feat=idchk:off",
+        "+axi_wts=perf"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_ids=same", "+dp_wr_pct=100", "+remote_rp_count=1", "+feat=idchk:off,early:off"]
 
 [[tests]]
 name = "aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off"
@@ -437,6 +524,47 @@ reseed = 4
 tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_sfull=2", "+dp_ids=unique", "+dp_max_id=31", "+dp_wr_pct=100", "+remote_rp_count=1", "+feat=idchk:off,early:off"]
+
+# 8.17, 12.23: the same on the build with limits of its own for every S port, 18 to
+# 30. Every port must fill its own table (+dp_fill_all=1). With 32 IDs in turn, more
+# than any table has entries, the next ID is held once the table is full; with
+# +dp_per_id=2 a port uses as many IDs as its table has entries, so that every entry
+# holds two requests.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.4xmix-sp256-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix-sp256-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_ids=unique", "+dp_max_id=31", "+dp_wr_pct=0", "+remote_rp_count=1", "+feat=idchk:off", "+dp_fill_all=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off.4xmix-sp256-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix-sp256-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_ids=unique", "+dp_max_id=31", "+dp_wr_pct=100", "+remote_rp_count=1", "+feat=idchk:off,early:off", "+dp_fill_all=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_per_id-2.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.4xmix-sp256-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix-sp256-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_ids=unique", "+dp_per_id=2", "+dp_wr_pct=0", "+remote_rp_count=1", "+feat=idchk:off", "+dp_fill_all=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_per_id-2.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off.4xmix-sp256-rxf"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix-sp256-rxf"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_ids=unique", "+dp_per_id=2", "+dp_wr_pct=100", "+remote_rp_count=1", "+feat=idchk:off,early:off", "+dp_fill_all=1"]
 
 # 9.1, 9.2: error responses while the M-port tables are full. One page in
 # eight of each RP's window answers SLVERR or DECERR while every split and
@@ -559,7 +687,7 @@ args = ["+dp_dir=both", "+small_size_pct=5"]
 
 [[groups]]
 name = "datapath"
-expected_count = 52
+expected_count = 64
 tests = [
   "aou_small_size_test",
   "aou_small_size_test.remote_bytes-32_128_64_128",
@@ -578,17 +706,24 @@ tests = [
   "aou_dp_outstanding_test.dp_batch-16.dp_ids-high",
   "aou_dp_packing_test.dp_pack-wresp",
   "aou_dp_packing_test.dp_pack-crossflit",
+  "aou_dp_packing_test.dp_pack-crossflit.fdi_error_pct-5.1x256-sp32",
+  "aou_dp_packing_test.dp_pack-crossflit.fdi_error_pct-5.1x1024-sp256",
   "aou_dp_packing_test.dp_pack-granule",
   "aou_dp_random_test.dp_dir-r2l",
   "aou_dp_random_test.dp_dir-r2l.wdata_first_pct-100",
   "aou_dp_random_test.dp_dir-both",
   "aou_dp_random_test.dp_dir-both.dp_profile-stall",
+  "aou_dp_random_test.dp_dir-both.rp_map-1cf.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.2xmix-sp64-rxf",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.2xmix-sp64-rxf",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix-sp256-rxf",
+  "aou_dp_outstanding_test.dp_mfull-2000.dp_wr_pct-100.4xmix-sp256-rxf",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.remote_bytes-128.dp_full_size-1.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.remote_bytes-128_128_64_64.dp_full_size-1.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.remote_bytes-64.dp_full_size-1.1x256-sp32",
@@ -597,7 +732,8 @@ tests = [
   "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0",
   "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off",
   "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.feat-idchk_off",
-  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.axi_wts-perf",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off",
   "aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off",
   "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-a1.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-83.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128",
@@ -605,6 +741,10 @@ tests = [
   "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off.4x512-sp64",
   "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.4xmix-sp256-rxf",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_max_id-31.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off.4xmix-sp256-rxf",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_per_id-2.dp_wr_pct-0.remote_rp_count-1.feat-idchk_off.4xmix-sp256-rxf",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-unique.dp_per_id-2.dp_wr_pct-100.remote_rp_count-1.feat-idchk_off_early_off.4xmix-sp256-rxf",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.dp_err-1.4xmix4211-sp128",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.dp_err-1.4xmix4211-sp128",
   "aou_attr_test",

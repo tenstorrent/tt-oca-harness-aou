@@ -9,9 +9,10 @@
 // its ID's source tag); the other messages by wire RP (identity DEST_RP).
 // T1-M01: per RP, the DUT sends one WriteReq/ReadReq per S-port transaction of
 //   that RP and one WriteResp / last ReadData per remote-die transaction of
-//   that RP; an RP the scenario left idle carries no AXI message. Judged only
-//   in a test with no reset and no traffic abort, where every transaction
-//   completes.
+//   that RP; an RP the scenario left idle carries no AXI message. A reset ends
+//   the transactions in flight, so the counts restart at it, and a traffic
+//   abort leaves some without their pair, so nothing is judged from one until
+//   the next reset.
 // T1-M02: in an arbitration window (every busy RP backlogged), by the time the
 //   first RP has sent all of its requests every other busy RP has sent at
 //   least min_share_pct of its own (round-robin, MAS 3.2.1: no RP starves).
@@ -33,9 +34,11 @@ class aou_mrp_chk extends uvm_component;
   aou_t1_rp_map_chk rp_map;   // a request's S port; null: its wire RP
   aou_l3_cfg        l3_cfg;   // dest_rp: the remote die's plane -> the DUT's RP; null: identity
   int unsigned min_share_pct = 25;
-  bit          acct_ok = 1'b1;   // no reset or abort yet: T1-M01 applies
+  bit          acct_ok = 1'b1;   // no traffic abort since the last reset: T1-M01 applies
   int          slow_rp = -1;
 
+  // n_loc, n_rem, n_req and n_rsp at the last reset: T1-M01 counts from there.
+  protected int unsigned base[4][4];
   // Per-RP statistics (plan 12.19), whole test.
   int unsigned n_loc[4];       // S-port transactions completed
   int unsigned n_rem[4];       // remote-die transactions completed
@@ -141,17 +144,21 @@ class aou_mrp_chk extends uvm_component;
     `uvm_info(get_type_name(), $sformatf(
               "arbitration window: requests per RP %p; when RP%0d sent its last, others had %p",
               total, first, cnt), UVM_LOW)
+    aou_rule_log::check("T1-M02", get_type_name());
     if (first < 0) begin
+      aou_rule_log::fire("T1-M02", get_type_name());
       `uvm_error(get_type_name(), "T1-M02: no DUT request in the arbitration window")
       return;
     end
     for (int r = 0; r < 4; r++) begin
       if (r == first || total[r] == 0) continue;
-      if (cnt[r] * 100 < total[r] * min_share_pct)
+      if (cnt[r] * 100 < total[r] * min_share_pct) begin
+        aou_rule_log::fire("T1-M02", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
                    {"T1-M02: RP%0d had sent %0d of its %0d requests when RP%0d had sent all ",
                     "%0d (needs %0d%%)"}, r, cnt[r], total[r], first, total[first],
                    min_share_pct))
+      end
     end
   endfunction
 
@@ -178,7 +185,9 @@ class aou_mrp_chk extends uvm_component;
     `uvm_info(get_type_name(), $sformatf(
               "independence window, slow RP%0d: completions per RP %p, last at %p", slow_rp,
               ind_n, ind_last), UVM_LOW)
+    aou_rule_log::check("T1-M03", get_type_name());
     if (ind_n[slow_rp] == 0) begin
+      aou_rule_log::fire("T1-M03", get_type_name());
       `uvm_error(get_type_name(), $sformatf("T1-M03: slow RP%0d completed nothing", slow_rp))
       return;
     end
@@ -191,6 +200,7 @@ class aou_mrp_chk extends uvm_component;
       mate = on_slow_lane(r);
       last = (!mate && ind_last[r][1] > ind_last[r][0]) ? ind_last[r][1] : ind_last[r][0];
       if (last >= slow_last) begin
+        aou_rule_log::fire("T1-M03", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
                    "T1-M03: RP%0d finished at %0t, not before slowed RP%0d (%0t)", r,
                    last, slow_rp, slow_last))
@@ -202,25 +212,35 @@ class aou_mrp_chk extends uvm_component;
     end
   endfunction
 
-  // Reset contract: transactions in flight end aborted, so the counts no
-  // longer pair up.
+  // Reset contract: transactions in flight end aborted, which take_txn() does
+  // not count, so the counts pair up again from here.
   function void reset_flush();
     flush();
-    acct_ok = 1'b0;
+    base = '{n_loc, n_rem, n_req, n_rsp};
+    acct_ok = 1'b1;
   endfunction
 
   function void check_phase(uvm_phase phase);
     flush();
     if (!acct_ok) return;
     for (int r = 0; r < 4; r++) begin
-      if (n_req[r] != n_loc[r])
+      int unsigned loc = n_loc[r] - base[0][r];
+      int unsigned rem = n_rem[r] - base[1][r];
+      int unsigned req = n_req[r] - base[2][r];
+      int unsigned rsp = n_rsp[r] - base[3][r];
+      if (loc + rem + req + rsp != 0) aou_rule_log::check("T1-M01", get_type_name());
+      if (req != loc) begin
+        aou_rule_log::fire("T1-M01", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
-                   "T1-M01: RP%0d: DUT sent %0d requests for %0d S-port transactions", r,
-                   n_req[r], n_loc[r]))
-      if (n_rsp[r] != n_rem[r])
+                   "T1-M01: RP%0d: DUT sent %0d requests for %0d S-port transactions", r, req,
+                   loc))
+      end
+      if (rsp != rem) begin
+        aou_rule_log::fire("T1-M01", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
                    "T1-M01: RP%0d: DUT sent %0d responses for %0d remote-die transactions", r,
-                   n_rsp[r], n_rem[r]))
+                   rsp, rem))
+      end
     end
   endfunction
 

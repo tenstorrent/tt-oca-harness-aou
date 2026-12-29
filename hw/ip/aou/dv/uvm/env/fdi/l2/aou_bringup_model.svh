@@ -11,17 +11,27 @@
 // pl_state_sts, lp_state_req and O_FDI_FSM_STATE carry UCIe values. In
 // Retrain the protocol layer must not request Retrain, and the Adapter leaves
 // a Retrain entered from Active only after a NOP->Active transition on
-// lp_state_req (UCIe r3.0 §10.3.3.4 rule 1). NOP may be held as long as the
-// protocol layer likes, so in Retrain the model accepts NOP, and Active once
-// NOP has been seen in this Retrain.
+// lp_state_req (UCIe r3.0 §10.3.3.4 rule 1). UCIe lets the protocol layer hold
+// NOP as long as it likes; the guide (§6.6.3) says NOP in the first cycle in
+// RETRAIN, then Active, and the model follows the guide.
 //
 // lp_linkerror (FDI-M07): a LinkError the protocol layer raises itself
 // (O_AOU_REQ_LINKRESET or I_SW_LINKERROR_INJECT) must reach the Adapter on
 // lp_linkerror (UCIe r3.0 Table 10-3), which moves to LinkError and stays there while
 // it is 1; it is "the quickest path for error containment", so it must be 1
 // from the first clock in LINKERROR (unless ref_slack is raised) and hold
-// until the Adapter reports LinkError (or the FSM leaves LINKERROR). After
-// that either value is accepted, and outside LINKERROR it must be low.
+// until the Adapter reports LinkError (or the FSM leaves LINKERROR). It is 0
+// everywhere else: from the second clock of that report on (in the first it is
+// still 1, since outputs follow their cause by one clock), throughout a LinkError
+// the Adapter entered on its own, and outside LINKERROR. UCIe would allow a protocol
+// layer to raise or hold it there; the guide's output table (§6.6.3) does not,
+// and the Adapter cannot leave LinkError while it is 1.
+//
+// A LinkError request and the Adapter's LinkReset or Disabled in the same clock,
+// in ACTIVE or RETRAIN: neither document says which the FSM takes, and both are
+// legal. The model follows the DUT: one that shows LinkReset or Disabled on
+// O_FDI_FSM_STATE in the next clock took the link-down, and is held to
+// BRG_LINKDOWN from that clock on; any other is held to BRG_LINKERROR.
 //
 // The link is taken down and restarted by software on the UCIe controller,
 // never by this IP (integrator guide §6.6.2 "After a link-down"):
@@ -91,8 +101,10 @@ class aou_bringup_model extends uvm_object;
   local bit          le_raised;    // lp_linkerror has been high since
   local bit          le_fell;      // ... and has fallen before the Adapter reported LinkError
   local bit          le_sw_reset;  // a software reset has been seen since LINKERROR entry
-  local bit          rt_nop_seen;  // NOP on lp_state_req since Retrain entry
+  local bit          rt_nop_done;  // the first cycle of this Retrain, which requests NOP, is over
   local bit          ld_disabled;  // BRG_LINKDOWN: the Adapter last reported Disabled
+  local bit          tie;          // last clock's LinkError request met a link-down ...
+  local aou_brg_state_e tie_st;    // ... in this state (see the header)
   local int unsigned miss[7];
 
   function new(string name = "aou_bringup_model");
@@ -190,18 +202,24 @@ class aou_bringup_model extends uvm_object;
       le_raised = 1'b0;
       le_fell = 1'b0;
       le_sw_reset = 1'b0;
-      rt_nop_seen = 1'b0;
+      rt_nop_done = 1'b0;
       ld_disabled = 1'b0;
+      tie = 1'b0;
       return;
     end
 
+    if (tie) begin
+      tie = 1'b0;
+      if (b.fsm_state inside {FDI_STS_LINKRESET, FDI_STS_DISABLED}) st = BRG_LINKDOWN;
+      moved(tie_st, st);
+    end
     fsm_code = sts_code(pred_fsm(), ok);
     if (st == BRG_RETRAIN) begin
-      if (o.lp_state_req == req_code(LSM_REQ_NOP)) rt_nop_seen = 1'b1;
-      if (cmp(0, o.lp_state_req == req_code(LSM_REQ_NOP) ||
-              (rt_nop_seen && o.lp_state_req == req_code(LSM_REQ_ACTIVE))))
+      if (cmp(0, o.lp_state_req == req_code(rt_nop_done ? LSM_REQ_ACTIVE : LSM_REQ_NOP)))
         mismatch(0, "lp_state_req", $sformatf(
-                 "DUT 0x%0h, expected LSM_REQ_NOP, or LSM_REQ_ACTIVE after NOP", o.lp_state_req));
+                 "DUT 0x%0h, expected LSM_REQ_NOP in the first cycle, then LSM_REQ_ACTIVE",
+                 o.lp_state_req));
+      rt_nop_done = 1'b1;
     end else begin
       if (cmp(0, o.lp_state_req == req_code(pred_req())))
         mismatch(0, "lp_state_req", $sformatf("DUT 0x%0h, expected %s%s", o.lp_state_req,
@@ -249,11 +267,20 @@ class aou_bringup_model extends uvm_object;
         le_fell = 1'b1;
       end
     end else begin
-      miss[6] = 0;
+      if (cmp(6, !o.linkerror))
+        mismatch(6, "lp_linkerror", le_by_req ?
+                 "DUT 1, still high after the Adapter reported LinkError (guide 6.6.3)" :
+                 "DUT 1 in a LinkError the Adapter entered on its own (guide 6.6.3)");
     end
     if (st == BRG_LINKERROR && o.linkerror) le_raised = 1'b1;
 
     nxt = next_state(o, b);
+    // A software LinkError request outside ACTIVE and RETRAIN is ignored (guide
+    // 6.6.3): the prediction stays on its path, so a DUT that takes it, then or
+    // later, differs from it.
+    if (b.sw_linkerror && cov != null && nxt != BRG_LINKERROR && nxt != BRG_LINKDOWN &&
+        !(st inside {BRG_ACTIVE, BRG_RETRAIN, BRG_LINKERROR, BRG_LINKDOWN}))
+      cov.sample_inject_ignored(st);
     if (nxt != BRG_LINKERROR || o.sts == LSM_LINKERROR) check_linkerror_raised();
     // Interim expectation, taken from the RTL until the guide says which input
     // the LINKERROR exit timing counts from (see the header): the software
@@ -269,16 +296,24 @@ class aou_bringup_model extends uvm_object;
       le_sw_reset = 1'b0;
     end
     if (nxt == BRG_LINKERROR && o.sts == LSM_LINKERROR) le_seen = 1'b1;
-    if (nxt == BRG_RETRAIN && st != BRG_RETRAIN) rt_nop_seen = 1'b0;
+    if (nxt == BRG_RETRAIN && st != BRG_RETRAIN) rt_nop_done = 1'b0;
     if (o.sts inside {LSM_LINKRESET, LSM_DISABLED}) ld_disabled = o.sts == LSM_DISABLED;
-    if (nxt != st) begin
-      `uvm_info(get_type_name(), $sformatf("%s -> %s", st.name(), nxt.name()), UVM_MEDIUM)
-      if (cov != null) cov.sample_brg(st, nxt);
+    if (st inside {BRG_ACTIVE, BRG_RETRAIN} && nxt == BRG_LINKERROR &&
+        o.sts inside {LSM_LINKRESET, LSM_DISABLED}) begin
+      tie = 1'b1;
+      tie_st = st;
+    end else if (nxt != st) begin
+      moved(st, nxt);
     end
     st = nxt;
     prev_clk_req = o.clk_req;
     prev_rx_req = o.rx_active_req;
     prev_rx_sts = o.rx_active_sts;
+  endfunction
+
+  local function void moved(aou_brg_state_e from, aou_brg_state_e to);
+    `uvm_info(get_type_name(), $sformatf("%s -> %s", from.name(), to.name()), UVM_MEDIUM)
+    if (cov != null) cov.sample_brg(from, to);
   endfunction
 
   local function aou_brg_state_e next_state(ucie_lsm_obs_t o, aou_brg_obs_t b);

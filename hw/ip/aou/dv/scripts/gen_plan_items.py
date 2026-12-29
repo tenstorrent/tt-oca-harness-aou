@@ -8,7 +8,8 @@ The old plan is an earlier Markdown test plan, not in this repository
 item: id, section, title (the Description column), priority, and the old test
 file and status columns. docs/test_plan_corrections.yaml then rewords items
 (`title`), merges duplicates (`merged_into`), drops obsolete items
-(`dropped`), or adds new items, each with a `note`. A new item is either
+(`dropped`), or adds new items, each with a `note` (optional for an `added`
+item, whose source says why it is there). A new item is either
 `add: yes` with `title` and `priority`, or `added` naming its source, plus
 `title` and `priority`; either joins section 2.N after its last item. Edit the
 corrections, never the output.
@@ -143,11 +144,13 @@ def apply_corrections(items, corrections):
             item = add_item(items, by_id, c, errors)
             if item is None:
                 continue
-            if not c.get("note"):
+            for k in ("merged_into", "dropped"):  # an added item later retired keeps its number
+                if k in c:
+                    item[k] = c[k]
+            if c.get("note"):
+                item["note"] = c["note"]
+            elif "merged_into" in c or "dropped" in c:
                 errors.append(f"correction for {c['id']} has no note")
-            if "dropped" in c:  # an added item later retired keeps its number
-                item["dropped"] = c["dropped"]
-            item["note"] = c.get("note")
             continue
         if item is None:
             errors.append(f"correction for unknown item {c.get('id')}")

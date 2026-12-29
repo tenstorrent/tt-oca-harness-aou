@@ -32,6 +32,10 @@
 `define AOU_T1_CRD_FC_X_CLS(B) \
   `B``_XIGN("c[0],c[0]") `B``_XIGN("c[1],c[1]") `B``_XIGN("c[2],c[2]") `B``_XIGN("c[3],c[3]") \
   `B``_XIGN("c[4],c[4]")
+// aou_t1_dbg_fifo_chk: a read and a pop of an RP's empty debug FIFO, and the
+// next error read back as the head after a pop of the empty FIFO.
+`define AOU_T1_DBG_FC_EMPTY(B) \
+  `B``_BIN(read_empty, 0, 0) `B``_BIN(pop_empty, 1, 1) `B``_BIN(head_after_empty_pop, 2, 2)
 // aou_t1_early_tbl_chk: the early table filled (an AW held), and a held AW
 // was accepted once an entry was freed; and a local read that overlapped a
 // write answered early and not yet landed at the remote die, whose data the
@@ -39,6 +43,17 @@
 // write).
 `define AOU_T1_EARLY_FC_EV(B) \
   `B``_BIN(full_stall, 0, 0) `B``_BIN(stall_resumed, 1, 1) `B``_BIN(rd_data_unchecked, 2, 2)
+// aou_t1_early_tbl_chk: an S port with the subordinate ID check on whose AR or
+// AW waited with the port's limit of requests outstanding, and one that had one
+// or two writes more than the limit outstanding (early response off: their
+// responses wait in the register slice behind the ID check).
+`define AOU_T1_S_LIMIT_FC_EV(B) \
+  `B``_BIN(ar_held, 0, 0) `B``_BIN(aw_held, 1, 1) `B``_BIN(wr_in_slice, 2, 2)
+// aou_t1_dbg_fifo_chk: entries free in an RP's debug FIFO when a B and an R
+// error enter it in one cycle (MAS 7.2.4: both are pushed, the first four
+// entries are kept): both fit, one is lost, or both are.
+`define AOU_T1_DBG_FC_PAIR(B) \
+  `B``_BIN(full, 0, 0) `B``_BIN(one_free, 1, 1) `B``_BIN(both_fit, 2, 4)
 // aou_t1_crd_rr_chk: RPs owed credit when a test opened a credit-return window
 // (each owed RP must get a header credit back in it). With fewer than two the
 // grants have no order to record, so that is no target.
@@ -62,7 +77,8 @@
 // a remote die's write response that leaves writes outstanding restarting the
 // count up to 3 cycles before the threshold (b_restart_near), in the cycle
 // that would have expired (b_restart_edge), or arriving up to 4 cycles after
-// an expiry (b_after_expiry).
+// an expiry (b_after_expiry); an expiry with the early-response table full and
+// an AW waiting behind it (expiry_aw_waiting).
 `define AOU_T1_WDT_FC_EV(B) \
   `B``_BIN(expiry_early_off, 0, 0) `B``_BIN(expiry_early_on, 1, 1) \
   `B``_BIN(expiry_thr_zero, 2, 2) `B``_BIN(expiry_thr_small, 3, 3) \
@@ -72,7 +88,7 @@
   `B``_BIN(multi_rp_set, 10, 10) `B``_BIN(re_expiry_after_sw, 11, 11) \
   `B``_BIN(re_expiry_after_hard, 12, 12) `B``_VALS(expiry_rp, 13, 16) \
   `B``_BIN(b_restart_near, 17, 17) `B``_BIN(b_restart_edge, 18, 18) \
-  `B``_BIN(b_after_expiry, 19, 19)
+  `B``_BIN(b_after_expiry, 19, 19) `B``_BIN(expiry_aw_waiting, 20, 20)
 // aou_t1_status: what the DUT did with an injected DeactivateAck in ENABLED,
 // which no compliant peer sends, before the test's recovery: not flagged (0)
 // or flagged as an error (1). Nothing is judged from it (the DUT owes only the
@@ -89,9 +105,14 @@
 // (env.cg_link_event counts resets by activation state), nor is both: the
 // DUT, activating itself, answers the remote die's ActivateReq within a few
 // cycles, before software's reset path (which quiesces APB first) can land.
+// The same inside a deactivation, a DeactivateReq crossed and its
+// DeactivateAck not back: the DUT's Req received and not answered (dut_dreq),
+// or the remote die's sent with the DUT's Ack not yet received (remote_dreq).
+// Both unanswered is no target either: the reset test holds one at a time.
 `define AOU_T1_RST_FC_KIND(B) `B``_BIN(core, 0, 0) `B``_BIN(apb, 1, 1)
 `define AOU_T1_RST_FC_HS(B) \
-  `B``_IGN(none, 0, 0) `B``_BIN(remote_req, 1, 1) `B``_BIN(dut_req, 2, 2) `B``_IGN(both, 3, 3)
+  `B``_IGN(none, 0, 0) `B``_BIN(remote_req, 1, 1) `B``_BIN(dut_req, 2, 2) `B``_IGN(both, 3, 3) \
+  `B``_BIN(remote_dreq, 5, 5) `B``_BIN(dut_dreq, 6, 6) `B``_IGN(both_dreq, 7, 7)
 // aou_t1_force_deact_chk: each DEACTIVATE_FORCE write that owes a DeactivateReq,
 // by the DUT's activation state at the write (ENABLED, or DEACTIVATE after the
 // remote die's DeactivateReq) and whether a request a local manager handed to
@@ -165,6 +186,14 @@
 // finished while the DUT still owes the remote die its response.
 `define AOU_T1_TRD_FC_X_MST(B) \
   `B``_XILL("*,m_port,one", "") `B``_XIGN("*,unanswered,one") `B``_XIGN("*,none,zero")
+// aou_t1_tr_done_chk: each AOU_INIT read in DISABLED that shows
+// INT_ACTIVATE_START raised, in this stay in DISABLED, for a request without a
+// response (MAS 7.3.5; REG-R24): requests the DUT accepted and has not sent, both
+// kinds, or only requests it sent. Only a forced deactivation or a link loss leaves a
+// sent one. In the last bin no request is left to send, but write data or a response
+// the DUT still holds may have raised the interrupt as well.
+`define AOU_T1_TRD_FC_OWED(B) \
+  `B``_BIN(unsent, 0, 0) `B``_BIN(both, 1, 1) `B``_BIN(sent, 2, 2)
 // aou_t1_irq_chk: the interrupt outputs (aou_t1_status::sample() order), and at
 // every read of a register holding one of an interrupt's status bits, the
 // combination read: status (any of its bits in that register set), mask, pin

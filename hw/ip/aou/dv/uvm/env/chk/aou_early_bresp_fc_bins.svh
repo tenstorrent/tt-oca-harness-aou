@@ -5,7 +5,10 @@
 // remote error of a write answered early was first shown reported (MAS 3.7.3),
 // once per error: by a rise of INT_EARLY_RESP_ERR that only its RP could
 // cause, or by a read of its RP's WRITE_EARLY_RESPONSE with WRITE_RESP_ERR set.
-`define AOU_EARLY_BRESP_FC_PROOF(B) `B``_BIN(pin, 0, 0) `B``_BIN(read, 1, 1)
+// read_latest: a read that found the latest of two or more errors not cleared
+// since captured (MAS 7.2.5: a further error overwrites the capture).
+`define AOU_EARLY_BRESP_FC_PROOF(B) \
+  `B``_BIN(pin, 0, 0) `B``_BIN(read, 1, 1) `B``_BIN(read_latest, 2, 2)
 // aou_early_bresp_chk's cg_early_order, once per pair of same-ID writes of
 // mixed bufferability on an RP with early response on (MAS 3.7 "Mixed
 // Ordering"), judged at the younger write: a non-bufferable write issued
@@ -19,6 +22,12 @@
 `define AOU_EARLY_BRESP_FC_ORDER(B) \
   `B``_BIN(buf_then_nonbuf_answered, 0, 0) `B``_BIN(buf_then_nonbuf_waiting, 1, 1) \
   `B``_BIN(nonbuf_then_buf_held, 2, 2) `B``_BIN(nonbuf_then_buf_timed, 3, 3)
+// aou_early_bresp_chk's cg_early_always, a write accepted with EARLY_BRESP_EN
+// and EARLY_ALWAYS_EN set (MAS 3.7.1): a non-bufferable one answered before the
+// remote die completed it, which the second bit alone causes, and an exclusive
+// one answered only after the remote completion, which neither bit changes.
+`define AOU_EARLY_BRESP_FC_ALWAYS(B) \
+  `B``_BIN(nonbuf_early, 0, 0) `B``_BIN(excl_normal, 1, 1)
 // aou_early_bresp_chk's cg_early_switch, at each APB write that changes an
 // RP's EARLY_BRESP_EN (MAS 3.7.8): set or cleared with no write outstanding on
 // the RP at its setup cycle, one, or several (writes whose AW came after

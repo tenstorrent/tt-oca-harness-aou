@@ -5,7 +5,8 @@
 //  REG-R06: writing 1s to a register's reserved bits leaves them reading 0 and
 //           changes no other field.
 //  REG-R07: writes to unmapped offsets in the decoded window (inside the map and
-//           above it) change no register.
+//           above it), and to the unaligned addresses inside a register's word,
+//           change no register.
 // aou_apb_decode_chk judges each of these accesses on its own: no PSLVERR
 // (REG-R21) and a read of 0 at an unmapped offset (REG-R22).
 class aou_reg_reserved_seq extends aou_reg_base_seq;
@@ -45,6 +46,8 @@ class aou_reg_reserved_seq extends aou_reg_base_seq;
     holes.push_back(map_end);
     holes.push_back(window - 4);
     repeat (n_holes) holes.push_back($urandom_range(window - 4, map_end) & ~32'h3);
+    // An unaligned address names no register (integration guide 3.2).
+    foreach (regs[i]) holes.push_back(32'(regs[i].get_address()) + $urandom_range(3, 1));
     foreach (holes[h]) begin
       bit [31:0] d = $urandom();
       bit err;

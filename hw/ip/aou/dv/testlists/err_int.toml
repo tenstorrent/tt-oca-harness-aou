@@ -42,13 +42,13 @@ run_modes = ["err_int"]
 args = ["+part=split", "+max_awburstlen=3", "+max_arburstlen=3"]
 
 [[tests]]
-name = "aou_axi_err_resp_test.part-split.max_awburstlen-0.max_arburstlen-1"
+name = "aou_axi_err_resp_test.part-split.max_awburstlen-0.max_arburstlen-1.remote_bytes-128"
 module = { uvm = "aou_axi_err_resp_test" }
 seed = 1
 reseed = 2
 tags = ["err_int"]
 run_modes = ["err_int"]
-args = ["+part=split", "+max_awburstlen=0", "+max_arburstlen=1"]
+args = ["+part=split", "+max_awburstlen=0", "+max_arburstlen=1", "+remote_bytes=128"]
 
 # Debug-window bursts: reads and pops longer than one beat (software issues
 # single beats; the window answers any length) and longer than the splitter's
@@ -228,12 +228,12 @@ args = ["+part=fifo", "+err_len=7", "+agg_en=1", "+remote_bytes=32", "+pair_gap=
 # read's delay repeats eight times, with the subordinate's delays drawn from
 # 0 to 3 cycles per response during the pairs.
 [[tests]]
-name = "aou_axi_err_resp_test.part-fifo.pair_jitter-1.n_pairs-64.pair_fill-2_3"
+name = "aou_axi_err_resp_test.part-fifo.pair_jitter-1.n_pairs-64.pair_fill-2_3_4"
 module = { uvm = "aou_axi_err_resp_test" }
 seed = 1
 tags = ["err_int"]
 run_modes = ["err_int"]
-args = ["+part=fifo", "+pair_jitter=1", "+n_pairs=64", "+pair_fill=2,3"]
+args = ["+part=fifo", "+pair_jitter=1", "+n_pairs=64", "+pair_fill=2,3,4"]
 
 # Each debug pop issued four cycles after the debug read without waiting for
 # its data, a 16-beat OKAY read just ahead: the window samples the head when
@@ -507,6 +507,30 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=sub", "+kind=r", "+inflight=1", "+rready_low=1"]
 
+# A stray WriteResp behind two real ones while the local manager holds BREADY
+# low: the two-entry register slice behind the ID check is full, so the stray
+# waits in the DUT and is reported once BREADY is released (MAS 7.2.2).
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-b.inflight-1.bready_low-1.4x512-sp64"
+module = { uvm = "aou_id_mismatch_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=b", "+inflight=1", "+bready_low=1"]
+
+# The subordinate ID check left off: a stray WriteResp and a stray ReadData on
+# every RP set no error bit and raise no interrupt (MAS 7.2.2).
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.slv_en-0.4x512-sp64"
+module = { uvm = "aou_id_mismatch_test" }
+target = "4x512-sp64"
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+slv_en=0"]
+
 [[tests]]
 name = "aou_int_test.mode-w1c"
 module = { uvm = "aou_int_test" }
@@ -652,12 +676,12 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 57
+expected_count = 59
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
   "aou_axi_err_resp_test.part-split.max_awburstlen-3.max_arburstlen-3",
-  "aou_axi_err_resp_test.part-split.max_awburstlen-0.max_arburstlen-1",
+  "aou_axi_err_resp_test.part-split.max_awburstlen-0.max_arburstlen-1.remote_bytes-128",
   "aou_axi_err_resp_test.part-fifo.dbg_len-31",
   "aou_axi_err_resp_test.part-fifo.dbg_len-max",
   "aou_axi_err_resp_test.part-fifo.dbg_len-3.max_awburstlen-0.max_arburstlen-0",
@@ -667,7 +691,7 @@ tests = [
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.pair_writes-3.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-7.agg_en-1.remote_bytes-32.pair_gap-64.4xmix2144-sp64",
-  "aou_axi_err_resp_test.part-fifo.pair_jitter-1.n_pairs-64.pair_fill-2_3",
+  "aou_axi_err_resp_test.part-fifo.pair_jitter-1.n_pairs-64.pair_fill-2_3_4",
   "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.read_after_pop-1.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64",
@@ -697,6 +721,8 @@ tests = [
   "aou_id_mismatch_test.side-sub.kind-b.inflight-1",
   "aou_id_mismatch_test.side-sub.kind-r.inflight-1",
   "aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1",
+  "aou_id_mismatch_test.side-sub.kind-b.inflight-1.bready_low-1.4x512-sp64",
+  "aou_id_mismatch_test.side-sub.slv_en-0.4x512-sp64",
   "aou_int_test.mode-w1c",
   "aou_int_test.mode-early",
   "aou_int_test.mode-early.4x512-sp64",

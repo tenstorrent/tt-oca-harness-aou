@@ -63,6 +63,7 @@ class aou_dest_rp_chk extends uvm_component;
   function void take_rsp(int k, bit [1:0] y, bit [9:0] id, string what);
     int x = -1;
     int other = -1;
+    if (given_up_on(y) == 8) aou_rule_log::check("FEAT-R09", get_type_name());
     for (int r = 0; r < int'(local_rp_count); r++) begin
       if (!pend[k][r].exists(id) || pend[k][r][id] == 0) continue;
       if (dest_rp(r) == y) x = r;
@@ -75,11 +76,11 @@ class aou_dest_rp_chk extends uvm_component;
       // A response on a given-up RP's wire (an orphan's arbitrary ID) does not
       // take another RP's request, whose own response is still to come.
       if (given_up_on(y) == 8) pend[k][other][id]--;
-      `AOU_UJ_ERROR(AOU_UJ_M, given_up_on(y), $sformatf(
+      `AOU_UJ_RULE_ERROR("FEAT-R09", AOU_UJ_M, given_up_on(y), $sformatf(
           "FEAT-R09: %s ID %0h on RP %0d answers a request on local RP %0d, DEST_RP=%0d", what,
           id, y, other, dest_rp(other)))
     end else begin
-      `AOU_UJ_ERROR(AOU_UJ_M, given_up_on(y), $sformatf(
+      `AOU_UJ_RULE_ERROR("FEAT-R09", AOU_UJ_M, given_up_on(y), $sformatf(
           "FEAT-R09: %s ID %0h on RP %0d answers no outstanding remote request", what, id, y))
     end
   endfunction
@@ -98,10 +99,13 @@ class aou_dest_rp_chk extends uvm_component;
     aou_msg_wresp b;
     if (t.msg_type inside {AOU_MT_WREQ, AOU_MT_RREQ, AOU_MT_WDATA, AOU_MT_WDATAF}) begin
       n_axi[t.rp]++;
-      if (!is_dest(t.rp))
+      aou_rule_log::check("FEAT-R09", get_type_name());
+      if (!is_dest(t.rp)) begin
+        aou_rule_log::fire("FEAT-R09", get_type_name());
         `uvm_error(get_type_name(), $sformatf(
             "FEAT-R09: DUT sent msg_type %0d on RP %0d, not the DEST_RP of a lane in use",
             t.msg_type, t.rp))
+      end
     end else if ($cast(d, t)) begin
       n_axi[t.rp]++;
       if (d.last) take_rsp(1, t.rp, d.id, "ReadData");
@@ -110,12 +114,16 @@ class aou_dest_rp_chk extends uvm_component;
       take_rsp(0, t.rp, b.id, "WriteResp");
     end else if ($cast(g, t)) begin
       n_grant++;
+      // A die with all four RPs has no slot to leave empty.
+      if (local_rp_count < 4) aou_rule_log::check("FEAT-R10", get_type_name());
       for (int unsigned r = local_rp_count; r < 4; r++) begin
         for (int c = 0; c < int'(AOU_CC_NUM); c++) begin
-          if (g.get_cred(r, aou_cred_class_e'(c)) != 0)
+          if (g.get_cred(r, aou_cred_class_e'(c)) != 0) begin
+            aou_rule_log::fire("FEAT-R10", get_type_name());
             `uvm_error(get_type_name(), $sformatf(
                 "FEAT-R10: CrdtGrant grants credit in slot %0d, local RP_COUNT=%0d: %s", r,
                 local_rp_count, g.convert2string()))
+          end
         end
       end
     end

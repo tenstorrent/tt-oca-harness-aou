@@ -25,6 +25,9 @@ The report counts items per feature area of the plan (docs/plan_areas.yaml).
 --rid takes only one regression's runs. Only PASS counts, as for coverage. A run's
 verdict is the PASS/XFAIL/FAIL line of its verdict.txt (scripts/check_run.py); a run
 whose simulator never started (NOSTART) has no such line and counts as incomplete.
+The exit status is 1, and nothing is written, when no run is judged or when the
+coverage given holds no group.
+
 Runs without a verdict.txt are unjudged and ignored unless --judge, which judges
 their sim.log with check_run.py's rules (read-only); a run whose sim.log is still
 being written is skipped. Dropped items are listed but not counted.
@@ -42,6 +45,8 @@ declarations), and the page then lists, per stimulus-shape item (one that bins
 name), its bins hit over total and its holes. Illegal bins aren't counted, and
 bins tagged with a spec revision the RTL doesn't implement (v0.8) or as beyond
 this RTL (rtl-limit) are counted apart. This doesn't change an item's status.
+It lists the items no bin names as well: a passing run is their only evidence, so
+nothing measures that the run reached the behaviour.
 """
 
 import argparse
@@ -80,7 +85,7 @@ CONFIGS = t1_configs()
 # Plusargs the Makefile adds itself: seed, coverage and wave arguments.
 # Arguments the Makefile and run_list.py add to every run (seed, waves, coverage
 # outputs), not part of what a run-list entry asks for.
-INFRA_ARG = re.compile(r"^\+(UVM_TESTNAME=|ntb_random_seed=|aou_seed=|verilator\+|AXI4_FC_|aou_fc_json=|aou_config=|waves\b)")
+INFRA_ARG = re.compile(r"^\+(UVM_TESTNAME=|ntb_random_seed=|aou_seed=|verilator\+|AXI4_FC_|aou_fc_json=|aou_config=|aou_scenario=|waves\b)")
 VERDICT_RE = re.compile(r"^(PASS|XFAIL|FAIL)\b")
 
 
@@ -267,9 +272,11 @@ def evaluate(args):
     for e in entries:
         for pid in dict.fromkeys(e["plan_ids"] + e["merged_ids"]):
             by_item[pid].append(e)
-    fc = None
+    fc, fc_groups = None, 0
     if args.fc:
-        fc = fc_by_item(load_fc(args.fc), aliases)
+        bins = load_fc(args.fc)
+        fc_groups = len({g for g, _, _ in bins})
+        fc = fc_by_item(bins, aliases)
         for pid in fc:
             if pid not in known:
                 unknown[pid].add("coverage bins")
@@ -296,7 +303,7 @@ def evaluate(args):
             status, ev = item_status(by_item.get(it["id"], []))
         rows.append({**it, "status": status, "evidence": ev, "own": bool(own),
                      "area": titles[area_of[it["id"]]], "area_rank": order.index(area_of[it["id"]])})
-    return rows, runs, unmatched, unknown, paths, fc
+    return rows, runs, unmatched, unknown, paths, fc, fc_groups
 
 
 def own_evidence(entries, bins):
@@ -376,7 +383,7 @@ def md_escape(s):
     return str(s).replace("|", "\\|")
 
 
-def render_md(rows, runs, unmatched, unknown, paths, args, fc=None):
+def render_md(rows, runs, unmatched, unknown, paths, args, fc=None, fc_groups=0):
     out = io.StringIO()
     w = out.write
     active = [r for r in rows if r["status"] in STATUSES]
@@ -391,12 +398,12 @@ def render_md(rows, runs, unmatched, unknown, paths, args, fc=None):
     w("## Summary\n\nAn item is covered when a passing run of a scenario that lists it exists; "
       "\"with known failures\" adds that some of its runs are XFAIL on the configurations its evidence "
       "names, each tied to a filed DUT issue in expected_fail.yaml.\n\n")
-    w("| Status | Items | P0 | P1 | P2 |\n|---|---|---|---|---|\n")
+    w("| Status | Items | P0 | P1 | P2 | P3 |\n|---|---|---|---|---|---|\n")
     for s in STATUSES:
         pc = Counter(r["priority"] for r in active if r["status"] == s)
-        w(f"| {s} | {c[s]} | {pc['P0']} | {pc['P1']} | {pc['P2']} |\n")
+        w(f"| {s} | {c[s]} | {pc['P0']} | {pc['P1']} | {pc['P2']} | {pc['P3']} |\n")
     pc = Counter(r["priority"] for r in active)
-    w(f"| **total** | **{len(active)}** | {pc['P0']} | {pc['P1']} | {pc['P2']} |\n\n")
+    w(f"| **total** | **{len(active)}** | {pc['P0']} | {pc['P1']} | {pc['P2']} | {pc['P3']} |\n\n")
     merged = [r for r in rows if r["status"] == "merged"]
     w(f"{c['merged']} merged items report through their surviving ID, {sum(r['own'] for r in merged)} of them "
       f"with evidence of their own, and {c['dropped']} are dropped; neither is counted above.\n\n")
@@ -425,6 +432,19 @@ def render_md(rows, runs, unmatched, unknown, paths, args, fc=None):
                 title = r["title"] if len(r["title"]) <= 60 else r["title"][:57] + "..."
                 w(f"| {r['id']} | {md_escape(title)} | {r['status']} | {total} | {md_escape(pts)} | "
                   f"{md_escape(holes) or '-'} |\n")
+        none = [r for r in active if r["id"] not in fc]
+        pc = Counter(r["priority"] for r in none)
+        w(f"\n## Items no coverage bin names\n\n{len(none)} of {len(active)} items"
+          f"{' (' + ', '.join(f'{n} {p}' for p, n in sorted(pc.items())) + ')' if none else ''}. "
+          "Their evidence is the passing runs that list them: a directed test reaches its behaviour by "
+          "what it does, but for random traffic no bin shows that a run reached it. "
+          f"Computed from {fc_groups} coverage groups in {len(args.fc)} file(s) (named above): an item whose "
+          "bins exist only on a configuration or bench missing there is listed too.\n")
+        if none:
+            w("\n| ID | Area | Pri | Title | Status |\n|---|---|---|---|---|\n")
+            for r in sorted(none, key=lambda r: (r["priority"], r["area_rank"])):
+                title = r["title"] if len(r["title"]) <= 90 else r["title"][:87] + "..."
+                w(f"| {r['id']} | {r['area']} | {r['priority']} | {md_escape(title)} | {r['status']} |\n")
     bare = [r["id"] for r in merged if not r["own"]]
     if bare:
         w("\n## Merged items with no evidence of their own\n\nNo passing scenario lists them"
@@ -473,8 +493,16 @@ def main(argv=None):
     args = ap.parse_args(argv)
     args.out_dir = os.path.abspath(args.out_dir)
 
-    rows, runs, unmatched, unknown, paths, fc = evaluate(args)
-    text = render_csv(rows) if args.format == "csv" else render_md(rows, runs, unmatched, unknown, paths, args, fc)
+    rows, runs, unmatched, unknown, paths, fc, fc_groups = evaluate(args)
+    if not runs["PASS"] + runs["XFAIL"] + runs["FAIL"]:
+        print(f"no judged run under {args.out_dir}" + (f" with rid {args.rid}" if args.rid else "") +
+              "; nothing written", file=sys.stderr)
+        return 1
+    if fc is not None and not fc_groups:
+        print(f"no coverage group in {', '.join(args.fc)}; nothing written", file=sys.stderr)
+        return 1
+    text = render_csv(rows) if args.format == "csv" else render_md(rows, runs, unmatched, unknown,
+                                                                     paths, args, fc, fc_groups)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as fh:
             fh.write(text)

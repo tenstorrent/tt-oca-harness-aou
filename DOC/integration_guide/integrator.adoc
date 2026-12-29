@@ -603,7 +603,7 @@ both resets have been released.
 |I_AOU_APB_SI0_PWRITE |input |1 |APB write.
 |I_AOU_APB_SI0_PWDATA |input |APB_DATA_WD |APB write data.
 |O_AOU_APB_SI0_PRDATA |output |APB_DATA_WD |APB read data.
-|O_AOU_APB_SI0_PREADY |output |1 |APB ready. Tied high.
+|O_AOU_APB_SI0_PREADY |output |1 |APB ready. Low while an access crosses to the core clock domain and back.
 |O_AOU_APB_SI0_PSLVERR |output |1 |APB slave error. Tied low.
 |=========================================================
 
@@ -614,10 +614,11 @@ ________________________________________________________________________________
 Size the APB window for 64 KiB and let the interconnect decode the upper
 address bits. Within the window, an offset that is not a defined register
 (including a non-word-aligned address) reads as 0x00000000 and ignores
-writes. [.monospaced]#++PREADY++# is tied high and
-[.monospaced]#++PSLVERR++# is tied low, so every access completes in one
-cycle without an error, mapped or not. The interface has no
-[.monospaced]#++PSTRB++#; writes are 32 bits wide.
+writes. [.monospaced]#++PSLVERR++# is tied low, so every access completes
+without an error, mapped or not. AOU_CORE_SFR itself is always ready, but
+the asynchronous APB bridge in front of it adds at least two wait states to
+every access at this interface, more depending on the clock ratio. The
+interface has no [.monospaced]#++PSTRB++#; writes are 32 bits wide.
 ____________________________________________________________________________________________________________________________________________________________________________________________________________________________________
 
 [[aou-ig-axi-master-rx-ar-channel]]
@@ -2264,8 +2265,8 @@ other without a DUT; the AXI agents in loopback.
 |Testlists and grader |[.monospaced]#++testlists/++#, [.monospaced]#++scripts/run_list.py++#,
 [.monospaced]#++scripts/check_run.py++#, [.monospaced]#++expected_fail.yaml++# |TOML testlists
 (scenarios, seeds, groups such as [.monospaced]#++smoke++# and
-[.monospaced]#++functional++#); every run is graded, and failures caused by known DUT
-bugs are accepted as XFAIL when tied to the bug's GitHub issue.
+[.monospaced]#++functional++#); every run is graded. Known DUT bugs are tracked as
+GitHub issues; the bench README describes how their failures are graded.
 |=======================================================================
 
 [[aou-ig-running-the-testbench]]
@@ -2283,7 +2284,7 @@ make build SIM=verilator                     # or SIM=vcs (default when vcs is o
 make run TEST=aou_dp_random_test SEED=3 PLUSARGS='+dp_dir=both'
 make run TEST=aou_sanity_test WAVES=1        # waves into the run directory (FSDB/FST)
 make build TB=reg && make run TB=reg TEST=aou_reg_access_test
-python3 scripts/run_list.py --items smoke    # the bring-up gate (4 scenarios)
+python3 scripts/run_list.py --items smoke    # the bring-up gate
 python3 scripts/run_list.py --items functional -j 16 --rid nightly
 make check-config                            # sim configs, testlists, rules, RAL and docs freshness
 make lint                                    # check-config, ruff, then Verible and Verilator lint
@@ -2295,8 +2296,8 @@ Each run ends with a verdict ([.monospaced]#++PASS++#, [.monospaced]#++XFAIL++# 
 non-zero unless every run is PASS or XFAIL. Builds and runs go through LSF
 when [.monospaced]#++bsub++# is available ([.monospaced]#++LSF=0++# runs on the current
 host). CI runs [.monospaced]#++make check-config++#, builds the T1 and register
-benches on Verilator and runs the T1 bench's [.monospaced]#++ci++# group (smoke, the
-short lists and the datapath area) and the register bench's [.monospaced]#++smoke++#.
+benches on Verilator and runs the T1 bench's [.monospaced]#++ci++# group and the
+register tests.
 
 [[aou-ig-ip-integration-collateral]]
 == IP Integration Collateral

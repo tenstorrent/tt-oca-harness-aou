@@ -18,13 +18,14 @@ class aou_l3_cov extends uvm_object;
   // grant that ended its zero credit, a zero it reached by spending every credit
   // we had granted (it filled the buffer space we advertised for the class;
   // credit comes back when we free an entry, not when the transaction
-  // completes); we advertised more than our buffer holds; we sent without
-  // credit (injection).
+  // completes); the DUT was judged with its counter filled past its maximum on
+  // an idle link; we sent without credit (injection).
   localparam int EV_DUT_ZERO_STALL = 7;
   // cg_grant_slot cp_ord: a grant that starts in G47, apart from any place in
   // the flit (AOU_L3_FC_GRANT_ORD ignores it).
   localparam int GRANT_AT_G47 = 15;
   localparam int DEACT_CRDT_RSP = 5;  // cg_deact_traffic cp_cls crdt_rsp
+  localparam int DEACT_CRDT_REQ = 6;  // cg_deact_traffic cp_cls crdt_req
   localparam int EV_DUT_SATURATE   = 8;
   localparam int EV_INJ_OVERFLOW   = 9;
   // x_start_size bins of a message that ends exactly at granule 47 (start 48 - size;
@@ -52,6 +53,7 @@ class aou_l3_cov extends uvm_object;
   int unsigned s_mixed;
   int unsigned s_half[AOU_CC_NUM];
   int unsigned s_half_multi;
+  int unsigned s_flit_rps;
   // cg_wr_order, from the messages the model sends: per RP, the WriteData
   // messages sent and the ones the sent WriteReqs account for.
   int unsigned wf_sent[AOU_RP_MAX];
@@ -102,8 +104,8 @@ class aou_l3_cov extends uvm_object;
     cp_dir: coverpoint s_dir {
       `AOU_FC_DIR_BINS(AOU_FC_CG)
     }
-    x_start_size: cross cp_start, cp_size;
-    x_size_span: cross cp_size, cp_span;
+    x_start_size: cross cp_start, cp_size, cp_dir;
+    x_size_span: cross cp_size, cp_span, cp_dir;
   endgroup
 
   // A message spanning flits, by kind and direction: which side's packing
@@ -327,8 +329,8 @@ class aou_l3_cov extends uvm_object;
     x_size_dlen_dir: cross cp_arsize, cp_dlen, cp_dir;
   endgroup
 
-  // Each credited message started while the sender's link was in DEACTIVATE
-  // (AoU v0.8 8.4), by class, by whose DeactivateReq it follows, and by
+  // Each credited message started, and each credit grant sent, while the sender's
+  // link was in DEACTIVATE (AoU v0.8 8.4), by class, by whose DeactivateReq it follows, and by
   // direction.
   covergroup cg_deact_traffic;
     cp_cls: coverpoint s_cls {
@@ -353,6 +355,17 @@ class aou_l3_cov extends uvm_object;
       `AOU_L3_FC_WHO(AOU_FC_CG)
     }
     x_hs_who: cross cp_hs, cp_who;
+  endgroup
+
+  // The resource planes whose credited messages start in one flit, each way.
+  covergroup cg_flit_rps;
+    cp_rps: coverpoint s_flit_rps {
+      `AOU_L3_FC_FLIT_RPS(AOU_FC_CG)
+    }
+    cp_dir: coverpoint s_dir {
+      `AOU_FC_DIR_BINS(AOU_FC_CG)
+    }
+    x_rps_dir: cross cp_rps, cp_dir;
   endgroup
 
   // One 128-byte half of a flit the DUT sent: per class, the resource planes
@@ -400,6 +413,7 @@ class aou_l3_cov extends uvm_object;
   aou_fc_group fc_deact_traffic;
   aou_fc_group fc_act_order;
   aou_fc_group fc_half_rps;
+  aou_fc_group fc_flit_rps;
 
   function new(string name = "aou_l3_cov");
     super.new(name);
@@ -422,6 +436,7 @@ class aou_l3_cov extends uvm_object;
     cg_deact_traffic = new();
     cg_act_order = new();
     cg_half_rps = new();
+    cg_flit_rps = new();
     fc_declare();
   endfunction
 
@@ -493,16 +508,16 @@ class aou_l3_cov extends uvm_object;
       p = fc_flit_layout.cp("cp_size"); `AOU_L3_FC_SIZE(AOU_FC_REG)
       p = fc_flit_layout.cp("cp_span"); `AOU_L3_FC_SPAN(AOU_FC_REG)
       p = fc_flit_layout.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
-      p = fc_flit_layout.add_cross("x_start_size", "cp_start cp_size");
+      p = fc_flit_layout.add_cross("x_start_size", "cp_start cp_size cp_dir");
       `AOU_L3_FC_X_START_SIZE(AOU_FC_REG)
-      p = fc_flit_layout.add_cross("x_size_span", "cp_size cp_span");
+      p = fc_flit_layout.add_cross("x_size_span", "cp_size cp_span cp_dir");
       `AOU_L3_FC_X_SIZE_SPAN(AOU_FC_REG)
       fc_flit_layout.plan("6.10", "cp_start");
       fc_flit_layout.plan("6.10", "x_start_size");
       fc_flit_layout.plan("11.5", "cp_size", "g2");
       fc_flit_layout.plan("11.6", "cp_size", "g3");
       fc_flit_layout.plan("6.4", "cp_span", "multi_flit");
-      fc_flit_layout.plan("6.4", "x_size_span", "*,multi_flit");
+      fc_flit_layout.plan("6.4", "x_size_span", "*,multi_flit,*");
       // Merged items: each quarter of the flit (6.11-6.13) and a message that
       // ends exactly at granule 47 (11.3), whatever its size.
       fc_flit_layout.plan("6.10 6.11", "cp_start",
@@ -511,7 +526,7 @@ class aou_l3_cov extends uvm_object;
           "g[24]|g[25]|g[26]|g[27]|g[28]|g[29]|g[30]|g[31]|g[32]|g[33]|g[34]|g[35]");
       fc_flit_layout.plan("6.10 6.13", "cp_start",
           "g[36]|g[37]|g[38]|g[39]|g[40]|g[41]|g[42]|g[43]|g[44]|g[45]|g[46]|g[47]");
-      foreach (G47_END[i]) fc_flit_layout.plan("6.18 11.3", "x_start_size", G47_END[i]);
+      foreach (G47_END[i]) fc_flit_layout.plan("6.18 11.3", "x_start_size", {G47_END[i], ",*"});
     end
     fc_span = db.group("l3.cg_span", fresh);
     if (fresh) begin
@@ -698,7 +713,8 @@ class aou_l3_cov extends uvm_object;
       fc_deact_traffic.plan("2.9", "cp_cls", "rdata|wresp");
       fc_deact_traffic.plan("2.9", "x_cls_when_dir", "rdata|wresp,after_own,*");
       fc_deact_traffic.plan("2.9", "x_cls_when_dir", "crdt_rsp,after_peer,tx");
-      fc_deact_traffic.plan("2.14", "x_cls_when_dir", "wreq|rreq|wdata,after_peer,*");
+      fc_deact_traffic.plan("2.15", "x_cls_when_dir", "crdt_req,after_own,rx");
+      fc_deact_traffic.plan("2.2 2.14", "x_cls_when_dir", "wreq|rreq|wdata,after_peer,*");
     end
     fc_act_order = db.group("l3.cg_act_order", fresh);
     if (fresh) begin
@@ -708,6 +724,14 @@ class aou_l3_cov extends uvm_object;
       fc_act_order.plan("1.2", "x_hs_who", "activate,*");
       fc_act_order.plan("2.1", "x_hs_who", "deactivate,*");
     end
+    fc_flit_rps = db.group("l3.cg_flit_rps", fresh);
+    if (fresh) begin
+      p = fc_flit_rps.cp("cp_rps"); `AOU_L3_FC_FLIT_RPS(AOU_FC_REG)
+      p = fc_flit_rps.cp("cp_dir"); `AOU_FC_DIR_BINS(AOU_FC_REG)
+      void'(fc_flit_rps.add_cross("x_rps_dir", "cp_rps cp_dir"));
+      fc_flit_rps.plan("6.19", "cp_rps", "two|three|four");
+      fc_flit_rps.plan("6.19", "x_rps_dir", "two|three|four,*");
+    end
     fc_half_rps = db.group("l3.cg_half_rps", fresh);
     if (fresh) begin
       p = fc_half_rps.cp("cp_wreq"); `AOU_L3_FC_HALF_SMALL(AOU_FC_REG)
@@ -716,6 +740,7 @@ class aou_l3_cov extends uvm_object;
       p = fc_half_rps.cp("cp_rdata"); `AOU_L3_FC_HALF_DATA(AOU_FC_REG)
       p = fc_half_rps.cp("cp_wresp"); `AOU_L3_FC_HALF_SMALL(AOU_FC_REG)
       p = fc_half_rps.cp("cp_multi"); `AOU_L3_FC_HALF_MULTI(AOU_FC_REG)
+      fc_half_rps.plan("6.19", "cp_multi", "one|two|more");
     end
   endfunction
 
@@ -897,6 +922,17 @@ class aou_l3_cov extends uvm_object;
       cg_act_flit.sample();
       fc_act_flit.sample(int'(s_act_layout), int'(s_dir));
     end
+    begin
+      bit [3:0] rps = '0;
+      for (int unsigned p = 0; p < AOU_GRANULES; p++)
+        if (f.msg_start[p] && aou_cred_class_of(f.g[p][39:36]) != AOU_CC_NONE)
+          rps[f.g[p][35:34]] = 1'b1;
+      s_flit_rps = $countones(rps);
+      if (s_flit_rps != 0) begin
+        cg_flit_rps.sample();
+        fc_flit_rps.sample(int'(s_flit_rps), int'(s_dir));
+      end
+    end
     if (f.dir == AOU_L3_RX) sample_half_rps(f);
   endfunction
 
@@ -1006,10 +1042,11 @@ class aou_l3_cov extends uvm_object;
   endfunction
 
   // after_own: the sender's own DeactivateReq went before the message.
-  // crdt_rsp: a ReadData or WriteResp credit grant instead of a message.
+  // crdt_rsp: a ReadData or WriteResp credit grant instead of a message;
+  // crdt_req: a WriteReq, ReadReq or WriteData one.
   function void sample_deact_traffic(aou_cred_class_e cls, bit after_own, aou_l3_dir_e dir,
-                                     bit crdt_rsp = 1'b0);
-    s_cls = crdt_rsp ? DEACT_CRDT_RSP : int'(cls);
+                                     bit crdt_rsp = 1'b0, bit crdt_req = 1'b0);
+    s_cls = crdt_rsp ? DEACT_CRDT_RSP : crdt_req ? DEACT_CRDT_REQ : int'(cls);
     s_when = int'(after_own);
     s_dir = int'(dir);
     cg_deact_traffic.sample();

@@ -12,6 +12,8 @@
 //   w_taken_before_aw is ignored); R beats of different IDs
 //   interleaved on an M port, in the ReadData the remote die sent, and on an
 //   S port (A5; ReadData carries RID and RLAST, AoU 5.5).
+// - ilv_cg: an M-port read burst interrupted by another ID's beats, by how the
+//   DUT converted its request (aggregator, downsizer) and whether it split it.
 // - width_cg: every completed request by path, direction, the DUT RP's width,
 //   the remote die's native width on that RP and the requester's AxSIZE (full
 //   bus width or narrower), so the report shows which of the nine width
@@ -33,6 +35,13 @@
 //   the DUT's messages as aou_t1_l4a_adapter receives them; the port is the
 //   one the asymmetric RP mapping says the request came from, not the RP the
 //   message rides.
+// - rwlen_cg: every write the remote die sent, by its AWSIZE, whether its
+//   WriteReq was raised to the remote bus width, and the length of its WriteData:
+//   the layouts the DUT's receive side must take. Sampled by
+//   aou_t1_remote_mgr_driver.
+// - user_cg: every completed multi-beat request by path and direction, and
+//   whether the USER of its W or R beats changes inside the burst (read data:
+//   as the requester received it). aou_t1_attr_chk judges the values.
 // - small_cg: requests below 32 bytes (AxSIZE 0..4) by path and direction,
 //   from the same requester samples as width_cg; 1-, 2- and 16-byte bins are
 //   tagged "rare".
@@ -89,6 +98,10 @@ class aou_t1_xfer_cov extends uvm_component;
   protected int       cv_split;
   protected int       cv_beats;
   protected int       cv_wdlen;
+  protected int       cv_ilv_conv;
+  protected int       cv_ilv_subs;
+  protected int       cv_raised;
+  protected int       cv_user;
 
   protected bit [9:0] msg_id[4];
   protected bit       msg_open[4];
@@ -161,6 +174,16 @@ class aou_t1_xfer_cov extends uvm_component;
     cp_event: coverpoint cv_ev {
       `AOU_XFER_FC_EVENT(AOU_FC_CG)
     }
+  endgroup
+
+  covergroup ilv_cg;
+    cp_conv: coverpoint cv_ilv_conv {
+      `AOU_XFER_FC_ILV_CONV(AOU_FC_CG)
+    }
+    cp_subs: coverpoint cv_ilv_subs {
+      `AOU_XFER_FC_ILV_SUBS(AOU_FC_CG)
+    }
+    x_ilv: cross cp_conv, cp_subs;
   endgroup
 
   covergroup width_cg;
@@ -267,15 +290,44 @@ class aou_t1_xfer_cov extends uvm_component;
     x_wdlen: cross cp_port, cp_beat, cp_len;
   endgroup
 
+  covergroup rwlen_cg;
+    cp_beat: coverpoint cv_size {
+      `AOU_XFER_FC_SIZE(AOU_FC_CG)
+    }
+    cp_len: coverpoint cv_wdlen {
+      `AOU_XFER_FC_WIDTH(AOU_FC_CG)
+    }
+    cp_wreq: coverpoint cv_raised {
+      `AOU_XFER_FC_RAISED(AOU_FC_CG)
+    }
+    x_rwlen: cross cp_beat, cp_len, cp_wreq;
+  endgroup
+
+  covergroup user_cg;
+    cp_path: coverpoint cv_path {
+      `AOU_XFER_FC_PATH(AOU_FC_CG)
+    }
+    cp_dir: coverpoint cv_dir {
+      `AOU_XFER_FC_DIR(AOU_FC_CG)
+    }
+    cp_user: coverpoint cv_user {
+      `AOU_XFER_FC_USER(AOU_FC_CG)
+    }
+    x_user: cross cp_path, cp_dir, cp_user;
+  endgroup
+
   protected aou_fc_group fc_attr;
   protected aou_fc_group fc_excl;
   protected aou_fc_group fc_chan;
+  protected aou_fc_group fc_ilv;
   protected aou_fc_group fc_width;
   protected aou_fc_group fc_split;
   protected aou_fc_group fc_mwr;
   protected aou_fc_group fc_small;
   protected aou_fc_group fc_wprog;
   protected aou_fc_group fc_wdlen;
+  protected aou_fc_group fc_rwlen;
+  protected aou_fc_group fc_user;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -285,12 +337,15 @@ class aou_t1_xfer_cov extends uvm_component;
     attr_cg = new();
     excl_cg = new();
     chan_cg = new();
+    ilv_cg = new();
     width_cg = new();
     split_cg = new();
     mwr_cg = new();
     small_cg = new();
     wprog_cg = new();
     wdlen_cg = new();
+    rwlen_cg = new();
+    user_cg = new();
     fc_declare();
   endfunction
 
@@ -337,6 +392,13 @@ class aou_t1_xfer_cov extends uvm_component;
       `AOU_XFER_FC_EVENT_TAG(AOU_FC_REG)
       fc_chan.plan("4.31", "cp_event", "w_before_aw");
       fc_chan.plan("8.14", "cp_event", "m_r_interleave|rdata_msg_interleave|s_r_interleave");
+    end
+    fc_ilv = db.group("xfer.ilv_cg", fresh);
+    if (fresh) begin
+      p = fc_ilv.cp("cp_conv"); `AOU_XFER_FC_ILV_CONV(AOU_FC_REG)
+      p = fc_ilv.cp("cp_subs"); `AOU_XFER_FC_ILV_SUBS(AOU_FC_REG)
+      void'(fc_ilv.add_cross("x_ilv", "cp_conv cp_subs"));
+      fc_ilv.plan("8.14");
     end
     fc_width = db.group("xfer.width_cg", fresh);
     if (fresh) begin
@@ -428,6 +490,23 @@ class aou_t1_xfer_cov extends uvm_component;
       p = fc_wdlen.add_cross("x_wdlen", "cp_port cp_beat cp_len");
       `AOU_XFER_FC_X_WDLEN(AOU_FC_REG)
     end
+    fc_rwlen = db.group("xfer.rwlen_cg", fresh);
+    if (fresh) begin
+      p = fc_rwlen.cp("cp_beat"); `AOU_XFER_FC_SIZE(AOU_FC_REG)
+      p = fc_rwlen.cp("cp_len"); `AOU_XFER_FC_WIDTH(AOU_FC_REG)
+      p = fc_rwlen.cp("cp_wreq"); `AOU_XFER_FC_RAISED(AOU_FC_REG)
+      p = fc_rwlen.add_cross("x_rwlen", "cp_beat cp_len cp_wreq");
+      `AOU_XFER_FC_X_RWLEN(AOU_FC_REG)
+      fc_rwlen.plan("14.10 14.11", "x_rwlen");
+    end
+    fc_user = db.group("xfer.user_cg", fresh);
+    if (fresh) begin
+      p = fc_user.cp("cp_path"); `AOU_XFER_FC_PATH(AOU_FC_REG)
+      p = fc_user.cp("cp_dir"); `AOU_XFER_FC_DIR(AOU_FC_REG)
+      p = fc_user.cp("cp_user"); `AOU_XFER_FC_USER(AOU_FC_REG)
+      void'(fc_user.add_cross("x_user", "cp_path cp_dir cp_user"));
+      fc_user.plan("4.30", "x_user", "*,*,changes");
+    end
   endfunction
 
   // p: 0 local->remote, 1 remote->local; f: the request as the far side got it.
@@ -453,6 +532,19 @@ class aou_t1_xfer_cov extends uvm_component;
     cv_ev = int'(e);
     chan_cg.sample();
     fc_chan.sample(cv_ev);
+  endfunction
+
+  // Port r's read burst with this ID was interrupted by another ID's beats.
+  protected function void sample_ilv(int r, bit [9:0] id);
+    bit several;
+    int conv;
+    if (mshape == null) return;
+    conv = mshape.read_conv(r, int'(id), several);
+    if (conv < 0) return;
+    cv_ilv_conv = conv;
+    cv_ilv_subs = several ? 1 : 0;
+    ilv_cg.sample();
+    fc_ilv.sample(cv_ilv_conv, cv_ilv_subs);
   endfunction
 
   // One request through the remote model's splitter.
@@ -481,6 +573,28 @@ class aou_t1_xfer_cov extends uvm_component;
     fc_wdlen.sample(cv_dut, cv_size, cv_wdlen);
   endfunction
 
+  // A write the remote die sends: AWSIZE, its WriteReq's size and the bytes of
+  // each of its WriteData.
+  function void sample_rwlen(bit [2:0] size, bit [2:0] wire_size, int unsigned msg_bytes);
+    cv_size = int'(size);
+    cv_wdlen = int'(msg_bytes);
+    cv_raised = (wire_size != size) ? 1 : 0;
+    rwlen_cg.sample();
+    fc_rwlen.sample(cv_size, cv_wdlen, cv_raised);
+  endfunction
+
+  protected function void sample_user(aou_axi_txn t);
+    if (t.len == 0) return;
+    cv_user = 0;
+    if (t.dir == AOU_AXI_WR) begin
+      foreach (t.wuser[i]) if (t.wuser[i] != t.wuser[0]) cv_user = 1;
+    end else begin
+      foreach (t.ruser[i]) if (t.ruser[i] != t.ruser[0]) cv_user = 1;
+    end
+    user_cg.sample();
+    fc_user.sample(cv_path, cv_dir, cv_user);
+  endfunction
+
   // A completed request: local_side marks an S-port request (l2r), otherwise
   // a remote manager's (r2l). Aborted requests prove nothing.
   function void take_req(aou_axi_txn t);
@@ -495,6 +609,7 @@ class aou_t1_xfer_cov extends uvm_component;
     cv_req = (t.beat_bytes() < own) ? 1 : 0;
     width_cg.sample();
     fc_width.sample(cv_path, cv_dir, cv_dut, cv_rem, cv_size, cv_req);
+    sample_user(t);
     if (t.size < 3'd5) begin
       small_cg.sample();
       fc_small.sample(cv_path, cv_dir, cv_size);
@@ -683,7 +798,10 @@ class aou_t1_xfer_cov extends uvm_component;
         continue;
       end
       if (m_vif[r].mon_cb.rvalid === 1'b1 && m_vif[r].mon_cb.rready === 1'b1) begin
-        if (r_open && m_vif[r].mon_cb.rid != r_id) sample_ev(EV_M_ILV);
+        if (r_open && m_vif[r].mon_cb.rid != r_id) begin
+          sample_ev(EV_M_ILV);
+          sample_ilv(r, r_id);
+        end
         r_id = m_vif[r].mon_cb.rid;
         r_open = (m_vif[r].mon_cb.rlast !== 1'b1);
       end

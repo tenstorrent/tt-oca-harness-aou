@@ -19,9 +19,17 @@ compare_results.py recovers TB and CONFIG from the directory name as it does
 for run_list.py's output (--out-dir defaults to out/harness). The scenario
 name (`item`) is looked up in the bench's testlist for the test class, the
 plusargs and the plan IDs; an item that is not in the list is judged from
-its log alone. Exit status 1 when a leaf is FAIL or when the bench's verdict
-and the runner's disagree on pass/fail (listed as divergences: the runner
-passing a leaf the grader fails, or failing one the grader passes or XFAILs).
+its log alone. A leaf whose status is none the runner is known to write is FAIL
+whatever its log says. A result.json that can't be read, or has no item or seed and is no
+rollup (`runs`) or whole run's record (`stages`), counts as a FAIL run too, but has no row
+in a CSV, since its scenario or seed is unknown. A leaf reached through two of the
+directories given counts once.
+
+Exit status 1 when a run is FAIL, when a run directory holds no leaf, when the
+number of leaves is not the one --expect gives (a run that never wrote its
+result.json is otherwise not seen), or when the bench's verdict and the runner's
+disagree on pass/fail (listed as divergences: the runner passing a leaf the grader
+fails, or failing one the grader passes or XFAILs); 2 when there is no leaf at all.
 """
 
 import argparse
@@ -53,7 +61,8 @@ def flow_benches():
 
 
 def leaves(run_dirs):
-    """Every leaf result.json under the run directories: (leaf_dir, payload)."""
+    """Every leaf result.json under the run directories: (run directory given, leaf_dir,
+    payload); the payload is None for a result.json that can't be read as one."""
     for top in run_dirs:
         for root, dirs, files in os.walk(top):
             dirs.sort()
@@ -63,16 +72,19 @@ def leaves(run_dirs):
             try:
                 with open(path, encoding="utf-8") as fh:
                     data = json.load(fh)
+                if not isinstance(data, dict):
+                    raise ValueError("not a JSON object")
+                if "runs" in data or "stages" in data:
+                    continue  # a rollup or a whole run's record
+                if "item" not in data or "seed" not in data:
+                    raise ValueError("no item or no seed")
             except (OSError, ValueError) as e:
-                print(f"judge_run: {path}: {e}", file=sys.stderr)
-                continue
-            if not isinstance(data, dict) or "item" not in data or "seed" not in data:
-                continue  # a run-level or rollup record
-            if "runs" in data or "stages" in data or data.get("status") not in SIM_STATUSES:
+                print(f"judge_run: FAIL: cannot read {path}: {e}", file=sys.stderr)
+                yield top, root, None
                 continue
             if not data["item"]:
                 continue  # a build stage (hdl_compile) records itself with an empty item
-            yield root, data
+            yield top, root, data
 
 
 def harness_root(leaf_dir, logged):
@@ -115,7 +127,7 @@ def find_log(leaf_dir, data, root):
 
 
 def harness_status(data):
-    s = data.get("status", "")
+    s = str(data.get("status") or "")
     xf = (data.get("metadata") or {}).get("expected_fail")
     if s == "PASS" and isinstance(xf, dict) and xf.get("observed_status") == "FAIL":
         return "PASS(xfail)"
@@ -125,7 +137,7 @@ def harness_status(data):
 def judge_leaf(leaf_dir, data, entry, root, expected):
     """(status, run_dir) for one leaf, judged as `make run` judges its log (no exit status)."""
     log = find_log(leaf_dir, data, root)
-    if log is None:
+    if log is None or str(data.get("status")) not in SIM_STATUSES:
         return "FAIL", leaf_dir
     text = open(log, encoding="utf-8", errors="replace").read()
     lines = check_run.judge(text, log, expected, entry["test"] if entry else None)
@@ -156,6 +168,8 @@ def main(argv=None):
                     help="where <sim>-<tb>-<target>/results.csv go")
     ap.add_argument("--list-name", default="",
                     help="write results_<name>.csv instead of results.csv")
+    ap.add_argument("--expect", type=int, metavar="N",
+                    help="the number of leaf runs planned (sweep.py prints it); any other number found fails")
     args = ap.parse_args(argv)
 
     benches = flow_benches()
@@ -170,8 +184,17 @@ def main(argv=None):
         return ents[tb].get(name)
 
     groups = {}  # (sim, tb, target) -> rows
-    divergent, n = [], 0
-    for leaf_dir, data in leaves(args.run_dirs):
+    divergent, n, unreadable, seen, found, again = [], 0, 0, set(), set(), 0
+    for top, leaf_dir, data in leaves(args.run_dirs):
+        seen.add(top)
+        if os.path.realpath(leaf_dir) in found:
+            again += 1
+            continue
+        found.add(os.path.realpath(leaf_dir))
+        n += 1
+        if data is None:
+            unreadable += 1
+            continue
         tb = args.tb or benches.get(data.get("flow", ""), "t1")
         name = data["item"]
         entry = entry_for(tb, name)
@@ -182,14 +205,13 @@ def main(argv=None):
         row = [entry["test"] if entry else name, str(data["seed"]), entry["plusargs"] if entry else "",
                status, entry["plan_ids"] if entry else "", run_dir, name, hs]
         groups.setdefault((sim, tb, target), []).append(row)
-        n += 1
         if diverges(status, hs):
             divergent.append((name, data["seed"], status, hs, run_dir))
 
     if not n:
         print("judge_run: no leaf result.json found", file=sys.stderr)
         return 2
-    bad = 0
+    bad = unreadable
     for (sim, tb, target), rows in sorted(groups.items()):
         d = os.path.join(args.out_dir, f"{sim}-{tb}-{target}")
         os.makedirs(d, exist_ok=True)
@@ -204,8 +226,17 @@ def main(argv=None):
         print(f"{len(rows) - len(failed)}/{len(rows)} PASS/XFAIL; results in {path}")
     for name, seed, status, hs, run_dir in divergent:
         print(f"divergence: {name} seed={seed} bench={status} harness={hs} {run_dir}")
+    if again:
+        print(f"judge_run: {again} result(s) found again through another directory given; counted once",
+              file=sys.stderr)
+    empty = [d for d in args.run_dirs if d not in seen]
+    for d in empty:
+        print(f"judge_run: FAIL: no leaf result.json under {d}", file=sys.stderr)
+    miscount = args.expect is not None and n != args.expect
+    if miscount:
+        print(f"judge_run: FAIL: {n} leaf run(s) found, {args.expect} expected", file=sys.stderr)
     print(f"judge_run: {n} leaf run(s), {bad} FAIL, {len(divergent)} divergence(s)")
-    return 1 if bad or divergent else 0
+    return 1 if bad or divergent or empty or miscount else 0
 
 
 if __name__ == "__main__":

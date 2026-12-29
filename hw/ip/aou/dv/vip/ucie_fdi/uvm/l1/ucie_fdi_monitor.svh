@@ -20,7 +20,9 @@
 // (UCIe r3.0 §10.3.3.7): the partial flits are abandoned. That is seen on
 // the interface alone (pl_state_sts Active -> LinkError with a flit part-way
 // in either direction), so a passive monitor on a real Adapter judges it the
-// same way as the model's own.
+// same way as the model's own. A link-down at a flit boundary can still find a
+// partial RX flit, one whose cancelled part the Adapter had yet to replay: on
+// entry to LinkError, LinkReset or Disabled it is dropped as well.
 // The checks on the stall handshake follow r3.0 §10.3.2 (rules 1 to 8).
 // The Protocol Layer may present a flit (lp_valid, lp_irdy) in any state but
 // Reset and wait for pl_trdy (r3.0 §10.2.4, Table 10-3 lp_irdy); pl_trdy, and
@@ -32,11 +34,16 @@
 // Errors (UCIe r3.0 Table 10-3, §10.3.1): a cancel unit that carried pl_error
 // must be cancelled and no RX data may follow until the link has left Active
 // to retrain (FDI-R06; after an error in Reset or Retrain, with the Receiver
-// already active, the link reaches Active first), or has gone down, and
-// pl_error needs the Receiver active (FDI-R58); lp_corrupt_crc
-// comes with lp_valid on the last transfer of a 128B half (FDI-R59), on both
+// already active, the link reaches Active first), or has gone down. On a CXL
+// stream a real Adapter never shows that Retrain, so there a passive monitor
+// judges only the cancel. pl_error needs the Receiver active (FDI-R58), and
+// lp_corrupt_crc comes with lp_valid on the last transfer of a 128B half (FDI-R59), on both
 // halves if on the first (FDI-R60). At 512 B and up they, like
 // pl_flit_cancel, apply to every flit of the transfer.
+// Unknown values (FDI-R68): lp_valid, lp_irdy and lp_stallack are 0 or 1 in
+// every clock out of reset, and so are the bytes of lp_data the Adapter owns
+// when they transfer. The payload is the Protocol Layer's own and is not
+// judged. The link-state monitor does the same for the signals it samples.
 class ucie_fdi_monitor extends uvm_monitor;
   `uvm_component_utils(ucie_fdi_monitor)
 
@@ -58,7 +65,7 @@ class ucie_fdi_monitor extends uvm_monitor;
   int unsigned n_rx_cancel_h1;   // RX flits with a second-half cancel (none at 256 B)
   int unsigned n_rx_cancel_rep;  // RX flits with one half cancelled more than once
   int unsigned n_tx_abandoned;   // partial flits abandoned on a mid-flit LinkError
-  int unsigned n_rx_abandoned;
+  int unsigned n_rx_abandoned;   // ... or waiting for a replay when the link went down
   // RX beats in Reset and in Retrain with the Receiver Active (+ucie_rx_early)
   int unsigned n_rx_beats_reset;
   int unsigned n_rx_beats_retrain;
@@ -67,6 +74,7 @@ class ucie_fdi_monitor extends uvm_monitor;
   // Protocol Layer sends compares against this, not wall-clock cycles, so the pl_trdy policy
   // the seed drew doesn't decide the result.
   int unsigned n_tx_ready;
+  int unsigned n_tx_unused;      // ... of them, with no beat presented (lp_valid or lp_irdy low)
   int unsigned n_rx_nops;        // uncancelled RX NOP flits, discarded
   int unsigned n_rx_nop_cancels; // cancels of a first half (or transfer) of NOPs only
   int unsigned n_tx_nops;        // TX NOP flits (Protocol ID 00b) where the stream allows them
@@ -104,16 +112,17 @@ class ucie_fdi_monitor extends uvm_monitor;
   local int unsigned  trdy_low;     // cycles of the current pl_trdy-low run
   local bit           trdy_low_in;  // ... which started inside a TX flit
   local bit           trdy_low_ok;  // ... all in Active, with no stall handshake or hold
+  local bit           ctl_x_q;      // FDI-R68: a control signal was unknown in the last clock
   local bit           abandon_h_done;  // ... right after a whole 128B half: its cancel may follow
   // Rule evaluations for the ledger, by index; flushed in check_phase.
   typedef enum int {
     R01, R02, R05, R06, R07, R08, R09, R10, R12, R13, R35, R43, R44, R45, R57, R58, R59, R60,
-    R64, N_RULES
+    R64, R68, N_RULES
   } rule_e;
   local static const string RULE[N_RULES] = '{
       "FDI-R01", "FDI-R02", "FDI-R05", "FDI-R06", "FDI-R07", "FDI-R08", "FDI-R09", "FDI-R10",
       "FDI-R12", "FDI-R13", "FDI-R35", "FDI-R43", "FDI-R44", "FDI-R45", "FDI-R57", "FDI-R58",
-      "FDI-R59", "FDI-R60", "FDI-R64"};
+      "FDI-R59", "FDI-R60", "FDI-R64", "FDI-R68"};
   local int unsigned  n_chk[N_RULES];
 
   function new(string name, uvm_component parent);
@@ -139,6 +148,24 @@ class ucie_fdi_monitor extends uvm_monitor;
 
   local function void chk(rule_e r);
     n_chk[r]++;
+  endfunction
+
+  // The run may not end while a stall handshake waits for lp_stallack, or a
+  // Protocol Layer that never gives it would pass (FDI-R57, stall_timeout).
+  function void phase_ready_to_end(uvm_phase phase);
+    super.phase_ready_to_end(phase);
+    if (!phase.is(uvm_run_phase::get()) || !cfg.checks_en || !stall_waits()) return;
+    phase.raise_objection(this, "a stall handshake waits for lp_stallack");
+    fork
+      begin
+        while (stall_waits()) @(vif.mon_cb);
+        phase.drop_objection(this);
+      end
+    join_none
+  endfunction
+
+  local function bit stall_waits();
+    return prev_rst_n && prev_sr && !prev_sa && sr_cycles < cfg.stall_timeout;
   endfunction
 
   function void check_phase(uvm_phase phase);
@@ -169,6 +196,9 @@ class ucie_fdi_monitor extends uvm_monitor;
       chk(R07);
       if (vif.mon_cb.pl_stallreq !== 1'b0 || vif.mon_cb.lp_stallack !== 1'b0)
         err(R07, "pl_stallreq and lp_stallack must both be low at reset exit");
+      if (vif.mon_cb.lp_valid !== 1'b0 || vif.mon_cb.lp_irdy !== 1'b0)
+        err(R07, "lp_valid and lp_irdy must both be low at reset exit");
+      ctl_x_q = 1'b0;
       prev_sts = sts;
       irdy_grace = 0;
     end
@@ -183,11 +213,38 @@ class ucie_fdi_monitor extends uvm_monitor;
       abandon(vif.mon_cb.pl_flit_cancel === 1'b1);
     // A drain ends with LinkError (nothing was framed during it).
     if (prev_sts == FDI_STS_LINKERROR && sts != FDI_STS_LINKERROR) tx_beat = 0;
+    check_known();
     sample_tx(sts);
     sample_stall(sts);
     sample_rx(sts);
+    if (sts != prev_sts && sts inside {FDI_STS_LINKERROR, FDI_STS_LINKRESET, FDI_STS_DISABLED})
+      drop_rx();
     prev_sts = sts;
     prev_rst_n = 1'b1;
+  endfunction
+
+  // FDI-R68, one report each time a control signal becomes unknown.
+  local function void check_known();
+    bit x = $isunknown({vif.mon_cb.lp_valid, vif.mon_cb.lp_irdy, vif.mon_cb.lp_stallack});
+    chk(R68);
+    if (x && !ctl_x_q)
+      err(R68, $sformatf("lp_valid=%b lp_irdy=%b lp_stallack=%b", vif.mon_cb.lp_valid,
+                         vif.mon_cb.lp_irdy, vif.mon_cb.lp_stallack));
+    ctl_x_q = x;
+  endfunction
+
+  // FDI-R68 on the Flit Header and CRC bytes the transfer of this beat holds.
+  local function void check_known_bytes();
+    static int unsigned pos[6] = '{0, 1, 126, 127, 254, 255};
+    int unsigned n = flit_chunk_bytes(cfg.beat_bytes);
+    foreach (pos[i]) begin
+      if (pos[i] / n != tx_beat) continue;
+      for (int unsigned l = 0; l < cfg.fpb(); l++) begin
+        logic [7:0] b = vif.mon_cb.lp_data[8 * (l * FLIT_BYTES + pos[i] % n) +: 8];
+        if ($isunknown(b))
+          err(R68, $sformatf("byte %0d of a TX flit (lane %0d) is %b", pos[i], l, b));
+      end
+    end
   endfunction
 
   // The link left Active for LinkError: the Protocol Layer must drop its partial TX flit
@@ -198,16 +255,15 @@ class ucie_fdi_monitor extends uvm_monitor;
   // The Protocol Layer may keep presenting a flit in LinkError (pl_trdy stays low, so
   // nothing transfers, unless the Adapter drains it under a stall handshake,
   // FDI-R43); FDI-R44 still requires lp_irdy low in Reset once the grace
-  // after LinkError has run out. With a stall handshake open (pl_stallreq
-  // high, lp_stallack low) the partial TX flit is dropped too, but its place
-  // (tx_beat) is kept: the Adapter drains the Protocol Layer until
-  // lp_stallack (§10.3.3.7: it "must provide pl_trdy to the upper layer to
-  // drain the packets"), and one that holds its flit may finish it there and
-  // acknowledge at its boundary (§10.3.2 rule 4), which FDI-R13 then sees as
-  // one. sample_tx() follows the drain.
+  // after LinkError has run out. The partial TX flit is dropped, but its place
+  // (tx_beat) is kept while the Protocol Layer goes on presenting: under a
+  // stall handshake, carried into LinkError or started there, the Adapter
+  // drains the Protocol Layer until lp_stallack (§10.3.3.7: it "must provide
+  // pl_trdy to the upper layer to drain the packets"), and one that holds its
+  // flit may finish it there and acknowledge at its boundary (§10.3.2 rule 4),
+  // which FDI-R13 then sees as one. sample_tx() follows the drain.
   local function void abandon(bit c);
     bit rx = rx_cur.size() != 0 && !(rx_half_done && rx_beat == cfg.bpf() && !c);
-    bit hs = vif.mon_cb.pl_stallreq === 1'b1 && vif.mon_cb.lp_stallack !== 1'b1;
     if (tx_beat != 0) begin
       n_tx_abandoned++;
       if (cov != null) cov.sample_abandon(1'b0);
@@ -227,9 +283,21 @@ class ucie_fdi_monitor extends uvm_monitor;
                 rx ? $sformatf(" RX flit abandoned after %0d transfer(s) (a flit takes %0d)",
                                rx_beat, cfg.bpf()) : ""), UVM_MEDIUM)
     tx_cur.delete(); tx_stall = 0; tx_cc_h0 = 1'b0; tx_cc_any = 1'b0;
-    if (!hs) tx_beat = 0;
     if (!rx) return;
     abandon_h_done = rx_half_done;
+    rx_cur.delete(); rx_beat = 0; rx_bubbles = 0; rx_half_done = 1'b0;
+    rx_err_unit = 1'b0;
+  endfunction
+
+  // The link has gone down with part of an RX flit still to be replayed: the
+  // replay will not come (r3.0 §10.3.3.5 to §10.3.3.7: both sides flush their
+  // flits). After sample_rx(), which deals with this clock's cancel.
+  local function void drop_rx();
+    if (rx_cur.size() == 0) return;
+    n_rx_abandoned++;
+    `uvm_info(get_type_name(), $sformatf(
+              "link down with an RX flit part-way: dropped after %0d of its %0d transfer(s)",
+              rx_beat, cfg.bpf()), UVM_MEDIUM)
     rx_cur.delete(); rx_beat = 0; rx_bubbles = 0; rx_half_done = 1'b0;
     rx_err_unit = 1'b0;
   endfunction
@@ -282,12 +350,16 @@ class ucie_fdi_monitor extends uvm_monitor;
       err(R43, $sformatf("pl_trdy high while pl_state_sts=0x%0h%s", sts,
                          v && i ? $sformatf(" (a TX transfer, beat %0d)", tx_beat) : ""));
 
-    if (t && sts == FDI_STS_ACTIVE && vif.mon_cb.pl_stallreq !== 1'b1 &&
-        vif.mon_cb.lp_stallack !== 1'b1)
+    if (t && fdi_sts_active(sts) && vif.mon_cb.pl_stallreq !== 1'b1 &&
+        vif.mon_cb.lp_stallack !== 1'b1) begin
       n_tx_ready++;
+      if (!(v && i)) n_tx_unused++;
+    end
     if (fcov != null) sample_trdy_run(sts, t);
     if (tx_beat != 0 && !t) tx_stall++;
-    check_corrupt(v, v && i && t);
+    // What a drain takes in LinkError is dropped, and need not go on from the
+    // flit LinkError cut: no place in a flit to judge lp_corrupt_crc by.
+    check_corrupt(v, v && i && t && sts != FDI_STS_LINKERROR);
     if (sts == FDI_STS_LINKERROR) begin
       drain(v && i, t);
       return;
@@ -309,6 +381,7 @@ class ucie_fdi_monitor extends uvm_monitor;
       tx_stall = 0;
     end
     chk(R01);
+    if (cfg.check_tx_adapter_bytes) check_known_bytes();
     foreach (tx_cur[l]) tx_cur[l].put_beat(cfg.beat_bytes, tx_beat, vif.mon_cb.lp_data, l);
     tx_beat++;
     if (tx_beat == cfg.bpf()) begin
@@ -396,7 +469,7 @@ class ucie_fdi_monitor extends uvm_monitor;
   // A run of pl_trdy low that the policy made: every cycle of it in Active,
   // with no stall handshake and no tx_hold. Sampled when pl_trdy rises again.
   local function void sample_trdy_run(logic [3:0] sts, bit t);
-    bit quiet = sts == FDI_STS_ACTIVE && vif.mon_cb.pl_stallreq !== 1'b1 &&
+    bit quiet = fdi_sts_active(sts) && vif.mon_cb.pl_stallreq !== 1'b1 &&
                 vif.mon_cb.lp_stallack !== 1'b1 && !cfg.tx_hold;
     if (!t) begin
       if (trdy_low == 0) begin
@@ -475,13 +548,21 @@ class ucie_fdi_monitor extends uvm_monitor;
     // an error in Reset or Retrain (the Receiver already active) the link
     // reaches Active first and retrains from there, so the wait ends only
     // when it leaves Active, or when the link goes down (LinkError, LinkReset,
-    // Disabled: any state but Reset, Retrain and Active).
+    // Disabled: any state but Reset, Retrain and Active). The model never enters
+    // L1 or L2 instead of retraining. A real Adapter may, when the error meets a
+    // PM Response in Active (r3.0 §10.2.9, §10.3.3.4), so a passive monitor
+    // accepts it. A real Adapter
+    // running CXL replays, or enters L1 or L2, with no Retrain in between on
+    // pl_state_sts (stream_shows_vlsm), so a passive monitor doesn't wait for
+    // one there. The model shows its Retrain on every stream, and is held to it.
     if (rx_half_done && rx_err_unit) begin
       chk(R06);
       if (!c) err(R06, "a 128B half (from 256 B up, a transfer) with pl_error was not cancelled");
       rx_err_unit = 1'b0;
-      rx_err_wait = c;
+      rx_err_wait = c && (cfg.is_active || !stream_shows_vlsm(cfg.stream));
     end
+    if (cfg.is_active && rx_err_wait && sts inside {FDI_STS_L1, FDI_STS_L2})
+      err(R06, $sformatf("pl_state_sts 0x%0h after a pl_error, with no Retrain", sts));
     if ((fdi_sts_active(prev_sts) && !fdi_sts_active(sts)) ||
         !(sts inside {FDI_STS_RESET, FDI_STS_RETRAIN} || fdi_sts_active(sts)))
       rx_err_wait = 1'b0;

@@ -3,23 +3,38 @@
 //==================================================
 // VCS line, condition, branch and FSM exclusions applied by `make cov_report` (urg -elfile), for code
 // that no stimulus can reach. Every item states why; DECISIONS.md D10 lists what may be
-// excluded this way. Items are keyed by URG's module and block checksums: when the RTL
-// around an item changes, URG reports the item as not applied and it must be reviewed.
-// Refreshing after an RTL change: a cov_report urg.log with UCAPI-EL warnings (module checksum
-// mismatch, invalid branch vector) names the stale module. Check in the RTL that each of its
-// items is still the same dead code, then rerun that urg command, without -elfile, from an
-// empty directory with `-dump full_exclusions line+branch+cond+fsm` added: it writes
+// excluded this way. Items are keyed by URG's checksums (below), so after an RTL change URG may
+// skip an item with a UCAPI-EL warning, or move it without a warning to another object with the
+// same statement: review the items of every module whose RTL changed.
+// Refreshing after an RTL change: rerun the urg command of a cov_report urg.log, without -elfile,
+// from an empty directory with `-dump full_exclusions line+branch+cond+fsm` added: it writes
 // fullexclude_module.<metric> there, listing every item of every module with its current
-// checksums, commented out. Copy the module's CHECKSUM line and each item's line from it, keep
-// the annotations, and rerun until urg reports no UCAPI-EL warning.
+// checksums, commented out. Do this for every build. A block is stale when no dump holds its
+// CHECKSUM line. The UCAPI-EL warnings of a urg.log don't tell: a build without a block's variant
+// gives the same ones. Check in the RTL that each item of a stale block is still the same dead
+// code, then copy the CHECKSUM line and each item's line from the dump of a build with that
+// variant, except the item checksum "1" described below, and keep the annotations.
 // Modules whose shape depends on a parameter (AOU_AGGREGATOR, the asymmetric-RP arbiters,
-// AOU_ID_REMAPPER, AOU_RX_CORE, AOU_TX_AXI_BUFFER) carry one block per variant. A build without
-// that variant, or without the module, reports its blocks as an unknown module or a checksum
-// mismatch; that is expected, and only a warning for a variant the build does have needs review.
-// A condition item is matched by its number alone. A merge of several configurations by module
-// definition (urg -flex_merge code_union) numbers the merged module's conditions its own way, so
-// a condition goes in only where its number is the same in every variant; otherwise that merge
-// excludes unrelated rows without a warning.
+// AOU_ID_REMAPPER, AOU_RX_CORE, AOU_TX_AXI_BUFFER) carry one block per variant. A CHECKSUM line
+// holds the module's checksum and the variant's checksum for that metric; each item holds its
+// number and its item checksum, a hash of its statement or branch. URG applies an item by its
+// number, without checking its item checksum, only in a variant whose checksum matches its block.
+// In a build with one variant of a module, every block of the module is compared with it. In a
+// build with several, a block under the plain module name is compared with the first variant URG
+// lists only, and a block whose MODULE line names a variant exactly as URG's dump writes it
+// (parameters and trailing space included) is compared with that variant. Everywhere else URG
+// looks the item up by its item checksum: it excludes the one object with that checksum without
+// a warning, or skips the item with a UCAPI-EL warning when no object or more than one has it.
+// So these warnings are expected in a build without the variant or the module, and an item
+// lands on the same statement in every variant that holds that statement once. That is right
+// for code dead in all of them. An item whose statement is dead in its variant but live in
+// another names its variant exactly and carries the item checksum "1", which matches no object;
+// keep that "1" when refreshing.
+// A merge of several configurations by module definition (urg -flex_merge code_union) gives a
+// module with several variants a merged checksum of its own, so there every item of its blocks
+// goes through the lookup, and an item whose statement the merged module holds more than once
+// is skipped. Check such a merge against the per-configuration reports made with this file:
+// every object it excludes must be excluded in at least one of them.
 // Format Version: 2
 // ExclMode: default
 //==================================================
@@ -33,7 +48,7 @@
 // dead too. Behaviour is unaffected; the RTL could drop the six arms.
 // The default arms of the state decode and of the invalid-message decode are dead as well: the
 // state register is one-hot, resets to DISABLED and only loads one of the four named states.
-CHECKSUM: "4264263455 1265494517"
+CHECKSUM: "3304282705 1265494517"
 ANNOTATION: "ModuleName: AOU_ACTIVATION_CTRL"
 MODULE: AOU_ACTIVATION_CTRL
 ANNOTATION: "Dead since #108: an ActivateAck time-out also aborts, and the abort arm comes first"
@@ -52,7 +67,7 @@ ANNOTATION: "Dead default: the one-hot state register only ever holds DISABLED, 
 Block 135 "3821426905" "w_nxt_st = DISABLED;"
 ANNOTATION: "Dead default: the one-hot state register only ever holds the four named states, and each has its own arm"
 Block 208 "1321379311" "w_invalid_msgtype = 1'b0;"
-CHECKSUM: "4264263455 25840806"
+CHECKSUM: "3304282705 25840806"
 ANNOTATION: "ModuleName: AOU_ACTIVATION_CTRL"
 MODULE: AOU_ACTIVATION_CTRL
 ANNOTATION: "Dead since #108: an ActivateAck time-out also aborts, and the abort arm comes first"
@@ -76,11 +91,13 @@ Branch 25 "4223081920" "r_cur_st" (12) "r_cur_st default,-,-,-,-,-,-,-,-"
 // leaves L1 only through Retrain (UCIe r3.0 §10.2.6, Figure 10-19; §10.2.9 states it as "L1
 // exit transitions the state machine through Retrain to Active", and only L2 exits through
 // Reset), so pl_state_sts never goes from L1 straight to Reset. A link loss in L1 goes to
-// LinkError, LinkReset or Disabled, which the FSM's other arms take.
+// LinkError, LinkReset or Disabled, which the FSM's other arms take. Only a hard reset of
+// the Adapter alone would get there (§10.3.3.1: Reset is also entered when the interface
+// reset is released), which is no normal scenario.
 // The same arc is excluded as the line and branch of its next-state arm. The default arms of
 // the next-state, lp_state_req and FSM-state decodes are dead: the state register is one-hot,
 // resets to ST_RESET and only loads one of its eleven named states.
-CHECKSUM: "3229915601 3559343899"
+CHECKSUM: "521564011 3559343899"
 ANNOTATION: "ModuleName: AOU_FDI_BRINGUP_CTRL"
 MODULE: AOU_FDI_BRINGUP_CTRL
 Fsm r_cur_st "3559343899"
@@ -136,40 +153,61 @@ Branch 6 "2008515303" "(!I_RESETN)" (4) "(!I_RESETN) 0,1,0,-,0"
 // list all eight AxSIZE values. (On narrower ports the ARSIZE default takes sizes wider than the
 // port: only illegal AXI reaches it, so it stays a hole.) Each port width builds a different
 // module variant, hence one block per checksum.
-CHECKSUM: "3654962034 259691037"
+CHECKSUM: "4115366552 2505258833"
 ANNOTATION: "ModuleName: AOU_AGGREGATOR"
 MODULE: AOU_AGGREGATOR
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
 Block 54 "601155572" "size_in_bytes = 8'b0;"
-CHECKSUM: "3654962034 3578177191"
+CHECKSUM: "4115366552 783639418"
 ANNOTATION: "ModuleName: AOU_AGGREGATOR"
 MODULE: AOU_AGGREGATOR
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
 Block 60 "601155572" "size_in_bytes = 8'b0;"
+// The 1024-bit ARSIZE default line. Narrower ports hold the same statement, which only an illegal
+// ARSIZE reaches there, so this item names the 1024-bit variant exactly as URG's dump writes it
+// (keep the trailing space) and carries the item checksum "1", which matches no object: URG
+// applies it in that variant only (header). The variant's name holds the M port's read limit, so
+// each limit (32, 37, 48) has a block of its own. Do not refresh "1" from a dump: the dump
+// writes the real checksum, which would exclude the same statement on the narrower ports again. The
+// branch item below needs no such care: only the 1024-bit ARSIZE case lists all eight values, so no
+// other variant holds that branch.
+CHECKSUM: "4115366552 783639418"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR ( parameter DATA_WD=1024,ADDR_WD=64,ID_WD=10,STRB_WD=128,LEN_WD=8,DATA_BYTE=128,RD_MO_CNT=32,ADDR_OFF_WD=7,AOU_AGG_AWCH_PAYLOAD_WD=115,AOU_AGG_WCH_PAYLOAD_WD=1169 ) "
+MODULE: AOU_AGGREGATOR ( parameter DATA_WD=1024,ADDR_WD=64,ID_WD=10,STRB_WD=128,LEN_WD=8,DATA_BYTE=128,RD_MO_CNT=32,ADDR_OFF_WD=7,AOU_AGG_AWCH_PAYLOAD_WD=115,AOU_AGG_WCH_PAYLOAD_WD=1169 ) 
 ANNOTATION: "Dead default: on a 1024-bit port the eight arms cover every value of the 3-bit ARSIZE"
-Block 102 "2520560086" "w_aggregator_araddr_align = '0;"
-CHECKSUM: "3654962034 3914879922"
+Block 99 "1" "w_aggregator_araddr_align = '0;"
+CHECKSUM: "4115366552 783639418"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR ( parameter DATA_WD=1024,ADDR_WD=64,ID_WD=10,STRB_WD=128,LEN_WD=8,DATA_BYTE=128,RD_MO_CNT=37,ADDR_OFF_WD=7,AOU_AGG_AWCH_PAYLOAD_WD=115,AOU_AGG_WCH_PAYLOAD_WD=1169 ) "
+MODULE: AOU_AGGREGATOR ( parameter DATA_WD=1024,ADDR_WD=64,ID_WD=10,STRB_WD=128,LEN_WD=8,DATA_BYTE=128,RD_MO_CNT=37,ADDR_OFF_WD=7,AOU_AGG_AWCH_PAYLOAD_WD=115,AOU_AGG_WCH_PAYLOAD_WD=1169 ) 
+ANNOTATION: "Dead default: on a 1024-bit port the eight arms cover every value of the 3-bit ARSIZE"
+Block 99 "1" "w_aggregator_araddr_align = '0;"
+CHECKSUM: "4115366552 783639418"
+ANNOTATION: "ModuleName: AOU_AGGREGATOR ( parameter DATA_WD=1024,ADDR_WD=64,ID_WD=10,STRB_WD=128,LEN_WD=8,DATA_BYTE=128,RD_MO_CNT=48,ADDR_OFF_WD=7,AOU_AGG_AWCH_PAYLOAD_WD=115,AOU_AGG_WCH_PAYLOAD_WD=1169 ) "
+MODULE: AOU_AGGREGATOR ( parameter DATA_WD=1024,ADDR_WD=64,ID_WD=10,STRB_WD=128,LEN_WD=8,DATA_BYTE=128,RD_MO_CNT=48,ADDR_OFF_WD=7,AOU_AGG_AWCH_PAYLOAD_WD=115,AOU_AGG_WCH_PAYLOAD_WD=1169 ) 
+ANNOTATION: "Dead default: on a 1024-bit port the eight arms cover every value of the 3-bit ARSIZE"
+Block 99 "1" "w_aggregator_araddr_align = '0;"
+CHECKSUM: "4115366552 4218989418"
 ANNOTATION: "ModuleName: AOU_AGGREGATOR"
 MODULE: AOU_AGGREGATOR
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
 Block 57 "601155572" "size_in_bytes = 8'b0;"
-CHECKSUM: "3654962034 2207599589"
+CHECKSUM: "4115366552 394316206"
 ANNOTATION: "ModuleName: AOU_AGGREGATOR"
 MODULE: AOU_AGGREGATOR
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
-Branch 43 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
-CHECKSUM: "3654962034 2545029942"
+Branch 45 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
+CHECKSUM: "4115366552 2685719967"
 ANNOTATION: "ModuleName: AOU_AGGREGATOR"
 MODULE: AOU_AGGREGATOR
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
-Branch 139 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
+Branch 141 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
 ANNOTATION: "Dead default: on a 1024-bit port the eight arms cover every value of the 3-bit ARSIZE"
-Branch 148 "1803434087" "I_S_ARSIZE" (8) "I_S_ARSIZE default"
-CHECKSUM: "3654962034 4179065932"
+Branch 149 "1803434087" "I_S_ARSIZE" (8) "I_S_ARSIZE default"
+CHECKSUM: "4115366552 1491313384"
 ANNOTATION: "ModuleName: AOU_AGGREGATOR"
 MODULE: AOU_AGGREGATOR
 ANNOTATION: "Dead default: the eight arms cover every value of the 3-bit AWSIZE"
-Branch 75 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
+Branch 77 "2063382849" "w_s_awsize_mux" (8) "w_s_awsize_mux default"
 //
 // AOU_ASYMMETRIC_QOS_CURRENT_ARBITER: the default arm of the grant decode, for 4, 3 and 2 RPs.
 // The arbiter's grant register resets one-hot and loads only when a request is present. Both
@@ -250,8 +288,24 @@ Branch 1 "345280681" "I_AXI_AXSIZE" (8) "I_AXI_AXSIZE default"
 // two reservation flags. "Valid, map ready, READY low" is the condition of the `if` just before
 // it, which always takes it. "Valid, map not ready, READY high" can't occur: AOU_ASYMMETRIC_RP_PROC
 // gives the remapper a VALID only on a merged port, and drives that port's READY as the mux's
-// READY ANDed with the map's ready. One block per variant (two RPs; three or four RPs).
+// READY ANDed with the map's ready. One block per variant (two RPs; two RPs with 21 requests per
+// S port; three or four RPs; four RPs with a limit of its own per S port and direction). The last
+// is one build with eight variants, 18 to 30 requests, so its blocks name their variant.
+// Four of those (19, 21, 25 and 30) are write tables only, with I_R_LAST tied to 1, so "response
+// accepted, not the last beat" can't occur there. It stays a hole in that build's report: an item
+// for it lands on a live condition in the merge of all configurations.
 CHECKSUM: "1824310969 3940501065"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER"
+MODULE: AOU_ID_REMAPPER
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 235197057"
 ANNOTATION: "ModuleName: AOU_ID_REMAPPER"
 MODULE: AOU_ID_REMAPPER
 ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
@@ -265,6 +319,94 @@ Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 
 CHECKSUM: "1824310969 1309103559"
 ANNOTATION: "ModuleName: AOU_ID_REMAPPER"
 MODULE: AOU_ID_REMAPPER
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 3045097141"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=18,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=18,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=18,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=18,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 1448020677"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=19,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=19,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=19,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=19,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 792390805"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=21,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=21,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=21,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=21,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 661838186"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=23,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=23,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=23,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=23,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 2275894686"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=25,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=25,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=25,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=25,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 806790781"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=27,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=27,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=27,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=27,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 3622975780"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=29,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=29,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=29,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=29,MAP_TABLE_IDX_WD=5 ) 
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
+ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"
+Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 "110")
+CHECKSUM: "1824310969 3338288887"
+ANNOTATION: "ModuleName: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=30,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=30,MAP_TABLE_IDX_WD=5 ) "
+MODULE: AOU_ID_REMAPPER ( parameter WID_WD=10,NID_WD=8,MO_NUM=30,MO_CNT_WD=5,MAP_TABLE_ENTRY_NUM=30,MAP_TABLE_IDX_WD=5 ) 
 ANNOTATION: "A merged port's READY includes the map's ready, so READY is never high while the map is not ready"
 Condition 2 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (2 "101")
 ANNOTATION: "Valid, map ready and READY low is the earlier if's condition, which always takes it"

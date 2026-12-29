@@ -1,0 +1,18 @@
+`verilator_config
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: (c) 2026 Tenstorrent USA Inc
+// Lint configuration of the UCIe FDI model for the lint target of dv/Makefile,
+// which also turns the lint off for the UVM checkout it compiles.
+lint_off -rule TIMESCALEMOD
+// The interfaces carry every FDI signal; each component uses part of them.
+lint_off -rule UNUSEDSIGNAL
+lint_off -rule UNUSEDPARAM
+// Packages include many class files, so declarations never match file names.
+lint_off -rule DECLFILENAME
+// The self-test's top drives Adapter outputs itself to break rules on purpose
+// (+neg), beside the clocking blocks of the interfaces.
+lint_off -rule MULTIDRIVENPROC -file "*/interface/ucie_fdi_mb_if.sv"
+lint_off -rule MULTIDRIVENPROC -file "*/interface/ucie_fdi_lsm_if.sv"
+// Class members and interface signals the self-test sets through handles and
+// virtual interfaces, which this rule does not follow.
+lint_off -rule UNDRIVEN

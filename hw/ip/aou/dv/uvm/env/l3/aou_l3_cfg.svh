@@ -32,6 +32,10 @@ class aou_l3_cfg extends uvm_object;
   int unsigned       ret_delay = 4;      // ticks, for AOU_RET_DELAYED
   // TX counter maximum: credits granted beyond it saturate (6.4).
   int unsigned       tx_cred_max = 2048;
+  // Granules each of the DUT's TX credit counters holds, per RP and class, its
+  // Tx Max Credit (MAS 3.9): the RTL's RPn_*_MAX_CREDIT default (the MAS gives
+  // no figure). AOU_FDI_CHECKER's shadow counters hold as many (CRD_CAPACITY).
+  int unsigned       dut_tx_cred_max = 2048;
   // Most credit the DUT may advertise per RP and class (its RX FIFO, MAS 3.9);
   // 0: not known, unchecked (T1-C40).
   int unsigned       dut_max_cred[AOU_RP_MAX][AOU_CC_NUM];
@@ -71,9 +75,6 @@ class aou_l3_cfg extends uvm_object;
   // sends the last activation message).
   bit                act_req_after_grant;
   bit                initial_grant = 1'b1;   // CrdtGrant right after our ActivateAck
-  // Send credited messages once ActivateReq is sent and ActivateAck received
-  // (9.2) instead of waiting for ENABLED (8.4).
-  bit                send_after_ack_rcvd;
   // Hold the DUT to the Activation placement added after v0.7.1, whatever the
   // wire format (+v0p9draft, aou_t1_env_cfg::v0p9draft). Today that is 4.4 as
   // the v0.9 draft words it: an Activation message shares its flit with

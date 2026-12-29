@@ -40,7 +40,7 @@ messages (the four-granule ActivateReq carrying a profile per plane, Ch. 11),
 judged by the v0.8 activation and credit-ordering rules (v0.8 decides where
 the two differ).
 Section numbers here are v0.8's unless marked v0.7; the wire-format package
-cites v0.7's. It observes either or both directions -- the LP stream the die
+mostly cites v0.7's. It observes either or both directions -- the LP stream the die
 under observation drives, the PL stream its peer drives -- reconstructs 256-byte
 flits and reports protocol violations on hardware status ports: a sticky
 per-class vector, a frozen first-violation capture record, a per-direction flit
@@ -100,8 +100,9 @@ package only.
 
 ### The wire-format package
 
-`aou_fdi_wire_pkg.sv` is AoU v0.7 as the checker reads it, each value citing its
-section: flit geometry and granule positions (4.2, Figure 4); the protocol
+`aou_fdi_wire_pkg.sv` is the AoU v0.8 wire format as the checker reads it. It
+differs from v0.7's only in the Activation messages, which cite v0.8; every other
+value cites the v0.7 section it was written from: flit geometry and granule positions (4.2, Figure 4); the protocol
 header (4.3, Figure 5); first-byte fields and the MSGTYPE, MISCOP, DLENGTH and
 ACTIVATIONOP encodings (Tables 1, 15, 27, 5.4); message lengths (Tables 2-13,
 19, 26); the credit encoding (Table 18); and the two Misc layouts (Figures 19,
@@ -243,7 +244,7 @@ for a number nobody read.
 | 4 | `VIOL_RSVD_NONZERO` | Reserved field non-zero (Tables 2, 3, 10-13, 18; v0.7 Table 26). |
 | 5 | `VIOL_MSGSTART` | MsgStart inconsistent with message lengths (4.4). |
 | 6 | `VIOL_ACT_SEQ` | Illegal activation sequencing (8.4). |
-| 7 | `VIOL_MSG_ORDER` | Credited message outside its window: before the sender's ActivateAck is received (9.2), a request after its own DeactivateReq, any after DISABLED (8.4). |
+| 7 | `VIOL_MSG_ORDER` | Credited message outside its window: before the sender is ENABLED (8.4: it has received an ActivateAck and sent its own), a request after its own DeactivateReq, any after DISABLED (8.4). |
 | 8 | `VIOL_CRD_UNDERFLOW` | Shadow credit would go negative (6). |
 | 9 | `VIOL_MISC_PLACEMENT` | Activation message not at granule 0, including a second Activation message in the same flit (4.4). |
 | 10 | `VIOL_ADV_ORDER` | Credits advertised before the advertiser's ActivateAck or in DISABLED (8.4). |
@@ -723,17 +724,15 @@ The windows are v0.8 8.4's, which made the consume window depend on the class
   `VIOL_ADV_ORDER`. Before the advertiser's
   ActivateAck and in DISABLED the advertisement funds nothing; inside it, every
   credit funds the counters.
-- **Sending credited messages**: from the die having sent an ActivateReq and
-  received the ActivateAck answering it. Requests (WriteReq, ReadReq, WriteData)
-  stop at its own DeactivateReq (8.4). Pending ReadData and WriteResp must still
+- **Sending credited messages**: from ENABLED on (8.4): the die has sent an
+  ActivateReq, received the ActivateAck answering it and sent its own
+  ActivateAck, in the same flit or an earlier one. Requests (WriteReq, ReadReq,
+  WriteData) stop at its own DeactivateReq (8.4). Pending ReadData and WriteResp must still
   be sent after it, including answers to requests received after it (8.4), so
-  they stay legal until DISABLED. The opening is 9.2's condition ("once the
-  protocol layer has sent an ActivateReq and received an ActivateAck, it can
-  proceed to send data messages"), which is the lenient of the two the
-  specification offers: 8.4's ENABLED additionally waits for the die's own
-  acknowledge. A die that has been acknowledged but is slow to acknowledge in
-  turn is compliant by 9.2, and a checker holding it to 8.4 would report it; the
-  two sections should agree and have been raised as feedback. Outside the
+  they stay legal until DISABLED. 9.2 also says when data messages may start,
+  but it describes the initialization flow and does not mention the die's own
+  ActivateAck; 8.4 states what each state allows, so it decides, and the MAS
+  says the same of the DUT (Activation & Deactivation Flow). Outside the
   window: `VIOL_MSG_ORDER`, with no underflow report, so one root cause yields
   one report.
 
@@ -1041,10 +1040,9 @@ not tried again.
 - **A cancel model** that treated `pl_flit_cancel` as concurrent with the beat
   and discarded the whole flit. UCIe cancels a 128B half, one cycle late, and
   replays it.
-- **8.4's ENABLED as the condition for sending credited messages**, which
-  reported a die that had been acknowledged but not yet acknowledged in turn.
-  9.2 permits it, and the lenient reading was chosen (2026-09-07 review); see
-  [Credit accounting](#credit-accounting).
+- **Opening the sending window before the die's own ActivateAck**, read from
+  9.2's description of the initialization flow. 8.4's state rules allow credited
+  messages only from ENABLED; see [Credit accounting](#credit-accounting).
 - **An advertising window closing after the DeactivateAck's flit** while the
   consume window closed with the DeactivateReq's. Both boundary messages are
   first in their flit, so both windows now close with the flit.

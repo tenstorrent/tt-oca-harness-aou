@@ -19,6 +19,14 @@
 // draw) are small requests of 16 to 256 beats instead, within the 4 KB page and
 // the agent's length limits: past 128 beats only a narrow burst fits a page.
 // aou_dp_seq extends this sequence and takes the same knobs.
+//
+// Overlapping writes: in mixed traffic, overlap_pct% of the INCR writes of more
+// than one beat are followed at once by a second write with the same ID and
+// attributes that starts at any later beat of the first, both in the first one's
+// slot. AXI4 A6.3
+// keeps their order to the destination, so once both are done a read of the
+// first one's range must see the second's bytes over the first's. The three count
+// towards num_txns.
 class aou_axi_rand_seq extends aou_axi_base_seq;
   `uvm_object_utils(aou_axi_rand_seq)
 
@@ -42,11 +50,19 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
   int unsigned small_size_wt[5] = '{2, 4, 45, 45, 4};
   int unsigned small_burst_pct = 10;
   int unsigned small_long_pct  = 0;
+  int unsigned overlap_pct     = 5;
 
   protected bit [63:0] slot_base[$];
   protected bit        slot_busy[$];
   protected semaphore  slot_sem;
   protected int unsigned n_drawn;
+  // Overlapping pairs: per slot the writes still to complete, and whether one was
+  // aborted; and the read-backs due, each with its slot still busy and a token of
+  // slot_sem to wake body().
+  protected int unsigned ov_left[int];
+  protected bit          ov_aborted[int];
+  protected aou_axi_txn  ov_first[int];
+  protected aou_axi_txn  ov_rb[$];
 
   function new(string name = "aou_axi_rand_seq");
     super.new(name);
@@ -57,16 +73,88 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
     int slot;
     small_plusargs();
     pick_slots();
-    for (int unsigned n = 0; n < num_txns; n++) begin
+    for (int unsigned n = 0; n < num_txns; ) begin
       slot_sem.get(1);
+      if (ov_rb.size() != 0) begin
+        send(ov_rb.pop_front());
+        continue;
+      end
       slot = free_slot();
       slot_busy[slot] = 1'b1;
       t = new_txn($sformatf("rand%0d", n));
       randomize_txn(t, slot_base[slot]);
+      n++;
+      if (n + 2 <= num_txns && take_overlap(t)) begin
+        n += 2;   // the second write and the read-back
+        ov_left[slot] = 2;
+        ov_aborted[slot] = 1'b0;
+        ov_first[slot] = t;
+        aou_axi_overlap::open(p_sequencer.cfg.local_side, t.addr);
+        send(t);
+        t = second_write(t);
+        // Again: a reset while the first one waited to be sent has closed it.
+        aou_axi_overlap::open(p_sequencer.cfg.local_side, t.addr);
+      end
       send(t);
     end
     wait_all();
+    while (ov_rb.size() != 0) begin
+      slot_sem.get(1);
+      send(ov_rb.pop_front());
+      if (ov_rb.size() == 0) wait_all();
+    end
   endtask
+
+  // t starts an overlapping pair (header).
+  protected function bit take_overlap(aou_axi_txn t);
+    if (overlap_pct == 0 || wr_pct == 0 || wr_pct >= 100 || !hold_to_landing) return 1'b0;
+    if (t.dir != AOU_AXI_WR || t.lock || t.burst != AOU_AXI_INCR) return 1'b0;
+    return t.len != 0 && $urandom_range(99) < overlap_pct;
+  endfunction
+
+  // The second write of a pair: up to four beats from one of a's beats after the
+  // first, inside the same page.
+  protected function aou_axi_txn second_write(aou_axi_txn a);
+    aou_axi_txn t = new_txn({a.get_name(), "_over"});
+    int unsigned left;
+    int unsigned n;
+    t.copy(a);
+    t.set_name({a.get_name(), "_over"});
+    t.addr = (a.addr & ~(64'(a.beat_bytes()) - 1)) +
+             64'($urandom_range(32'(a.len), 1)) * 64'(a.beat_bytes());
+    left = (4096 - 32'(t.addr[11:0])) / a.beat_bytes();
+    n = $urandom_range(3);
+    if (n > left - 1) n = left - 1;
+    if (n > 32'(p_sequencer.cfg.max_len(1'b1))) n = 32'(p_sequencer.cfg.max_len(1'b1));
+    t.len = 8'(n);
+    t.fill_wdata(strb_mode);
+    return t;
+  endfunction
+
+  // One write of the pair in slot k is done. After the second, the read-back of
+  // the first one's range is due; a pair that was cut off is not read back
+  // (aou_axi_overlap says what becomes of its page).
+  protected function void overlap_done(int k, aou_axi_txn t);
+    aou_axi_txn rd;
+    if (t.aborted) ov_aborted[k] = 1'b1;
+    if (--ov_left[k] != 0) return;
+    ov_left.delete(k);
+    if (ov_aborted[k]) begin
+      ov_first.delete(k);
+      slot_busy[k] = 1'b0;
+    end else begin
+      rd = new_txn({ov_first[k].get_name(), "_rb"});
+      rd.copy(ov_first[k]);
+      rd.set_name({ov_first[k].get_name(), "_rb"});
+      rd.dir = AOU_AXI_RD;
+      if (rd.len > p_sequencer.cfg.max_len(1'b0)) rd.len = p_sequencer.cfg.max_len(1'b0);
+      rd.data.delete();
+      rd.strb.delete();
+      rd.rresp.delete();
+      ov_rb.push_back(rd);
+    end
+    slot_sem.put(1);
+  endfunction
 
   // +small_size_pct, +small_size_wt and +small_burst_pct over the defaults.
   function void small_plusargs();
@@ -156,6 +244,14 @@ class aou_axi_rand_seq extends aou_axi_base_seq;
   virtual function void on_done(aou_axi_txn t);
     foreach (slot_base[k]) begin
       if (slot_base[k] == {t.addr[63:12], 12'h000}) begin
+        if (ov_left.exists(k)) begin
+          overlap_done(k, t);
+          return;
+        end
+        if (ov_first.exists(k)) begin   // the read-back
+          ov_first.delete(k);
+          if (!t.aborted) aou_axi_overlap::close(p_sequencer.cfg.local_side, t.addr);
+        end
         slot_busy[k] = 1'b0;
         slot_sem.put(1);
         return;

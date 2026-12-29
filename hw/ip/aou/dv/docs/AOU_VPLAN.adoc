@@ -27,9 +27,9 @@ Interface (FDI), and back. The plan has 13 feature areas
 * TX low-power mode; resets, clock ratios, DFT scan mode and the RTL's own
   assertions; throughput and latency.
 
-Eleven build configurations span one to four RPs, 32-, 64- and 128-byte FDIs,
+Seventeen build configurations span one to four RPs, 32- to 256-byte FDIs,
 single- and two-PHY builds, non-default RX FIFO depths and the registered
-packer output (README "Build configurations").
+packer output (`make configs`, README "Build configurations").
 
 *Against what.* AoU specification v0.8 decides behaviour; UCIe r3.0 chapter 10
 defines the FDI; AMBA AXI4 and APB define the buses. The MAS, the integration
@@ -62,14 +62,20 @@ drafted):
 . *Requests in an ActivateAck's flit* (tenstorrent/tt-oca-harness-aou#127).
   Under the v0.9 draft flit rules (`+v0p9draft`) the DUT sends requests it held
   during activation in its ActivateAck's flit.
-. *WLAST-generator assertions* (tenstorrent/tt-oca-harness-aou#132). On the
-  assertion builds one RTL assertion stops a legal simulation when AWREADY is
-  held low for more than 500 cycles.
-. *Outstanding counters* (tenstorrent/tt-oca-harness-aou#136). The DUT's
-  outstanding write and read counters wrap at 1024.
-. *Dies with different RP counts.* The mapping between them is
-  implementation-defined in AoU v0.8; the larger die still advertises credit for
-  the RPs the other die lacks.
+. *Invalid Activation messages* (tenstorrent/tt-oca-harness-aou#204). The DUT
+  answers a DeactivateReq received in DISABLED or ACTIVATE with a DeactivateAck;
+  the scenarios that send one fail. The issue also asks the owners about
+  AOU_SW_RESET in LinkError, forced deactivation and L1.
+. *Dies with different RP counts* (tenstorrent/tt-oca-harness-aou#196). The
+  mapping between them is implementation-defined in AoU v0.8; the larger die
+  still advertises credit for the RPs the other die lacks.
+. *Splitting of non-modifiable bursts* (tenstorrent/tt-oca-harness-aou#231). The
+  splitter also divides non-modifiable bursts of 16 beats or fewer, which AXI4
+  A4.3.1 does not allow.
+. *Documentation* (tenstorrent/tt-oca-harness-aou#205). Proposed text for the MAS,
+  the integration guide, the RDL and the AoU specification waits for the owners'
+  confirmation; where it covers a behaviour the bench checks, the expectation is
+  an interim one until then.
 
 [[aou-vplan-roadmap]]
 === Road-map
@@ -117,8 +123,8 @@ handful of bench additions, and coverage closure.
 |===
 | Item | What it takes | Depends on
 | Requests in an ActivateAck's flit | Rerun `aou_act_flit_test` on the fix | The fix for #127
-| WLAST-generator assertions | Rerun the assertion builds | The owners' approach to #132
-| Outstanding counters | Scenarios that reach 1024 outstanding writes and reads, then rerun | The fix for #136
+| Invalid Activation messages | Rerun the `aou_invalid_actmsg_test` scenarios on the fix | The fix for #204
+| Splitting of non-modifiable bursts | Judge the bursts at the M port against AxCACHE[1], then rerun | The fix for #231
 |===
 
 [[aou-vplan-deferred]]
@@ -127,11 +133,11 @@ handful of bench additions, and coverage closure.
 [cols="2,3,2",options="header"]
 |===
 | Item | Why | Revisit when
-| AoU v0.8 features the DUT lacks (the ERROR state, the four-granule ActivateReq with profiles, FLEX carried as AXI USER) | Not in the RTL; the bench checks the v0.7 wire format the RTL implements | The RTL adopts them; the v0.8 rule set and bins are ready
+| The ERROR activation state of AoU v0.8 | Not in the RTL, which reports an activation error by interrupt and recovers by reset (MAS 7.2.3) | The RTL adopts it; the rules and bins are ready
 | Latency and drain bounds | The latency and drain items are measurements, reported but not judged; a bound needs a source other than today's RTL | A performance model or a product target gives one
-| FDI signals added after UCIe r1.1 (Management Transport `dm_*`, vendor-defined bits) | AOU_TOP has no such ports | The RTL adds them
+| FDI signals the DUT has no ports for: the Adapter's error reports (`pl_error`, `pl_cerror`, `pl_nferror`, `pl_trainerror`), the negotiated protocol and flit format (`pl_protocol*`), the link speed and width (`pl_speedmode`, `pl_lnk_cfg`), `pl_phyinrecenter` and `pl_phyinl1`, the stream ID (`lp_stream`, `pl_stream`), the sideband configuration bus (`lp_cfg*`, `pl_cfg*`), and the Management Transport and vendor-defined signals added after UCIe r1.1 | Nothing in AOU_TOP to drive or observe; the integrator connects them elsewhere or leaves them open | The RTL adds them
 | Xcelium and Questa | The Makefile paths exist and are untested; no coverage flow | A user needs them
-| Coverage closure | Listed below; none blocks a release of the plan | After the coverage clean-up lands
+| Coverage closure | Listed below | After the coverage clean-up lands
 |===
 
 [[aou-vplan-coverage-closure]]
@@ -139,8 +145,10 @@ handful of bench additions, and coverage closure.
 holes that point at a real gap (<<aou-fcov-gaps>> has the detail):
 
 . *ERROR entered from DISABLED* (an inconsistent request or acknowledge) has no
-  bin.
-. *AoU v0.8 profiles and FLEX/USER fields* have no bins; they need a v0.8 DUT.
+  bin; the state needs a DUT that has it.
+. *Items without a bin.* A behaviour item is proved by its scenario and checkers,
+  so many have no bin. The status page lists them by priority (<<aou-vplan-status>>);
+  each closure pass looks there for a condition that no bin shows was reached.
 
 Also carried from the coverage-closure review of 2026-10-14 (recheck each
 before starting): a functional group for the registers; cross-layer groups (link
@@ -171,9 +179,10 @@ of `aou_sim_cfg.toml` (README "Build configurations"; `make configs`).
 
 *References and the revision rule.*
 
-* AoU specification v0.8 is the deciding reference. The RTL implements the
-  v0.7 wire format; the bench checks that format and treats v0.8 features the
-  RTL lacks as gaps for the owners, not as DUT failures.
+* AoU specification v0.8 is the deciding reference, and the bench checks the DUT
+  against its message formats: the four-granule ActivateReq with the profile
+  fields, and FLEX carried as AXI USER. What the RTL does not have, the ERROR
+  activation state, is a gap for the owners, not a DUT failure.
 * UCIe r3.0 chapter 10 (FDI), AMBA AXI4, AMBA APB.
 * The MAS (`DOC/MAS/`), the integration guide and `csr/aou-core.rdl` for
   registers, interrupts, debug, QoS, the watchdog and other
@@ -211,8 +220,10 @@ outstanding at the end. The protocol checkers (`AOU_FDI_CHECKER`, the L3 rule
 checker, the L1 monitor, the AXI and APB interface checks) and the T1 checkers
 (activation, credits, debug FIFOs, early-response back-pressure, software
 reset) report every violation under a rule ID from
-`uvm/env/checkers/rules.csv`; `docs/checker_inventory.md` lists each rule with
-the evidence from the runs.
+`uvm/env/checkers/rules.csv` or, for the FDI-Rnn rules, `vip/ucie_fdi/rules.csv`.
+`docs/checker_inventory.md` lists the AoU, FDI and AXI port rules with the
+evidence from the runs; `never_evaluated.md` (<<aou-vplan-status>>) covers the
+rules of every family.
 
 A plan item is one of two kinds, and its evidence follows:
 
@@ -223,17 +234,42 @@ A plan item is one of two kinds, and its evidence follows:
   is one item naming its bins (`AOU_FCOV.adoc`, Plan Traceability); a family
   no bin can evidence says so in its note.
 
+Each item has a priority. It rates what a user of the design suffers if the
+behaviour is wrong, and how ordinary the situation is; not how hard the item is to
+test, nor whether it passes. The status page counts items by it and
+sorts by it the items that no coverage bin names; an item needs the same evidence at
+every priority.
+
+* *P0:* a basic operation that every system uses fails, on any FDI width and with the
+  optional features off: the link comes up and is taken down, the registers read and
+  write, interrupts clear, credits flow, and ordinary writes and reads between ports
+  of equal width complete uncorrupted, each response to its request.
+* *P1:* a documented function, error report, recovery or reset that systems
+  normally rely on fails, or full-rate throughput falls short; or legal traffic is
+  lost, corrupted, reordered or stuck in one configuration (a further resource
+  plane, width conversion, burst splitting, aggregation, early response, QoS), for
+  one shape of traffic, or in a situation that is expected but not everyday (Retrain,
+  LinkError recovery, power states, resets under traffic).
+* *P2:* a corner case, a rare combination, an unusual but legal configuration or
+  access (exclusive accesses, for example), a sideband attribute, the throughput of
+  another traffic mix, a debug function, or the reaction to one particular setting
+  error or to one way in which the remote die breaks the activation, credit or
+  message-format rules; the damage is limited, or software can avoid it.
+* *P3:* a measurement with no limit to judge it by, a detail of a debug aid, or the
+  effect of a reserved, misprogrammed or unimplemented setting or state that the DUT
+  doesn't report.
+
 ==== Coverage
 
 Functional coverage is counted by the bench's coverage service over the
 passing runs of every configuration (`AOU_FCOV.adoc`). The closure target is
 100% of the headline bins; an unreachable bin is reviewed and then ignored with
 its reason, never silently waived. Bins tagged with a spec revision the RTL
-doesn't implement (`v0.8`, and `v0.9draft` for a draft flit rule) are left out
-of the headline figure and reported apart until the DUT targets that revision.
-The AoU v0.8 rule set itself runs between two L3 models on the L3 unit bench
-(`+L3_SPEC=v0.8`, group `v0p8` of `testlists/l3_unit.toml`), since the DUT
-can't speak v0.8. Code coverage of `RTL/` (line, condition, branch, FSM;
+doesn't implement (`v0.8` for the ERROR activation state, `v0.9draft` for a
+draft flit rule) are left out of the headline figure and reported apart until the
+DUT targets that revision. The ERROR state's rules run between two L3 models on
+the L3 unit bench (`+L3_SPEC=v0.8`, group `v0p8` of `testlists/l3_unit.toml`).
+Code coverage of `RTL/` (line, condition, branch, FSM;
 toggle reviewed, not a gate) comes from the simulator, with the
 integrator-replaced cells excluded (`docs/DECISIONS.md` D10).
 
@@ -254,8 +290,8 @@ is listed in this plan once it is a GitHub issue.
 [cols="2,5",options="header"]
 |===
 | Group | Content and use
-| `smoke` | The bring-up gate: `aou_sanity_test` and the G1a slice (`aou_t1_slice_test`, `aou_t1_deact_test`, `aou_fdi_t1_bringup_test`); `make test` and the first thing to run after a change
-| `ci` | The pull-request gate on GitHub: `smoke` and 72 more short scenarios (76 in all) for the common paths, not the corner cases: traffic in every direction and width pairing, credits, activation and deactivation, resets and link-down, retrain and L1 with traffic, DEST_RP mapping, QoS arbitration order and one cheap case of each error-detection mechanism. One seed of each, on Verilator, on the default build and on two multi-RP builds (four mixed-width RPs on a 128 B FDI; two RPs on a two-PHY 32/64 B FDI) (`.github/workflows/uvm-smoke.yml`)
+| `smoke` | The bring-up gate: `aou_sanity_test`, `aou_t1_slice_test` and `aou_t1_deact_test`; `make test` and the first thing to run after a change
+| `ci` | The pull-request gate on GitHub: `smoke` and more short scenarios (<<aou-vplan-groups>>) for the common paths, not the corner cases: traffic in every direction and width pairing, credits, activation and deactivation, resets and link-down, retrain and L1 with traffic, DEST_RP mapping, QoS arbitration order and one cheap case of each error-detection mechanism. One seed of each, on Verilator, on the default build and on two multi-RP builds (four mixed-width RPs on a 128 B FDI; two RPs on a two-PHY 32/64 B FDI) (`.github/workflows/uvm-smoke.yml`)
 | `<area>` | One group per testlist (`g1a`, `g1b`, `t1_api`, `fdi`, `datapath`, `features`, `stress`, `link`, `errors`, `err_int`, `lifecycle`, `matrix`, `perf`, `assertions`)
 | `functional` | Every area but `stress`, `matrix`, `perf` and `assertions`
 | `all` | Every scenario not tagged `blocked`: the full regression, over every configuration, with the `assertions` scenarios on the `<config>-assert` builds
@@ -278,6 +314,12 @@ status page of this plan for that regression's runs
 (`scripts/plan_status.py --rid <RID>`; `make plan_status` for every run under
 `out/`). With coverage, the union report is in `out/regress/<RID>/union/`
 (`fc/summary.txt`, `fc/holes.txt`, `fc/index.html`).
+`out/regress/<RID>/never_evaluated.md` lists every checker rule that no passing or
+expected-fail run of the regression evaluated, from the rule ledgers of its T1 and register-bench runs
+(`scripts/rule_inventory.py --never`). Its checker was not built, its condition
+never arose, or it does not report to the ledger. In the first two cases the
+rule's silence proves nothing; in the third the rule may still have been judged,
+and its checker's code decides.
 
 The status page counts items per feature area. Each item is:
 
@@ -302,7 +344,8 @@ bins that name it; a merged item with neither is listed apart. Dropped items
 are listed with their reason and not counted. Given the functional coverage
 (`--fc`, the union's `fc_merged.json` in a coverage regression), the page
 also lists each stimulus-shape item with the bins that name it, hit over
-total, and its holes; the bins don't change an item's status.
+total, and its holes, and then the items no bin names, by priority; the bins don't
+change an item's status.
 
 [[aou-vplan-areas]]
 === Feature Areas
@@ -402,7 +445,7 @@ count), and `aou_t1_rp_map_chk` checks in every test that each request leaves
 on its lane's DEST_RP with the source tag and ID rules of MAS 3.10.5. Ports on
 a merged lane issue no exclusives (MAS overview 2.2). The deep outstanding
 scenarios (`+dp_sfull=2`) fill a merged port's ID remap table, which holds AW
-or AR until an entry frees (MAS 3.10.5), and `+rp_map_bad` programs an invalid
+or AR until an entry frees (MAS 3.10.5; `cg_rp_map_hold`), and `+rp_map_bad` programs an invalid
 lane select while DISABLED, under which no S port may accept a request
 (FEAT-R32, MAS 3.10.3). Every T1 seed also draws the remote die: four in five
 face a matched one (as many RPs as the DUT, each as wide as the DUT port that
@@ -431,31 +474,33 @@ include::gen/vplan_matrix.adoc[tag=rp]
 [[aou-vplan-area-width]]
 ==== Width Conversion, Splitting and Aggregation
 
-AoU v0.8 5.5 and MAS 3.6: every pairing of a 256-, 512- or 1024-bit DUT RP
+AoU v0.8 5.7 and MAS 3.5, 3.6 and 3.8: every pairing of a 256-, 512- or 1024-bit DUT RP
 with a remote RP of any of those widths, both ways, at every request size; the
 splitter's burst limits and the aggregator. The remote model's widths are drawn
 per test and seed in every T1 test (mostly matched, a fifth of the seeds with
 other widths or RP counts), and the width tests set them explicitly; the
 scoreboard checks the bytes through every conversion. Evidence
-for the shapes: `width_cg`, `mwr_cg`; the DUT's splitter and aggregator have
-no group. Lists: `matrix` (group `width_pairs`), `features`.
+for the shapes: `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and
+aggregator) and `ilv_cg` (response bursts interleaved at a converting M port).
+Lists: `matrix` (group `width_pairs`), `features`.
 
 include::gen/vplan_matrix.adoc[tag=width]
 
 [[aou-vplan-area-early]]
 ==== Early Write Response and the Write Watchdog
 
-MAS 3.7.5: early B responses, the early-response table and its back-pressure,
+MAS 3.7: early B responses, the early-response table and its back-pressure,
 errors after an early response, and the per-RP write watchdog with its
 interrupt and software handling. The early-table and watchdog checkers model
 both from what they observe. The DUT does not order a read behind a write it
-answered early, so on an RP with early response on the scoreboard does not
-compare local read data; responses and the end-of-test memory comparison are
-still checked. Writes are compared strictly: each write's bytes when it has landed
+answered early, so the scoreboard does not compare the data of a local read that
+overlaps such a write before it has landed at the remote die
+(<<aou-vplan-limitations>>); every other read, the responses and the end-of-test
+memory comparison are checked. Writes are compared strictly: each write's bytes when it has landed
 at the remote die (after its B, for a write answered early), and the memory at the
 end of the test, so a later write that overlaps a write answered early and is
 overtaken by it at the remote die is reported. Evidence for the shapes: `cg_early_tbl`,
-`cg_wdt`. Lists: `features`, `err_int`.
+`cg_early_order`, `cg_early_always`, `cg_wdt`. Lists: `features`, `err_int`.
 
 include::gen/vplan_matrix.adoc[tag=early]
 
@@ -466,8 +511,8 @@ MAS 7.2 and the RDL: AXI error responses, response ID mismatches, malformed
 and out-of-state messages, time-outs, the response error debug FIFO and every
 interrupt source with its mask and W1C. The T1 error and debug-FIFO checkers
 predict each from the traffic they observe; negative tests declare the errors
-they cause. No functional group covers interrupts
-(<<aou-fcov-not-covered>>). Lists: `errors`, `err_int`.
+they cause. Evidence for the shapes: `cg_irq` (status, mask and pin of every
+interrupt), `cg_irq_w1c`, `cg_tmo`, `cg_actmsg_irq`. Lists: `errors`, `err_int`.
 
 include::gen/vplan_matrix.adoc[tag=errors]
 
@@ -497,11 +542,12 @@ include::gen/vplan_matrix.adoc[tag=lowpower]
 ==== Resets, Clocks, DFT and RTL Assertions
 
 Integration guide 3.1.1 and 8.7, MAS 7.3.6: I_RESETN and I_PRESETN alone and
-together, AOU_SW_RESET during traffic, PCLK to CLK ratios through the
+together, also inside the activation and deactivation handshakes, AOU_SW_RESET
+during traffic, PCLK to CLK ratios through the
 asynchronous APB bridge, DFT scan mode, and a regression on the RTL's own
 assertions (`<config>-assert` builds). The software-reset checker judges the
 RX FIFOs across the reset; resets are checked on an X-propagation build as
-well. Known failure: #132 on the assertion builds. Lists: `t1_api`,
+well. Lists: `t1_api`,
 `lifecycle`, `assertions`.
 
 include::gen/vplan_matrix.adoc[tag=resets]
@@ -522,7 +568,8 @@ include::gen/vplan_matrix.adoc[tag=perf]
 === Known Limitations
 
 *Summary.* What the bench does not verify on this RTL, grouped by reason. The
-item tables mark each such item `dropped` with its reason.
+item tables mark an item that is not run at all as `dropped`, with its reason; the
+other items named here run, with the limit stated.
 
 * *Not in this RTL.* No check of the FDId of received flits (9.7); no RX
   incomplete-flit time-out: the Adapter completes or cancels every flit (9.8);
@@ -536,17 +583,33 @@ item tables mark each such item `dropped` with its reason.
   wider than ARSIZE (9.21) and an asymmetric DEST_RP (12.13) have no defined
   reaction. For malformed messages (1.13, 9.3, 9.4, 9.15, 9.16) the bench
   checks only that it reports them, after which software recovers.
+* *Reads behind an early write response.* The AMBA AXI and ACE Protocol
+  Specification, Issue E, A6.5 asks a component that answers a write early to make
+  every later overlapping access observe that write. The DUT has no logic for it,
+  and the MAS does not say so: with early response on, a local read issued after
+  the early B of an overlapping write can return the old data until the write has
+  landed at the remote die. The bench takes it as the integrator's part to avoid
+  such reads. It does not compare the data of exactly these reads, and
+  `env.cg_early_tbl` `rd_data_unchecked` counts them.
 * *PropertyReq.* It has no defined effect in v0.7 and is RsvdZero in v0.8: the
   bench sends PropertyReq 0 only (1.4 dropped, 2.10).
 * *Two-PHY builds.* The remote die uses one PHY per run (`+active_phy`), and
   `AOU_FDI_CHECKER` watches that PHY only.
+* *256-byte FDI.* `AOU_FDI_CHECKER` supports data paths up to 128 bytes, so the
+  builds with a 256-byte FDI (18.30, and 18.31 at that width) run without it.
+  The L3 unpacker and model still judge the DUT's messages there, and FDI-R68
+  the FDI control signals for unknown bits; nothing looks for unknown bits in
+  the protocol header, the message headers and WSTRB (T1-C49).
 * *FDI state encoding.* The Adapter model uses the UCIe state codes (UCIe r3.0
   Table 10-3) only.
 * *Simulators.* VCS and Verilator; covergroups are counted by the coverage
   service, not by Verilator. Xcelium and Questa paths exist and are untested.
-* *Spec revisions.* AoU v0.8 features the RTL lacks are checked between models
-  only (the `v0p8` group); their bins are reported apart from the headline
-  figure.
+* *Spec revisions.* The ERROR activation state of AoU v0.8, which the RTL lacks,
+  is checked between models only (the `v0p8` group); its bins are reported apart
+  from the headline figure.
+* *Outstanding requests.* An RP supports at most 1023 outstanding writes or reads
+  where no parameter bounds them (MAS 3.7.5.1); more is outside the supported
+  range and is not run.
 
 [[aou-vplan-appendix-summary]]
 === Appendix A: Scenario Summary
@@ -582,7 +645,7 @@ older test plan (its sections 2.1 to 2.22; item `N.M` was in its section `2.N`)
 and `docs/test_plan_corrections.yaml`, which rewords items, merges duplicates
 and per-value families into a surviving ID (`merged_into`), drops items not
 testable on this RTL (`dropped`, with the reason) and adds items the old plan
-lacked (`added`, with the source); every correction has a note. The
+lacked (`added`, with the source); every reworded, merged or dropped item has a note. The
 `old_test` and `old_status` fields record the old plan's test names and status
 column for provenance only; they are never rendered and say nothing about this
 bench. Scenarios list the items they cover in `testlists/plan_ids.yaml`;

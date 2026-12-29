@@ -13,6 +13,8 @@
 //   fdid       wrong FDId                 AOU-R9  (A, B self-check, checker)
 //   act_place  Activation not at G0       AOU-R6  (A, B self-check, checker)
 //   overgrant  credit beyond any buffer   saturation in A, AOU-R21 (checker)
+//   req_before_ack  WriteReq once B has A's ActivateAck but before B's own
+//                                         AOU-R30 (A, checker)
 //   req_after_dreq  WriteReq after B's own DeactivateReq
 //                                         AOU-R30 (checker), AOU-R34 (A)
 //   crd_in_disabled  ReadData credit from B after B's own DeactivateAck
@@ -64,6 +66,7 @@ class aou_l3_inject_test extends aou_l3_unit_env_test;
         rx_check = 1'b0;
         also.push_back("AOU-R34");
       end
+      "req_before_ack": begin rule = "AOU-R30"; end
       "crd_in_disabled": begin
         rule = "AOU-R29";
         rx_check = 1'b0;
@@ -138,6 +141,26 @@ class aou_l3_inject_test extends aou_l3_unit_env_test;
         b.model.lnk.queue_op(AOU_DEACT_REQ);
         b.model.kick();
         wait (b.model.lnk.dreq_sent);
+        b.send(w);
+      end
+      // B activates first and holds back its ActivateAck. It has A's Ack and
+      // credit, but is not ENABLED, so its WriteReq is too early (AoU v0.8 8.4).
+      // The test ends there, with B's ActivateAck still held back, so A does
+      // not judge its open handshake.
+      "req_before_ack": begin
+        aou_msg_wreq w = aou_msg_wreq::type_id::create("w");
+        b.model.lnk.request_deactivate();
+        b.model.maybe_release_deact();
+        b.model.kick();
+        wait (a.model.lnk.state == AOU_LS_DISABLED && b.model.lnk.state == AOU_LS_DISABLED);
+        idle(20);
+        b.cfg.auto_ack = 1'b0;
+        a.cfg.chk_end_state = 1'b0;
+        b.model.lnk.request_activate();
+        b.model.kick();
+        wait (b.model.lnk.ack_rcvd && b.model.lnk.req_rcvd);
+        idle(40);
+        w.ignore_state = 1'b1;
         b.send(w);
       end
       "crd_in_disabled": begin

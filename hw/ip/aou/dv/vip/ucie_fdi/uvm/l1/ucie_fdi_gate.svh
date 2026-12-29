@@ -13,6 +13,9 @@ class ucie_fdi_gate extends uvm_object;
   // or Retrain after the rx_active handshake, UCIe r3.0 §10.2.7 rule 3;
   // +ucie_rx_early).
   bit rx_early = 1'b0;
+  // L2: no RX flit may start although the link is Active: it takes the
+  // Receiver through a pl_rx_active_req handshake there (LSM_EV_RX_PAUSE).
+  bit rx_off = 1'b0;
   bit rx_busy = 1'b0;  // PL driver is inside a flit (including its replays)
   // PL driver: the beat of the flit it gives next or is giving, counted from
   // the flit's first (a replay of a cancelled half starts again at that
@@ -44,20 +47,44 @@ class ucie_fdi_gate extends uvm_object;
   // when the gate opens again.
   bit abort = 1'b0;
   int unsigned n_abandoned;  // RX flits (NOPs not counted) the PL driver abandoned on an abort
+  int unsigned n_dropped;    // ... dropped before their first beat or their replay (epoch)
   // L1: a framing error was flagged on pl_error; L2 retrains the link. L2
   // clears it whenever it closes the gate.
   bit retrain_req = 1'b0;
-  // Bumped when the link is reset under the layers above (env reset
-  // contract, or a link down that ends every message in flight): a flit the
-  // PL driver fetched before is dropped, not sent.
+  // L1: a unit cancelled after pl_error waits for its replay, from the clock
+  // after the cancel until the link has retrained or gone down. L2 enters no
+  // L1 or L2 meanwhile (UCIe r3.0 Table 10-3 pl_error: the link retrains).
+  bit replay_wait = 1'b0;
+  // Counts the links: drop_held() starts a new one. A flit made for an older
+  // one (ucie_flit_item::epoch) is dropped, not sent.
   int unsigned epoch;
 
   function new(string name = "ucie_fdi_gate");
     super.new(name);
   endfunction
 
+  // Every flit handed to the model and not yet started is dropped. The
+  // link-state monitor calls it when the link goes down (LinkReset, Disabled,
+  // LinkError: both sides flush the flits of the stack, UCIe r3.0 §10.3.3.5,
+  // §10.3.3.6, §10.3.3.7), before its observers hear of it, so what they send
+  // from then on belongs to the next link. A bench calls it when it resets the
+  // layers above. A Retrain drops nothing.
+  function void drop_held();
+    epoch++;
+  endfunction
+
+  // No stall handshake under way (all four phases done).
+  function bit stall_idle();
+    return !stall_busy;
+  endfunction
+
   // The PL driver may start an RX flit.
   function bit rx_open();
+    return rx_link() && !rx_off;
+  endfunction
+
+  // The link takes RX flits, an RX pause in Active aside.
+  function bit rx_link();
     return open || rx_early;
   endfunction
 

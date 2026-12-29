@@ -4,8 +4,8 @@
 // TX low-power mode (FEAT-R08; interim expectation, tenstorrent/tt-oca-harness-aou#205). After traffic
 // drains and credits settle, counts the flits the DUT starts in an idle window
 // of WINDOW cycles:
-// - TX_LP_MODE=0: flits keep flowing, at least a quarter of the flit slots
-//   (the L1 model's trdy holes take some);
+// - TX_LP_MODE=0: at most one flit per flit slot; that a flit goes out at
+//   every FDI opportunity is judged in every test (aou_t1_lp_cfg_chk, T1-LP01);
 // - TX_LP_MODE=1, threshold 0: no flit;
 // - TX_LP_MODE=1, threshold T: at most one per max(T+1, flit cycles) plus one,
 //   and at least half the rate of one flit T+1 cycles after each flit ends;
@@ -63,7 +63,7 @@ class aou_lp_mode_vseq extends aou_dp_vseq;
             what, lp, thr))
     end
     if (lp == 0) begin
-      lo = slots / 4;
+      lo = 1;
       hi = slots + 1;
     end else if (thr == 0) begin
       lo = 0;

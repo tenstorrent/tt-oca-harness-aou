@@ -22,10 +22,10 @@
 //
 // *****************************************************************************
 //
-//  Synthesizable AoU protocol checker for one single-PHY FDI link: the v0.7
-//  wire format the design implements, judged by the v0.8 activation and credit
-//  ordering rules. Section numbers are v0.8's unless marked v0.7; the wire
-//  format's citations (aou_fdi_wire_pkg) are v0.7's.
+//  Synthesizable AoU protocol checker for one single-PHY FDI link: the v0.8
+//  wire format, judged by the v0.8 activation and credit ordering rules.
+//  Section numbers are v0.8's unless marked v0.7, as most of the wire format's
+//  are (aou_fdi_wire_pkg says why).
 //  Design rationale and the interface reference are in DESIGN.md.
 //
 // *****************************************************************************
@@ -34,7 +34,7 @@
 
 module AOU_FDI_CHECKER
 // Both packages are the checker's own; nothing here comes from the design it
-// judges. The first is the wire format as AoU v0.7 states it, the second the
+// judges. The first is the wire format, the second the
 // checker's code spaces.
 import aou_fdi_wire_pkg::*;
 import aou_fdi_checker_pkg::*;
@@ -1095,7 +1095,7 @@ localparam int CRD_SUM_WD       = $clog2(CRD_CAPACITY + CRD_FLIT_ADS_MAX + 1);
 // credited messages die d has sent to it.
 logic [DIR_CNT-1:0][RP_COUNT-1:0][CRD_CLS_CNT-1:0][CRD_WD-1:0]  r_crd;
 
-// The windows v0.8 8.4 and 9.2 open and close for die d. Advertising is legal
+// The windows v0.8 8.4 opens and closes for die d. Advertising is legal
 // from the flit that carries its own ActivateAck ("after ActivateAck is sent,
 // it is permitted ... to send credits") until the link reaches DISABLED, where
 // no credit may be sent (8.4 DISABLED). That includes every class after the
@@ -1103,10 +1103,11 @@ logic [DIR_CNT-1:0][RP_COUNT-1:0][CRD_CLS_CNT-1:0][CRD_WD-1:0]  r_crd;
 // interim reading, WriteData -- by v0.8 8.4, response credits by MAS 7.3.1
 // (v0.8 is silent on them). A flit's credits are consumed with the flit, so
 // the flit completing the teardown is still judged before DISABLED. Sending
-// credited messages is legal once it has sent an ActivateReq and received the
-// ActivateAck answering it (9.2) -- the lenient of the two readings, since
-// 8.4's ENABLED additionally waits for the die's own acknowledge; an
-// ActivateAck in a committed first half counts as received. Requests stop at
+// credited messages is legal from ENABLED on: the die has sent an ActivateReq,
+// received the ActivateAck answering it and sent its own ActivateAck, in this
+// flit or an earlier one. A received ActivateAck in a committed first half
+// counts. 9.2 describes the same flow without naming the die's own Ack; the
+// state rules of 8.4 decide. Requests stop at
 // its own DeactivateReq; pending ReadData and WriteResp must still be sent
 // after it (v0.8 8.4) and stay legal until DISABLED. Each closing message is
 // the first in its flit (4.4), so the rest of that flit is after it and the
@@ -1123,7 +1124,8 @@ logic [DIR_CNT-1:0][CRD_CLS_CNT-1:0]                w_consume_cls_en;
 always_comb begin
     for (int unsigned d = 0; d < DIR_CNT; d++) begin
         w_adv_en[d]         = r_act_ack[d] | w_flit_act_ack[d];
-        w_consume_rsp_en[d] = r_act_req[d] & (r_act_ack[1-d] | r_act_ack_half[1-d]);
+        w_consume_rsp_en[d] = r_act_req[d] & (r_act_ack[1-d] | r_act_ack_half[1-d]) &
+                              (r_act_ack[d] | w_flit_act_ack[d]);
         w_consume_en[d]     = w_consume_rsp_en[d] & ~w_deact_req_nxt[d];
         for (int unsigned c = 0; c < CRD_CLS_CNT; c++) begin
             w_consume_cls_en[d][c] = ((c == CRD_R) || (c == CRD_B)) ? w_consume_rsp_en[d]

@@ -14,6 +14,7 @@ module aou_l3_unit_top;
     forever #1 clk = ~clk;
   end
 
+  logic [aou_fdi_checker_pkg::XVIOL_CLASS_CNT-1:0] xchk_violation;
   logic        xchk_trigger;
   logic [15:0] xchk_cnt;
   logic        xchk_capture_valid;
@@ -68,7 +69,7 @@ module aou_l3_unit_top;
     .O_CHECK_ENABLED         (cif.check_enabled),
     .O_LP_FLIT_SEQ           (cif.lp_flit_seq),
     .O_PL_FLIT_SEQ           (cif.pl_flit_seq),
-    .O_XCHK_VIOLATION        (cif.xchk_violation),
+    .O_XCHK_VIOLATION        (xchk_violation),
     .O_XCHK_TRIGGER          (xchk_trigger),
     .O_XCHK_CNT              (xchk_cnt),
     .O_XCHK_CAPTURE_VALID    (xchk_capture_valid),
@@ -93,6 +94,11 @@ module aou_l3_unit_top;
   );
 
   assign cif.late_adv = u_chk.w_late_adv_seen;
+  // No DUT here, so no unknown bits to look for (aou_fdi_chk_x).
+  assign cif.x_ctl_cnt = '0;
+  assign cif.x_hdr_cnt = '0;
+  assign cif.x_hdr_seq = '0;
+  assign cif.x_hdr_granule = '0;
 
   initial begin
     uvm_config_db#(virtual aou_l3_unit_if)::set(null, "*", "l3_unit", uif);

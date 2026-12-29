@@ -33,6 +33,11 @@ scheduler (README "Regressions"), not on a host where a run of this process fail
 that way: those hosts are passed to make as SUBMIT_AVOID_HOSTS. The hosts are kept
 only for the life of the process, and none are learned with --retry-nostart 0.
 A run still NOSTART after its retries is recorded as NOSTART.
+--test with a name no selected scenario has is an error, like an unknown --items name, and
+so are testlists without a scenario. A selection whose scenarios are all skipped on this build runs nothing, says so and
+exits 0, so one command line can be given to every target.
+A T1 build without Arm's Axi4PC is named as such at the start and beside the result: its
+runs were judged by the bench's own subset of the AXI4 rules only.
 Exit status 0 when every run is PASS or XFAIL and drain left none out.
 """
 
@@ -122,6 +127,8 @@ def build_vars(args):
     out = [f"TB={args.tb}", f"SIM={args.sim}", f"CONFIG={args.config}", f"COV={args.cov}"]
     if args.rtl_assert:
         out.append("RTL_ASSERT=1")
+    if args.xprop:
+        out.append(f"XPROP={args.xprop}")
     if args.rtl_patch:
         out.append(f"RTL_PATCH={args.rtl_patch}")
     if args.axi4pc:
@@ -153,9 +160,17 @@ def make_cmd(args, run, priority, queue_name, avoid_hosts=()):
         cmd.append(f"JOB_QUEUE={queue_name}")
     if avoid_hosts:
         cmd.append(f"SUBMIT_AVOID_HOSTS={' '.join(sorted(avoid_hosts))}")
-    if run.plusargs:
-        cmd.append(f"PLUSARGS={run.plusargs}")
+    # The T1 bench's per-seed draw is keyed on the scenario's name (uvm/env/aou_t1_draw.svh).
+    plusargs = " ".join(a for a in (run.plusargs, scenario_arg(args.tb, run.name)) if a)
+    if plusargs:
+        cmd.append(f"PLUSARGS={plusargs}")
     return cmd
+
+
+def scenario_arg(tb, name):
+    """The plusarg naming a run's scenario to the T1 bench, '' on the other benches. A run
+    repeated by hand needs it as well as the seed to draw the same configuration."""
+    return f"+aou_scenario={name}" if tb == "t1" and name else ""
 
 
 def run_one(cmd, run, done):
@@ -190,6 +205,16 @@ def verdict(text):
     if re.search(r"^XPASS", text, re.M) and status in ("PASS", "XFAIL"):
         status += "+XPASS"
     return status
+
+
+def axi4pc_note(tb, build):
+    """What to say of a T1 build that lacks Arm's Axi4PC, else '' (also for a -noaxi build, whose
+    AXI ports nothing judges). A build name is dash-separated parts, and anything after -fix- is
+    a patch's name, not a build variant."""
+    if tb != "t1" or {"axi4pc", "noaxi"} & set(build.split("-fix-")[0].split("-")):
+        return ""
+    return ("AXI4 rules: this build has no Arm Axi4PC, so only the bench's own subset of the AXI4 "
+            "rules judged these runs (README \"Optional: Arm AXI4 protocol assertions\")")
 
 
 def show(value):
@@ -503,6 +528,8 @@ def main():
                          "seeds again for the same lists, items and target")
     ap.add_argument("--axi4pc", default="", choices=["", "0", "1"],
                     help="make AXI4PC for the build (default: make's, on when .deps/BP063/ is there)")
+    ap.add_argument("--xprop", default="", choices=["", "tmerge", "xmerge"],
+                    help="run on the XPROP=<mode> build (VCS X-propagation in the DUT)")
     ap.add_argument("--rtl-patch", default="", help="run on the RTL_PATCH=<absolute path> build")
     ap.add_argument("--lsf-extra-opts", default=os.environ.get("LSF_EXTRA_OPTS", ""),
                     help="extra bsub options for every run (make LSF_EXTRA_OPTS; default: "
@@ -557,13 +584,14 @@ def main():
         key = args.seed_key or str(random.SystemRandom().randrange(1, 2**31))
         print(f"fresh seeds: key {key} (--fresh-seeds --seed-key {key} draws them again)")
         rng = random.Random(key)
-    runs = []
+    runs, matched = [], 0
     lists_of = {}
     try:
         for path in args.runlist:
             for e in testlist.select(path, args.items):
                 if args.test and e["test"] != args.test:
                     continue
+                matched += 1
                 lst = lists_of.setdefault(e["list"], len(lists_of))
                 if e["blocked"]:
                     print(f"skip   {e['name']}: blocked: {e['blocked']}")
@@ -580,11 +608,17 @@ def main():
                         runs.append(Run(len(runs), lst, e["test"], str(s), e["plusargs"], e["plan_ids"], e["name"]))
     except testlist.TestlistError as e:
         ap.error(str(e))
+    if not matched:
+        ap.error(f"--test {args.test}: no selected scenario runs that test class" if args.test
+                 else f"no scenario in {' '.join(args.runlist)}")
     names = list(lists_of)
     if args.dry_run:
         for r in runs:
             print(f"run    {r.name} seed={r.seed} {r.plusargs}")
         print(f"{len(runs)} run(s)")
+        return 0
+    if not runs:
+        print(f"run_list: nothing to run: all {matched} selected scenario(s) are skipped on this build")
         return 0
     # From make, so the name follows every build variant (-axi4pc is on by default when BP063 is there).
     p = subprocess.run([MAKE, "-s", "--no-print-directory", "build-name", *build_vars(args)],
@@ -614,6 +648,9 @@ def main():
     stale = stale_warning(args)
     if stale:
         log(stale, stamp=False)
+    note = axi4pc_note(args.tb, build)
+    if note:
+        log(note, stamp=False)
 
     # SIGTERM (e.g. bkill of the driver) must still reach the finally below.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -631,6 +668,8 @@ def main():
             bad |= write_results(log, out_dir, name, args.rid, [r for r in results if r.lst == i])
     else:
         bad |= write_results(log, out_dir, None, args.rid, results)
+    if note:
+        log(note, stamp=False)
     return 1 if bad else 0
 
 

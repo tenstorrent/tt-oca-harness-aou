@@ -18,6 +18,9 @@ NOSTART the simulator never executed: no sim.log; or a sim.log holding nothing
        0 (without --rc the log alone decides). The run has no result; rerun it.
        scripts/run_list.py does so by itself, avoiding that host where the site
        maps SUBMIT_AVOID_HOSTS (README "Regressions").
+A run whose report summary counts more UVM_ERROR or UVM_FATAL than the log shows
+lines for is a FAIL too: an error line the judge could not read (glued to other
+output, say) must not pass.
 An entry that matched nothing is reported as XPASS (the bug may be fixed, so
 review the entry), unless it is marked `seed_dependent: true`. Exit status is 0
 for PASS and XFAIL, 3 for NOSTART, 1 otherwise.
@@ -55,6 +58,8 @@ import re
 import sys
 
 ERR_RE = re.compile(r"^#?\s*(UVM_ERROR|UVM_FATAL)\s+(?!:)(.*)$")
+# The report summary's own totals, "UVM_ERROR :    3".
+COUNT_RE = re.compile(r"^#?\s*(UVM_ERROR|UVM_FATAL)\s*:\s*(\d+)\s*$")
 TEST_RE = re.compile(r"\+UVM_TESTNAME=(\S+)|Running test (\S+)\.\.\.")
 AXI4PC_STOP_RE = re.compile(r"\[AXI4PC\] \d+ Axi4PC violations, stopping")
 
@@ -112,6 +117,22 @@ def rtl_asserts(lines):
     # A VCS failure without a severity line took the default action, which is $error.
     errors += [e for failures in unreported.values() for e in failures]
     return errors, warnings
+
+
+def unseen(lines):
+    """One message per severity whose report summary total is above the lines ERR_RE finds.
+
+    More lines than the total is normal: an error after the summary (an end-of-simulation
+    check) is not in it. A log with several summaries is held to the last one.
+    """
+    seen, total = collections.Counter(), {}
+    for line in lines:
+        if m := COUNT_RE.match(line):
+            total[m.group(1)] = int(m.group(2))
+        elif m := ERR_RE.match(line):
+            seen[m.group(1)] += 1
+    return [f"the UVM report summary counts {n} {sev}, the log shows {seen[sev]}"
+            for sev, n in total.items() if n > seen[sev]]
 
 
 def not_started(text):
@@ -220,6 +241,8 @@ def judge(text, log, expected, test=None, rc=None):
             unexplained.append(err)
         else:
             used.add(hit)
+
+    unexplained += unseen(text.splitlines())
 
     out = []
     for i, e in enumerate(entries):

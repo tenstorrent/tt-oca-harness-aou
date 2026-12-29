@@ -33,6 +33,19 @@ class aou_reg_policy extends uvm_object;
     return !f.has_reset();
   endfunction
 
+  // Read-only status that a write to its register must leave alone. DEST_RP's
+  // duplicate follows the DEST_RP value written beside it.
+  static function uvm_reg_data_t ro_status_mask(uvm_reg rg);
+    uvm_reg_field fields[$];
+    uvm_reg_data_t m = 0;
+    rg.get_fields(fields);
+    foreach (fields[i])
+      if (is_hw_status(fields[i]) && fields[i].get_access() == "RO" &&
+          !uvm_is_match("dest_rp*dup*", fields[i].get_name()))
+        m |= field_mask(fields[i]);
+    return m;
+  endfunction
+
   static function bit is_hw_set(uvm_reg_field f);
     string rg = f.get_parent().get_name();
     return f.get_access() == "W1C" ||

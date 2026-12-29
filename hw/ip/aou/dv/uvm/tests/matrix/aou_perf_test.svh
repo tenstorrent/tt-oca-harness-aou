@@ -105,7 +105,7 @@ class aou_perf_test extends aou_dp_base_test;
     if ($value$plusargs("perf_resp_fork=%d", v)) cfg.l3_cfg.resp_fork = (v != 0);
   endfunction
 
-  // Every manager keeps +perf_slots (default 32, the DUT's S_*_MO_CNT)
+  // Every manager keeps +perf_slots (default 32, as RPn_S_*_MO_CNT)
   // transactions outstanding in total, divided between writes and reads by
   // the window's write share (16 and 16 at half writes, all of them in a
   // one-kind window); aou_perf_vseq gives its sequences as many address slots.

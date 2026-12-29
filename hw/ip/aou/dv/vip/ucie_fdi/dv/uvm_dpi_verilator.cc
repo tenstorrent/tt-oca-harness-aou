@@ -20,17 +20,14 @@
 //  File        : uvm_dpi_verilator.cc
 //  Author     : Vinh Trieu, Quang Le
 // *****************************************************************************
-// Attribution: written by Vinh Trieu and Quang Le (VNCHIPLabs) for GitHub PR #80
-// ("verif: add Verilator-first UVM verification flow", Apache-2.0). Its structure
-// follows uvm-core's src/dpi/uvm_dpi.cc (Accellera uvm-core, Apache-2.0): the same
-// extern "C" include chain of uvm-core's DPI sources, with uvm_hdl.c replaced by
-// the no-op uvm_hdl_* stubs below. No uvm-core code is copied here; the uvm-core
-// sources are included at compile time from the copy `make setup` fetches. We
-// found no Verilator-specific upstream for the rest. Our change since PR #80 is
-// the backdoor note below.
+// Attribution: written by Vinh Trieu and Quang Le (VNCHIPLabs), Apache-2.0. Its
+// structure follows uvm-core's src/dpi/uvm_dpi.cc (Accellera uvm-core,
+// Apache-2.0): the same extern "C" include chain of uvm-core's DPI sources, with
+// uvm_hdl.c replaced by the no-op uvm_hdl_* stubs below. No uvm-core code is
+// copied here; the uvm-core sources are included at compile time from
+// $UVM_HOME. Changed since: the backdoor note below.
 //
-// A copy of hw/ip/aou/dv/uvm_dpi_verilator.cc, kept here so the UCIe FDI
-// model's self-test builds on Verilator with nothing but uvm-core.
+// It lets the self-test build on Verilator with nothing but uvm-core.
 //
 // Minimal DPI-C backend for uvm-core on Verilator.
 //

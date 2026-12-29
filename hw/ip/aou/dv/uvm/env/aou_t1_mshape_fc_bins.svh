@@ -22,6 +22,17 @@
 `define AOU_T1_MSHAPE_FC_AGG(B) \
   `B``_BIN(off, 0, 0) `B``_BIN(promoted, 1, 1) `B``_BIN(single, 2, 2) `B``_BIN(full, 3, 3) \
   `B``_BIN(attr, 4, 4)
+// A promoted request's beat bytes on an RP of each width: every size below the
+// RP's (RP width code x 8 + AxSIZE; the width codes 0, 1, 2 are 256, 512 and
+// 1024 bits).
+`define AOU_T1_MSHAPE_FC_PROM(B) \
+  `B``_BIN(w256_b1, 0, 0) `B``_BIN(w256_b2, 1, 1) `B``_BIN(w256_b4, 2, 2) \
+  `B``_BIN(w256_b8, 3, 3) `B``_BIN(w256_b16, 4, 4) \
+  `B``_BIN(w512_b1, 8, 8) `B``_BIN(w512_b2, 9, 9) `B``_BIN(w512_b4, 10, 10) \
+  `B``_BIN(w512_b8, 11, 11) `B``_BIN(w512_b16, 12, 12) `B``_BIN(w512_b32, 13, 13) \
+  `B``_BIN(w1024_b1, 16, 16) `B``_BIN(w1024_b2, 17, 17) `B``_BIN(w1024_b4, 18, 18) \
+  `B``_BIN(w1024_b8, 19, 19) `B``_BIN(w1024_b16, 20, 20) `B``_BIN(w1024_b32, 21, 21) \
+  `B``_BIN(w1024_b64, 22, 22)
 // Whether the downsizer cut the request's beats into RP-wide beats before the
 // splitter counted them (MAS 3.6.1, 3.6.2): not cut (same); cut, and the
 // remote length alone fits the split length (down: with two or more bursts,
@@ -47,3 +58,12 @@
 // exclusive, which is never split.
 `define AOU_T1_MSHAPE_FC_X_DOWN(B) \
   `B``_XIGN("*,down,many|lots") `B``_XIGN("*,down_long,two")
+// env.cg_conv: a remote request that takes another width-conversion slot than
+// the request of its direction and ID before it, still in service at the M port.
+// The RP's width in bytes: it decides which slots upsize, bypass or downsize.
+`define AOU_T1_MSHAPE_FC_WIDTH(B) \
+  `B``_BIN(w256, 32, 32) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)
+// Earlier slot x 3 + later slot (0, 1, 2: 256, 512 and 1024 bits).
+`define AOU_T1_MSHAPE_FC_SLOTS(B) \
+  `B``_BIN(s256_s512, 1, 1) `B``_BIN(s256_s1024, 2, 2) `B``_BIN(s512_s256, 3, 3) \
+  `B``_BIN(s512_s1024, 5, 5) `B``_BIN(s1024_s256, 6, 6) `B``_BIN(s1024_s512, 7, 7)

@@ -31,7 +31,7 @@ class aou_t1_env_cfg extends uvm_object;
   // The fewest RPs the drawn remote die may have: a directed test that works on
   // RP r of both dies sets r + 1 (a remote die with more RPs is still drawn).
   int unsigned   remote_rp_min = 1;
-  aou_t1_rwreq_e remote_wreq = AOU_RWREQ_AWSIZE;  // remote WriteReq sizing (remote_mgr_driver)
+  aou_t1_rwreq_e remote_wreq = AOU_RWREQ_AWSIZE;  // remote WriteReq and WriteData sizing
   int unsigned   remote_max_burst = 256;   // remote splitter's longest burst (2^n beats)
   bit            remote_max_burst_rand = 1'b0;  // re-pick it while the remote is idle
   // Activation message format the DUT and the remote die use. v0.8: the
@@ -81,9 +81,10 @@ class aou_t1_env_cfg extends uvm_object;
   // (low-power mode off), "short" (a heartbeat threshold of 1 to 4 cycles) or
   // "long" (8 or 255); empty: drawn.
   string           lp_want = "";
-  // The remote die's AXI managers' USER pattern this seed (randomize_knobs()):
-  // random, zero (no USER), ones or walk.
-  string           r_user = "random";
+  // The remote die's flit layout and credit return this seed (draw_layout(),
+  // draw_credit()).
+  aou_t1_layout_e  layout = AOU_T1_LAYOUT_DUT;
+  aou_t1_credit_e  credit = AOU_T1_CREDIT_DUT;
   // The remote die announces non-basic profiles this seed (draw_remote_profile()).
   bit              remote_profile_on;
   // The burst-length caps in effect, for the log (cap_m_lens()).
@@ -100,6 +101,13 @@ class aou_t1_env_cfg extends uvm_object;
   aou_t1_feature_cfg feat;
   aou_t1_feature_cfg pinned;
   bit                feat_draw = 1'b1;
+  // The test lets its reactivations draw the static configuration again
+  // (redraw_static()), on the profile's redraw_pct percent of them;
+  // +redraw_pct=N turns it on in any test with that share (0: off).
+  bit                redraw_en = 1'b0;
+  protected int unsigned n_redraw;      // reactivations offered a redraw
+  protected string       redraw_sfx;    // names a redraw's streams ("" for the seed's draw)
+  protected bit          rp_map_drawn;  // the mapping is the draw's, not the test's
   // Shape of the random traffic of the "rand" traffic profile, from the same
   // group: the longest burst (AxLEN), the share of exclusive accesses and of
   // requests narrower than 32 bytes (aou_axi_rand_seq small_size_pct).
@@ -145,12 +153,6 @@ class aou_t1_env_cfg extends uvm_object;
   // Timing profiles applied at build (local agents; remote model latency)
   aou_axi_timing_e local_timing = AOU_AXI_TIMING_RANDOM;
   int unsigned     remote_lat_max = 20;
-
-  // AXI USER on the DUT's local ports (S-port AWUSER/ARUSER/WUSER from the
-  // managers, M-port BUSER/RUSER from the subordinates), which the DUT sends
-  // as FLEX (AoU v0.8 5.2 / 11.1). finalize() pushes it into every local
-  // agent; +user_mode=zero|const_per_txn|per_beat sets it (aou_base_test).
-  aou_axi_user_mode_e user_mode = AOU_AXI_USER_CONST;
 
   // L1 stimulus of the flits L3 sends to the DUT
   int unsigned   l1_cancel_pct = 10;
@@ -223,7 +225,7 @@ class aou_t1_env_cfg extends uvm_object;
     lsm_cfg = ucie_lsm_cfg::type_id::create("lsm_cfg");
     lsm_cfg.n_phy = AOU_T1_N_PHY;
     // The Adapter answers the DUT's lp_linkerror by itself, as a UCIe Adapter
-    // does (react_linkerror_en, on by default in ucie_lsm_cfg); +react_linkerror=0
+    // does (react_linkerror_en, on by default in ucie_lsm_cfg); +ucie_react_linkerror=0
     // leaves it to the test's recover().
     foreach (fdi_cfg[p]) begin
       fdi_cfg[p] = ucie_fdi_cfg::type_id::create($sformatf("fdi_cfg%0d", p));
@@ -487,10 +489,8 @@ class aou_t1_env_cfg extends uvm_object;
     remote_cfg.timing.r_lat.set_range(0, remote_lat_max);
     for (int unsigned r = 0; r < n_rp; r++) begin
       s_mgr_cfg[r].data_bytes = rp_bytes[r];
-      s_mgr_cfg[r].user_mode = user_mode;
       m_sub_cfg[r].data_bytes = rp_bytes[r];
       m_sub_cfg[r].mem = local_mem;
-      m_sub_cfg[r].user_mode = user_mode;
       r_mgr_cfg[r].data_bytes = remote_bytes_of(r);
     end
     cap_m_lens();
@@ -499,7 +499,7 @@ class aou_t1_env_cfg extends uvm_object;
   // Every per-seed draw below comes from a stream of its own (aou_t1_draw):
   // one per knob group (fdi, axi, resp, remote, rp_map, phase, sw_restart) and
   // one per DUT feature (feat.split, feat.agg, ...), each keyed on the run's
-  // seed, the test's name, the build (+aou_config) and the stream's name. The
+  // seed, the scenario's name, the build (+aou_config) and the stream's name. The
   // test draws a two-PHY build's active PHY from a stream of the same kind
   // (active_phy). An override of one group or feature (+<group>_wts, +feat, a
   // test's own setting) changes only what it names: every other stream, and
@@ -649,7 +649,7 @@ class aou_t1_env_cfg extends uvm_object;
   // With rp_map_merge_fewer and a remote die of fewer RPs, the mapping is
   // enabled and merges, whatever rp_map_pct and remote_wts.merge say.
   function void draw_rp_map();
-    aou_t1_draw d = new("rp_map");
+    aou_t1_draw d = new({"rp_map", redraw_sfx});
     int unsigned eff = (remote_rp_count != 0 && remote_rp_count < n_rp) ? remote_rp_count : n_rp;
     bit fill = rp_map_merge_fewer && eff < n_rp;
     bit merge = remote_wts.merge || fill;
@@ -671,6 +671,7 @@ class aou_t1_env_cfg extends uvm_object;
       top[r] = d.below(4);
     end
     rp_map = -1;
+    rp_map_drawn = 1'b1;
     if (n_rp < 2) return;
     if (fill) en = 1'b1;
     if (!en) begin
@@ -711,7 +712,7 @@ class aou_t1_env_cfg extends uvm_object;
   // remote die's map itself. The remote die's map is the inverse, so each
   // die's responses find their requests (MAS 3.10.1: symmetric).
   function void draw_dest_rp();
-    aou_t1_draw d = new("feat.dest");
+    aou_t1_draw d = new({"feat.dest", redraw_sfx});
     int unsigned perm[4] = '{0, 1, 2, 3};
     bit pin = 1'b0;
     bit on = d.pct(prof.feat.dest_pct);
@@ -814,12 +815,7 @@ class aou_t1_env_cfg extends uvm_object;
   // random traffic's shape.
   function void draw_features();
     aou_t1_feat_wts_t w = prof.feat;
-    int lgl[9] = '{0, 1, 3, 7, 15, 31, 63, 127, 255};
     int thr_q[8] = '{0, 1, 2, 3, 4, 4, 8, 255};
-    int bnd[6] = '{0, 1, 7, 8, 14, 15};
-    int tres[5] = '{0, 1, 3, 7, 15};
-    int tthr[5] = '{0, 1, 2, 8, 15};
-    bit qos_pin = pinned.any_qos();
     bit lp_pin = pinned.lp_mode >= 0 || pinned.lp_threshold >= 0;
     bit tmo_pin = pinned.any_timeout();
     rand_max_len = 63;
@@ -830,58 +826,23 @@ class aou_t1_env_cfg extends uvm_object;
     // Each feature from its own stream, with a fixed number of values drawn,
     // so forcing one feature on or off (+feat) or a test setting it leaves
     // every other feature's values as they were.
+    draw_split_agg();
     begin
-      aou_t1_draw d_split = new("feat.split");
-      aou_t1_draw d_agg = new("feat.agg");
       aou_t1_draw d_early = new("feat.early");
       aou_t1_draw d_always = new("feat.always");
-      int unsigned aw_w[4];
-      int unsigned ar_w[4];
-      bit agg_d[4];
       bit early_d[4];
       bit alw_d[4];
       for (int unsigned r = 0; r < 4; r++) begin
-        aw_w[r] = d_split.word();
-        ar_w[r] = d_split.word();
-        agg_d[r] = d_agg.pct(w.agg_pct);
         early_d[r] = d_early.pct(w.early_pct);
         alw_d[r] = d_always.pct(w.always_pct);
       end
-      for (int unsigned r = 0; r < n_rp; r++) begin
-        int aw = lgl[aou_t1_pick9(w.split_wt, aw_w[r])];
-        int ar = lgl[aou_t1_pick9(w.split_wt, ar_w[r])];
-        if (pinned.aggregator[r] < 0) feat.aggregator[r] = agg_d[r] ? 1 : -1;
-        if (pinned.split_aw[r] < 0 && aw != 15) feat.split_aw[r] = aw;
-        if (pinned.split_ar[r] < 0 && ar != 15) feat.split_ar[r] = ar;
+      for (int unsigned r = 0; r < n_rp; r++)
         if (pinned.early_resp[r] < 0 && early_d[r]) begin
           feat.early_resp[r] = 1;
           if (pinned.early_always[r] < 0 && alw_d[r]) feat.early_always[r] = 1;
         end
-      end
     end
-    begin
-      // +feat=qos:on: port QoS or AXI QoS, not round-robin (0, or 3 which
-      // behaves as it), with a starvation threshold that leaves tiers apart.
-      aou_t1_draw d = new("feat.qos");
-      bit on = feat_on.exists("qos");
-      bit draw = d.pct(w.qos_pct);
-      int unsigned arb = d.word();
-      int unsigned hp = d.below(6);
-      int unsigned np_next = d.below(2);
-      int unsigned np = d.below(6);
-      int unsigned res = d.below(5);
-      int unsigned thr = d.word();
-      int unsigned pri[4];
-      foreach (pri[r]) pri[r] = d.below(4);
-      if (!qos_pin && draw) begin
-        feat.arb_mode = on ? 1 + int'(arb % 2) : int'(arb % 4);
-        for (int unsigned r = 0; r < n_rp; r++) feat.rp_prior[r] = int'(pri[r]);
-        feat.qos_to_hp = bnd[hp];
-        feat.qos_to_np = (np_next == 0) ? bnd[np] : (feat.qos_to_hp == 0) ? 0 : feat.qos_to_hp - 1;
-        feat.timer_resolution = tres[res];
-        feat.timer_threshold = on ? tthr[1 + thr % 4] : tthr[thr % 5];
-      end
-    end
+    draw_qos();
     begin
       // +feat=lp:on: a non-zero threshold, as mode 1 with 0 is the reset value.
       // Low-power mode off (mode 0) leaves the threshold at reset: the DUT
@@ -944,6 +905,131 @@ class aou_t1_env_cfg extends uvm_object;
       if (excl_d) rand_lock_pct = lk[lk_i];
       if (d_narrow.pct(w.narrow_pct)) rand_small_pct = 15;
     end
+  endfunction
+
+  // The splitter's MAX_AWBURSTLEN and MAX_ARBURSTLEN and the aggregator of
+  // every RP the test does not set itself (draw_features(), redraw_static()).
+  protected function void draw_split_agg();
+    aou_t1_feat_wts_t w = prof.feat;
+    int lgl[9] = '{0, 1, 3, 7, 15, 31, 63, 127, 255};
+    aou_t1_draw d_split = new({"feat.split", redraw_sfx});
+    aou_t1_draw d_agg = new({"feat.agg", redraw_sfx});
+    int unsigned aw_w[4];
+    int unsigned ar_w[4];
+    bit agg_d[4];
+    for (int unsigned r = 0; r < 4; r++) begin
+      aw_w[r] = d_split.word();
+      ar_w[r] = d_split.word();
+      agg_d[r] = d_agg.pct(w.agg_pct);
+    end
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      int aw = lgl[aou_t1_pick9(w.split_wt, aw_w[r])];
+      int ar = lgl[aou_t1_pick9(w.split_wt, ar_w[r])];
+      feat.aggregator[r] = (pinned.aggregator[r] < 0 && agg_d[r]) ? 1 : -1;
+      feat.split_aw[r] = (pinned.split_aw[r] < 0 && aw != aou_t1_feature_cfg::RST_SPLIT) ? aw : -1;
+      feat.split_ar[r] = (pinned.split_ar[r] < 0 && ar != aou_t1_feature_cfg::RST_SPLIT) ? ar : -1;
+    end
+  endfunction
+
+  // The QoS arbitration group, unless the test sets any of it.
+  // +feat=qos:on: port QoS or AXI QoS, not round-robin (0, or 3 which behaves
+  // as it), with a starvation threshold that leaves tiers apart.
+  protected function void draw_qos();
+    int bnd[6] = '{0, 1, 7, 8, 14, 15};
+    int tres[5] = '{0, 1, 3, 7, 15};
+    int tthr[5] = '{0, 1, 2, 8, 15};
+    aou_t1_draw d = new({"feat.qos", redraw_sfx});
+    bit on = feat_on.exists("qos");
+    bit draw = d.pct(prof.feat.qos_pct);
+    int unsigned arb = d.word();
+    int unsigned hp = d.below(6);
+    int unsigned np_next = d.below(2);
+    int unsigned np = d.below(6);
+    int unsigned res = d.below(5);
+    int unsigned thr = d.word();
+    int unsigned pri[4];
+    foreach (pri[r]) pri[r] = d.below(4);
+    feat.arb_mode = -1;
+    feat.rp_prior = '{-1, -1, -1, -1};
+    feat.qos_to_hp = -1;
+    feat.qos_to_np = -1;
+    feat.timer_resolution = -1;
+    feat.timer_threshold = -1;
+    if (pinned.any_qos() || !draw) return;
+    feat.arb_mode = on ? 1 + int'(arb % 2) : int'(arb % 4);
+    for (int unsigned r = 0; r < n_rp; r++) feat.rp_prior[r] = int'(pri[r]);
+    feat.qos_to_hp = bnd[hp];
+    feat.qos_to_np = (np_next == 0) ? bnd[np] : (feat.qos_to_hp == 0) ? 0 : feat.qos_to_hp - 1;
+    feat.timer_resolution = tres[res];
+    feat.timer_threshold = on ? tthr[1 + thr % 4] : tthr[thr % 5];
+  endfunction
+
+  // One reactivation of a test that allows it (redraw_en), with the DUT and the
+  // remote die DISABLED after a completed deactivation and nothing outstanding:
+  // on redraw_pct percent of them the RP mapping, DEST_RP, the splitter, the
+  // aggregator and the QoS arbitration are drawn again with the profile's
+  // weights, each from a stream of its own per redraw. Software may program
+  // them there: the mapping, DEST_RP and the arbitration settings before
+  // ACTIVATE_START or after a deactivation has completed (MAS 3.10.1, 7.1), the
+  // splitter and the aggregator before activation. What the test or a plusarg
+  // set stays. The models that keep a copy follow: the remote die's DEST_RP
+  // map, the local managers' exclusives, the burst-length caps and the kind of
+  // remote die (its widths stay, so a new mapping can pair ports of unequal
+  // width). Returns the values to write, those back at reset included, or null
+  // when nothing was drawn; aou_base_test_seq::redraw_static_cfg() writes them.
+  function aou_t1_feature_cfg redraw_static();
+    aou_t1_draw d = new($sformatf("redraw.%0d", ++n_redraw));
+    aou_t1_feature_cfg v;
+    bit dest_was;
+    if (!d.pct(prof.feat.redraw_pct)) return null;
+    v = aou_t1_feature_cfg::type_id::create("v");
+    redraw_sfx = $sformatf(".%0d", n_redraw);
+    if (rp_map_drawn) begin
+      draw_rp_map();
+      if (rp_map < 0) rp_map = 'h1C8;   // back to the reset mapping
+      for (int unsigned r = 0; r < n_rp; r++) s_mgr_cfg[r].lock_en = !rp_map_merged(r);
+    end
+    // draw_dest_rp() takes a remote map other than the identity for the test's.
+    foreach (feat.dest_rp[r]) if (feat.dest_rp[r] >= 0) dest_was = 1'b1;
+    if (dest_was) foreach (l3_cfg.dest_rp[r]) l3_cfg.dest_rp[r] = 2'(r);
+    draw_dest_rp();
+    draw_split_agg();
+    draw_qos();
+    redraw_sfx = "";
+    cap_m_lens();
+    if (remote_width_draw && remote_count_draw) remote_kind = kind_in_effect();
+    for (int unsigned r = 0; r < n_rp; r++) begin
+      if (dest_was || feat.dest_rp[r] >= 0) v.dest_rp[r] = int'(dest_of(r));
+      if (pinned.aggregator[r] < 0) v.aggregator[r] = eff(-1, feat.aggregator[r], 0);
+      if (pinned.split_aw[r] < 0)
+        v.split_aw[r] = eff(-1, feat.split_aw[r], aou_t1_feature_cfg::RST_SPLIT);
+      if (pinned.split_ar[r] < 0)
+        v.split_ar[r] = eff(-1, feat.split_ar[r], aou_t1_feature_cfg::RST_SPLIT);
+      if (!pinned.any_qos()) v.rp_prior[r] = eff(-1, feat.rp_prior[r], int'(r));
+    end
+    if (!pinned.any_qos()) begin
+      v.arb_mode = eff(-1, feat.arb_mode, aou_t1_feature_cfg::RST_ARB_MODE);
+      v.qos_to_hp = eff(-1, feat.qos_to_hp, aou_t1_feature_cfg::RST_QOS_TO_HP);
+      v.qos_to_np = eff(-1, feat.qos_to_np, aou_t1_feature_cfg::RST_QOS_TO_NP);
+      v.timer_threshold = eff(-1, feat.timer_threshold, aou_t1_feature_cfg::RST_TIMER_THRESHOLD);
+      v.timer_resolution = eff(-1, feat.timer_resolution,
+                               aou_t1_feature_cfg::RST_TIMER_RESOLUTION);
+    end
+    `uvm_info(get_type_name(), $sformatf("static configuration drawn again (%0d): rp_map=%0h %s",
+                                         n_redraw, rp_map, feat_summary()), UVM_LOW)
+    return v;
+  endfunction
+
+  // The kind of remote die its RP count and widths are under the mapping and
+  // DEST_RP in effect.
+  protected function aou_t1_remote_kind_e kind_in_effect();
+    int unsigned cnt = (remote_rp_count == 0) ? n_rp : remote_rp_count;
+    bit differs = 1'b0;
+    for (int unsigned r = 0; r < n_rp && r < cnt; r++)
+      if (remote_bytes_of(r) != matched_bytes(r)) differs = 1'b1;
+    if (cnt == n_rp) return differs ? AOU_T1_REMOTE_WIDTH : AOU_T1_REMOTE_MATCHED;
+    if (differs) return AOU_T1_REMOTE_MIXED;
+    return (cnt < n_rp) ? AOU_T1_REMOTE_FEWER : AOU_T1_REMOTE_MORE;
   endfunction
 
   // Address and ID breadth for this seed, each from its own stream. The far
@@ -1049,12 +1135,12 @@ class aou_t1_env_cfg extends uvm_object;
   // bursts outstanding (MAS, AXI transaction splitter, "Outstanding requests";
   // integration guide, RPn_M_RD_MO_CNT and RPn_M_WR_MO_CNT). n is at most
   // M_RD_MO_CNT (M_WR_MO_CNT) and at most what the remote managers reaching that
-  // port keep outstanding. The cap only bites on a split shorter than 16 beats:
-  // 32 requests of 256 beats in 16-beat sub-bursts are exactly 512 bursts. It
-  // follows the split in effect, drawn or set by the test, so finalize() and
-  // pin() both apply it; the random and data-path sequences read it from the
-  // agent config (max_wr_len / max_rd_len), and a data-path write that is read
-  // back is held to the read cap as well.
+  // port keep outstanding. With a limit of 32 the cap only bites on a
+  // split shorter than 16 beats: 32 requests of 256 beats in 16-beat sub-bursts
+  // are exactly 512 bursts. It follows the split in effect, drawn or set by the
+  // test, so finalize() and pin() both apply it; the random and data-path
+  // sequences read it from the agent config (max_wr_len / max_rd_len), and a
+  // data-path write that is read back is held to the read cap as well.
   // The log names the capped managers whenever the caps change. Not covered: a
   // reset in the middle of traffic clears the remote driver's outstanding counts
   // while the M port may still serve the old requests, so for a short while it
@@ -1085,7 +1171,7 @@ class aou_t1_env_cfg extends uvm_object;
     foreach (r_mgr_cfg[q])
       if (32'(l3_cfg.dest_rp[q]) == x)
         n += wr ? r_mgr_cfg[q].max_wr_outstanding : r_mgr_cfg[q].max_rd_outstanding;
-    if (n > AOU_T1_M_MO_CNT) n = AOU_T1_M_MO_CNT;
+    if (n > AOU_T1_M_MO_CNT[x][!wr]) n = AOU_T1_M_MO_CNT[x][!wr];
     if (n == 0) return 8'd255;
     // DUT beats per request that keep n requests within the checker.
     beats = (AOU_T1_AXI4PC_BURSTS / n) *
@@ -1262,8 +1348,8 @@ class aou_t1_env_cfg extends uvm_object;
                             l3_cfg.profile_opt[r]);
   endfunction
 
-  // The FDI model's corner knobs from the command line (stall and flit-cancel
-  // corners): fdi_plusargs() on every PHY, then +l1_cancel_pct and
+  // The FDI model's corner knobs from the command line (stall, flit-cancel and
+  // pl_error corners): fdi_plusargs() on every PHY, then +l1_cancel_pct and
   // +l1_cancel_mix=0|1.
   function void l1_plusargs();
     int unsigned v;
@@ -1272,11 +1358,12 @@ class aou_t1_env_cfg extends uvm_object;
     if ($value$plusargs("l1_cancel_mix=%d", v)) l1_cancel_mix = v != 0;
   endfunction
 
-  // The FDI model's pl_trdy and stall knobs from the command line, applied to
+  // The FDI model's pl_trdy, stall and pl_error knobs from the command line, applied to
   // one PHY's model config: +fdi_trdy=always|random|holes|bursty, +fdi_stall_pct,
   // +fdi_stall_mid_pct, +fdi_stall_trdy_free=0|1, +fdi_stall_hold_min,
-  // +fdi_stall_hold_max. The FDI link-stress test applies them too, after its
-  // own defaults.
+  // +fdi_stall_hold_max, and +fdi_error_pct (the model's pl_error framing
+  // errors, ucie_fdi_cfg error_pct). The FDI link-stress test applies them too,
+  // after its own defaults.
   static function void fdi_plusargs(ucie_fdi_cfg c);
     string s;
     int unsigned v;
@@ -1294,6 +1381,7 @@ class aou_t1_env_cfg extends uvm_object;
     if ($value$plusargs("fdi_stall_trdy_free=%d", v)) c.stall_trdy_free = v != 0;
     if ($value$plusargs("fdi_stall_hold_min=%d", v)) c.stall_hold_min = v;
     if ($value$plusargs("fdi_stall_hold_max=%d", v)) c.stall_hold_max = v;
+    if ($value$plusargs("fdi_error_pct=%d", v)) c.error_pct = v;
     if (c.stall_hold_min > c.stall_hold_max)
       `uvm_fatal("aou_t1_env_cfg", $sformatf(
                  "+fdi_stall_hold_min=%0d is above +fdi_stall_hold_max=%0d",
@@ -1311,11 +1399,13 @@ class aou_t1_env_cfg extends uvm_object;
   // response: its latency bound, a responder that serves requests concurrently,
   // WriteData ahead of the WriteReq, WriteResps returned in batches of 16 to
   // 48 (aou_packer_policy::wresp_batch), and WriteData and ReadData sent in
-  // turn or oldest first (aou_packer_policy::data_alternate). FDI timing:
+  // turn or oldest first (aou_packer_policy::data_alternate), and the remote
+  // die's flit layout, credit return and WriteData sizing (draw_layout(),
+  // draw_credit(), draw_wreq()). FDI timing:
   // fdi_knobs(); then the
   // link's software restart delay. The remote die's configuration is drawn
   // later, in finalize(). Each group draws from its own stream (aou_t1_draw),
-  // which hashes the test's name in: every test at a given seed would
+  // which hashes the scenario's name in: every test at a given seed would
   // otherwise draw the same values, and a regression's few seeds would reach
   // only a few combinations of them.
   function void randomize_knobs();
@@ -1338,9 +1428,9 @@ class aou_t1_env_cfg extends uvm_object;
       s_mgr_cfg[r].timing.b_fill_hold = da.pct(a.fill_hold_pct);
       s_mgr_cfg[r].timing.r_fill_hold = da.pct(a.fill_hold_pct);
       if (s_mgr_cfg[r].timing.b_fill_hold)
-        s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT + fill_over(r, 1'b1);
+        s_mgr_cfg[r].max_wr_outstanding = AOU_T1_S_MO_CNT[r][0] + fill_over(r, 1'b1);
       if (s_mgr_cfg[r].timing.r_fill_hold)
-        s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT + fill_over(r, 1'b0);
+        s_mgr_cfg[r].max_rd_outstanding = AOU_T1_S_MO_CNT[r][1] + fill_over(r, 1'b0);
     end
     // W held behind 1 to 3 later AWs on a share of the S ports (stress, so up
     // to four W bursts are open at an AW), from its own stream so that no
@@ -1357,52 +1447,152 @@ class aou_t1_env_cfg extends uvm_object;
       l3_cfg.pol.wresp_batch = batch_n;
       l3_cfg.pol.wresp_batch_wait = batch_wait;
     end
-    remote_user(dr);
+    draw_layout();
+    draw_credit();
+    draw_wreq();
     // WriteData and ReadData in turn or oldest first, from its own stream so
     // that no other knob's per-seed value moves.
     l3_cfg.pol.data_alternate = dd.pct(q.data_alt_pct);
     fdi_knobs();
     // Software restarts the link this many cycles after a link-down, drawn
     // per run so a DUT that asks anything of the link meanwhile is caught at
-    // many delays; +ucie_sw_restart_delay=N (or +sw_restart_delay=N) fixes it.
+    // many delays; +ucie_sw_restart_delay=N fixes it.
     lsm_cfg.sw_restart_delay = ds.in_range(1500, 50);
+    // The DUT never requests PM: it follows an L1 the Adapter enters (MAS), so
+    // the tests have the Adapter enter it on its own.
+    lsm_cfg.pm_by_adapter = 1'b1;
   endfunction
 
-  // The remote die's AXI managers' USER, which the remote die sends as FLEX
-  // (AoU v0.8 5.2): random on most seeds; on user_odd_pct of them no USER
-  // (FLEX 0), all ones or a walking one, a third each. Drawn after the rest of
-  // the resp group, so the group's other values stay as they were.
-  protected function void remote_user(aou_t1_draw dr);
-    bit          odd = dr.pct(prof.resp.user_odd_pct);
-    int unsigned k = dr.below(3);
-    r_user = !odd ? "random" : (k == 0) ? "zero" : (k == 1) ? "ones" : "walk";
-    foreach (r_mgr_cfg[r]) begin
-      case (r_user)
-        "zero":  r_mgr_cfg[r].set_user(AOU_AXI_USER_ZERO, AOU_AXI_USER_PAT_RANDOM);
-        "ones":  r_mgr_cfg[r].set_user(AOU_AXI_USER_CONST, AOU_AXI_USER_PAT_ONES);
-        "walk":  r_mgr_cfg[r].set_user(AOU_AXI_USER_CONST, AOU_AXI_USER_PAT_WALK);
-        default: r_mgr_cfg[r].set_user(AOU_AXI_USER_CONST, AOU_AXI_USER_PAT_RANDOM);
-      endcase
+  // The remote die's flit layout (aou_t1_layout_e), from a stream of its own;
+  // k >= 0 (+l3_layout) sets the kind. Only the layout's fields change: the
+  // order of WriteData and its WriteReq, batches, and how grants spread over a
+  // flit have draws of their own.
+  function void draw_layout(int k = -1);
+    aou_t1_draw       d = new("resp.layout");
+    aou_packer_policy p = l3_cfg.pol;
+    bit               odd = d.pct(prof.resp.layout_pct);
+    int unsigned      kind = 1 + d.below(4);
+    int unsigned      split = d.in_range(26, 1);
+    int unsigned      hole = d.below(41);
+    int unsigned      hole_max = d.in_range(8, 1);
+    bit               few = d.below(4) == 0;
+    int unsigned      msgs = d.in_range(4, 1);
+    bit               span = d.below(4) != 0;
+    bit               rnd = d.below(2) != 0;
+    bit               last = d.below(2) != 0;
+    bit               empty = d.below(2) != 0;
+    layout = (k >= 0) ? aou_t1_layout_e'(k) : odd ? aou_t1_layout_e'(kind) : AOU_T1_LAYOUT_DUT;
+    p.max_msgs_per_flit = 0;
+    p.hole_pct = 0;
+    p.split_at = -1;
+    p.allow_span = 1'b1;
+    p.random_order = 1'b0;
+    p.bulk_last = 1'b1;
+    p.empty_flit_pct = 0;
+    case (layout)
+      AOU_T1_LAYOUT_SPARSE: begin
+        p.hole_pct = 50;
+        p.max_hole = 6;
+        p.random_order = 1'b1;
+      end
+      AOU_T1_LAYOUT_SINGLE: begin
+        p.max_msgs_per_flit = 1;
+        p.allow_span = 1'b0;
+      end
+      AOU_T1_LAYOUT_SPLIT: p.split_at = int'(split);
+      AOU_T1_LAYOUT_RANDOM: begin
+        p.hole_pct = hole;
+        p.max_hole = hole_max;
+        p.max_msgs_per_flit = few ? msgs : 0;
+        p.allow_span = span;
+        p.random_order = rnd;
+        p.bulk_last = last;
+        p.empty_flit_pct = empty ? 5 : 0;
+      end
+      default: ;
+    endcase
+  endfunction
+
+  // The remote die's credit return (aou_t1_credit_e), from a stream of its own;
+  // k >= 0 (+l3_credit) sets the kind. WriteData credit always comes back on
+  // receipt (new()), and the advertised depths are left alone, so every class
+  // still holds a whole burst.
+  function void draw_credit(int k = -1);
+    aou_t1_draw  d = new("resp.credit");
+    bit          odd = d.pct(prof.resp.credit_pct);
+    int unsigned kind = 1 + d.below(4);
+    int unsigned slow = d.in_range(32, 4);
+    credit = (k >= 0) ? aou_t1_credit_e'(k) : odd ? aou_t1_credit_e'(kind) : AOU_T1_CREDIT_DUT;
+    l3_cfg.pol.cred_method = (credit == AOU_T1_CREDIT_HDR)   ? AOU_CRM_HDR :
+                             (credit == AOU_T1_CREDIT_GRANT) ? AOU_CRM_GRANT :
+                             (credit == AOU_T1_CREDIT_MIXED) ? AOU_CRM_MIXED : AOU_CRM_DUT_LIKE;
+    foreach (l3_cfg.ret_policy[c]) begin
+      if (c == AOU_CC_WDATA) continue;
+      l3_cfg.ret_policy[c] = (credit == AOU_T1_CREDIT_SLOW) ? AOU_RET_DELAYED :
+                             (c inside {AOU_CC_WREQ, AOU_CC_RREQ}) ? AOU_RET_ON_CONSUME :
+                                                                    AOU_RET_IMMEDIATE;
     end
+    if (credit == AOU_T1_CREDIT_SLOW) l3_cfg.ret_delay = slow;
   endfunction
 
-  // The Adapter's pl_trdy policy and stand-alone stalls (UCIe r3.0 §10.3.2), per
-  // seed on every PHY, and the remote die's flit cancels, bubbles and gaps, from
-  // the profile's FDI group. The common case is HOLES (ALWAYS in perf) without
+  // For a test whose scenario is a layout or credit scheme of its own: the
+  // remote die starts from the DUT's, not the seed's draw. +l3_layout and
+  // +l3_credit still win.
+  function void plain_link();
+    draw_layout(AOU_T1_LAYOUT_DUT);
+    draw_credit(AOU_T1_CREDIT_DUT);
+  endfunction
+
+  // The remote die's WriteReq and WriteData sizing (aou_t1_rwreq_e), from a
+  // stream of its own; +remote_wreq sets it.
+  protected function void draw_wreq();
+    aou_t1_draw  d = new("resp.wreq");
+    int unsigned v = d.below(100);
+    aou_t1_resp_wts_t q = prof.resp;
+    remote_wreq = (v < q.wreq_wide_pct) ? AOU_RWREQ_DUT_LIKE :
+                  (v < q.wreq_wide_pct + q.wreq_upsize_pct) ? AOU_RWREQ_UPSIZE : AOU_RWREQ_AWSIZE;
+  endfunction
+
+  // For a test that needs the smallest WriteData for each AWSIZE, whatever the
+  // seed drew; +remote_wreq still wins.
+  function void plain_wreq();
+    string s;
+    if (!$value$plusargs("remote_wreq=%s", s)) remote_wreq = AOU_RWREQ_AWSIZE;
+  endfunction
+
+  // The Adapter's pl_trdy policy and stand-alone stalls, per seed on every
+  // PHY, and the remote die's flit cancels, bubbles and gaps, from the
+  // profile's FDI group. The common case is HOLES (ALWAYS in perf) without
   // stalls; trdy_odd_pct of the seeds take RANDOM or BURSTY pl_trdy (so pl_trdy
   // can also be low at a flit boundary), and stall_pct add stand-alone stalls
   // at a boundary or mid-flit, with pl_trdy held high or left to its policy
-  // during the handshake. +fdi_trdy and the +fdi_stall_* plusargs override
-  // this. On rx_early_pct of the seeds, drawn from a stream of its own so that
-  // no other knob's per-seed value moves, half of the link's Active entries
+  // during the handshake. UCIe r3.0 §10.3.2 has a stall in Flit mode only on the
+  // way to a power-management state, so these are an exception to "legal
+  // traffic only", on few seeds (docs/DECISIONS.md D21). +fdi_trdy and the
+  // +fdi_stall_* plusargs override this. A stall in LinkError is legal
+  // (§10.3.3.7): on half of the seeds the Adapter starts one in half of the
+  // LinkErrors it enters from Active (+ucie_le_stall_pct). On half of the seeds
+  // the signals that mean something only with a valid take random values without
+  // it (+ucie_idle_random). On rx_early_pct of the seeds, drawn from a stream
+  // of its own so that no other knob's per-seed value moves, half of the link's Active entries
   // from Reset or Retrain let the remote die's flits arrive up to 40 cycles
   // before pl_state_sts reads Active, once the receiver handshake is complete
-  // (UCIe r3.0 §10.2.7 rule 3); +fdi_rx_early and +fdi_rx_early_pct override
-  // it.
+  // (UCIe r3.0 §10.2.7 rule 3); +ucie_rx_early and +ucie_rx_early_pct override
+  // it. On rx_first_pct of the seeds, from another stream, half of the entries
+  // start with pl_rx_active_req before the DUT has requested Active, as when
+  // the remote die's request arrives first (§10.2.7 rule 1, §10.2.8;
+  // +ucie_remote_active_first_pct overrides it). The Protocol ID of the remote
+  // die's flits is 01b, 10b or 11b for the whole run: any value but 00b (a NOP)
+  // is legal for a Streaming protocol (r3.0 Table 3-5), so the DUT must treat
+  // them alike.
   function void fdi_knobs();
     aou_t1_fdi_wts_t f = prof.fdi;
     aou_t1_draw    d = new("fdi");
     aou_t1_draw    de = new("fdi.rx_early");
+    aou_t1_draw    dp = new("fdi.pid");
+    aou_t1_draw    dl = new("fdi.le_stall");
+    aou_t1_draw    di = new("fdi.idle");
+    aou_t1_draw    df = new("fdi.rx_first");
     ucie_fdi_trdy_e pol = f.trdy_ideal ? UCIE_TRDY_ALWAYS : UCIE_TRDY_HOLES;
     bit            stalls = d.pct(f.stall_pct);
     int unsigned   pct = d.in_range(5, 1);
@@ -1411,7 +1601,9 @@ class aou_t1_env_cfg extends uvm_object;
     int unsigned   hmin = d.below(2);
     bit            odd = d.pct(f.trdy_odd_pct);
     bit            bursty = d.below(2) != 0;
+    bit            idle;
     if (odd) pol = bursty ? UCIE_TRDY_BURSTY : UCIE_TRDY_RANDOM;
+    l3_cfg.fh_byte0 = {2'(dp.in_range(3, 1)), 6'h00};
     l1_cancel_pct = f.cancel_pct;
     l1_bubble_pct = f.bubble_pct;
     l1_gap_pct = f.gap_pct;
@@ -1419,8 +1611,12 @@ class aou_t1_env_cfg extends uvm_object;
       lsm_cfg.rx_early = 40;
       lsm_cfg.rx_early_pct = 50;
     end
+    if (df.pct(f.rx_first_pct)) lsm_cfg.remote_active_first_pct = 50;
+    lsm_cfg.le_stall_pct = dl.pct(50) ? 50 : 0;
+    idle = di.pct(50);
     foreach (fdi_cfg[p]) begin
       fdi_cfg[p].trdy_policy = pol;
+      fdi_cfg[p].idle_random = idle;
       fdi_cfg[p].stall_pct = 0;
       if (!stalls) continue;
       fdi_cfg[p].stall_pct = pct;
@@ -1442,17 +1638,22 @@ class aou_t1_env_cfg extends uvm_object;
       aa = {$sformatf("%0d", s_mgr_cfg[r].timing.aw_ahead), aa};
     end
     return $sformatf({"profile=%s phases=%0b | fdi: trdy=%s stall=%0d%% ",
-                      "cancel/bubble/gap=%0d/%0d/%0d%% rx_early=%0d%%/%0d ",
+                      "cancel/bubble/gap=%0d/%0d/%0d%% rx_early=%0d%%/%0d rx_first=%0d%% ",
+                      "le_stall=%0d%% ",
+                      "idle_random=%0b ",
                       "| axi: timing=%s fill_hold b/r=%4b/%4b w_before_aw=%0b ilv=%0b ",
                       "aw_ahead=%s ",
                       "| remote: %s rp_map=%0h | resp: lat<=%0d fork=%0b wdata_first=%0d%% ",
-                      "wresp_batch=%0d user=%s profiles=%0b%s"}, prof.id.name(), phases_en,
+                      "wresp_batch=%0d wreq=%s layout=%s credit=%s ",
+                      "profiles=%0b%s"}, prof.id.name(), phases_en,
                      fdi_cfg[0].trdy_policy.name(), fdi_cfg[0].stall_pct, l1_cancel_pct,
                      l1_bubble_pct, l1_gap_pct, lsm_cfg.rx_early_pct, lsm_cfg.rx_early,
+                     lsm_cfg.remote_active_first_pct, lsm_cfg.le_stall_pct, fdi_cfg[0].idle_random,
                      local_timing.name(), bh, rh,
                      s_mgr_cfg[0].w_before_aw_en, m_sub_cfg[0].r_interleave_en,
                      aa, remote_kind.name(), rp_map, remote_lat_max, l3_cfg.resp_fork,
-                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch, r_user, remote_profile_on,
+                     l3_cfg.pol.wdata_first_pct, l3_cfg.pol.wresp_batch, remote_wreq.name(),
+                     layout.name(), credit.name(), remote_profile_on,
                      (wts_note == "") ? "" : {" | groups from: ", wts_note});
   endfunction
 

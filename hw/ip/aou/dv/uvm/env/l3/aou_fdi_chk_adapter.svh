@@ -6,6 +6,8 @@
 // the AoU rule it enforces, with the frozen capture record when it names the
 // class; the adapter then pulses I_ERR_CLEAR so the next finding gets a
 // fresh capture. LP is the observed die's stream (the DUT), PL its peer's.
+// Unknown bits in the DUT's stream (aou_fdi_chk_x) are reported as T1-C49, the
+// first of each kind with its place and the rest as a count.
 class aou_fdi_chk_adapter extends uvm_component;
   `uvm_component_utils(aou_fdi_chk_adapter)
 
@@ -24,6 +26,7 @@ class aou_fdi_chk_adapter extends uvm_component;
   // Flits per direction (0 LP, 1 PL) whose credits the checker let pass as
   // late: sent by the die that had not yet received the final DeactivateAck.
   int unsigned               late_adv_flits[2];
+  protected bit [1:0]        x_seen;         // reported: an unknown control, header
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -105,6 +108,7 @@ class aou_fdi_chk_adapter extends uvm_component;
       bit [NCLS-1:0] fresh;
       @(vif.mon_cb);
       if (vif.mon_cb.rst_n !== 1'b1) continue;
+      check_x();
       for (int unsigned d = 0; d < 2; d++) begin
         if (vif.mon_cb.late_adv[d] === 1'b1) begin
           int unsigned seq = (d != 0) ? vif.mon_cb.pl_flit_seq : vif.mon_cb.lp_flit_seq;
@@ -166,6 +170,20 @@ class aou_fdi_chk_adapter extends uvm_component;
     end
   endtask
 
+  function void check_x();
+    if (!x_seen[0] && vif.mon_cb.x_ctl_cnt != 0) begin
+      x_seen[0] = 1'b1;
+      chk.violation("T1-C49", get_type_name(), "the DUT drives lp_valid or lp_irdy unknown");
+    end
+    if (!x_seen[1] && vif.mon_cb.x_hdr_cnt != 0) begin
+      x_seen[1] = 1'b1;
+      chk.violation("T1-C49", get_type_name(), $sformatf(
+          "the DUT's flit#%0d has an unknown bit in %s", vif.mon_cb.x_hdr_seq,
+          (vif.mon_cb.x_hdr_granule == 6'd63) ? "its protocol header" :
+          $sformatf("a header, WSTRB or RsvdZero field in G%0d", vif.mon_cb.x_hdr_granule)));
+    end
+  endfunction
+
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
     if (vif.check_enabled !== expect_enabled)
@@ -177,23 +195,29 @@ class aou_fdi_chk_adapter extends uvm_component;
       `uvm_error(get_type_name(), "checker saw no flit on the PL (peer) stream")
   endfunction
 
-  // Every flit either way is judged by every enabled violation class.
+  // Every flit either way is judged by every enabled violation class, but for
+  // the plane map: that class compares the configured map alone, which the
+  // T1 bench ties to the identity.
   function void ledger();
     bit seen[string];
     int unsigned n = vif.lp_flit_seq + vif.pl_flit_seq;
     for (int unsigned c = 0; c < NCLS; c++) begin
       string r = rule_of(c);
-      if (seen.exists(r) || !vif.check_enabled[c]) continue;
+      if (seen.exists(r) || !vif.check_enabled[c] || c == aou_fdi_checker_pkg::VIOL_RP_MAP)
+        continue;
       seen[r] = 1'b1;
       aou_rule_log::check(r, get_type_name(), n);
     end
+    aou_rule_log::check("T1-C49", get_type_name(), vif.lp_flit_seq);
   endfunction
 
   function void report_phase(uvm_phase phase);
     super.report_phase(phase);
     ledger();
     `uvm_info(get_type_name(), $sformatf(
-        "AOU_FDI_CHECKER: LP flits=%0d PL flits=%0d reports=%p late credit flits LP=%0d PL=%0d",
-        vif.lp_flit_seq, vif.pl_flit_seq, reports, late_adv_flits[0], late_adv_flits[1]), UVM_LOW)
+        {"AOU_FDI_CHECKER: LP flits=%0d PL flits=%0d reports=%p late credit flits LP=%0d PL=%0d; ",
+         "unknown bits: %0d clocks on lp_valid/lp_irdy, %0d flits"},
+        vif.lp_flit_seq, vif.pl_flit_seq, reports, late_adv_flits[0], late_adv_flits[1],
+        vif.x_ctl_cnt, vif.x_hdr_cnt), UVM_LOW)
   endfunction
 endclass

@@ -10,6 +10,7 @@ class aou_l3_flit_item extends uvm_sequence_item;
   bit [7:0]    bytes[AOU_FLIT_BYTES];
   int unsigned phy;
   time         t_start;
+  time         t_beat[$];   // when each FDI beat was taken
   aou_flit     flit;        // the decoded or source flit, when L3 made it
 
   function new(string name = "aou_l3_flit_item");
@@ -24,6 +25,7 @@ class aou_l3_flit_item extends uvm_sequence_item;
   function aou_flit to_flit();
     aou_flit f = aou_flit::type_id::create("f");
     f.from_bytes(bytes);
+    f.t_beat = t_beat;
     return f;
   endfunction
 
@@ -34,6 +36,7 @@ class aou_l3_flit_item extends uvm_sequence_item;
     bytes = r.bytes;
     phy = r.phy;
     t_start = r.t_start;
+    t_beat = r.t_beat;
     flit = r.flit;
   endfunction
 

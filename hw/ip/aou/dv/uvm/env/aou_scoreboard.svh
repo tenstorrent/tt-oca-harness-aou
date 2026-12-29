@@ -261,6 +261,7 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
     kept_exp.delete();
     kept_lo.delete();
     kept_hi.delete();
+    aou_axi_overlap::close_all();
   endfunction
 
   // Early response rule (header): local read rd, whose AR was accepted at
@@ -344,7 +345,14 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
   protected function void fail(string rule, string msg, aou_axi_txn t, string path);
     aou_uj_path_e p = path == "local->remote" ? AOU_UJ_S : AOU_UJ_M_PEER;
     if (!aou_unjudged::off(p, t.rp)) n_mismatch++;
-    `AOU_UJ_ERROR(p, t.rp, $sformatf("%s: %s %s: %s", rule, path, msg, t.convert2string()))
+    `AOU_UJ_RULE_ERROR(rule, p, t.rp, $sformatf("%s: %s %s: %s", rule, path, msg,
+                                                t.convert2string()))
+  endfunction
+
+  // One evaluation of rule on t for the rule ledger, while its path is judged.
+  protected function void judged(string rule, aou_axi_txn t, string path);
+    if (!aou_unjudged::off(path == "local->remote" ? AOU_UJ_S : AOU_UJ_M_PEER, t.rp))
+      aou_rule_log::check(rule, get_type_name());
   endfunction
 
   protected function void check_txn(aou_axi_txn t, aou_mem gold, aou_mem actual, string path);
@@ -364,6 +372,7 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
     bit [1:0] exp = gold.txn_resp(t);
     bit apply = 1'b1;
     bit [7:0] b[bit [63:0]];
+    judged("AXI-S01", t, path);
     if (t.data.size() != t.beats() || t.strb.size() != t.beats()) begin
       fail("AXI-S01", $sformatf("write has %0d data beats for len %0d", t.data.size(), t.len),
            t, path);
@@ -412,11 +421,14 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
     else if (actual != null) cmp_written(t, b, actual, path, "at B");
   endfunction
 
-  // AXI-S02: memory actual holds value exp[a] at each byte a write t wrote.
+  // AXI-S02: memory actual holds value exp[a] at each byte a write t wrote. Not
+  // while a later write to the same bytes is in flight (aou_axi_overlap).
   protected function void cmp_written(aou_axi_txn t, bit [7:0] exp[bit [63:0]], aou_mem actual,
                                       string path, string at);
     int unsigned bad = 0;
     bit [63:0] first_bad;
+    if (aou_axi_overlap::is_open(t.local_side, t.addr)) return;
+    judged("AXI-S02", t, path);
     foreach (exp[a]) begin
       if (actual.read_byte(a) != exp[a]) begin
         if (bad == 0) first_bad = a;
@@ -435,6 +447,8 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
     bit [63:0] base;
     bit [7:0] got;
     bit reset_err = 1'b0;
+    judged("AXI-S03", t, path);
+    if (data_chk) judged("AXI-S04", t, path);
     if (t.data.size() != t.beats() || t.rresp.size() != t.beats()) begin
       fail("AXI-S03", $sformatf("read has %0d data beats for len %0d", t.data.size(), t.len),
            t, path);
@@ -489,6 +503,7 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
     gold.get_written(all);
     // A byte written in both memories is compared once.
     foreach (all[k]) seen[all[k]] = 1'b1;
+    aou_rule_log::check("AXI-S05", get_type_name(), seen.size());
     foreach (seen[a]) begin
       if (is_unknown(gold, a) ? !allowed(gold, a, actual.read_byte(a)) :
           actual.read_byte(a) != gold.read_byte(a)) begin
@@ -502,6 +517,7 @@ class aou_scoreboard extends uvm_scoreboard implements aou_axi_unjudged_wr;
     end
     if (bad > 0) begin
       n_mismatch += bad;
+      aou_rule_log::fire("AXI-S05", get_type_name());
       `uvm_error(get_type_name(), $sformatf("AXI-S05: %s memory differs from golden at %0d bytes",
                                             name, bad))
     end

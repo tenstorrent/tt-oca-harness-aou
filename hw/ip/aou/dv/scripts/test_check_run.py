@@ -60,6 +60,22 @@ class CheckRunRtlAsserts(unittest.TestCase):
                 '%Warning: tb_top.sv:12: $value$plusargs ignored\n')
         self.assertEqual(self.judge(body), ["PASS: sim.log"])
 
+    def test_summary_counts_checked(self):
+        def run(body, tail):
+            return check_run.judge("UVM_INFO start\n" + body + SUMMARY + tail, "sim.log", os.devnull, "t")
+        clean = "UVM_ERROR :    0\nUVM_FATAL :    0\n"
+        err = "UVM_ERROR a.sv(3) @ 5: x [ID] text\n"
+        self.assertEqual(run("", clean), ["PASS: sim.log"])
+        self.assertEqual(run("", ""), ["PASS: sim.log"])
+        # An error whose line was glued to other output, or lost, is in the count only.
+        out = run("some text " + err, "UVM_ERROR :    1\nUVM_FATAL :    0\n")
+        self.assertEqual(out[0], "FAIL: 1 unexpected error(s) in sim.log")
+        self.assertIn("counts 1 UVM_ERROR, the log shows 0", out[1])
+        self.assertTrue(run("", "UVM_ERROR :    0\nUVM_FATAL :    2\n")[0].startswith("FAIL"))
+        # Seen errors are not reported a second time, and one after the summary is still an error.
+        self.assertEqual(len(run(err, "UVM_ERROR :    1\n")), 2)
+        self.assertTrue(run("", clean + err)[0].startswith("FAIL: 1 "))
+
     def test_vcs_error_fails(self):
         lines = self.judge(vcs_fail(REMAP, 239, "aou_id_remapper_entry_mo_assertion", "Error"))
         self.assertEqual(lines[0], "FAIL: 1 unexpected error(s) in sim.log")

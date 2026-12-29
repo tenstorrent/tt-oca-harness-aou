@@ -28,6 +28,13 @@ class aou_dw_test extends aou_dp_base_test;
     k.n = 64;
   endfunction
 
+  // The default entries aim for WriteData of each AWSIZE; the wide and
+  // upsized ones name +remote_wreq.
+  function void configure_test();
+    super.configure_test();
+    cfg.plain_wreq();
+  endfunction
+
   // The env's checker reports the conversions this run never produced.
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);

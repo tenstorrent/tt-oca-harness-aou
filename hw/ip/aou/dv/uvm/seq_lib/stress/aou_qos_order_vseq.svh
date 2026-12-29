@@ -96,10 +96,20 @@
 // lower one, which is where a TX core that sends two requests per cycle
 // (MAS 3.2, the builds with several data slots) must pair the high ones and leave the low.
 // It has no timer rounds: those take one High and one Low RP.
+// +qos_sessions=N (tier-order rounds without merged ports): N sessions of
+// +qos_rounds rounds each. Between two, software deactivates, and the roles of
+// the RPs, their priorities and AxQOS, the thresholds (+qos_bounds=1) and the
+// timer are drawn again, with other tiers on the RPs, and programmed before
+// the next activation; without +arb_mode the arbitration mode too (Port or AXI
+// QoS). There is no core reset, so a DUT that arbitrates by the settings of an
+// earlier session breaks the order the rounds judge, all but the timer's: its
+// values here outlast every round (+qos_timer=off). The timer rounds
+// (+qos_timer=mid) change it within an activation.
 class aou_qos_order_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_qos_order_vseq)
 
   int unsigned rounds = 2;
+  int unsigned sessions = 1;   // +qos_sessions
   int unsigned n = 8;
   int unsigned gap = 800;
   int          tier[4];
@@ -110,6 +120,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
   bit          mix;
   bit          qedge;
   bit          timer_mid;
+  bit          hi_first;  // round 0 issues High before Low (+qos_merge=2 by-lane rounds)
   bit          merged;
   int unsigned merge_mode;   // +qos_merge: 0 none, 1 every port on one lane, 2 a pair
   int          by_lane = -1; // +qos_by_lane: 1 by-lane rank rounds, 0 the shuffle, -1 drawn
@@ -140,14 +151,18 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     if (!uvm_config_db#(aou_qos_order_chk)::get(null, "*", "qos_chk", chk))
       `uvm_fatal(get_type_name(), "no qos_chk")
     if (cfg.n_rp < 2) `uvm_fatal(get_type_name(), "needs a multi-RP CONFIG (4x512-sp64)")
+    void'($value$plusargs("qos_sessions=%d", sessions));
     setup();
+    if (sessions > 1 && (merged || timer_mid || qedge || exp != aou_qos_order_chk::QOS_ORDER))
+      `uvm_fatal(get_type_name(), {"+qos_sessions needs tier-order rounds: no +qos_merge, ",
+                                   "+qos_timer=mid or +qos_bounds=edge"})
   endtask
 
   // Plusargs (see aou_qos_order_test) -> tiers, AxQOS and the feature settings
   // that configure_dut() programs before activation.
   function void setup();
     string s;
-    int arb = 1;
+    int arb = (sessions > 1) ? $urandom_range(2, 1) : 1;
     int hp = 10;
     int np = 5;
     string bounds = "0";
@@ -233,9 +248,11 @@ class aou_qos_order_vseq extends aou_dp_vseq;
               "+qos_n=%0d: a round needs %0d WriteData granules on lane %0d, over the credit",
               n, wd_lane[l], l))
       end
-      if (merged && nmax > AOU_T1_S_MO_CNT)
-        `uvm_fatal(get_type_name(), $sformatf(
-            "+qos_n=%0d: over the merged ports' ID remap limit of %0d", n, AOU_T1_S_MO_CNT))
+      for (int r = 0; r < int'(cfg.n_rp); r++)
+        for (int d = 0; d < 2; d++)
+          if (merged && nmax > AOU_T1_S_MO_CNT[r][d])
+            `uvm_fatal(get_type_name(), $sformatf(
+                "+qos_n=%0d: over port %0d's ID remap limit of %0d", n, r, AOU_T1_S_MO_CNT[r][d]))
     end
     for (int r = 0; r < int'(cfg.n_rp); r++) rps.push_back(r);
     if (rps_s != "all") rps.shuffle();
@@ -247,7 +264,9 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     // (rps[0] the group's other port, rps[2] the lane's owner), so the other
     // port's High requests compete between the lanes at the lane's Low level
     // (cg_qos_judge lane_port_by_lane); the other seeds keep the shuffle.
-    // +qos_by_lane=1 or 0 takes one of the two instead of the draw.
+    // +qos_by_lane=1 or 0 takes one of the two instead of the draw. The first
+    // round then issues High before Low: a Low request issued first takes the
+    // lane, and the High ones behind it do not compete (run_round()).
     if (merge_mode == 2) begin
       int others[$];
       int mate = -1;
@@ -264,6 +283,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
         if (cfg.n_rp < 4) `uvm_fatal(get_type_name(), "+qos_timer=mid +qos_merge=2 needs four RPs")
         rps = '{others[0], grp_lane, others[1], mate};
       end else if (arb == 1 && ntier == 3 && (by_lane < 0 ? $urandom_range(1) : by_lane) == 1) begin
+        hi_first = 1'b1;
         rps = '{mate, others[0], grp_lane};
         if (others.size() > 1) rps.push_back(others[1]);
       end
@@ -517,11 +537,24 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     t0 = $time;
     wait_cycles(1);
     jc.t_cyc = $time - t0;
-    for (int unsigned r = 0; r < rounds; r++) begin
-      if (timer_mid) run_timer_round(r);
-      else run_round(r);
+    for (int unsigned s = 0; s < sessions; s++) begin
+      if (s != 0) new_session();
+      for (int unsigned r = s * rounds; r < (s + 1) * rounds; r++) begin
+        if (timer_mid) run_timer_round(r);
+        else run_round(r);
+      end
     end
     drain();
+  endtask
+
+  // +qos_sessions: new arbitration settings between two activations (header).
+  task new_session();
+    int was[4] = tier;
+    drain();
+    deactivate(($urandom_range(1) == 1) ? AOU_T1_BY_APB : AOU_T1_BY_BOTH);
+    do setup(); while (tier == was);
+    configure_dut();
+    activate(($urandom_range(1) == 1) ? AOU_T1_BY_APB : AOU_T1_BY_BOTH, AOU_T1_ORDER_RANDOM);
   endtask
 
   // Issues n reads and n single-beat writes on RP rp (per-request AxQOS from
@@ -730,7 +763,7 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     // issued as the one that must win the round-robin turns. Promotion: the
     // lowest tier first, so it waits behind the higher ones. Tier order: a
     // random order of the tiers, but High, Normal, Low on the AxQOS
-    // boundaries.
+    // boundaries, and High before Low in round 0 with hi_first (setup()).
     // On merged ports round-robin goes highest RP first instead (check_rr is
     // not run there): a round-robin turn is shown only when a later-presented
     // port is granted while earlier ones wait (header), and after the first
@@ -740,6 +773,15 @@ class aou_qos_order_vseq extends aou_dp_vseq;
     else if (exp == aou_qos_order_chk::QOS_PROMOTE) order.sort() with (tier[item]);
     else if (qedge) order.rsort() with (tier[item]);
     else order.shuffle();
+    if (hi_first && r == 0) begin
+      int h[$] = order.find_first_index(p) with (tier[p] == 3);
+      int l[$] = order.find_first_index(p) with (tier[p] == 1);
+      if (l[0] < h[0]) begin
+        int p = order[l[0]];
+        order[l[0]] = order[h[0]];
+        order[h[0]] = p;
+      end
+    end
     hold_tx();
     t_from = $time;
     foreach (order[i]) begin

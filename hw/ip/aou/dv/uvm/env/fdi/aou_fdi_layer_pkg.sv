@@ -56,6 +56,7 @@ package aou_fdi_layer_pkg;
   `include "l2/aou_lsm_fc_bins.svh"
   `include "l2/aou_lsm_cov.svh"
   `include "l2/aou_bringup_model.svh"
+  `include "l2/aou_l1_exit_seq.svh"
   `include "aou_fdi_layer.svh"
 
 endpackage

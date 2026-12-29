@@ -72,7 +72,7 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+event=link_reset", "+link_down_mask=1"]
 
-# ACTIVATE_START written with the link in L1 (the DUT wakes it) and in Retrain
+# ACTIVATE_START written with the link in L1 (the write wakes nothing) and in Retrain
 # (T1-L50): I_INT_FSM_IN_ACTIVE stays asserted through both.
 [[tests]]
 name = "aou_link_event_test.event-l1_act"
@@ -104,7 +104,7 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+event=l1_traffic"]
 
-# Retrain and LinkReset timed to the activation handshake (+event_at): each fires
+# Events timed to the activation handshake (+event_at): each fires
 # as the remote die enters ACTIVATE or DEACTIVATE. A Retrain is transparent and the
 # handshake completes; after a LinkReset software resets and activates again.
 [[tests]]
@@ -125,6 +125,16 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+event=retrain", "+event_at=deactivate"]
 
+# The link lost inside a deactivation, in each of the four ways once, in a drawn
+# order: DISABLED on both sides, INT_FDI_LINK_DOWN, and a clean bring-up afterwards.
+[[tests]]
+name = "aou_link_event_test.event-loss.event_at-deactivate"
+module = { uvm = "aou_link_event_test" }
+seed = 1
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+event=loss", "+event_at=deactivate"]
+
 [[tests]]
 name = "aou_link_event_test.event-link_reset.event_at-activate"
 module = { uvm = "aou_link_event_test" }
@@ -138,9 +148,17 @@ args = ["+event=link_reset", "+event_at=activate"]
 name = "aou_link_event_test"
 module = { uvm = "aou_link_event_test" }
 seed = 1
-reseed = 2
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
+
+# The same under the stress traffic profile.
+[[tests]]
+name = "aou_link_event_test.profile-stress"
+module = { uvm = "aou_link_event_test" }
+seed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+profile=stress"]
 
 [[tests]]
 name = "aou_lp_mode_traffic_test.threshold-0"
@@ -166,6 +184,18 @@ reseed = 2
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+reset=sw"]
+
+# AOU_SW_RESET with requests and write responses waiting in the DUT's receive FIFOs
+# behind M ports that take nothing and S ports that hold BREADY low; none may
+# outlive the reset.
+[[tests]]
+name = "aou_reset_test.reset-sw.when-traffic.hold_rx-1"
+module = { uvm = "aou_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+reset=sw", "+when=traffic", "+hold_rx=1", "+T1_TXN=300"]
 
 [[tests]]
 name = "aou_reset_test.reset-core.when-traffic"
@@ -231,6 +261,18 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+reset=sw", "+when=activating"]
 
+# A reset by either pin, or both, inside a deactivation: a DeactivateReq has crossed
+# and its DeactivateAck has not. Reset pin and requesting side are drawn
+# (+reset, +act_side); a reset that lands elsewhere is an error.
+[[tests]]
+name = "aou_reset_test.when-deactivating"
+module = { uvm = "aou_reset_test" }
+seed = 1
+reseed = 2
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+when=deactivating"]
+
 [[tests]]
 name = "aou_reset_test.when-queued"
 module = { uvm = "aou_reset_test" }
@@ -266,9 +308,18 @@ args = ["+reset=core", "+act_irq_in_reset=1"]
 name = "aou_reset_test"
 module = { uvm = "aou_reset_test" }
 seed = 1
-reseed = 3
+reseed = 2
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
+
+# The same under the stress traffic profile.
+[[tests]]
+name = "aou_reset_test.profile-stress"
+module = { uvm = "aou_reset_test" }
+seed = 3
+tags = ["lifecycle"]
+run_modes = ["lifecycle"]
+args = ["+profile=stress"]
 
 # AOU_SW_RESET around a LinkError under traffic. On the DUT's own LinkError
 # request the Adapter model stays Active and keeps delivering flits for a while
@@ -350,40 +401,40 @@ run_modes = ["lifecycle"]
 # narrow PHY's beats pass the PHY mux, and the flush must follow the selected
 # PHY's pl_state_sts.
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2x512-tp32_64"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+active_phy=0", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=0", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+active_phy=0", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=0", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 # An FDI stall handshake held across the reset (+stall_held=1): pl_stallreq and
 # lp_stallack are both high when the core reset takes effect, and lp_stallack may
@@ -408,40 +459,40 @@ run_modes = ["lifecycle"]
 args = ["+cause=linkreset", "+reset_at=start", "+stall_held=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2x512-tp32_64"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=0", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=0", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=0", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=0", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+cause=inject", "+reset_at=inside", "+stall_held=1", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 # A TX flit that the Adapter's LinkError interrupts, drained in LinkError under a
 # stall handshake (+le_drain): pl_stallreq is high and not yet acknowledged, and
@@ -469,40 +520,40 @@ run_modes = ["lifecycle"]
 args = ["+cause=adapter", "+le_drain=rand", "+loops=3"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2x512-tp32_64"
+name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=0", "+park_idle_phy=1"]
+args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=0", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2x512-tp32_64"
+name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2x512-tp32_64"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=0", "+park_idle_phy=1"]
+args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=0", "+ucie_park_idle_phy=1"]
 
 [[tests]]
-name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2xmix-tp64_128"
+name = "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128"
 module = { uvm = "aou_linkerror_reset_test" }
 target = "2xmix-tp64_128"
 seed = 1
 tags = ["lifecycle"]
 run_modes = ["lifecycle"]
-args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=1", "+park_idle_phy=1"]
+args = ["+cause=adapter", "+le_drain=rand", "+loops=3", "+active_phy=1", "+ucie_park_idle_phy=1"]
 
 # PCLK:CLK ratios through the asynchronous APB bridge (plan 11.17), as in
 # registers.toml: +pclk_ps=40000 (slow), 600 (fast) and 1013 (near-equal); the
@@ -628,7 +679,8 @@ tags = ["lifecycle"]
 run_modes = ["lifecycle"]
 args = ["+reset=apb", "+when=traffic", "+pclk_ps=1013"]
 
-# DFT scan mode: TIEL_DFT_MODESCAN=1 neutralises the software reset path (plan 11.19).
+# DFT scan mode: with TIEL_DFT_MODESCAN=1 the functional reset does not reach the core
+# (plan 11.19).
 [[tests]]
 name = "aou_dft_scan_test"
 module = { uvm = "aou_dft_scan_test" }
@@ -639,7 +691,7 @@ run_modes = ["lifecycle"]
 
 [[groups]]
 name = "lifecycle"
-expected_count = 67
+expected_count = 72
 tests = [
   "aou_link_event_test.event-retrain",
   "aou_link_event_test.event-clk_wake",
@@ -653,11 +705,14 @@ tests = [
   "aou_link_event_test.event-l1_traffic",
   "aou_link_event_test.event-retrain.event_at-activate",
   "aou_link_event_test.event-retrain.event_at-deactivate",
+  "aou_link_event_test.event-loss.event_at-deactivate",
   "aou_link_event_test.event-link_reset.event_at-activate",
   "aou_link_event_test",
+  "aou_link_event_test.profile-stress",
   "aou_lp_mode_traffic_test.threshold-0",
   "aou_lp_mode_traffic_test",
   "aou_reset_test.reset-sw",
+  "aou_reset_test.reset-sw.when-traffic.hold_rx-1",
   "aou_reset_test.reset-core.when-traffic",
   "aou_reset_test.reset-apb.when-traffic",
   "aou_reset_test.reset-both.when-activating",
@@ -665,10 +720,12 @@ tests = [
   "aou_reset_test.reset-apb.when-activating.act_side-dut",
   "aou_reset_test.reset-apb.when-activating.act_side-remote",
   "aou_reset_test.reset-sw.when-activating",
+  "aou_reset_test.when-deactivating",
   "aou_reset_test.when-queued",
   "aou_reset_test.reset-sw.act_irq_in_reset-1",
   "aou_reset_test.reset-core.act_irq_in_reset-1",
   "aou_reset_test",
+  "aou_reset_test.profile-stress",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside",
   "aou_linkerror_reset_test.cause-inject.reset_at-half",
   "aou_linkerror_reset_test.cause-inject.reset_at-start",
@@ -676,22 +733,22 @@ tests = [
   "aou_linkerror_reset_test.reset_at-late",
   "aou_linkerror_reset_test.cause-adapter",
   "aou_linkerror_reset_test",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-0.ucie_park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128",
   "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1",
   "aou_linkerror_reset_test.cause-linkreset.reset_at-start.stall_held-1",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
-  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-0.ucie_park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-inject.reset_at-inside.stall_held-1.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128",
   "aou_linkerror_reset_test.cause-adapter.le_drain-after",
   "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3",
-  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2x512-tp32_64",
-  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.park_idle_phy-1.2xmix-tp64_128",
-  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.ucie_park_idle_phy-1.2x512-tp32_64",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-0.ucie_park_idle_phy-1.2xmix-tp64_128",
+  "aou_linkerror_reset_test.cause-adapter.le_drain-rand.loops-3.active_phy-1.ucie_park_idle_phy-1.2xmix-tp64_128",
   "aou_int_test.mode-w1c.pclk_ps-40000",
   "aou_int_test.mode-w1c.pclk_ps-600",
   "aou_int_test.mode-w1c.pclk_ps-1013",
@@ -708,4 +765,14 @@ tests = [
   "aou_reset_test.reset-apb.when-traffic.pclk_ps-600",
   "aou_reset_test.reset-apb.when-traffic.pclk_ps-1013",
   "aou_dft_scan_test",
+]
+
+# Run by scripts/regress.py on the X-propagation build (VCS, XPROP=tmerge): with X spread
+# pessimistically through the DUT, an unreset flop that reaches an output after a core
+# reset fails the bench's X checks.
+[[groups]]
+name = "xprop"
+expected_count = 1
+tests = [
+  "aou_reset_test.reset-core.when-traffic",
 ]

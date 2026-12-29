@@ -9,12 +9,16 @@
 // lanes stay zero. The five USER signals are 16 bits, the Basic Profile's
 // width (AoU v0.8 Table 31): the DUT carries them in the FLEX field of the
 // messages it sends (FLEX = USER[15:0], v0.8 5.2 / 11.1).
+// resetn is the reset of the port's logic; the top also assigns hw_resetn, the reset
+// pin alone (I_RESETN), so that the monitor can tell a software reset apart.
 interface aou_axi_bus_if #(
   parameter int DATA_W = 1024
 ) (
   input logic clk,
   input logic resetn
 );
+  logic hw_resetn;
+
   localparam int ID_W   = 10;
   localparam int ADDR_W = 64;
   localparam int LEN_W  = 8;
@@ -99,7 +103,7 @@ interface aou_axi_bus_if #(
   endclocking
 
   clocking mon_cb @(posedge clk);
-    input resetn;
+    input resetn, hw_resetn;
     input awid, awaddr, awlen, awsize, awburst, awlock, awcache, awprot, awqos, awuser, awvalid,
           awready;
     input wdata, wstrb, wlast, wuser, wvalid, wready;

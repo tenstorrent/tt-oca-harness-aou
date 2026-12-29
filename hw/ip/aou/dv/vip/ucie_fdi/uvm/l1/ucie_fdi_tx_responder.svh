@@ -40,7 +40,8 @@
 //   Protocol Layer that never acknowledges there keeps the link in LinkError,
 //   a progress failure the monitor reports (FDI-R57). LinkError is read from
 //   pl_state_sts as sampled (the status of the clock before), so the drain
-//   starts a clock after the status changes.
+//   starts a clock after the status changes. A handshake L2 starts in
+//   LinkError (ucie_lsm_cfg::le_stall_pct) drains the same way.
 // - Stand-alone stalls (cfg.stall_pct) start only while the gate is open, at
 //   a flit boundary, or mid-flit for cfg.stall_mid_pct of them (on a 256 B
 //   FDI a flit is one beat, so always at a boundary). In Flit mode r3.0 uses
@@ -77,6 +78,11 @@ class ucie_fdi_tx_responder extends uvm_component;
   // Resets that ended a handshake under way, and stand-alone stalls
   // withdrawn before pl_stallreq rose.
   local int unsigned n_resets;
+  local bit          began;       // the last stall_begin() ended with lp_stallack high
+  // stall_hold()
+  local bit          hold_wait;   // waiting for lp_stallack
+  local bit          hold_free;   // stall_release() called ...
+  local int unsigned hold_after;  // ... and its clocks after the acknowledge
   local int unsigned tx_beat;
   local bit          run_val;
   local int unsigned run_left;
@@ -127,8 +133,10 @@ class ucie_fdi_tx_responder extends uvm_component;
     if (trdy_q && pres) tx_beat = (tx_beat + 1) % cfg.bpf();
     // LinkError mid-flit: the partial TX flit is abandoned, never accepted;
     // with a stall handshake open its place is kept for the drain, until the
-    // Protocol Layer stops presenting in LinkError (it cleaned up).
-    if (cfg.gate.abort && !hs || le && !pres) tx_beat = 0;
+    // Protocol Layer stops presenting in LinkError (it cleaned up). In Active
+    // one that stops part-way has broken the flit (FDI-R02): it is dropped, and
+    // the next transfer starts a flit, as in the monitor.
+    if (cfg.gate.abort && !hs || !pres) tx_beat = 0;
     // A drain is no flit in progress for L2: none is delivered.
     cfg.gate.set_tx_busy(tx_beat != 0 && !cfg.gate.abort && !le);
 
@@ -165,21 +173,63 @@ class ucie_fdi_tx_responder extends uvm_component;
     endcase
   endfunction
 
+  // One stand-alone stall for a test: the whole handshake, held from
+  // lp_stallack until stall_release(). The model keeps it legal whatever the
+  // caller does: pl_stallreq falls only after the acknowledge (rule 3), and
+  // it is over when all four phases are done, or when a reset or a link that
+  // leaves Active ended or withdrew it. Returns at once, so a stall_release()
+  // any time after it is the end of this stall.
+  task stall_hold();
+    hold_free = 1'b0;
+    hold_wait = 1'b1;
+    fork
+      hold_run();
+    join_none
+  endtask
+
+  local task hold_run();
+    int unsigned r;
+    stall_begin(1'b1);
+    hold_wait = 1'b0;
+    if (!began) return;
+    r = n_resets;
+    while (!hold_free && r == n_resets) @(vif.drv_cb);
+    for (int unsigned n = 0; n < hold_after && r == n_resets; n++) @(vif.drv_cb);
+    if (r == n_resets) stall_end();
+  endtask
+
+  // Ends the stall stall_hold() holds `after` clocks from now, or from its
+  // acknowledge if that comes later.
+  function void stall_release(int unsigned after = 0);
+    hold_after = after;
+    hold_free = 1'b1;
+  endfunction
+
+  // stall_hold() still waits for lp_stallack.
+  function bit stall_waiting();
+    return hold_wait;
+  endfunction
+
   // Raise pl_stallreq and return once lp_stallack is high. Used by L2 before
   // a PM entry and by the random stalls (solo); callers take turns. Returns
-  // early if a reset ends the handshake, or if a stand-alone stall is
+  // early if a reset ends the handshake or is on, or if a stand-alone stall is
   // withdrawn before pl_stallreq rises because L2 closed the gate (the caller
   // then skips stall_end). A caller may call stall_end before this returns:
   // pl_stallreq then still waits for lp_stallack before it falls.
   task stall_begin(bit solo = 1'b0);
     int unsigned r;
     while (cfg.gate.stall_busy) @(vif.drv_cb);
+    // In a reset's first clock step() may have run already: a stall wanted from
+    // here on would outlive a reset of one clock.
+    began = 1'b0;
+    if (vif.drv_cb.rst_n !== 1'b1) return;
     cfg.gate.stall_busy = 1'b1;
     stall_solo = solo;
     stall_want = 1'b1;
     r = n_resets;
     do @(vif.drv_cb);
     while (!(stallreq_q && vif.drv_cb.lp_stallack === 1'b1) && r == n_resets);
+    began = r == n_resets;
   endtask
 
   // Drop pl_stallreq and return once lp_stallack is low again: the
@@ -214,11 +264,11 @@ class ucie_fdi_tx_responder extends uvm_component;
       // (rule 7) and would let flits through the hold.
       if (cfg.gate.open && !cfg.tx_hold && (mid ? tx_beat != 0 : tx_beat == 0) &&
           !cfg.gate.stall_busy && $urandom_range(99) < cfg.stall_pct) begin
-        r = n_resets;
         stall_begin(1'b1);
-        if (r == n_resets) repeat ($urandom_range(cfg.stall_hold_max, cfg.stall_hold_min))
+        r = n_resets;
+        if (began) repeat ($urandom_range(cfg.stall_hold_max, cfg.stall_hold_min))
           @(vif.drv_cb);
-        if (r == n_resets) stall_end();
+        if (began && r == n_resets) stall_end();
         repeat (cfg.bpf()) @(vif.drv_cb);
       end
     end

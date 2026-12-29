@@ -266,8 +266,8 @@ run_modes = ["matrix"]
 
 # The per-RP remote widths put every RP of the 4xmix pair through each of its
 # converters. aou_dw_down1024_test sends 1024-bit remote traffic to the 256-bit
-# RPs, unaligned. The remote model's WriteReq keeps AWSIZE by default and its
-# WriteData matches it, so an AWSIZE=6 write takes the 512-bit downsizer, not
+# RPs, unaligned. These tests keep the remote die's WriteReq at AWSIZE and its
+# WriteData matching it, so an AWSIZE=6 write takes the 512-bit downsizer, not
 # the 1024-bit one (that takes full-width WriteData under a size-6 WriteReq:
 # +remote_wreq=dut_like below).
 [[tests]]
@@ -820,7 +820,7 @@ run_modes = ["matrix"]
 args = ["+mrp_scn=crd_rr"]
 
 # TX_NXT_PACKING_EN 1 (target -nxt): the TX packer's registered output stage,
-# the other value of the AOU_TX_CORE parameter (default 0 everywhere else).
+# the other value of the AOU_TX_CORE parameter (default 0; 2xmix41-sp128 also has 1).
 # The link gate, mixed-direction traffic, the flit packing scenarios and
 # back-pressure on every channel, since the stage sits between the flit
 # buffer and the FDI output.
@@ -1330,7 +1330,7 @@ args = ["+remote_bytes=128", "+dp_align=aligned", "+remote_max_burst=4"]
 
 # Remote write sizing. A writer may raise the WriteReq size above AWSIZE, and
 # WriteData may use any DLENGTH of at least max(the WriteReq size, 256 bits).
-# The remote model's default packs at AWSIZE (the minimal legal choice);
+# These tests pack at AWSIZE (the minimal legal choice) unless told otherwise;
 # +remote_wreq=upsize sends narrow writes as WriteReqs of its bus size, and
 # +remote_wreq=dut_like keeps AWSIZE with WriteData at its bus width, as this
 # DUT does. Both are legal; dut_like also drives the 1024-to-256 downsizer with

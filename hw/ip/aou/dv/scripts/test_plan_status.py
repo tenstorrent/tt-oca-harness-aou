@@ -201,6 +201,16 @@ class GenPlanItems(unittest.TestCase):
                 {"id": "5.1", "added": "x", "title": "t", "priority": "P1", "note": "no section"},
             ])
             self.assertEqual(len(errs), 3)
+            # An added item needs a note only once it is merged or dropped.
+            errs = gen_plan_items.apply_corrections(items, [
+                {"id": "1.4", "added": "x", "title": "t", "priority": "P1"},
+                {"id": "1.5", "added": "x", "title": "t", "priority": "P1", "merged_into": "1.3", "note": "dup"},
+                {"id": "1.6", "added": "x", "title": "t", "priority": "P1", "merged_into": "1.3"},
+            ])
+            self.assertEqual(errs, ["correction for 1.6 has no note"])
+            by_id = {i["id"]: i for i in items}
+            self.assertNotIn("note", by_id["1.4"])
+            self.assertEqual(by_id["1.5"]["merged_into"], "1.3")
 
     def test_check_without_plan(self):
         """--check rebuilds the old plan from the output: in step with the
@@ -270,7 +280,7 @@ class PlanStatus(unittest.TestCase):
         argv = ["--items", self.items, "--runlist", self.rl, "--plan-ids", self.pids, "--out-dir", self.out,
                 "--expected", self.exp, *extra]
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
-            plan_status.main(argv)
+            self.rc = plan_status.main(argv)
         return buf.getvalue(), err.getvalue()
 
     def statuses(self, *extra):
@@ -282,6 +292,11 @@ class PlanStatus(unittest.TestCase):
         self.assertEqual(st, {"1.1": "covered", "1.2": "covered, with failures", "1.3": "failing", "1.4": "blocked",
                               "1.10": "not covered", "1.5": "merged", "1.6": "dropped"})
 
+    def test_no_judged_run(self):
+        out, err = self.run_ps("--rid", "nosuch")
+        self.assertEqual((self.rc, out), (1, ""))
+        self.assertIn("no judged run", err)
+
     def test_infra_plusargs_ignored(self):
         with open(self.rl, "a") as fh:
             fh.write('[[tests]]\nname = "t_inf"\ntarget = "1x512-sp64"\nargs = ["+k=1"]\n')
@@ -290,7 +305,7 @@ class PlanStatus(unittest.TestCase):
         make_run(self.out, "vcs-t1-1x512-sp64-fix-p", "t_inf", "+k=1 +x=2 +aou_config=1x512-sp64", "PASS: log\n")
         self.assertEqual(self.statuses()["1.10"], "not covered")
         make_run(self.out, "vcs-t1-1x512-sp64-fix-p", "t_inf",
-                 f"+aou_config=1x512-sp64 +k=1 +aou_fc_json={self.out}/fc.json +waves", "PASS: log\n")
+                 f"+aou_config=1x512-sp64 +aou_scenario=t_inf.k-1 +k=1 +aou_fc_json={self.out}/fc.json +waves", "PASS: log\n")
         self.assertEqual(self.statuses()["1.10"], "covered")
 
     def test_xfail_only_names_bug(self):
@@ -337,9 +352,10 @@ class PlanStatus(unittest.TestCase):
         with open(self.pids, "a") as fh:
             fh.write("plan_ids:\n  t_k: '1.10'\n")
         make_run(self.out, "vcs-t1-1x512-sp64", "t_k", "", "PASS: log\n", rid="r2.b")
-        self.assertEqual(self.statuses("--rid", "r2")["1.10"], "not covered")
         self.assertEqual(self.statuses("--rid", "r2.b")["1.10"], "covered")
-        self.assertEqual(self.statuses("--rid", "r2.b", "--build", "vcs-t1-4x512-sp64")["1.10"], "not covered")
+        for args in (("--rid", "r2"), ("--rid", "r2.b", "--build", "vcs-t1-4x512-sp64")):  # neither has the run
+            self.assertEqual(self.statuses(*args), {})
+            self.assertEqual(self.rc, 1)
 
     def test_judge(self):
         log = "UVM_INFO x\n--- UVM Report Summary ---\n"
@@ -367,8 +383,23 @@ class PlanStatus(unittest.TestCase):
         row = next(line for line in out.splitlines() if line.startswith("| 1.1 | covered item"))
         self.assertIn("| 1/2 (+0/1 v0.8) | axi4.*.cg_w.cp 1/2 | axi4.axi_tx_rp0.cg_w.cp b |", row)
         self.assertIn("- 8.8 (coverage bins)", out)
+        # The live items no bin names are listed; the merged 1.5 and a dropped item aren't.
+        page = out.split("## Items no coverage bin names")[1].split("\n## ")[0]
+        ids = [line.split(" | ")[0][2:] for line in page.splitlines() if line.startswith("| ") and "| ID" not in line]
+        active = [i for i, s in self.statuses().items() if s in plan_status.STATUSES]
+        self.assertEqual(sorted(ids), sorted(i for i in active if i != "1.1"))
+        self.assertIn(f"{len(ids)} of {len(active)} items (", page)
+        self.assertIn("Computed from 1 coverage groups in 2 file(s)", page)
+        self.assertEqual(self.rc, 0)
+        # Coverage without a group would list every item: refused.
+        with open(f1, "w") as fh:
+            json.dump({"groups": {}}, fh)
+        out, err = self.run_ps("--fc", f1)
+        self.assertEqual((self.rc, out), (1, ""))
+        self.assertIn("no coverage group", err)
         out, _ = self.run_ps()
         self.assertNotIn("Coverage behind", out)
+        self.assertNotIn("Items no coverage bin names", out)
 
     def test_merged_own_evidence(self):
         # A merged item reports "<status> via <survivor>" with the evidence of its own

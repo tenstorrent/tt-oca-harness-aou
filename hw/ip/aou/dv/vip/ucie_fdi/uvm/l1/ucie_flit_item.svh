@@ -25,6 +25,9 @@ class ucie_flit_item extends uvm_sequence_item;
   bit [7:0]             data[FLIT_BYTES];
   int unsigned          phy = 0;
   ucie_fdi_dir_e         dir = UCIE_FDI_RX;
+  // RX: the link the flit was made for (ucie_fdi_gate::epoch), set by
+  // ucie_flit_seq; -1 lets the PL driver set it when it takes the flit.
+  int                   epoch = -1;
 
   rand ucie_fdi_cancel_e cancel_h0;
   rand ucie_fdi_cancel_e cancel_h1;

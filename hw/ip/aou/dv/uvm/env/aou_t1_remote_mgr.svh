@@ -42,13 +42,21 @@ class aou_t1_remote_mgr extends uvm_component;
       drv[r].ap.connect(ap);
       drv[r].req_ap.connect(req_ap);
       drv[r].l3 = l3;
-      drv[r].wire_rp = l3.cfg.dest_rp[r];
     end
+    follow_dest_rp();
+  endfunction
+
+  // Each plane sends to the DUT RP the remote die's DEST_RP map names; called
+  // again when that map changes between two activations.
+  function void follow_dest_rp();
+    foreach (drv[r]) drv[r].wire_rp = l3.cfg.dest_rp[r];
   endfunction
 
   function void write(aou_msg m);
     if (!(m.msg_type inside {AOU_MT_WRESP, AOU_MT_RDATA})) return;
+    aou_rule_log::check("T1-RM06", get_type_name());
     if (int'(m.rp) >= drv.size()) begin
+      aou_rule_log::fire("T1-RM06", get_type_name());
       `uvm_error(get_type_name(), $sformatf("T1-RM06: response on RP%0d, %0d planes: %s", m.rp,
                                             drv.size(), m.convert2string()))
       return;

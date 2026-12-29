@@ -22,7 +22,10 @@ endclass
 // A request seen at the far side (the remote model for local requests, the M
 // port for remote ones) is matched to the requester's transaction by RP,
 // direction, ID and address: its start lies inside that transaction's bytes,
-// and same-ID pieces are taken in far-side order until they cover it.
+// and same-ID pieces are taken in far-side order until it has all of them.
+// Both sides see same-ID requests in the order the requester issued them (AXI4
+// A5.3, A6.3), so requests that share bytes are told apart by that order and by
+// the number of pieces the older one has (has_all()), never by address alone.
 // RPs are compared as the DUT's local RPs: a request on the wire carries the
 // receiver's RP, so the remote model's view (its plane, the wire RP of DUT
 // requests) maps back through the remote die's DEST_RP map
@@ -32,10 +35,17 @@ endclass
 // any or all of its far pieces (the remote die may split it). Such a write
 // waits with the pieces it has; each piece that arrives goes to the oldest
 // waiting same-ID write whose bytes hold its start, and the write is checked
-// once its pieces cover it. A later same-ID write never takes a piece an
+// once it has them all. A later same-ID write never takes a piece an
 // older waiting one still holds the address of. A requester transaction that
-// never matches (reset, a response the DUT made up) or a far request that
-// never matches is only counted; other checkers own those.
+// has no far piece at all (reset, a response the DUT made up) is only counted;
+// other checkers own those. While it waits, it takes the first piece of a later
+// same-ID request that starts inside its bytes, since nothing at the ports tells
+// the two apart: the checks then compare the wrong pair, or a request is left at
+// the end of the test.
+// A far request left without its requester, or a requester covered only in part,
+// at the end of the test means either that the DUT sent something else or that the
+// pairing here went wrong, which would hide what DP-R05 to DP-R12 judge, so it is
+// an error (DP-R05, DP-R06), but not while a path is given up (aou_unjudged).
 // A reset drops both queues (reset_flush()). The remote die is not reset with
 // the DUT, so its subordinate may finish a request the DUT sent before the
 // reset only afterwards; aou_remote_axi_model marks such an execution as
@@ -65,7 +75,7 @@ endclass
 //   returned. Responses the DUT makes up match nothing and are not checked.
 // DP-R09: the size of each WriteReq the DUT sends is at least the AWSIZE of
 //   the S-port write it came from (a writer may raise the size, never lower it),
-//   matched by RP, ID and address as above.
+//   matched by RP, ID and address as above: one WriteReq per write, in order.
 // DP-R12: the USER the DUT's AXI port presents for a received message is that
 //   message's FLEX: every M-port sub-burst of a remote WriteReq/ReadReq carries
 //   its FLEX as AWUSER/ARUSER; each M-port W beat carries as WUSER the FLEX of
@@ -83,9 +93,12 @@ endclass
 //   a write it repacked in link_size/link_len/link_wuser) and the remote
 //   subordinate's BUSER/RUSER (aou_remote_axi_model, merged by
 //   aou_t1_l4a_adapter: the first sub-burst's BUSER, the RUSER of the native
-//   beat holding each ReadData beat's first byte). An early B whose BUSER is 0
-//   is not compared (it may or may not have been the DUT's own).
+//   beat holding each ReadData beat's first byte). An OKAY B whose BUSER is 0,
+//   on a write that may have been answered early, is not compared (it may or
+//   may not have been the DUT's own). An error B is always the remote die's
+//   own (an early B is always OKAY, MAS 3.7), so its BUSER is compared.
 typedef class aou_early_bresp_chk;
+typedef class aou_t1_mshape_chk;
 
 class aou_t1_attr_chk extends uvm_component;
   `uvm_component_utils(aou_t1_attr_chk)
@@ -100,6 +113,7 @@ class aou_t1_attr_chk extends uvm_component;
   aou_l3_cfg           l3_cfg;   // dest_rp: the remote die's plane -> the DUT's RP
   aou_early_bresp_chk  early;    // the early setting each write had; null: never early
   aou_t1_rp_map_chk    rp_map;   // a DUT request's port and own ID; null: the RP and ID it carries
+  aou_t1_mshape_chk    mshape;   // M-port bursts of a remote request; null: byte cover only
 
   protected aou_axi_txn far_q[2][string][$];    // [path 0 L2R, 1 R2L][rp/dir/id]
   protected aou_t1_attr_wait near_q[2][string][$];   // completed, not yet covered
@@ -156,6 +170,19 @@ class aou_t1_attr_chk extends uvm_component;
     return p == 0 ? AOU_UJ_S : AOU_UJ_M_PEER;
   endfunction
 
+  // n as the link carried it: a write the remote die repacked has its WriteReq's
+  // size and length, whose M-port bursts reach past n's last byte to the end of
+  // the WriteReq's last beat; any other request is n itself.
+  protected function aou_axi_txn link_view(aou_axi_txn n);
+    if (n.link_wuser.size() == 0) return n;
+    if (wire_w == null) wire_w = aou_axi_txn::type_id::create("wire_w");
+    wire_w.addr = n.addr;
+    wire_w.burst = n.burst;
+    wire_w.size = n.link_size;
+    wire_w.len = n.link_len;
+    return wire_w;
+  endfunction
+
   // With wide set, the window starts at n's 128-byte container: a remote die
   // may send a narrow write as a WriteReq of its bus size (up to 128 bytes),
   // which starts there, and the M-port bursts the DUT makes of it may too.
@@ -191,21 +218,22 @@ class aou_t1_attr_chk extends uvm_component;
     end
   endfunction
 
-  // An S-port write against the DUT WriteReqs of its RP and ID.
+  // An S-port write against the DUT WriteReqs of its RP and ID. The DUT sends
+  // one WriteReq per AW (MAS, "USER signals and the FLEX field"), same-ID ones in
+  // AW order, so the write takes the oldest that starts inside it; a later one
+  // that does belongs to a later write to the same bytes.
   function void take_aw(aou_axi_txn n);
     string k = wkey(n.rp, n.id);
-    aou_msg_wreq rest[$];
-    bit hit = 1'b0;
     if (wreq_q.exists(k)) begin
       foreach (wreq_q[k][i]) begin
         if (inside_of(n, wreq_q[k][i].addr)) begin
           cmp_wsize(n, wreq_q[k][i]);
-          hit = 1'b1;
-        end else rest.push_back(wreq_q[k][i]);
+          wreq_q[k].delete(i);
+          return;
+        end
       end
-      wreq_q[k] = rest;
     end
-    if (!hit) aw_q[k].push_back(n);
+    aw_q[k].push_back(n);
   endfunction
 
   function void take_wreq(aou_msg_wreq w);
@@ -226,7 +254,7 @@ class aou_t1_attr_chk extends uvm_component;
 
   // A far piece for a requester transaction that completed first: the oldest
   // waiting one whose bytes hold the piece's start takes it, and is checked
-  // once its pieces cover it. This relies on the pieces of same-ID requests on
+  // once it has them all. This relies on the pieces of same-ID requests on
   // one RP reaching the far side in request order, never interleaved. For
   // local requests the remote die's model guarantees it: aou_l3_agent starts
   // same-ID requests on an RP in arrival order and aou_t1_l4a_adapter hands
@@ -252,10 +280,10 @@ class aou_t1_attr_chk extends uvm_component;
     if (near_q[p].exists(k)) begin
       foreach (near_q[p][k][i]) begin
         aou_t1_attr_wait w = near_q[p][k][i];
-        if (inside_of(w.n, f.addr, p == 1)) begin
+        if (inside_of(link_view(w.n), f.addr, p == 1)) begin
           w.got.push_back(f);
           w.have += span(f);
-          if (is_covered(w)) begin
+          if (has_all(p, w.n, w.got, w.have)) begin
             finish(p, w.n, w.got);
             near_q[p][k].delete(i);
           end
@@ -266,10 +294,26 @@ class aou_t1_attr_chk extends uvm_component;
     far_q[p][k].push_back(f);
   endfunction
 
-  // Do w's pieces cover its request: every byte for INCR (covers()), else the
-  // span sum (see take_near).
-  static function bit is_covered(aou_t1_attr_wait w);
-    return (w.n.burst == AOU_AXI_INCR) ? covers(w.n, w.got) : (w.have >= span(w.n));
+  // Has n got all its far pieces: do they cover it (every byte for INCR,
+  // covers(), else the sum of their spans, have) and, at the M port, are there as
+  // many as the splitter makes of it?
+  //
+  // The remote die cuts a local request into pieces that never overlap, so
+  // there the one that completes the cover is the last. M-port bursts can
+  // overlap: the splitter cuts a narrow request at a narrow beat, and the
+  // aggregator then widens each sub-burst to whole bus beats, so a sub-burst can
+  // start inside the last beat of the one before, which already reaches the end
+  // of the request. A later same-ID request can start at that very address. The
+  // count from the documented split (aou_t1_mshape_chk::n_bursts()) says which
+  // it is. Should the DUT issue another number of bursts, FEAT-R02 or FEAT-R33
+  // reports it, and the pairing here may be off from there on.
+  protected function bit has_all(int p, aou_axi_txn n, aou_axi_txn got[$],
+                                 longint unsigned have);
+    aou_axi_txn v = link_view(n);
+    if (p == 1 && mshape != null &&
+        32'(got.size()) < mshape.n_bursts(local_rp(n.rp), n.dir == AOU_AXI_RD, n.lock, v.addr,
+                                          32'(v.size), v.beats())) return 1'b0;
+    return (v.burst == AOU_AXI_INCR) ? covers(v, got) : (have >= span(v));
   endfunction
 
   // The checks on a requester transaction and its far pieces.
@@ -294,7 +338,7 @@ class aou_t1_attr_chk extends uvm_component;
   // Do the pieces, taken together, cover every byte of the INCR request n from
   // its address to its end? Walks the pieces in address order; a piece that
   // starts at or below the point reached so far extends it (sub-bursts may
-  // overlap in the first beat, see take_near).
+  // overlap in the first beat, see has_all()).
   static function bit covers(aou_axi_txn n, aou_axi_txn got[$]);
     bit [64:0] reached = 65'(n.addr);
     aou_axi_txn s[$] = got;
@@ -308,22 +352,13 @@ class aou_t1_attr_chk extends uvm_component;
 
   // A later same-ID request can start inside an earlier one's bytes and reach
   // the far side before the earlier response gets back, so pieces (queued in
-  // far-side order) are taken oldest first only until they cover n.
+  // far-side order) are taken oldest first and only until n has all of its own
+  // (has_all()). For a write the remote die raised, these are the pieces of its
+  // WriteReq (link_view()), which may reach past n's last byte; the next request
+  // may begin there.
   //
-  // The pieces of an unaligned INCR request can overlap: when the splitter cuts
-  // it, each sub-burst starts at the next unserved narrow beat, which lies
-  // inside the previous sub-burst's last wide beat (AXI4 A3.4.1: only a burst's
-  // first beat is partial). The spans then add up to more than n's, and the
-  // address a piece reaches overstates what it served. So an INCR request
-  // counts as covered when the pieces taken so far cover every byte from its
-  // address to its end (the remote die may complete the pieces in any order,
-  // so this is the union of their ranges, not the furthest end reached), and
-  // a further same-ID piece that starts inside the last taken piece's final
-  // beat is still its continuation and is taken too. Other bursts go by the
-  // span sum.
-  //
-  // A request with no piece yet waits for them. So does a local write not yet
-  // covered: the DUT may answer it early (RDL write_early_response_rpN), before
+  // A request with no piece yet waits for them. So does a local write that
+  // lacks some: the DUT may answer it early (RDL write_early_response_rpN), before
   // the remote die has executed all its pieces, and the rest arrive through
   // take_far. Any other request completes at the requester only after its far
   // side, so it is checked against the pieces it has.
@@ -331,28 +366,22 @@ class aou_t1_attr_chk extends uvm_component;
     string k = key(n, p == 1);
     aou_axi_txn got[$];
     aou_axi_txn rest[$];
-    aou_axi_txn last;
     longint unsigned have = 0;
-    bit covered = 1'b0;
-    bit incr = (n.burst == AOU_AXI_INCR);
+    bit all = 1'b0;
     if (n.aborted || n.reset_outstanding) return;
     if (p == 0 && n.dir == AOU_AXI_WR) take_aw(n);
     if (far_q[p].exists(k)) begin
       foreach (far_q[p][k][i]) begin
         aou_axi_txn f = far_q[p][k][i];
-        bit continues = incr && covered && last != null && f.addr > last.addr &&
-                        65'(f.addr) >= end_of(last) - 65'(last.beat_bytes()) &&
-                        65'(f.addr) < end_of(last);
-        if ((!covered || continues) && inside_of(n, f.addr, p == 1)) begin
+        if (!all && inside_of(link_view(n), f.addr, p == 1)) begin
           got.push_back(f);
           have += span(f);
-          last = f;
-          covered = incr ? covers(n, got) : (have >= span(n));
+          all = has_all(p, n, got, have);
         end else rest.push_back(f);
       end
       far_q[p][k] = rest;
     end
-    if (!covered && (got.size() == 0 || (p == 0 && n.dir == AOU_AXI_WR))) begin
+    if (!all && (got.size() == 0 || (p == 0 && n.dir == AOU_AXI_WR))) begin
       aou_t1_attr_wait w = new();
       w.n = n;
       w.got = got;
@@ -402,11 +431,9 @@ class aou_t1_attr_chk extends uvm_component;
       if (n.dir == AOU_AXI_WR) begin
         n_flex_chk += f.wuser.size();
         if (f.wuser.size() != n.wuser.size())
-          `uvm_info(get_type_name(), $sformatf(
-                    "DP-R08: %s: %0d WriteData beats for %0d W beats, comparing the first %0d: %s",
-                    path_name(p), f.wuser.size(), n.wuser.size(),
-                    (f.wuser.size() < n.wuser.size()) ? f.wuser.size() : n.wuser.size(),
-                    n.convert2string()), UVM_MEDIUM)
+          `AOU_UJ_RULE_ERROR("DP-R08", uj_path(p), n.rp, $sformatf(
+              "DP-R08: %s: %0d WriteData beats for %0d W beats: %s", path_name(p),
+              f.wuser.size(), n.wuser.size(), n.convert2string()))
         bad = -1;
         foreach (f.wuser[i]) begin
           if (i < n.wuser.size() && f.wuser[i] != n.wuser[i] && bad < 0) bad = i;
@@ -555,7 +582,7 @@ class aou_t1_attr_chk extends uvm_component;
   protected function void rx_wresp(aou_axi_txn n, aou_axi_txn got[$]);
     bit [15:0] exp = first_piece(got).buser;
     string cands = "";
-    if (n.buser == 16'h0 && may_be_early(n)) return;
+    if (n.bresp == AOU_AXI_OKAY && n.buser == 16'h0 && may_be_early(n)) return;
     n_rx_flex_chk++;
     if (n.buser == exp) return;
     foreach (got[i]) cands = {cands, (i == 0) ? "" : ",", $sformatf("%04h@%0h", got[i].buser,
@@ -705,6 +732,30 @@ class aou_t1_attr_chk extends uvm_component;
 
   function void check_phase(uvm_phase phase);
     flush();
+    foreach (far_q[p]) begin
+      int unsigned far_n = 0;
+      int unsigned part = 0;
+      string first = "";
+      if (aou_unjudged::any(p == 0 ? AOU_UJ_S : AOU_UJ_M_PEER) ||
+          aou_unjudged::any(AOU_UJ_M)) continue;
+      foreach (far_q[p][k]) begin
+        if (far_n == 0 && far_q[p][k].size() != 0) first = far_q[p][k][0].convert2string();
+        far_n += far_q[p][k].size();
+      end
+      foreach (near_q[p][k])
+        foreach (near_q[p][k][i])
+          if (near_q[p][k][i].got.size() != 0) begin
+            if (first == "") first = near_q[p][k][i].n.convert2string();
+            part++;
+          end
+      if (far_n + part != 0) begin
+        string rule = (p == 0) ? "DP-R05" : "DP-R06";
+        aou_rule_log::fire(rule, get_type_name());
+        `uvm_error(get_type_name(), $sformatf(
+            {"%s: %s: %0d far-side requests with no requester transaction, %0d requester ",
+             "transactions only partly covered; first %s"}, rule, path_name(p), far_n, part, first))
+      end
+    end
   endfunction
 
   function void report_phase(uvm_phase phase);

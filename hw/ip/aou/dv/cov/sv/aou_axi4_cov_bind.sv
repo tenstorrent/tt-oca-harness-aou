@@ -139,8 +139,7 @@ module aou_axi4_cov_bind #(
   input wire [RP_COUNT-1:0]                      O_AOU_TX_AXI_M_RREADY
 );
 
-  // Each RP's monitors are sized by that RP's larger read or write limit per
-  // direction.
+  // Each RP's monitors take that RP's own read and write limits.
   localparam int RP_DATA_WD[4] = '{RP0_AXI_DATA_WD, RP1_AXI_DATA_WD,
                                    RP2_AXI_DATA_WD, RP3_AXI_DATA_WD};
   localparam int RP_S_RD_MO[4] = '{RP0_S_RD_MO_CNT, RP1_S_RD_MO_CNT,
@@ -156,15 +155,14 @@ module aou_axi4_cov_bind #(
 
     localparam string RPS = $sformatf("rp%0d", g);
     localparam int    WD  = RP_DATA_WD[g];
-    localparam int    S_MAX_OS = (RP_S_RD_MO[g] > RP_S_WR_MO[g]) ? RP_S_RD_MO[g] : RP_S_WR_MO[g];
-    localparam int    M_MAX_OS = (RP_M_RD_MO[g] > RP_M_WR_MO[g]) ? RP_M_RD_MO[g] : RP_M_WR_MO[g];
 
     aou_axi4_coverage_mod #(
       .INST_NAME       ({"axi_tx_", RPS}),
       .ADDR_WIDTH      (AXI_ADDR_WD),
       .DATA_WIDTH      (WD),
       .ID_WIDTH        (AXI_ID_WD),
-      .MAX_OUTSTANDING (S_MAX_OS)
+      .MAX_OUTSTANDING_WR (RP_S_WR_MO[g]),
+      .MAX_OUTSTANDING_RD (RP_S_RD_MO[g])
     ) u_cov_tx (
       .clk      (I_CLK),
       .rst_n    (w_DFTED_sw_resetn),
@@ -213,10 +211,11 @@ module aou_axi4_cov_bind #(
       .ADDR_WIDTH      (AXI_ADDR_WD),
       .DATA_WIDTH      (WD),
       .ID_WIDTH        (AXI_ID_WD),
-      .MAX_OUTSTANDING (M_MAX_OS),
+      .MAX_OUTSTANDING_WR (RP_M_WR_MO[g]),
+      .MAX_OUTSTANDING_RD (RP_M_RD_MO[g]),
       // The M port's limit is on remote requests in service, each of which
       // the DUT may split into several bursts (MAS "Outstanding requests"), so
-      // this monitor counts burst depth, which may pass M_MAX_OS legally. Its
+      // this monitor counts burst depth, which may pass the limits legally. Its
       // top outstanding and stall-at-limit bins are no limit evidence here,
       // and a B stall at that depth is not counted at all; env.cg_mo shows the
       // limit (aou_t1_mo_chk, FEAT-R22, checks it).

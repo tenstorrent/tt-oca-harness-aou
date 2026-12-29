@@ -31,8 +31,23 @@
 //   FEAT-R30: on a merged lane a port's requests of one ID outstanding share
 //             one wire ID, and requests of different IDs do not: otherwise the
 //             responses could not find their requester (3.10.5). A wire ID is
-//             outstanding from its request until the remote die's WriteResp
-//             or last ReadData for it (the remapper's own lifetime).
+//             outstanding from its request until the remote die sends the
+//             WriteResp or last ReadData for it, which is no later than the
+//             DUT frees it.
+//   FEAT-R41: on a merged lane port n uses at most RPn_S_WR_MO_CNT different
+//             wire IDs in its WriteReqs and RPn_S_RD_MO_CNT in its ReadReqs
+//             between two resets, since each is an entry of a table of that
+//             size (3.10.5): the remote die never sees more IDs of the port
+//             than its limit. Nor has the port more requests of one wire ID
+//             outstanding than that limit, counted as for FEAT-R30.
+//   FEAT-R39: a port's requests of one direction and ID leave in the order
+//             they were accepted wherever AXI requires it: when both are to
+//             Device memory (AxCACHE[1] = 0) or they share bytes (AXI A6.3,
+//             A4.4.1). Accesses to Normal memory at different addresses may
+//             pass each other (A6.5). It matters most for writes answered
+//             early: no response shows their order. A request passed by a
+//             younger one is only marked then, and the error is given when it
+//             is sent itself, since one the DUT answers itself never is.
 // And in every core cycle, while ASYMMETRIC_RP_EN is set with an
 // RPn_TX_RP_SEL of RP_COUNT or above on an RP_COUNT 2 or 3 build:
 //   FEAT-R32: no subordinate port drives AWREADY, WREADY, ARREADY or RVALID
@@ -50,7 +65,8 @@
 // Coverage: cg_rp_map_req per request, cg_rp_map_cfg per mapping that carried
 // traffic, cg_rp_map_dest per DEST_RP permutation that carried traffic on every
 // lane, cg_rp_map_wdata per half-flit with a WriteData longer than its lane's
-// own width (aou_t1_rp_map_fc_bins.svh).
+// own width, cg_rp_map_hold per request held on a merged port with its ID remap
+// table full (aou_t1_rp_map_fc_bins.svh).
 `uvm_analysis_imp_decl(_rpm_dut)
 
 typedef class aou_early_bresp_chk;
@@ -74,16 +90,21 @@ class aou_t1_rp_map_chk extends uvm_component;
 
   typedef struct {
     bit [9:0]  id;
-    bit [63:0] lo;           // size-aligned first byte
-    bit [64:0] hi;           // one past the last byte (65 bits: the map's top)
+    bit [63:0] addr;
+    bit [7:0]  len;
+    bit [63:0] lo;           // lowest and highest byte the burst can touch: the
+    bit [63:0] hi;           // wrap container of a WRAP, one transfer of a FIXED
     time       t;            // accepted at the pins
     bit        bufferable;   // a write's AWCACHE[0]
     bit        excl;         // a write's AWLOCK
+    bit        device;       // AxCACHE[1] = 0
+    bit        passed;       // a younger request that had to stay behind it was sent
   } req_t;
   protected req_t pend[AOU_RP_MAX][2][$];          // [port][rd] accepted, not yet sent
   // Wire ID -> the port's own ID, and the requests outstanding on it.
   protected bit [9:0]    w_orig[AOU_RP_MAX][2][int];
   protected int unsigned w_cnt[AOU_RP_MAX][2][int];
+  protected bit          table_full[AOU_RP_MAX][2];   // kept over resets, for reached_limit()
   // Requests sent and not yet answered at the port, per own ID.
   protected int unsigned sent[AOU_RP_MAX][2][int];
 
@@ -188,6 +209,23 @@ class aou_t1_rp_map_chk extends uvm_component;
   endgroup
   aou_fc_group fc_wdata;
 
+  protected int cv_full;
+  protected int cv_own;
+  protected bit held[AOU_RP_MAX][2];   // [port][rd] valid high without ready last cycle
+  covergroup cg_rp_map_hold;
+    cp_dir: coverpoint cv_dir {
+      `AOU_T1_RPMAP_FC_DIR(AOU_FC_CG)
+    }
+    cp_full: coverpoint cv_full {
+      `AOU_T1_RPMAP_FC_FULL(AOU_FC_CG)
+    }
+    cp_own: coverpoint cv_own {
+      `AOU_T1_MO_FC_OWN(AOU_FC_CG)
+    }
+    x_dir_full: cross cp_dir, cp_full;
+  endgroup
+  aou_fc_group fc_hold;
+
   function new(string name, uvm_component parent);
     aou_fc_db db;
     aou_fc_point p;
@@ -199,6 +237,7 @@ class aou_t1_rp_map_chk extends uvm_component;
     cg_rp_map_cfg = new();
     cg_rp_map_dest = new();
     cg_rp_map_wdata = new();
+    cg_rp_map_hold = new();
     db = aou_fc_db::get();
     fc_req = db.group("env.cg_rp_map_req", fresh);
     if (fresh) begin
@@ -208,6 +247,7 @@ class aou_t1_rp_map_chk extends uvm_component;
       p = fc_req.cp("cp_route"); `AOU_T1_RPMAP_FC_ROUTE(AOU_FC_REG)
       void'(fc_req.add_cross("x_target", "cp_port cp_lane"));
       void'(fc_req.add_cross("x_route_dir", "cp_route cp_dir"));
+      fc_req.plan("12.22");
     end
     fc_cfg = db.group("env.cg_rp_map_cfg", fresh);
     if (fresh) begin
@@ -218,6 +258,7 @@ class aou_t1_rp_map_chk extends uvm_component;
       p = fc_cfg.cp("cp_wide"); `AOU_T1_RPMAP_FC_WIDE(AOU_FC_REG)
       p = fc_cfg.cp("cp_remote"); `AOU_T1_RPMAP_FC_REMOTE(AOU_FC_REG)
       void'(fc_cfg.add_cross("x_pair_merge", "cp_pair cp_merge"));
+      fc_cfg.plan("12.22");
     end
     fc_dest = db.group("env.cg_rp_map_dest", fresh);
     if (fresh) begin
@@ -227,6 +268,17 @@ class aou_t1_rp_map_chk extends uvm_component;
     fc_wdata = db.group("env.cg_rp_map_wdata", fresh);
     if (fresh) begin
       p = fc_wdata.cp("cp_half"); `AOU_T1_RPMAP_FC_WIDE_HALF(AOU_FC_REG)
+    end
+    fc_hold = db.group("env.cg_rp_map_hold", fresh);
+    if (fresh) begin
+      p = fc_hold.cp("cp_dir"); `AOU_T1_RPMAP_FC_DIR(AOU_FC_REG)
+      p = fc_hold.cp("cp_full"); `AOU_T1_RPMAP_FC_FULL(AOU_FC_REG)
+      p = fc_hold.cp("cp_own"); `AOU_T1_MO_FC_OWN(AOU_FC_REG)
+      void'(fc_hold.add_cross("x_dir_full", "cp_dir cp_full"));
+      fc_hold.plan("12.23", "cp_dir");
+      fc_hold.plan("12.23", "cp_full");
+      fc_hold.plan("12.23", "x_dir_full");
+      fc_hold.plan("8.17", "cp_own", "*");
     end
   endfunction
 
@@ -372,10 +424,15 @@ class aou_t1_rp_map_chk extends uvm_component;
                                 l, "no port of it"));
       return;
     end
+    // The oldest request that starts there with that length, or else the oldest
+    // whose bytes hold the address: a younger request sent early may start
+    // inside an older one.
     foreach (pend[x][rd][i]) begin
-      if (q.addr < pend[x][rd][i].lo || 65'(q.addr) >= pend[x][rd][i].hi) continue;
+      if (q.addr < pend[x][rd][i].lo || q.addr > pend[x][rd][i].hi) continue;
       if (on_lane[l] == 1 && pend[x][rd][i].id != q.id) continue;
       if (on_lane[l] > 1 && !id_free(x, rd, q.id, pend[x][rd][i].id)) continue;
+      if (hit < 0) hit = i;
+      if (pend[x][rd][i].addr != q.addr || pend[x][rd][i].len != q.len) continue;
       hit = i;
       break;
     end
@@ -386,6 +443,7 @@ class aou_t1_rp_map_chk extends uvm_component;
       return;
     end
     orig = pend[x][rd][hit].id;
+    check_order(x, rd, hit, what);
     pend[x][rd].delete(hit);
     if (!sent[x][rd].exists(int'(orig))) sent[x][rd][int'(orig)] = 0;
     sent[x][rd][int'(orig)]++;
@@ -397,13 +455,31 @@ class aou_t1_rp_map_chk extends uvm_component;
     sample_req(x, rd);
   endfunction
 
+  // FEAT-R39, as port x's pending request i is sent.
+  protected function void check_order(int unsigned x, bit rd, int i, string what);
+    req_t q = pend[x][rd][i];
+    aou_rule_log::check("FEAT-R39", get_type_name());
+    if (q.passed)
+      bad("FEAT-R39", $sformatf({"%s: port %0d accepted it (ID %0h) at %0t, and a later request ",
+                                 "of that ID that AXI keeps behind it was sent first"}, what, x,
+                                q.id, q.t));
+    for (int k = 0; k < i; k++) begin
+      req_t o = pend[x][rd][k];
+      if (o.id == q.id && ((o.device && q.device) || (o.lo <= q.hi && q.lo <= o.hi)))
+        pend[x][rd][k].passed = 1'b1;
+    end
+  endfunction
+
   // Wire ID wid may carry port x's ID o: wid is free or bound to o.
   protected function bit id_free(int unsigned x, bit rd, bit [9:0] wid, bit [9:0] o);
     return !w_cnt[x][rd].exists(int'(wid)) || w_cnt[x][rd][int'(wid)] == 0 ||
            w_orig[x][rd][int'(wid)] == o;
   endfunction
 
-  // FEAT-R30: a port's ID o maps to one wire ID while outstanding.
+  // FEAT-R30: a port's ID o maps to one wire ID while outstanding. FEAT-R41: the
+  // port has used no more wire IDs since the reset than its table has entries
+  // (w_cnt keeps a key for each until the reset), and none for more requests at a
+  // time than the limit.
   protected function void bind_wid(int unsigned x, bit rd, bit [9:0] wid, bit [9:0] o, string what);
     aou_rule_log::check("FEAT-R30", get_type_name());
     foreach (w_cnt[x][rd][k]) begin
@@ -411,9 +487,25 @@ class aou_t1_rp_map_chk extends uvm_component;
         bad("FEAT-R30", $sformatf("%s: port %0d's ID %0h is outstanding as wire ID %0h too", what,
                                   x, o, k));
     end
-    if (!w_cnt[x][rd].exists(int'(wid))) w_cnt[x][rd][int'(wid)] = 0;
+    aou_rule_log::check("FEAT-R41", get_type_name());
+    if (!w_cnt[x][rd].exists(int'(wid))) begin
+      w_cnt[x][rd][int'(wid)] = 0;
+      if (w_cnt[x][rd].size() > AOU_T1_S_MO_CNT[x][rd])
+        bad("FEAT-R41", $sformatf("%s: port %0d has used %0d wire IDs, its table has %0d entries",
+                                  what, x, w_cnt[x][rd].size(), AOU_T1_S_MO_CNT[x][rd]));
+    end
     w_orig[x][rd][int'(wid)] = o;
     w_cnt[x][rd][int'(wid)]++;
+    if (w_cnt[x][rd][int'(wid)] > AOU_T1_S_MO_CNT[x][rd])
+      bad("FEAT-R41", $sformatf("%s: port %0d has %0d requests of ID %0h outstanding, limit %0d",
+                                what, x, w_cnt[x][rd][int'(wid)], o, AOU_T1_S_MO_CNT[x][rd]));
+    if (w_cnt[x][rd].size() == AOU_T1_S_MO_CNT[x][rd]) table_full[x][rd] = 1'b1;
+  endfunction
+
+  // Whether port x, merged with others, has had as many reads (rd) or writes of
+  // different IDs outstanding as its limit: it has used every entry of its table.
+  function bit reached_limit(int unsigned x, bit rd);
+    return table_full[x][rd];
   endfunction
 
   // The remote die's WriteResp or last ReadData ends one request of its wire ID.
@@ -460,12 +552,15 @@ class aou_t1_rp_map_chk extends uvm_component;
     end
   endfunction
 
-  protected function req_t req_of(bit [9:0] id, bit [63:0] addr, bit [7:0] len, bit [2:0] size);
+  protected function req_t req_of(bit [9:0] id, bit [63:0] addr, bit [7:0] len, bit [2:0] size,
+                                  bit [1:0] burst, bit [3:0] cache);
     req_t r;
     r.id = id;
+    r.device = !cache[1];
     r.t = $time;
-    r.lo = addr & ~((64'd1 << size) - 64'd1);
-    r.hi = 65'(r.lo) + ((65'(len) + 65'd1) << size);
+    r.addr = addr;
+    r.len = len;
+    aou_axi_txn::span_of(addr, len, size, burst, r.lo, r.hi);
     return r;
   endfunction
 
@@ -486,16 +581,21 @@ class aou_t1_rp_map_chk extends uvm_component;
         continue;
       end
       check_invalid(x);
+      note_hold(x, 1'b0, s_vif[x].mon_cb.awvalid === 1'b1 && s_vif[x].mon_cb.awready === 1'b0,
+                s_vif[x].mon_cb.awid);
+      note_hold(x, 1'b1, s_vif[x].mon_cb.arvalid === 1'b1 && s_vif[x].mon_cb.arready === 1'b0,
+                s_vif[x].mon_cb.arid);
       if (s_vif[x].mon_cb.awvalid === 1'b1 && s_vif[x].mon_cb.awready === 1'b1) begin
         req_t q = req_of(s_vif[x].mon_cb.awid, s_vif[x].mon_cb.awaddr, s_vif[x].mon_cb.awlen,
-                         s_vif[x].mon_cb.awsize);
+                         s_vif[x].mon_cb.awsize, s_vif[x].mon_cb.awburst, s_vif[x].mon_cb.awcache);
         q.bufferable = s_vif[x].mon_cb.awcache[0];
         q.excl = s_vif[x].mon_cb.awlock;
         pend[x][0].push_back(q);
       end
       if (s_vif[x].mon_cb.arvalid === 1'b1 && s_vif[x].mon_cb.arready === 1'b1)
         pend[x][1].push_back(req_of(s_vif[x].mon_cb.arid, s_vif[x].mon_cb.araddr,
-                                    s_vif[x].mon_cb.arlen, s_vif[x].mon_cb.arsize));
+                                    s_vif[x].mon_cb.arlen, s_vif[x].mon_cb.arsize,
+                                    s_vif[x].mon_cb.arburst, s_vif[x].mon_cb.arcache));
       if (s_vif[x].mon_cb.bvalid === 1'b1 && s_vif[x].mon_cb.bready === 1'b1)
         answered(x, 1'b0, s_vif[x].mon_cb.bid);
       if (s_vif[x].mon_cb.rvalid === 1'b1 && s_vif[x].mon_cb.rready === 1'b1 &&
@@ -542,6 +642,7 @@ class aou_t1_rp_map_chk extends uvm_component;
       w_cnt[x][rd].delete();
       w_orig[x][rd].delete();
       sent[x][rd].delete();
+      held[x][rd] = 1'b0;
     end
   endfunction
 
@@ -629,6 +730,24 @@ class aou_t1_rp_map_chk extends uvm_component;
     cv_width = (groups == 0) ? 0 : mixed ? 2 : 1;
     cg_rp_map_cfg.sample();
     fc_cfg.sample(cv_shape, cv_pair, cv_merge, cv_width, cv_wide, cv_remote);
+  endfunction
+
+  // cg_rp_map_hold, in the first cycle of a hold. The requests outstanding are
+  // those accepted at the pins and not yet answered there, sent or not.
+  protected function void note_hold(int unsigned x, bit rd, bit hold, bit [9:0] id);
+    int unsigned n[int];
+    bit was = held[x][rd];
+    held[x][rd] = hold;
+    if (!hold || was || !merged(x)) return;
+    foreach (pend[x][rd][i]) n[int'(pend[x][rd][i].id)]++;
+    foreach (sent[x][rd][k]) if (sent[x][rd][k] != 0) n[k] += sent[x][rd][k];
+    if (n.exists(int'(id)) && n[int'(id)] >= AOU_T1_S_MO_CNT[x][rd]) cv_full = 1;
+    else if (!n.exists(int'(id)) && n.size() >= AOU_T1_S_MO_CNT[x][rd]) cv_full = 0;
+    else return;
+    cv_dir = int'(rd);
+    cv_own = aou_t1_mo_own(x, int'(rd), 1'b1);
+    cg_rp_map_hold.sample();
+    fc_hold.sample(cv_dir, cv_full, cv_own);
   endfunction
 
   // cg_rp_map_wdata. The DUT's messages arrive in the order they start, so a

@@ -37,13 +37,17 @@
 // +T1_TXN=<n> transactions per RP and direction; +remote_bytes=N or
 // N0,N1,.. the remote die's AXI data bytes (all RPs, or per RP); +active_phy=P
 // the PHY the remote die uses in two-PHY builds (default: drawn per seed and test);
-// +trdy=always|random|bursty|holes, +trdy_pct=N, +hole_pct=N, +burst_max=N the
-// Adapter's pl_trdy policy on every PHY (ucie_fdi_cfg), over what the test sets;
-// the L1 stall and cancel knobs of aou_t1_env_cfg::l1_plusargs().
+// +trdy_pct=N, +hole_pct=N, +burst_max=N the odds and lengths of the Adapter's
+// pl_trdy policies on every PHY (ucie_fdi_cfg), over what the test sets; the
+// policy itself is +fdi_trdy, with the L1 stall and cancel knobs of
+// aou_t1_env_cfg::l1_plusargs().
 // +remote_max_burst=2^n the remote die's splitter splits bursts past n beats
 // (default 256); +remote_max_burst_rand=1 re-picks it whenever the remote is idle;
 // +remote_wreq=awsize|upsize|dut_like how the remote die sizes its WriteReqs
-// (aou_t1_remote_mgr_driver; default awsize);
+// (aou_t1_remote_mgr_driver; default: drawn per seed);
+// +l3_layout=dut|sparse|single|split|random how it lays messages into flits and
+// +l3_credit=dut|hdr|grant|mixed|slow how it returns credit (aou_t1_layout_e,
+// aou_t1_credit_e; default: drawn per seed), over what the test sets;
 // +remote_rp_count=N the remote die's RP count, +remote_bytes its widths, both
 // drawn per seed otherwise (+remote_wts=default|perf|stress|<matched>,<width>,
 // <fewer>,<more>,<mixed>[,<merge>]: the weights of that draw;
@@ -53,6 +57,10 @@
 // the run under its profile (aou_t1_env_cfg::set_remote_kind());
 // +feat_draw=0 leaves every DUT feature at its reset value instead of drawing
 // it from the profile (aou_t1_env_cfg::draw_features());
+// +redraw_pct=N draws the RP mapping, DEST_RP, splitter, aggregator and QoS
+// arbitration again before N percent of the reactivations that follow a
+// completed deactivation with nothing outstanding (default: the profile's share
+// in the tests that set aou_t1_env_cfg::redraw_en, none in the others; 0: off);
 // +rp_map_pct=N the share of seeds that enable the asymmetric RP mapping
 // (default 50), +rp_map=<hex> the ASYMMETRIC_RP_PROC_CON value to program
 // (aou_t1_env_cfg::rp_map); +rp_map_bad=<cycles> an invalid mapping for that
@@ -188,7 +196,7 @@ class aou_base_test extends ocah_test;
                                             cfg.remote_max_burst))
     cfg.l1_plusargs();
     if (AOU_T1_N_PHY > 1) begin
-      // Drawn from a stream of its own, which hashes in the test's name and the
+      // Drawn from a stream of its own, which hashes in the scenario's name and the
       // build: the simulator's first draw here gives the same PHY for every test
       // at a given seed, and PHY 0 for the small seeds a regression runs.
       aou_t1_draw d = new("active_phy");
@@ -201,16 +209,15 @@ class aou_base_test extends ocah_test;
     void'($value$plusargs("addr_far_pct=%d", cfg.addr_far_pct));
     void'($value$plusargs("id_far_pct=%d", cfg.id_far_pct));
     void'($value$plusargs("remote_err_pct=%d", cfg.remote_err_pct));
+    // The redraw of the static configuration before a reactivation; the
+    // plusarg wins over the test's choice and the profile's share.
+    if ($value$plusargs("redraw_pct=%d", cfg.prof.feat.redraw_pct))
+      cfg.redraw_en = cfg.prof.feat.redraw_pct != 0;
     // The remote die's weights; the plusarg wins over the test's configure().
     if ($value$plusargs("remote_wts=%s", rb)) cfg.set_remote_wts(rb);
     if ($value$plusargs("remote_kind=%s", rb)) cfg.set_remote_kind(rb);
     if ($value$plusargs("phases=%s", rb)) cfg.phases_en = (rb != "0");
-    // AXI USER the local agents drive, which the DUT sends as FLEX (AoU v0.8
-    // 5.2 / 11.1); the plusarg wins over the test's configure().
-    if ($value$plusargs("user_mode=%s", rb) && !aou_axi_cfg::parse_user_mode(rb, cfg.user_mode))
-      `uvm_fatal(get_type_name(), {"+user_mode: zero, const_per_txn or per_beat, not ", rb})
-    // expected_fail.yaml scopes entries to a mode with when_re on this line.
-    `uvm_info(get_type_name(), {"user_mode=", aou_axi_cfg::user_mode_name(cfg.user_mode)}, UVM_LOW)
+    link_style_plusargs();
     void'($value$plusargs("wdata_first_pct=%d", cfg.l3_cfg.pol.wdata_first_pct));
     void'($value$plusargs("wdata_first_beats=%d", cfg.l3_cfg.pol.wdata_first_beats));
     void'($value$plusargs("act_share_pct=%d", cfg.l3_cfg.pol.act_share_pct));
@@ -234,9 +241,39 @@ class aou_base_test extends ocah_test;
               "remote die sends WriteData and ReadData in turn (+l3_data_alt=1)" :
               "remote die sends WriteData and ReadData oldest first (+l3_data_alt=0)", UVM_LOW)
     trdy_knobs();
+    if ($value$plusargs("user_mode=%s", rb))
+      `uvm_fatal(get_type_name(), {"+user_mode is no longer an option: every W and R beat has a ",
+                                   "USER value of its own"})
     env = aou_t1_env::type_id::create("env", this);
     env.cfg = cfg;
     uvm_top.set_timeout(20ms, 1);
+  endfunction
+
+  // +l3_layout and +l3_credit: the remote die's flit layout and credit return.
+  function void link_style_plusargs();
+    string s;
+    if ($value$plusargs("l3_layout=%s", s)) begin
+      case (s)
+        "dut":    cfg.draw_layout(AOU_T1_LAYOUT_DUT);
+        "sparse": cfg.draw_layout(AOU_T1_LAYOUT_SPARSE);
+        "single": cfg.draw_layout(AOU_T1_LAYOUT_SINGLE);
+        "split":  cfg.draw_layout(AOU_T1_LAYOUT_SPLIT);
+        "random": cfg.draw_layout(AOU_T1_LAYOUT_RANDOM);
+        default: `uvm_fatal(get_type_name(), {"+l3_layout: dut, sparse, single, split or random, ",
+                                              "not ", s})
+      endcase
+    end
+    if ($value$plusargs("l3_credit=%s", s)) begin
+      case (s)
+        "dut":   cfg.draw_credit(AOU_T1_CREDIT_DUT);
+        "hdr":   cfg.draw_credit(AOU_T1_CREDIT_HDR);
+        "grant": cfg.draw_credit(AOU_T1_CREDIT_GRANT);
+        "mixed": cfg.draw_credit(AOU_T1_CREDIT_MIXED);
+        "slow":  cfg.draw_credit(AOU_T1_CREDIT_SLOW);
+        default: `uvm_fatal(get_type_name(), {"+l3_credit: dut, hdr, grant, mixed or slow, not ",
+                                              s})
+      endcase
+    end
   endfunction
 
   // Hook for tests: change cfg here.
@@ -244,18 +281,8 @@ class aou_base_test extends ocah_test;
   endfunction
 
   function void trdy_knobs();
-    string pol;
     int unsigned v;
     foreach (cfg.fdi_cfg[p]) begin
-      if ($value$plusargs("trdy=%s", pol)) begin
-        case (pol)
-          "always": cfg.fdi_cfg[p].trdy_policy = ucie_fdi_pkg::UCIE_TRDY_ALWAYS;
-          "random": cfg.fdi_cfg[p].trdy_policy = ucie_fdi_pkg::UCIE_TRDY_RANDOM;
-          "bursty": cfg.fdi_cfg[p].trdy_policy = ucie_fdi_pkg::UCIE_TRDY_BURSTY;
-          "holes":  cfg.fdi_cfg[p].trdy_policy = ucie_fdi_pkg::UCIE_TRDY_HOLES;
-          default: `uvm_fatal(get_type_name(), {"+trdy=", pol, ": not always|random|bursty|holes"})
-        endcase
-      end
       if ($value$plusargs("trdy_pct=%d", v)) cfg.fdi_cfg[p].trdy_pct = v;
       if ($value$plusargs("hole_pct=%d", v)) cfg.fdi_cfg[p].hole_pct = v;
       if ($value$plusargs("burst_max=%d", v)) cfg.fdi_cfg[p].burst_max = v;
@@ -367,12 +394,19 @@ class aou_base_test extends ocah_test;
       aou_rule_log::fire("T1-T01", "aou_base_test");
       `uvm_error(get_type_name(), {"T1-T01: not drained:", why})
     end
-    if (cfg.sb_en && env.sb.n_l2r_wr + env.sb.n_l2r_rd < min_l2r)
+    if (!cfg.sb_en) return;
+    if (min_l2r != 0) aou_rule_log::check("T1-T02", "aou_base_test");
+    if (env.sb.n_l2r_wr + env.sb.n_l2r_rd < min_l2r) begin
+      aou_rule_log::fire("T1-T02", "aou_base_test");
       `uvm_error(get_type_name(), $sformatf("T1-T02: scoreboard checked %0d local->remote txns",
                                             env.sb.n_l2r_wr + env.sb.n_l2r_rd))
-    if (cfg.sb_en && env.sb.n_r2l_wr + env.sb.n_r2l_rd < min_r2l)
+    end
+    if (min_r2l != 0) aou_rule_log::check("T1-T03", "aou_base_test");
+    if (env.sb.n_r2l_wr + env.sb.n_r2l_rd < min_r2l) begin
+      aou_rule_log::fire("T1-T03", "aou_base_test");
       `uvm_error(get_type_name(), $sformatf("T1-T03: scoreboard checked %0d remote->local txns",
                                             env.sb.n_r2l_wr + env.sb.n_r2l_rd))
+    end
   endfunction
 
   // The rule ledgers (checkers/aou_rule_log.svh and the UCIe FDI model's) for

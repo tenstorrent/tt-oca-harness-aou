@@ -23,12 +23,17 @@ package ucie_fdi_pkg;
   // The most transfers one flit can take (at the narrowest FDI).
   localparam int MAX_BEATS_PER_FLIT = FLIT_BYTES / MIN_BEAT_BYTES;
 
-  // UCIe pl_state_sts values the mainband checks need (r3.0 Table 10-3).
-  localparam logic [3:0] FDI_STS_ACTIVE    = 4'h1;
+  // The pl_state_sts codes (r3.0 Table 10-3), for code that reads the pins; a
+  // link-state observer gets them decoded (ucie_lsm_pkg::ucie_lsm_state_e).
   localparam logic [3:0] FDI_STS_RESET     = 4'h0;
+  localparam logic [3:0] FDI_STS_ACTIVE    = 4'h1;
+  localparam logic [3:0] FDI_STS_PMNAK     = 4'h3;   // Active.PMNAK
+  localparam logic [3:0] FDI_STS_L1        = 4'h4;
+  localparam logic [3:0] FDI_STS_L2        = 4'h8;
+  localparam logic [3:0] FDI_STS_LINKRESET = 4'h9;
   localparam logic [3:0] FDI_STS_LINKERROR = 4'hA;
   localparam logic [3:0] FDI_STS_RETRAIN   = 4'hB;
-  localparam logic [3:0] FDI_STS_PMNAK     = 4'h3;   // Active.PMNAK
+  localparam logic [3:0] FDI_STS_DISABLED  = 4'hC;
 
   // Active or Active.PMNAK: every rule for Active also applies to its
   // sub-state Active.PMNAK (UCIe r3.0 10.3).
@@ -102,6 +107,13 @@ package ucie_fdi_pkg;
   // with no such restriction, so it is accepted.
   function automatic bit stream_tx_nop_legal(logic [7:0] s);
     return s[3:0] != 4'h4;
+  endfunction
+
+  // A CXL stream: pl_state_sts shows the CXL vLSM, not the Adapter's own link
+  // state (r3.0 Table 10-3), and a Retrain of the Link is not propagated to it
+  // (§10.3.3.2 rule 1, §10.3.3.4).
+  function automatic bit stream_shows_vlsm(logic [7:0] s);
+    return s[3:0] inside {4'h2, 4'h3};
   endfunction
 
   // TX: Protocol Layer to Adapter. RX: Adapter to Protocol Layer.
@@ -206,14 +218,11 @@ package ucie_fdi_pkg;
   // The model's plusargs (README "Plusargs"), read by its agents in
   // build_phase: +<name>@<inst>=<v> sets the knob of the one agent whose full
   // name is <inst>, so two links can differ; +<name>=<v> sets it for every
-  // agent; +<old>=<v>, an older name kept as an alias, does the same when
-  // neither is given. 1 and the value in v when one was found.
-  function automatic bit plusarg_int(string name, string inst, output int unsigned v,
-                                     input string old = "");
+  // agent. 1 and the value in v when one was found.
+  function automatic bit plusarg_int(string name, string inst, output int unsigned v);
     v = 0;
     if ($value$plusargs({name, "@", inst, "=%d"}, v)) return 1'b1;
-    if ($value$plusargs({name, "=%d"}, v)) return 1'b1;
-    return old != "" && $value$plusargs({old, "=%d"}, v);
+    return $value$plusargs({name, "=%d"}, v);
   endfunction
 
   function automatic bit plusarg_str(string name, string inst, output string v);
@@ -226,6 +235,7 @@ package ucie_fdi_pkg;
   `include "l1/ucie_fdi_gate.svh"
   `include "l1/ucie_fdi_cfg.svh"
   `include "l1/ucie_flit_item.svh"
+  `include "l1/ucie_flit_sequencer.svh"
   `include "l1/ucie_fdi_cov.svh"
   `include "l1/ucie_fdi_fcov.svh"
   `include "l1/ucie_fdi_pl_driver.svh"

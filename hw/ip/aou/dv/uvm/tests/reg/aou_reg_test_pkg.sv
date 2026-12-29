@@ -8,6 +8,7 @@
 package aou_reg_test_pkg;
   import uvm_pkg::*;
   `include "uvm_macros.svh"
+  import aou_rule_pkg::*;
   import aou_apb_pkg::*;
   import aou_reg_pkg::*;
 

@@ -345,7 +345,7 @@
   offset: 16
   configs: [1x512-sp64]
   optional: yes
-  plan_ids: [10.14]
+  plan_ids: [10.12]
 
 - scenario: S6
   window: tile_1088
@@ -355,7 +355,7 @@
   offset: 16
   configs: [1x512-sp64]
   optional: yes
-  plan_ids: [10.14]
+  plan_ids: [10.12]
 
 - scenario: S6
   window: tile_2048
@@ -365,7 +365,7 @@
   offset: 16
   configs: [1x512-sp64]
   optional: yes
-  plan_ids: [10.14]
+  plan_ids: [10.12]
 
 # S7 data mover: 32-beat full-width bursts (4 KB on a 1024-bit RP, 2 KB on
 # 512-bit, 1 KB on 256-bit), on the builds where the TX pack rate (#131) is measured.

@@ -16,6 +16,7 @@ class aou_msgcredit_shared_grant_test extends aou_base_test;
   endfunction
 
   virtual function void configure();
+    cfg.plain_link();
     cfg.l3_cfg.pol.set_dut_like();
     cfg.l3_cfg.pol.act_share_pct = 100;
   endfunction

@@ -61,6 +61,11 @@ class aou_fdi_t1_abort_test extends aou_fdi_t1_bringup_test;
     // Every bringup after an abort holds pl_clk_req, so the DUT leaves
     // WAIT_PRESENCE on it (no software activation pulse is needed).
     env.lsm_cfg.clk_req_hold_bringup = 1'b1;
+    // The DUT leaves L1 on the handshake that shows pl_phyinl1. The aborts wait
+    // up to 40 clocks in L1 before their own pl_clk_req, so pl_phyinl1 is given
+    // up to 200 clocks (UCIe gives no bound) and most aborts find the DUT
+    // still in L1; the others reach it on its way out.
+    env.lsm_cfg.phyinl_lag_max = 200;
   endfunction
 
   local function abort_t mk(bit in_l1, ucie_lsm_abort_e at, ucie_lsm_state_e to, int unsigned gap,

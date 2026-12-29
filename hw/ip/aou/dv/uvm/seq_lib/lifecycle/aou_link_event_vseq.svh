@@ -6,7 +6,7 @@
 //   retrain, clk_wake  transparent: AoU stays ENABLED, no interrupt, every
 //                      transaction completes with correct data;
 //   l1                 software deactivates first (MAS §7.3.6), the adapter
-//                      enters and leaves L1 (clk_req wake, Retrain, Active),
+//                      enters L1, L1 ends (clk_req wake, Retrain, Active),
 //                      and the link activates again. In +early_down_pct=N
 //                      percent of these cycles (default 25), with AoU
 //                      deactivated all the same, the remote die instead takes
@@ -25,9 +25,11 @@
 //   linkerror,         the link is lost mid-traffic; INT_REQ_LINKRESET may
 //   link_reset,        rise; software resets AOU_CORE while the link is down,
 //   inband_drop,       brings it up and activates again. In-flight
-//   disabled           transactions are aborted by the reset (an M-port ID
-//                      mismatch interrupt is tolerated); all later traffic
-//                      must complete. Disabled is Adapter-initiated.
+//   disabled           transactions are aborted by the reset; all later
+//                      traffic must complete. Disabled is Adapter-initiated.
+//                      The remote die holds its responses before the first
+//                      loss and every second one after it, but before none
+//                      with +ucie_le_mid_flit_pct, which needs flits moving;
 //   sw_disable         software deactivates AoU (the FDI link stays Active:
 //                      the bringup model holds BRG_ACTIVE) and then disables
 //                      the link on the UCIe controller (Adapter Disabled).
@@ -45,13 +47,14 @@
 //                      between (MAS "Link down with AoU DISABLED").
 //   l1_act             software deactivates, the adapter enters L1, and
 //                      software writes ACTIVATE_START while the link is in
-//                      L1: the link stays in L1 (the write wakes nothing),
-//                      the handshake starts and its ActivateReq waits; the
-//                      Adapter's PM exit (clk_req, Retrain, Active) lets the
-//                      activation complete (T1-L50).
+//                      L1: the write wakes nothing (FDI-M01, FDI-M02) and
+//                      raises no INT_ACTIVATE_START, the handshake starts and
+//                      its ActivateReq waits; the end of L1 (clk_req, Retrain,
+//                      Active) lets the activation complete (T1-L50).
 //   retrain_act        software deactivates and writes ACTIVATE_START while
-//                      the Adapter holds the link in Retrain: the handshake
-//                      completes once the link is Active again (T1-L50).
+//                      the Adapter holds the link in Retrain: no
+//                      INT_ACTIVATE_START, and the handshake completes once
+//                      the link is Active again (T1-L50).
 //   l1_traffic         software deactivates (ACTIVATE_START clear), the
 //                      adapter enters L1, and local AXI traffic arrives: its
 //                      INT_ACTIVATE_START is an activation request in L1, so
@@ -59,6 +62,11 @@
 //                      10.2.9, integrator guide 6.6), the Adapter answers with
 //                      Retrain and Active, and the activation runs on the
 //                      interrupt; the traffic then completes.
+// Without traffic L1 lasts until a pl_clk_req: the Adapter's PM exit, or the one
+// that shows pl_phyinl1, on which the DUT leaves L1 by itself (aou_l1_exit_seq).
+// So that both come up, after short and long stays, and the write and the
+// traffic above mostly find the link in L1, pl_phyinl1 follows L1 by up to 400
+// clocks here (UCIe gives no bound); +ucie_phyinl_lag_max=N sets another limit.
 // A link loss with AoU in use (linkerror, link_reset, inband_drop, disabled)
 // raises INT_FDI_LINK_DOWN once and the DUT disables itself (T1-L48/L49,
 // aou_base_test_seq); with +link_down_mask=1 the pin stays low and the
@@ -68,16 +76,18 @@
 // has deactivated, then activates) or DEACTIVATE (software deactivates), not
 // after a drawn delay, so the handshake is under way when the link changes.
 // It applies to retrain and the link losses (linkerror, link_reset,
-// inband_drop, disabled; rand picks among retrain and the first three).
+// inband_drop, disabled; rand picks among retrain and the first three). An
+// event that does not take the link from Active in that state is an error.
 //   retrain            transparent (MAS 7.3.7): the handshake completes once
 //                      the link is Active again, and a deactivated link is
 //                      activated again for the next event;
 //   a link loss        the handshake is lost with the link: software resets,
 //                      brings the link up and activates as above (MAS 7.3.6).
 // Knobs: +event=retrain|clk_wake|l1|linkerror|link_reset|inband_drop|disabled|
-// sw_disable|l1_act|retrain_act|l1_traffic|rand (rand never picks disabled,
-// sw_disable, l1_act, retrain_act or l1_traffic) +event_at +link_down_mask +loops
-// +early_down_pct +cut_late_grant +T1_TXN.
+// sw_disable|l1_act|retrain_act|l1_traffic|loss|rand (loss: each of the four link
+// losses once, in a drawn order, over the default 4 loops; rand never picks
+// disabled, sw_disable, l1_act, retrain_act or l1_traffic) +event_at
+// +link_down_mask +loops +early_down_pct +cut_late_grant +T1_TXN.
 class aou_link_event_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_link_event_vseq)
 
@@ -90,11 +100,15 @@ class aou_link_event_vseq extends aou_link_base_vseq;
 
   task body();
     string evs[6] = '{"retrain", "clk_wake", "l1", "linkerror", "link_reset", "inband_drop"};
-    int unsigned loops = arg_range("loops", 2, 4);
+    string losses[4] = '{"linkerror", "link_reset", "inband_drop", "disabled"};
     string arg = arg_str("event", "rand");
+    int unsigned loops = (arg == "loss") ? arg_int("loops", 4) : arg_range("loops", 2, 4);
     string at = arg_str("event_at", "");
     aou_link_state_e at_st = AOU_LS_ENABLED;
+    int unsigned lag;
     early_down_pct = arg_int("early_down_pct", 25);
+    if (!ucie_fdi_pkg::plusarg_int("ucie_phyinl_lag_max", env.lsm.get_full_name(), lag))
+      cfg.lsm_cfg.phyinl_lag_max = 400;
     case (at)
       "": ;
       "activate": at_st = AOU_LS_ACTIVATE;
@@ -109,9 +123,11 @@ class aou_link_event_vseq extends aou_link_base_vseq;
       program_cfg(f);
     end
     sw_activate();
+    if (arg == "loss") losses.shuffle();
     for (int unsigned i = 0; i < loops; i++) begin
       string ev = arg;
-      if (arg == "rand" && at == "") ev = evs[$urandom_range(5)];
+      if (arg == "loss") ev = losses[i % 4];
+      else if (arg == "rand" && at == "") ev = evs[$urandom_range(5)];
       // At a handshake rand picks retrain or a link loss (evs[0], evs[3..5]).
       else if (arg == "rand") ev = evs[pick_at_handshake()];
       `uvm_info(get_type_name(), $sformatf("event %0d/%0d: %s%s", i + 1, loops, ev,
@@ -167,8 +183,7 @@ class aou_link_event_vseq extends aou_link_base_vseq;
       early_down();
     end else begin
       link_event(LSM_EV_L1_ENTRY);
-      wait_cycles($urandom_range(400, 20));
-      link_event(LSM_EV_L1_EXIT);
+      l1_exit($urandom_range(400, 20));
     end
     sw_activate();
   endtask
@@ -225,8 +240,11 @@ class aou_link_event_vseq extends aou_link_base_vseq;
   endtask
 
   // Waits for ENABLED on both sides after an ACTIVATE_START written with
-  // the link in L1 or Retrain (T1-L50).
-  task wait_enabled(string how);
+  // the link in L1 or Retrain (T1-L50). ia0 is the number of INT_ACTIVATE_START
+  // rises from before the write: with ACTIVATE_START set the interrupt must not
+  // rise (MAS 7.3.2), and in L1 it would wake the link. Counting rises also sees
+  // one that came before the write returned or that lasted a single clock.
+  task wait_enabled(string how, int unsigned ia0);
     env.l3.model.kick();
     fork
       wait_l3(AOU_LS_ENABLED, cfg.act_timeout);
@@ -236,32 +254,45 @@ class aou_link_event_vseq extends aou_link_base_vseq;
       `uvm_error(get_type_name(), {"T1-L50: not ENABLED after ACTIVATE_START ", how})
     if (!link_is_up())
       `uvm_error(get_type_name(), {"T1-L50: FDI link not Active after ACTIVATE_START ", how})
+    if (irq_rises("INT_ACTIVATE_START") != ia0)
+      `uvm_error(get_type_name(), {"T1-L50: INT_ACTIVATE_START rose after ACTIVATE_START ", how})
   endtask
 
   // ACTIVATE_START written with the link in L1. Writing it does not wake the
   // link (the bring-up controller wakes on pl_clk_req, I_SW_ACTIVATE_START or
   // INT_ACTIVATE_START, and the write clears the latter's condition), so the
   // handshake starts at once (I_INT_FSM_IN_ACTIVE is 1), the ActivateReq waits
-  // in the TX path, and the activation completes when the Adapter exits L1.
+  // in the TX path, and the activation completes once L1 has ended. A DUT that
+  // wakes the link on the write alone fails the bring-up model (FDI-M01,
+  // FDI-M02). The model takes INT_ACTIVATE_START as a wake cause, so a DUT that
+  // raises it on the write is caught by wait_enabled() instead.
   task l1_act();
+    int unsigned n, ia0;
     check_traffic(num_txns);
     sw_deactivate();
     link_event(LSM_EV_L1_ENTRY);
-    wait_cycles($urandom_range(400, 20));
-    `uvm_info(get_type_name(), "ACTIVATE_START with the link in L1", UVM_LOW)
+    wait_cycles($urandom_range(100, 20));
+    `uvm_info(get_type_name(), {"ACTIVATE_START with the link in ", env.lsm.drv.state.name()},
+              UVM_LOW)
+    ia0 = irq_rises("INT_ACTIVATE_START");
     dut_activate(AOU_T1_BY_APB);
-    wait_cycles($urandom_range(400, 50));
-    if (env.lsm.drv.state != LSM_L1)
-      `uvm_error(get_type_name(), $sformatf("T1-L50: FDI link %s after ACTIVATE_START in L1",
-                 env.lsm.drv.state.name()))
-    if (env.status.enabled)
-      `uvm_error(get_type_name(), "T1-L50: ENABLED with the link in L1 (no flit can have crossed)")
-    link_event(LSM_EV_L1_EXIT);
-    wait_enabled("in L1");
+    n = $urandom_range(400, 50);
+    while (env.lsm.drv.state == LSM_L1 && n != 0) begin
+      if (env.status.enabled) begin
+        `uvm_error(get_type_name(),
+                   "T1-L50: ENABLED with the link in L1 (no flit can have crossed)")
+        break;
+      end
+      wait_cycles(1);
+      n--;
+    end
+    l1_exit();
+    wait_enabled("in L1", ia0);
   endtask
 
   task retrain_act();
     int unsigned n = 0;
+    int unsigned ia0;
     check_traffic(num_txns);
     sw_deactivate();
     fork
@@ -270,18 +301,20 @@ class aou_link_event_vseq extends aou_link_base_vseq;
         while (env.lsm.drv.state != LSM_RETRAIN && ++n < cfg.link_timeout) @(env.lsm_vif.mon_cb);
         wait_cycles($urandom_range(200, 10));
         `uvm_info(get_type_name(), "ACTIVATE_START with the link in Retrain", UVM_LOW)
+        ia0 = irq_rises("INT_ACTIVATE_START");
         dut_activate(AOU_T1_BY_APB);
       end
     join
-    wait_enabled("in Retrain");
+    wait_enabled("in Retrain", ia0);
   endtask
 
   task l1_traffic();
     check_traffic(num_txns);
     sw_deactivate(AOU_T1_BY_APB);
     link_event(LSM_EV_L1_ENTRY);
-    wait_cycles($urandom_range(400, 20));
-    `uvm_info(get_type_name(), "local traffic with the link in L1", UVM_LOW)
+    wait_cycles($urandom_range(100, 20));
+    `uvm_info(get_type_name(), {"local traffic with the link in ", env.lsm.drv.state.name()},
+              UVM_LOW)
     traffic_nb(AOU_T1_L2R, num_txns);
     fork
       wait_l3(AOU_LS_ENABLED, cfg.act_timeout);
@@ -311,6 +344,21 @@ class aou_link_event_vseq extends aou_link_base_vseq;
     `uvm_info(get_type_name(), {"link event with the remote die in ", l3_state().name()}, UVM_LOW)
   endtask
 
+  // pl_state_sts must leave Active with the remote die still in s; otherwise
+  // the handshake was over and the case was not reached. The Adapter model's
+  // state is read, not link_is_up(), which falls some cycles earlier, when the
+  // bench stops the flits.
+  task check_landed(aou_link_state_e s);
+    int unsigned n = 0;
+    while (env.lsm.drv.state == LSM_ACTIVE && n++ < cfg.link_timeout) @(env.lsm_vif.mon_cb);
+    if (env.lsm.drv.state == LSM_ACTIVE || l3_state() != s)
+      `uvm_error(get_type_name(), $sformatf(
+                 "the link event did not land in %s: link %s, remote die %s",
+                 s.name(), env.lsm.drv.state.name(), l3_state().name()))
+    else
+      `uvm_info(get_type_name(), {"the link left Active in ", s.name()}, UVM_LOW)
+  endtask
+
   // A Retrain as the remote die enters s (ACTIVATE: software deactivated
   // first; DEACTIVATE: from ENABLED). The handshake waits out the Retrain and
   // completes (MAS 7.3.7); after a deactivation software activates again.
@@ -320,7 +368,10 @@ class aou_link_event_vseq extends aou_link_base_vseq;
     fork
       begin
         wait_remote(s);
-        link_event(LSM_EV_RETRAIN);
+        fork
+          link_event(LSM_EV_RETRAIN);
+          check_landed(s);
+        join
       end
       begin
         if (s == AOU_LS_ACTIVATE) sw_activate();
@@ -368,12 +419,14 @@ class aou_link_event_vseq extends aou_link_base_vseq;
     if (s == AOU_LS_ACTIVATE) sw_deactivate();
     n_down++;
     expect_event("INT_REQ_LINKRESET", 0, n_down);
-    expect_event("INT_MI0_ID_MISMATCH", 0, 0);
     fork
       start_handshake(s);
       begin
         wait_remote(s);
-        recover(last_prog, 1'b1, ev, inband_drop);
+        fork
+          recover(last_prog, 1'b1, ev, inband_drop);
+          check_landed(s);
+        join
       end
     join
   endtask
@@ -381,14 +434,19 @@ class aou_link_event_vseq extends aou_link_base_vseq;
   task link_down(ucie_lsm_ev_e ev, bit inband_drop);
     n_down++;
     expect_event("INT_REQ_LINKRESET", 0, n_down);
-    // The reset after a link loss drops the local M ports' transactions
-    // (MAS 7.3.6), so a beat the subordinate still presents answers no
-    // request and reads as an ID mismatch (MAS 7.2.2). Software clears the error
-    // each time (aou_t1_sw_isr, MAS 7.2.2), so every orphan beat left on an M
-    // port can raise it again: no upper bound.
-    expect_event("INT_MI0_ID_MISMATCH", 0, 0);
-    traffic_nb(AOU_T1_BOTH_DIRS, num_txns);
-    wait_cycles($urandom_range(500, 20));
+    // At every other loss the remote die answers nothing until the link is lost, long
+    // enough for the DUT to send, as a rule, all it was given: it then owes software
+    // INT_ACTIVATE_START for the missing responses alone (MAS 7.3.5, REG-R24). The
+    // reset in recover() lifts the hold. No flit moves by then, so a LinkError that is
+    // to cut one (le_mid_flit_pct) comes without the hold.
+    if (n_down % 2 != 0 && cfg.lsm_cfg.le_mid_flit_pct == 0) begin
+      env.l3.hold_responses();
+      traffic_nb(AOU_T1_BOTH_DIRS, num_txns);
+      wait_cycles($urandom_range(1000, 500));
+    end else begin
+      traffic_nb(AOU_T1_BOTH_DIRS, num_txns);
+      wait_cycles($urandom_range(500, 20));
+    end
     // last_prog carries the interrupt mask (+link_down_mask) across the reset.
     recover(last_prog, 1'b1, ev, inband_drop);
     wait_traffic();

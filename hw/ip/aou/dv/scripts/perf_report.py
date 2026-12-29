@@ -11,7 +11,9 @@ also gets a row per window link in "Against the model": measured steady-state
 bytes/cycle against the committed d2d_model target
 (uvm/env/perf/aou_perf_targets.svh, scripts/perf_model.py), the ratio, the gate's
 verdict (what aou_perf_chk decided in the run) and the run's verdict (PASS,
-XFAIL with the known bug, FAIL). --rid limits both sections to one regression.
+XFAIL with the known bug, FAIL). "Zero-load latency" compares the latencies of
+the passing one-message-per-flit runs with the MAS's Table 8. --rid limits every
+section to one regression.
 
   perf_report.py [--out-dir out] [--rid RID] [-o out/perf_report.md]
 """
@@ -45,6 +47,22 @@ SUMMARY = [
     ("RTT AR->FDI/far/FDI->R", "lat_rd.l2r.rt", "10.9"),
 ]
 
+# MAS 8.1 Table 8, "AOU_CORE Zero-Load Latency (Cycles)": channel, documented TX
+# and RX part, and the metrics (aou_tx_lat_mon, aou_rx_lat_mon) that measure
+# them under the table's conditions: one 1024-bit RP on a 128-byte FDI, one
+# transaction at a time, one message per flit except a WriteReq with its first
+# WriteData, AWVALID and WVALID together (+perf_l3_one_msg=1
+# +perf_w_before_aw=1).
+TABLE8 = [
+    ("AR, ReadReq", 3, 5, "txlat.idle_rd_l2r_1024.ar.avg", "rxlat_first.idle_rd_r2l.ar.avg"),
+    ("R, ReadData 128 B", 5, 6, "txlat.idle_rd_r2l.r1024.avg",
+     "rxlat_first.idle_rd_l2r_1024.r1024.avg"),
+    ("AW, WriteReq", 3, 9, "txlat.idle_wr_l2r.aw.avg", "rxlat_first.idle_wr_r2l_1024.aw.avg"),
+    ("W, WriteDataFull 128 B", 3, 9, "txlat.idle_wr_l2r.wf1024.avg",
+     "rxlat_first.idle_wr_r2l_1024.wf1024.avg"),
+    ("B, WriteResp", 4, 5, "txlat.idle_wr_r2l_1024.b.avg", "rxlat_first.idle_wr_l2r.b.avg"),
+]
+
 
 def mode_of(run_dir):
     try:
@@ -57,13 +75,25 @@ def mode_of(run_dir):
 
 def passed(run_dir):
     try:
-        return open(os.path.join(run_dir, "verdict.txt"), encoding="utf-8").read().startswith("PASS")
+        with open(os.path.join(run_dir, "verdict.txt"), encoding="utf-8") as fh:
+            return fh.read().startswith("PASS")
     except OSError:
         return False
 
 
 def rid_ok(run_dir, rid):
     return not rid or f".rid.{rid}." in os.path.basename(run_dir)
+
+
+def read_perf(path):
+    """{metric: value} of one perf.txt."""
+    vals = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) == 2:
+                vals[parts[0]] = float(parts[1])
+    return vals
 
 
 def collect(out_dir, rid=None):
@@ -75,11 +105,7 @@ def collect(out_dir, rid=None):
             continue
         build = os.path.basename(os.path.dirname(run_dir))
         runs[build] += 1
-        vals = {}
-        for line in open(perf, encoding="utf-8"):
-            parts = line.split()
-            if len(parts) == 2:
-                vals[parts[0]] = float(parts[1])
+        vals = read_perf(perf)
         if "bw_mix.l2r.bytes_per_cycle" in vals:
             vals["bw_mix.total.bytes_per_cycle"] = (vals["bw_mix.l2r.bytes_per_cycle"] +
                                                     vals.get("bw_mix.r2l.bytes_per_cycle", 0.0))
@@ -90,6 +116,58 @@ def collect(out_dir, rid=None):
 
 def fmt(vals):
     return f"{sum(vals) / len(vals):.2f}" if vals else "-"
+
+
+def table8_run(run_dir):
+    """The run measured under the conditions of MAS Table 8."""
+    if not re.search(r"-1x1024-sp128(?!-nxt)(-|$)", os.path.basename(os.path.dirname(run_dir))):
+        return False
+    try:
+        with open(os.path.join(run_dir, "run.sh"), encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return False
+    return "+perf_l3_one_msg=1" in text and "+perf_w_before_aw=1" in text
+
+
+def table8_section(out_dir, rid=None):
+    """The measured zero-load latencies against the documented ones."""
+    vals = defaultdict(list)
+    n = 0
+    for perf in sorted(glob.glob(os.path.join(out_dir, "*", "aou_perf_test.*", "perf.txt"))):
+        run_dir = os.path.dirname(perf)
+        if not passed(run_dir) or not rid_ok(run_dir, rid) or not table8_run(run_dir):
+            continue
+        n += 1
+        for k, v in read_perf(perf).items():
+            vals[k].append(v)
+    lines = ["## Zero-load latency against MAS Table 8", ""]
+    if n == 0:
+        return lines + ["No passing run under the table's conditions (`+perf_mode=rxlat",
+                        "+perf_l3_one_msg=1 +perf_w_before_aw=1` on `1x1024-sp128`), so nothing is",
+                        "compared.", ""]
+    lines += [f"Averages in cycles over {n} run(s): one 1024-bit RP on a 128-byte FDI, one",
+              "transaction at a time, one message per flit except a WriteReq with its first",
+              "WriteData. The MAS gives measured figures, not limits, so a difference is reported",
+              "and fails nothing.", "",
+              "| channel | TX doc | TX | RX doc | RX | total doc | total | result |",
+              "|---|---|---|---|---|---|---|---|"]
+    n_diff = 0
+    for name, tx_doc, rx_doc, tx_m, rx_m in TABLE8:
+        tx, rx = vals.get(tx_m, []), vals.get(rx_m, [])
+        if not tx or not rx:
+            total, res = "-", "not measured"
+        else:
+            t = sum(tx) / len(tx) + sum(rx) / len(rx)
+            total = f"{t:.2f}"
+            # Every part must agree: opposite differences must not cancel in the total.
+            same = all(abs(v - doc) < 0.005 for vs, doc in ((tx, tx_doc), (rx, rx_doc)) for v in vs)
+            res = "equal" if same else f"DIFFERS ({t - tx_doc - rx_doc:+.2f})"
+        n_diff += res != "equal"
+        lines.append(f"| {name} | {tx_doc} | {fmt(tx)} | {rx_doc} | {fmt(rx)} | "
+                     f"{tx_doc + rx_doc} | {total} | {res} |")
+    return lines + ["", "Every figure equals the documented one." if n_diff == 0 else
+                    f"{n_diff} of {len(TABLE8)} channels do not match the table.", ""]
 
 
 def model_section(out_dir, rid=None):
@@ -144,7 +222,7 @@ def main():
                 peak = d.get("bw_wr.fdi_peak_flits_per_cycle") if "flits" in metric else None
                 cells.append(fmt(d.get(metric, [])) + (f" ({fmt(peak)})" if peak else ""))
         lines.append(f"| {build} | {runs[build]} | " + " | ".join(cells) + " |")
-    lines += [""] + model
+    lines += [""] + table8_section(args.out_dir, args.rid) + model
     lines += ["## All metrics", ""]
     for build in sorted(data):
         lines += [f"### {build}", "", "| metric | value |", "|---|---|"]

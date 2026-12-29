@@ -6,8 +6,8 @@
 // (coverage, not an error):
 // - wresp: many single-beat remote writes with zero-latency local B, so the
 //   DUT packs several 1-granule WriteResp into one flit.
-// - crossflit: mixed sizes and lengths with the L3 packer allowed to span
-//   flits, so messages cross flit boundaries into and out of the DUT.
+// - crossflit: mixed sizes and lengths with the L3 packer packing as the DUT
+//   does, spanning flits, so messages cross flit boundaries into and out of the DUT.
 // - granule: 3-granule requests and 8-granule ReadData256 (reads of 32 B or
 //   less) in both directions.
 class aou_dp_packing_test extends aou_dp_base_test;
@@ -50,7 +50,8 @@ class aou_dp_packing_test extends aou_dp_base_test;
   function void configure_test();
     if (pack == "wresp")
       foreach (cfg.m_sub_cfg[r]) cfg.m_sub_cfg[r].timing.apply(AOU_AXI_TIMING_ZERO);
-    if (pack == "crossflit") cfg.l3_cfg.pol.allow_span = 1'b1;
+    cfg.plain_link();
+    cfg.plain_wreq();
   endfunction
 
   function void build_phase(uvm_phase phase);

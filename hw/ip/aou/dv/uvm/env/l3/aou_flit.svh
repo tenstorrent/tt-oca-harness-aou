@@ -23,6 +23,11 @@ class aou_flit extends uvm_object;
   aou_l3_dir_e  dir = AOU_L3_TX;
   int unsigned  carry_in;      // leading granules continuing an earlier message
   aou_msg       msgs[$];       // messages that start in this flit
+  // When each FDI beat of the flit was taken (empty: not known).
+  time          t_beat[$];
+  // A flit of ours (aou_l3_model::flit_delivered()): the credit granted to the
+  // DUT up to and including this flit (aou_credit_mgr::rx_returned).
+  int unsigned  granted[AOU_RP_MAX][AOU_CC_NUM];
 
   function new(string name = "aou_flit");
     super.new(name);
@@ -83,6 +88,12 @@ class aou_flit extends uvm_object;
     from_vec(v);
   endfunction
 
+  // When the beat with the end of granule i was taken (0: not known).
+  function time t_granule(int unsigned i);
+    if (t_beat.size() == 0) return 0;
+    return t_beat[(aou_granule_byte(i) + 4) * t_beat.size() / AOU_FLIT_BYTES];
+  endfunction
+
   function int unsigned num_starts();
     return $countones(msg_start);
   endfunction
@@ -102,6 +113,8 @@ class aou_flit extends uvm_object;
     dir = r.dir;
     carry_in = r.carry_in;
     msgs = r.msgs;
+    t_beat = r.t_beat;
+    granted = r.granted;
   endfunction
 
   virtual function string convert2string();

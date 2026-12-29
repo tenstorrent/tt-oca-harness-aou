@@ -11,9 +11,10 @@ scenario of the group and every seed in its `seed`..`seed+reseed-1` range one
 at a time (the executor, `lsf` by default, runs the simulation itself). The
 run directories go under <out>/<target>/<scenario>__s<seed>; afterwards
 
-    python3 scripts/judge_run.py --root <harness> <out>
+    python3 scripts/judge_run.py --root <harness> --expect <runs> <out>
 
-grades every leaf with the bench's grader and writes results.csv per target.
+grades every leaf with the bench's grader and writes results.csv per target; the sweep
+prints this command with its number of runs, so a run without a result is noticed.
 
 The harness checkout is given with --root (or $OCAH_ROOT); the bench must be
 vendored into it (duts.toml entries aou, aou_reg, aou_l3_unit,
@@ -104,6 +105,9 @@ def main(argv=None):
             seeds = e["seeds"][:args.seeds] if args.seeds else e["seeds"]
             for s in seeds:
                 jobs.append((target, e["name"], s))
+    if not jobs:
+        print(f"sweep: no scenario of {args.group} runs on {' '.join(targets)}", file=sys.stderr)
+        return 2
     print(f"sweep: {len(jobs)} leaf run(s) on {len(targets)} target(s) -> {args.out}", flush=True)
 
     if not args.no_build:
@@ -135,7 +139,8 @@ def main(argv=None):
     with concurrent.futures.ThreadPoolExecutor(max_workers=1 if args.dry_run else max(1, args.jobs)) as ex:
         list(ex.map(one, jobs))
     print(f"sweep: {done[0]} run(s), {done[1]} with a non-zero run_dv status; "
-          f"judge with: python3 scripts/judge_run.py --root {args.root} {args.out}")
+          f"judge with: python3 scripts/judge_run.py --root {args.root} "
+          f"--expect {len(jobs)} {args.out}")
     return 0
 
 

@@ -3,7 +3,10 @@
 
 // Write-transaction watchdog (plan 16.17-16.23; MAS software-operation 7.2.6):
 // aou_wdt_vseq hangs writes until the watchdog expires, clears it, resets the
-// device and hangs them again; the env's aou_t1_wdt_chk judges every step.
+// device and hangs them again. The sequence's status reads judge the expiry, the
+// clear and the single expiry; aou_t1_wdt_chk judges when the interrupt rises,
+// aou_t1_irq_chk the interrupt against the status and the mask, and
+// aou_t1_tr_done_chk WRITE_RESP_DONE.
 // The case is +wdt_case=expiry|near_miss|near_miss_b|masked|multi_rp (default
 // expiry). near_miss: AW handshakes restart the count just before the
 // threshold (needs a threshold of at least 8); near_miss_b: B handshakes of

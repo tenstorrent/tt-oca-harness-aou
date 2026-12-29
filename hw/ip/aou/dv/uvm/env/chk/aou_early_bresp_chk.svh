@@ -75,6 +75,8 @@
 // more), and once more when an AW is accepted while that write is in
 // progress, which is when the DUT's register takes the value
 // (aou_early_bresp_fc_bins.svh, plan 16.14).
+// cg_early_always, at each write judged with EARLY_ALWAYS_EN set too: a
+// non-bufferable one answered early, an exclusive one that was not.
 // Each pairing also tells the scoreboard the write landed at the remote die,
 // so a later core reset no longer counts it as possibly lost (MAS 7.3.6), and
 // each remote execution releases the S-port manager's reservation of the
@@ -126,14 +128,19 @@
 // (aou_wdt_if, as aou_t1_irq_chk sees them), the interrupt pin there too.
 //   FEAT-R07: a read of WRITE_EARLY_RESPONSE_RPn showing WRITE_RESP_ERR set
 //             follows a predicted error on that RP, and its ID and type are
-//             those of one of the errors predicted since the clear; with
+//             those of the latest one: a further error while WRITE_RESP_ERR is
+//             set overwrites them (MAS 7.2.5). With
 //             WRITE_RESP_ERR clear, ID and type read 0 ("clears when error
 //             clears") and no error predicted more than the slack before the
-//             read and not cleared since is missing. Which error the capture
-//             keeps when several arrive before a clear is not documented; the
-//             RTL keeps the last one the DUT received, but the order it
-//             receives them in is not visible at the ports, so any of them is
-//             accepted. The checker keeps the newest 16 predicted errors per
+//             read and not cleared since is missing. The latest is the one
+//             whose WriteResp the remote die sent last, since the WriteResps
+//             of one local port reach the DUT in the order they were sent.
+//             The DUT has received every WriteResp sent more than the slack
+//             before the read, so the captured error is the last of those not
+//             cleared since, or one sent after it. The WriteResp of a
+//             predicted error is found by its port and ID: those of one ID
+//             come in the order of their writes (note_err()).
+//             The checker keeps the newest 16 predicted errors per
 //             RP; an older one is dropped unjudged, reported or not. Each kept
 //             error that no clear followed within the slack is reported before
 //             a clear that comes the slack after it, or by the end of the
@@ -161,7 +168,8 @@
 //             error is within the slack (wait_not_young()), so an error
 //             predicted just before the end is judged too.
 // Coverage: cg_early_err_proof, once per kept predicted error at its first proof:
-// a pin rise only its RP explains, or a register read showing it
+// a pin rise only its RP explains, or a register read showing it; and once per
+// register read that judges the latest of several errors not cleared since
 // (aou_early_bresp_fc_bins.svh).
 //
 // Same-ID writes of mixed bufferability (MAS 3.7 "ID Ordering" and the two
@@ -232,9 +240,6 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
 
   int unsigned n_rp = 1;
   aou_core     rm;
-  // A reset loses writes in flight on either side: unmatched writes are then
-  // only reported, since some of them may have been lost before matching.
-  bit          had_reset;
   aou_t1_rp_map_chk rp_map;   // wire ID -> the S port's own ID; null: the same
   aou_scoreboard sb;          // told of each landing; null: none
   aou_axi_landing landing;    // the S-port managers' writes waiting to land; null: none
@@ -322,12 +327,27 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     bit              proven;   // shown by a pin rise or a status read (coverage)
     bit              cleared;  // a clear of its RP came after it, within the slack
     bit              free;     // predicted while the env flushed a reset: not required
+    bit [31:0]       n;        // the prediction's number, from 1
+    bit [31:0]       sent;     // its WriteResp's place among the error WriteResps (0: not sent)
+    bit [63:0]       sent_act; // slack count when that WriteResp was sent
   } err_t;
   // Per RP; older ones are dropped unjudged, even if not yet reported (the
   // capture keeps the last error the DUT received, which is among the newest).
   localparam int unsigned ERR_KEEP = 16;
   longint unsigned err_slack = 1000;
   int unsigned     n_err_pred;             // predictions made
+  int unsigned     n_err_latest;           // reads that judged the latest of several
+  // Per {local port, S-port ID}, oldest first: error writes whose WriteResp has
+  // not been sent (err_t.n; 0: not answered early, so no prediction), and error
+  // WriteResps sent before their write was judged. A key has at most one of
+  // the two.
+  typedef struct packed {
+    bit [31:0] sent;
+    bit [63:0] act;
+  } err_rsp_t;
+  protected int unsigned n_err_rsp;        // error WriteResps sent
+  protected bit [31:0]   err_wait[bit [11:0]][$];
+  protected err_rsp_t    err_sent[bit [11:0]][$];
   protected err_t  errs[4][$];
   protected bit    pin_q;          // INT_EARLY_RESP_ERR last cycle
   protected bit    in_flush;
@@ -377,6 +397,14 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endgroup
   aou_fc_group fc_order;
 
+  protected int cv_always;
+  covergroup cg_early_always;
+    cp_always: coverpoint cv_always {
+      `AOU_EARLY_BRESP_FC_ALWAYS(AOU_FC_CG)
+    }
+  endgroup
+  aou_fc_group fc_always;
+
   protected int cv_switch;
   covergroup cg_early_switch;
     cp_switch: coverpoint cv_switch {
@@ -398,7 +426,9 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     fc_proof = db.group("env.cg_early_err_proof", fresh);
     if (fresh) begin
       p = fc_proof.cp("cp_proof"); `AOU_EARLY_BRESP_FC_PROOF(AOU_FC_REG)
-      fc_proof.plan("16.5");
+      fc_proof.plan("16.5", "cp_proof", "pin");
+      fc_proof.plan("16.5", "cp_proof", "read");
+      fc_proof.plan("16.6", "cp_proof", "read_latest");
     end
     cg_early_order = new();
     fc_order = db.group("env.cg_early_order", fresh);
@@ -406,6 +436,13 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       p = fc_order.cp("cp_order"); `AOU_EARLY_BRESP_FC_ORDER(AOU_FC_REG)
       fc_order.plan("16.9", "cp_order", "buf_then_nonbuf_*");
       fc_order.plan("16.10", "cp_order", "nonbuf_then_buf_*");
+    end
+    cg_early_always = new();
+    fc_always = db.group("env.cg_early_always", fresh);
+    if (fresh) begin
+      p = fc_always.cp("cp_always"); `AOU_EARLY_BRESP_FC_ALWAYS(AOU_FC_REG)
+      fc_always.plan("16.24", "cp_always", "nonbuf_early");
+      fc_always.plan("16.25", "cp_always", "excl_normal");
     end
     cg_early_switch = new();
     fc_switch = db.group("env.cg_early_switch", fresh);
@@ -507,14 +544,16 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   endfunction
 
   // Counted core cycles until no predicted error that no clear has followed
-  // is within the slack any more (0: none is).
+  // is within the slack any more (0: none is), counted from its WriteResp too
+  // once that is sent, so that a read then also judges which one is captured.
   function longint unsigned young_left();
     longint unsigned n = 0;
     for (int unsigned r = 0; r < n_rp; r++)
       foreach (errs[r][i]) begin
         err_t e = errs[r][i];
-        if (e.cleared || e.free || !young(e)) continue;
-        if (e.act + err_slack - act > n) n = e.act + err_slack - act;
+        longint unsigned due = ((e.sent_act > e.act) ? e.sent_act : e.act) + err_slack;
+        if (e.cleared || e.free || due <= act) continue;
+        if (due - act > n) n = due - act;
       end
     return n;
   endfunction
@@ -555,6 +594,9 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     e.proven = 1'b0;
     e.cleared = 1'b0;
     e.free = in_flush;
+    e.n = n_err_pred + 1;
+    e.sent = 0;
+    e.sent_act = 0;
     if (errs[s.rp].size() >= ERR_KEEP) void'(errs[s.rp].pop_front());   // unjudged
     errs[s.rp].push_back(e);
     n_err_pred++;
@@ -563,12 +605,50 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
         s.rp, s.id, r.bresp), UVM_MEDIUM)
   endfunction
 
+  // Write s's remote response is an error (n: its prediction, 0 for a write
+  // that was not answered early): match it to its WriteResp, sent already or
+  // still to come.
+  protected function void note_err(aou_axi_txn s, bit [31:0] n);
+    bit [11:0] k = {2'(s.rp), s.id};
+    if (err_sent.exists(k)) begin
+      err_rsp_t p = err_sent[k].pop_front();
+      if (err_sent[k].size() == 0) err_sent.delete(k);
+      err_is_sent(s.rp, n, p);
+    end else begin
+      err_wait[k].push_back(n);
+    end
+  endfunction
+
+  // The remote die sent an error WriteResp for port x's write with S-port ID id.
+  protected function void note_err_rsp(int unsigned x, bit [9:0] id);
+    bit [11:0] k = {2'(x), id};
+    err_rsp_t p;
+    p.sent = ++n_err_rsp;
+    p.act = act;
+    if (err_wait.exists(k)) begin
+      bit [31:0] n = err_wait[k].pop_front();
+      if (err_wait[k].size() == 0) err_wait.delete(k);
+      err_is_sent(x, n, p);
+    end else begin
+      err_sent[k].push_back(p);
+    end
+  endfunction
+
+  protected function void err_is_sent(int unsigned r, bit [31:0] n, err_rsp_t p);
+    if (n == 0) return;
+    foreach (errs[r][i])
+      if (errs[r][i].n == n) begin
+        errs[r][i].sent = p.sent;
+        errs[r][i].sent_act = p.act;
+      end
+  endfunction
+
   protected function string err_str(err_t e);
     return $sformatf("ID %0h response %0d at core cycle %0d", e.id, e.resp, e.cyc);
   endfunction
 
   protected function void missed(int unsigned r, err_t e, string when);
-    `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+    `AOU_UJ_RULE_ERROR("FEAT-R07", AOU_UJ_S, r, $sformatf(
         {"FEAT-R07: RP%0d remote error of a write answered ",
         "early (%s) was never reported (INT_EARLY_RESP_ERR low, WRITE_RESP_ERR not read set) ",
         "%s"}, r, err_str(e), when))
@@ -581,36 +661,52 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     bit [1:0] ty = d[pos_type +: 2];
     bit any = 1'b0;
     bit match = 1'b0;
+    bit [31:0] last = 0;       // the last error not cleared since that the DUT must have received
+    int unsigned n_live = 0;   // the errors not cleared since that it must have received
     string all = "";
     rd_due[r] = 1'b0;
+    if (!aou_unjudged::off(AOU_UJ_S, r)) aou_rule_log::check("FEAT-R07", get_type_name());
     if (set) begin
+      foreach (errs[r][i]) begin
+        err_t e = errs[r][i];
+        if (e.cleared || e.free || e.cyc > rd_cyc || e.sent == 0 ||
+            e.sent_act + err_slack > rd_act) continue;
+        n_live++;
+        if (e.sent > last) last = e.sent;
+      end
       foreach (errs[r][i]) begin
         if (errs[r][i].cyc > rd_cyc) continue;
         any = 1'b1;
         errs[r][i].seen = 1'b1;
         proved(r, i, 1);
+        if (errs[r][i].sent != 0 && errs[r][i].sent < last) continue;   // overwritten since
         if (errs[r][i].id == id && errs[r][i].resp == ty) match = 1'b1;
         all = {all, " ", err_str(errs[r][i])};
       end
       if (!any)
-        `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+        `AOU_UJ_RULE_ERROR("FEAT-R07", AOU_UJ_S, r, $sformatf(
             {"FEAT-R07: RP%0d WRITE_RESP_ERR reads 1 (ID %0h ",
             "type %0d) with no remote error of a write answered early since the last clear"},
             r, id, ty))
       else if (!match)
-        `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
-            {"FEAT-R07: RP%0d captures ID %0h type %0d, which ",
-            "no remote error of a write answered early since the last clear had:%s"},
-            r, id, ty, all))
+        `AOU_UJ_RULE_ERROR("FEAT-R07", AOU_UJ_S, r, $sformatf(
+            {"FEAT-R07: RP%0d captures ID %0h type %0d, not the latest remote error of a write ",
+            "answered early since the last clear, which is one of:%s"}, r, id, ty, all))
+      else if (n_live > 1) begin
+        n_err_latest++;
+        cv_proof = 2;
+        cg_early_err_proof.sample();
+        fc_proof.sample(cv_proof);
+      end
       return;
     end
     if (id != 0 || ty != 0)
-      `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+      `AOU_UJ_RULE_ERROR("FEAT-R07", AOU_UJ_S, r, $sformatf(
           {"FEAT-R07: RP%0d WRITE_RESP_ERR reads 0 with ID %0h ",
           "type %0d captured (they clear with the error)"}, r, id, ty))
     foreach (errs[r][i]) begin
       if (errs[r][i].cleared || errs[r][i].free || errs[r][i].act + err_slack > rd_act) continue;
-      `AOU_UJ_ERROR(AOU_UJ_S, r, $sformatf(
+      `AOU_UJ_RULE_ERROR("FEAT-R07", AOU_UJ_S, r, $sformatf(
           {"FEAT-R07: RP%0d WRITE_RESP_ERR reads 0 %0d core ",
           "cycles (counted: no B refused, FDI Active) after the remote error of a write ",
           "answered early (%s), with no clear since"}, r, rd_act - errs[r][i].act,
@@ -718,6 +814,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
       if (apb.mon_cb.core_rst_n !== 1'b1) begin
         // The core reset clears the status, and the writes in flight are lost.
         foreach (errs[r]) errs[r].delete();
+        err_wait.delete();
+        err_sent.delete();
         msk = msk_rst;
         unmasked = 1'b0;
         rd_due = '0;
@@ -995,7 +1093,11 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
 
   function void judge(aou_early_bresp_wr w, aou_axi_txn r);
     if (sb != null) sb.landed(w.s);
-    if (answered_early(w.s) && r.bresp[1]) predict(w.s, r);
+    if (r.bresp[1]) begin
+      bit early = answered_early(w.s);
+      if (early) predict(w.s, r);
+      note_err(w.s, early ? n_err_pred : 0);
+    end
     w.r = r;
     if (w.timed) evaluate(w);
   endfunction
@@ -1068,7 +1170,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
         `AOU_UJ_RULE_ERROR("FEAT-R05", AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R05: bufferable write's B at %0t is not before the remote completion at %0t: %s",
             bt, r.t_done, s.convert2string()))
-      end
+      end else if (!uj && !s.cache[0]) sample_always(0);
       if (s.bresp != AOU_AXI_OKAY) begin
         `AOU_UJ_RULE_ERROR("FEAT-R05", AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R05: early B is %0d, not OKAY: %s", s.bresp, s.convert2string()))
@@ -1080,8 +1182,14 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
         `AOU_UJ_RULE_ERROR("FEAT-R06", AOU_UJ_S, s.rp, $sformatf(
             "FEAT-R06: write's B at %0t is not after the remote completion at %0t: %s",
             bt, r.t_done, s.convert2string()))
-      end
+      end else if (!uj && s.lock && set_at(s.rp, s.t_addr) == 2'b11) sample_always(1);
     end
+  endfunction
+
+  protected function void sample_always(int v);
+    cv_always = v;
+    cg_early_always.sample();
+    fc_always.sample(cv_always);
   endfunction
 
   protected function void sample_order(int v);
@@ -1161,7 +1269,6 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
   // their IDs with the mapping they were sent under.
   function void reset_flush();
     aou_axi_txn t;
-    had_reset = 1'b1;
     if (landing != null) landing.clear();
     // Errors paired now may have been lost with the reset: predicted, not required.
     in_flush = 1'b1;
@@ -1171,6 +1278,8 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     judge_untimed();
     s_q.delete();
     r_q.delete();
+    err_wait.delete();
+    err_sent.delete();
     foreach (last_addr[r]) begin
       last_addr[r].delete();
       last_done[r].delete();
@@ -1200,6 +1309,7 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     if (n_rem[x] > 0) n_rem[x]--;
     busy_act[x] = act;
     busy_seen[x] = 1'b1;
+    if (b.resp[1]) note_err_rsp(x, (rp_map == null) ? b.id : rp_map.orig_id(x, 1'b0, b.id));
   endfunction
 
   // aou_t1_rp_map_chk: a write on local port x was answered by the DUT itself
@@ -1272,13 +1382,12 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
     judge_untimed();
     foreach (s_q[k]) left_s += s_q[k].size();
     foreach (r_q[k]) left_r += r_q[k].size();
-    if (left_s + left_r != 0 && !had_reset)
+    if (left_s + left_r != 0) begin
+      aou_rule_log::fire("FEAT-R06", get_type_name());
       `uvm_error(get_type_name(), $sformatf(
-          "FEAT-R06: %0d writes have no matching S-port B or remote completion", left_s + left_r))
-    else if (left_s + left_r != 0)
-      `uvm_info(get_type_name(), $sformatf(
-          "%0d writes unmatched after a reset (not judged): %0d S-port B, %0d remote completion",
-          left_s + left_r, left_s, left_r), UVM_LOW)
+          "FEAT-R06: %0d writes have no matching S-port B (%0d) or remote completion (%0d)",
+          left_s + left_r, left_r, left_s))
+    end
     // Without the closing register read (a reset or APB held at the end), the
     // pin judges only what it can show missing.
     for (int unsigned r = 0; r < n_rp; r++)
@@ -1310,9 +1419,10 @@ class aou_early_bresp_chk extends uvm_component implements aou_sb_early_resp;
         "timing not judged; %0d error Bs checked to come after the remote completion), %0d judged ",
         "without the same-ID order check (the older write may have had either setting), ",
         "%0d by the old setting before a change could apply; %0d remote errors ",
-        "after an early B; %0d held early Bs timed (most %0d B-idle cycles)"},
+        "after an early B (%0d reads judged the latest of several); %0d held early Bs timed ",
+        "(most %0d B-idle cycles)"},
         n_early, n_early_held, n_normal, n_either, n_either_err, n_prev_either, n_old, n_err_pred,
-        n_held_timed, held_gap_max),
+        n_err_latest, n_held_timed, held_gap_max),
         UVM_LOW)
   endfunction
 endclass

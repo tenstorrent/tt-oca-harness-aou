@@ -12,7 +12,8 @@
 //    poisoned cancelled halves and bubbles go to the DUT RX;
 // 3. L1 entry and exit while the AoU core is still DISABLED: L1 is entered
 //    only from DISABLED (MAS 7.3.6), and this bench has no remote die to
-//    answer the activation below, so the core never leaves ACTIVATE after it;
+//    answer the activation below, so the core never leaves ACTIVATE after it.
+//    The Adapter ends L1, or the DUT does first (aou_l1_exit_seq);
 // 4. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
 //    ActivateReq, which the L1 monitor must capture on the DUT TX;
 // 5. link events (Retrain) and more flits.
@@ -150,11 +151,19 @@ class aou_fdi_t1_bringup_test extends uvm_test;
   // Runs with the link Active and the AoU core still DISABLED, the only state
   // L1 is entered from (MAS 7.3.6).
   virtual task pre_activate();
-    ucie_lsm_l1_seq l1 = ucie_lsm_l1_seq::type_id::create("l1");
     `uvm_info(get_type_name(), "L1 entry and exit, AoU DISABLED", UVM_LOW)
-    l1.start(env.lsm.sqr);
+    l1_cycle();
     wait_link_up("L1 exit");
     send_flits(4, 50);
+  endtask
+
+  // L1 entry, then its end by the Adapter or the DUT; the caller waits for Active.
+  task l1_cycle();
+    ucie_lsm_event_seq l1_entry = ucie_lsm_event_seq::of(LSM_EV_L1_ENTRY, "l1_entry");
+    aou_l1_exit_seq    l1_exit = aou_l1_exit_seq::type_id::create("l1_exit");
+    l1_entry.start(env.lsm.sqr);
+    l1_exit.drv = env.lsm.drv;
+    l1_exit.start(env.lsm.sqr);
   endtask
 
   // Runs after the activation, with the core in ACTIVATE (its ActivateReq is
@@ -278,11 +287,13 @@ class aou_fdi_t1_bringup_test extends uvm_test;
   function void check_phase(uvm_phase phase);
     super.check_phase(phase);
     if (msg_log.n_activate_req == 0) `uvm_error(get_type_name(), "no ActivateReq captured")
-    // A flit abandoned by a LinkError mid-flit (+le_mid_flit_pct) never arrives.
-    if (env.fdi[0].mon.n_rx_flits + env.fdi_cfg[0].gate.n_abandoned != n_flits_sent)
-      `uvm_error(get_type_name(), $sformatf("monitor saw %0d RX flits, %0d sent, %0d abandoned",
-                                            env.fdi[0].mon.n_rx_flits, n_flits_sent,
-                                            env.fdi_cfg[0].gate.n_abandoned))
+    // A flit the model abandons or drops when the link goes down never arrives.
+    if (env.fdi[0].mon.n_rx_flits + env.fdi_cfg[0].gate.n_abandoned +
+        env.fdi_cfg[0].gate.n_dropped != n_flits_sent)
+      `uvm_error(get_type_name(), $sformatf(
+                 "monitor saw %0d RX flits, %0d sent, %0d abandoned, %0d dropped",
+                 env.fdi[0].mon.n_rx_flits, n_flits_sent, env.fdi_cfg[0].gate.n_abandoned,
+                 env.fdi_cfg[0].gate.n_dropped))
     // With checks on, the model has already reported each mismatch.
     if (env.fdi_layer.model != null && env.fdi_layer.model.n_mismatch != 0 &&
         !env.lsm_cfg.checks_en)

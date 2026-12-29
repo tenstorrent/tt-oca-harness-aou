@@ -10,6 +10,10 @@
 // while the Adapter holds the link in Retrain: LinkError may follow any state
 // (UCIe r3.0 Figure 10-19), so the Adapter answers it there too, and the DUT
 // must raise and hold lp_linkerror as in Active.
+// Before the activation, with the core DISABLED, the request is held through
+// an L1 and the DUT's way out of it, up to its Active request: the DUT ignores
+// it there (integration guide, "Supported State Transitions"), so the link
+// returns to Active with lp_linkerror low, which the bringup model checks.
 class aou_fdi_t1_linkerror_spec_test extends aou_fdi_t1_bringup_test;
   `uvm_component_utils(aou_fdi_t1_linkerror_spec_test)
 
@@ -22,10 +26,43 @@ class aou_fdi_t1_linkerror_spec_test extends aou_fdi_t1_bringup_test;
   function void configure();
     super.configure();
     env.lsm_cfg.req_timeout = 2000;
+    // A run takes some 10 us; a DUT that takes the request in L1 leaves the link
+    // down, and the flits after it would wait for ever.
+    uvm_top.set_timeout(1ms, 1);
+    // L1 ends on the handshake that shows pl_phyinl1, so that comes late here
+    // (UCIe gives no bound) and L1 lasts long enough for the request to meet it.
+    env.lsm_cfg.phyinl_lag_max = 200;
   endfunction
 
-  // No L1 cycle before the activation: this test's link events are its own.
   task pre_activate();
+    ucie_lsm_event_seq l1_entry = ucie_lsm_event_seq::of(LSM_EV_L1_ENTRY, "l1_entry");
+    aou_l1_exit_seq    l1_exit = aou_l1_exit_seq::type_id::create("l1_exit");
+    fork
+      begin
+        l1_entry.start(env.lsm.sqr);
+        l1_exit.drv = env.lsm.drv;
+        l1_exit.stay = $urandom_range(60, 10);
+        l1_exit.start(env.lsm.sqr);
+      end
+      inject_in_l1();
+    join
+    wait_link_up("L1 with I_SW_LINKERROR_INJECT");
+    send_flits(4, 50);
+  endtask
+
+  // I_SW_LINKERROR_INJECT from the DUT's first clocks in L1 until it requests
+  // Active. The Adapter answers that request a clock later at the earliest, so
+  // the pin is low again when the DUT is back in ACTIVE, where it would count.
+  local task inject_in_l1();
+    bit ok;
+    logic [3:0] l1 = sts_code(LSM_L1, ok);
+    logic [3:0] act = req_code(LSM_REQ_ACTIVE);
+    int unsigned n = 0;
+    while (brg_vif.mon_cb.fdi_fsm_state !== l1 && n++ < link_timeout) @(lsm_vif.mon_cb);
+    `uvm_info(get_type_name(), "I_SW_LINKERROR_INJECT high from L1 to the Active request", UVM_LOW)
+    env.fdi_layer.set_sw(LSM_SW_LINKERROR, 1'b1);
+    do @(lsm_vif.mon_cb); while (lsm_vif.mon_cb.lp_state_req !== act && n++ < link_timeout);
+    env.fdi_layer.set_sw(LSM_SW_LINKERROR, 1'b0);
   endtask
 
   task link_events();

@@ -14,13 +14,15 @@
 // scoreboard and aou_early_bresp_chk predict all of it (MAS 3.7.3).
 // +early_full=1 (16.11/16.12): every write bufferable and single-beat, the
 // remote die answers each one +early_lat cycles (default 2000) after it, so
-// the early table fills to its WR_MO_CNT (32) entries and drains as the
+// the early table fills to its RPn_S_WR_MO_CNT entries and drains as the
 // actual B responses arrive; the env's aou_t1_early_tbl_chk checks the AW
 // stall and its release (FEAT-R15/R16), the vseq WRITE_RESP_DONE once drained.
-// +early_over=1 with +early_full=1 (16.17): the env's early-table checker also
-// reports INT_EARLY_WDT_ERR while an AW waits at the limit (FEAT-R21 is not
-// checked: PR #89 replaced O_PENDING_CNT_OVER with the write watchdog, which
-// aou_t1_wdt_chk checks and aou_wdt_test exercises).
+// +early_over=1 with +early_full=1 (16.17): the write watchdog is on with a
+// threshold well below the remote die's response time, so it expires with the
+// table full and an AW waiting behind it (aou_t1_wdt_chk checks the expiry and
+// samples expiry_aw_waiting). The early-table checker also reports how long
+// INT_EARLY_WDT_ERR was high while an AW waited (FEAT-R21 is not checked: PR
+// #89 replaced O_PENDING_CNT_OVER with this watchdog).
 // +early_toggle=1 (16.14): two traffic phases; between them, with every write
 // done and WRITE_RESP_DONE = 1 on every RP (MAS 3.7.8), each RP's
 // EARLY_BRESP_EN is inverted, and the second phase must follow the new setting.
@@ -100,6 +102,10 @@ class aou_early_bresp_test extends aou_dp_base_test;
       // A page stays reserved until its write lands, so more pages than
       // table entries keep the table full: the window's 64.
       k.num_slots = 64;
+      if (early_over != 0) begin
+        foreach (k.feat.wdt_en[r]) if (r < AOU_T1_RP_COUNT) k.feat.wdt_en[r] = 1;
+        k.feat.wdt_threshold = 600;
+      end
     end
     uvm_config_db#(int unsigned)::set(null, "*", "early_err_rounds", err_rounds);
     uvm_config_db#(int)::set(null, "*", "early_full", early_full);

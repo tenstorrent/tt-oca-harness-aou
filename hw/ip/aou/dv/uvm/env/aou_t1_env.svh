@@ -54,9 +54,7 @@ class aou_t1_env extends uvm_env;
   aou_t1_attr_chk      attr_chk;
   aou_t1_xfer_cov      xfer_cov;
   aou_t1_rx_fifo_chk   rx_fifo_chk;
-  aou_t1_rx_align_chk  rx_align;
   aou_t1_tx_drain_chk  tx_drain;
-  aou_t1_rx_granule_chk rx_gran;
   aou_t1_tx_lane_cov   tx_lane_cov;
   aou_fdi_chk_adapter  fdi_chk;
   aou_t1_expect        expects;   // "expect" is an SV keyword
@@ -196,15 +194,11 @@ class aou_t1_env extends uvm_env;
     crd_blk = aou_t1_crd_block_chk::type_id::create("crd_blk", this);
     crd_blk.cfg = cfg;
     wr_order = aou_t1_wr_order_chk::type_id::create("wr_order", this);
-    rx_align = aou_t1_rx_align_chk::type_id::create("rx_align", this);
     tx_drain = aou_t1_tx_drain_chk::type_id::create("tx_drain", this);
-    rx_gran = aou_t1_rx_granule_chk::type_id::create("rx_gran", this);
-    rx_gran.n_rp = cfg.n_rp;
     tx_lane_cov = aou_t1_tx_lane_cov::type_id::create("tx_lane_cov", this);
     early_tbl = aou_t1_early_tbl_chk::type_id::create("early_tbl", this);
     early_tbl.cfg = cfg;
     wdt_chk = aou_t1_wdt_chk::type_id::create("wdt_chk", this);
-    wdt_chk.n_rp = cfg.n_rp;
     // The feature checkers judge every test that reaches the feature; each
     // reads the register mirror for the RP's setting.
     mshape = aou_t1_mshape_chk::type_id::create("mshape", this);
@@ -262,10 +256,13 @@ class aou_t1_env extends uvm_env;
     bridge.ap.connect(l3.rx_flit_imp);
     fdi[cfg.lsm_cfg.active_phy].mon.ap_rx.connect(bridge.dlv_imp);
     bridge.model = l3.model;
+    bridge.bpf = cfg.fdi_cfg[cfg.lsm_cfg.active_phy].bpf();
+    l3.model.dlv_en = 1'b1;
     l3.ap_rx_msg.connect(rmgr.rx_imp);
     foreach (rmgr.drv[r]) begin
       rmgr.drv[r].clk_vif = s_mgr[0].cfg.vif;
       rmgr.drv[r].wreq_mode = cfg.remote_wreq;
+      rmgr.drv[r].cov = xfer_cov;
     end
     apb = regs.apb;
 
@@ -303,7 +300,10 @@ class aou_t1_env extends uvm_env;
     crd_chk.rp_map = rp_map;
     early_tbl.rp_map = rp_map;
     tr_chk.rp_map = rp_map;
-    if (attr_chk != null) attr_chk.rp_map = rp_map;
+    if (attr_chk != null) begin
+      attr_chk.rp_map = rp_map;
+      attr_chk.mshape = mshape;
+    end
     l3.ap_rx_msg.connect(crd_chk.rx_msg_imp);
     crd_chk.model = l3.model;
     crd_chk.rm = regs.model;
@@ -318,14 +318,13 @@ class aou_t1_env extends uvm_env;
     apb.mon.ap_setup.connect(crd_blk.apb_setup_imp);
     crd_blk.rm = regs.model;
     crd_chk.blk = crd_blk;
+    crd_chk.fdi_mon = fdi[cfg.lsm_cfg.active_phy].mon;
     l3.ap_rx_msg.connect(wr_order.rx_msg_imp);
     wr_order.model = l3.model;
     // After l3's own subscription, so the model has taken the header's credit.
     bridge.ap.connect(crd_rr.dut_flit_imp);
     crd_rr.crd = l3.model.crd;
     crd_rr.clk_vif = s_mgr[0].cfg.vif;
-    fdi[cfg.lsm_cfg.active_phy].mon.ap_rx.connect(rx_align.rx_flit_imp);
-    rx_align.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
     l3.ap_tx_msg.connect(early_tbl.rem_msg_imp);
     l3.ap_rx_msg.connect(early_tbl.dut_msg_imp);
     early_tbl.rm = regs.model;
@@ -334,12 +333,14 @@ class aou_t1_env extends uvm_env;
     sb.rd_filter = early_tbl;
     early_tbl.sb = sb;
     wdt_chk.rm = regs.model;
+    wdt_chk.rp_map = rp_map;
     irq_chk.rm = regs.model;
     tr_chk.rm = regs.model;
     tr_chk.wdt = wdt_chk;
     tr_chk.crd = crd_chk;
     tr_chk.rmgr = rmgr;
     tr_chk.model = l3.model;
+    tr_chk.status = status;
     tr_chk.s_vif = new[cfg.n_rp];
     tr_chk.m_vif = new[cfg.n_rp];
     foreach (s_mgr[r]) tr_chk.s_vif[r] = s_mgr[r].cfg.vif;
@@ -356,6 +357,7 @@ class aou_t1_env extends uvm_env;
     mshape.dbg = dbg_chk;
     wprog.vif = new[cfg.n_rp];
     foreach (m_sub[r]) wprog.vif[r] = m_sub[r].cfg.vif;
+    wprog.brg_vif = brg_vif;
     wprog.model = l3.model;
     wprog.mshape = mshape;
     l3.ap_tx_msg.connect(wprog.rem_msg_imp);
@@ -432,10 +434,10 @@ class aou_t1_env extends uvm_env;
     sw_rst_chk.brg_vif = brg_vif;
     sw_rst_chk.mb_vif = fdi[cfg.lsm_cfg.active_phy].vif;
     sw_rst_chk.fdi_cfg = cfg.fdi_cfg[cfg.lsm_cfg.active_phy];
-    sw_rst_chk.m_vif = new[cfg.n_rp];
-    foreach (m_sub[r]) sw_rst_chk.m_vif[r] = m_sub[r].cfg.vif;
     lp_cfg_chk.rm = regs.model;
     lp_cfg_chk.status = status;
+    lp_cfg_chk.fdi_mon = fdi[cfg.lsm_cfg.active_phy].mon;
+    lp_cfg_chk.fdi_cov = fdi_layer.fdi_cov;
     apb.mon.ap.connect(lp_cfg_chk.apb_imp);
     dest_lock_chk.rm = regs.model;
     dest_lock_chk.vif = status.vif;
@@ -453,12 +455,8 @@ class aou_t1_env extends uvm_env;
     foreach (fdi[p]) force_chk.mb_vif[p] = fdi[p].vif;
     force_chk.rx_fifo = rx_fifo_chk;
     l3.ap_rx_msg.connect(force_chk.dut_imp);
-    rx_align.rst_vif = rst.vif;
     tx_drain.rst_vif = rst.vif;
     foreach (fdi[p]) tx_drain.add_phy(fdi[p].vif, cfg.fdi_cfg[p].bpf());
-    l3.ap_tx_msg.connect(rx_gran.rem_msg_imp);
-    rx_gran.model = l3.model;
-    rx_gran.status = status;
     if (rx_fifo_chk != null) begin
       rx_fifo_chk.vif = new[cfg.n_rp];
       foreach (m_sub[r]) rx_fifo_chk.vif[r] = m_sub[r].cfg.vif;
@@ -484,6 +482,14 @@ class aou_t1_env extends uvm_env;
     foreach (s_mgr[r]) sw_isr.mgr[r] = s_mgr[r].drv;
   endfunction
 
+  // The pump runs until the test ends: ended here as a sequence, so that the end
+  // of run_phase does not find it alive (UVM warns, SEQPRTZMB, and kills it).
+  // Nothing in the bench raises an objection from here on.
+  function void phase_ready_to_end(uvm_phase phase);
+    super.phase_ready_to_end(phase);
+    if (phase.is(uvm_run_phase::get()) && pump != null) pump.kill();
+  endfunction
+
   task run_phase(uvm_phase phase);
     pump = aou_t1_l1_pump_seq::type_id::create("pump");
     pump.l3 = l3;
@@ -491,10 +497,10 @@ class aou_t1_env extends uvm_env;
     pump.bubble_pct = cfg.l1_bubble_pct;
     pump.gap_pct = cfg.l1_gap_pct;
     pump.cancel_mix = cfg.l1_cancel_mix;
-    pump.fdi = fdi[cfg.lsm_cfg.active_phy];
     lsm.mon.add_observer(pump);
     status.pump = pump;
     tr_chk.pump = pump;
+    wdt_chk.pump = pump;
     stim = aou_t1_stim_ctl::type_id::create("stim");
     stim.cfg = cfg;
     stim.rm = regs.model;
@@ -642,7 +648,6 @@ class aou_t1_env extends uvm_env;
     dest_chk.reset_flush();
     mrp.reset_flush();
     sb.reset_flush();
-    rx_gran.reset_flush();
     tr_chk.reset_flush();
     foreach (s_mgr[r]) begin
       s_mgr[r].drv.reset_flush(aborted, bus_reset);
@@ -656,17 +661,19 @@ class aou_t1_env extends uvm_env;
     l3.reset_flush();
     remote.reset_flush();
     if (rx_fifo_chk != null) rx_fifo_chk.reset_flush();
-    if (pump != null) pump.flush();
-    foreach (cfg.fdi_cfg[p]) cfg.fdi_cfg[p].gate.epoch++;
+    foreach (cfg.fdi_cfg[p]) cfg.fdi_cfg[p].gate.drop_held();
     if (attr_chk != null) attr_chk.reset_flush();
     foreach (aborted[i]) sb.abort(aborted[i]);
     if (aborted.size() != 0)
       `uvm_info(get_type_name(), $sformatf("reset aborted %0d transactions", aborted.size()),
                 UVM_LOW)
-    // The core reset ends every given-up window, after the flushes above have
-    // judged what they hold, so nothing from inside a window is judged here.
-    if (bus_reset && aou_unjudged::off(AOU_UJ_LINK)) expects.remove("AOU-R40");
-    if (bus_reset) aou_unjudged::clear();
+    // The core reset ends every given-up window and every expectation declared
+    // until the reset, after the flushes above have judged what they hold, so
+    // nothing from inside a window is judged here.
+    if (bus_reset) begin
+      expects.core_reset();
+      aou_unjudged::clear();
+    end
   endfunction
 
   // Brackets the APB write that requests AOU_SW_RESET (sw_reset()), from the
@@ -746,8 +753,10 @@ class aou_t1_env extends uvm_env;
     // An out-of-protocol activation message breaks the out-of-sequence rule
     // itself (the FDI checker reports the injected message), and the DUT's
     // answers to it are the test's to count (the model's AOU-R40 count): both
-    // are expected until the reset (reset_flush()).
-    if (p == AOU_UJ_LINK) expects.add("AOU-R40", 0, 0);
+    // are expected until the reset (reset_flush()). A test that declared its
+    // own range for AOU-R40 keeps it.
+    if (p == AOU_UJ_LINK && !expects.is_expected("AOU-R40"))
+      expects.add_until_reset("AOU-R40", 0, 0);
   endfunction
 
   // Transactions still in flight anywhere in the env.

@@ -64,12 +64,14 @@
 //          and WriteData the RP with credit must also be next in write order
 //          (as for T1-C43).
 //   T1-C02 (work conservation): the stall reaches idle_cycles.
-// Each is reported once per stall. Ports merged onto one TX lane by the
-// asymmetric RP mapping share its credit and serialise their writes (MAS
-// 3.10.4): T1-C01 does not set one against another, nor judge a port while a
-// port of its lane is starved. The bounds come from the env config
-// (crd_block_cycles, crd_idle_cycles); report_phase prints the longest stall
-// seen, the margin to tune them by.
+// Each is reported once per stall. The count holds while the DUT keeps all its
+// credited traffic back after a reported ID mismatch, as the MAS asks until
+// software clears the error (7.2.2; aou_t1_crd_block_chk, T1-E20). Ports
+// merged onto one TX lane by the asymmetric RP mapping share its credit and
+// serialise their writes (MAS 3.10.4): T1-C01 does not set one against
+// another, nor judge a port while a port of its lane is starved. The bounds
+// come from the env config (crd_block_cycles, crd_idle_cycles); report_phase
+// prints the longest stall seen, the margin to tune them by.
 //
 // Neither notices one RP starving while the same class keeps flowing on the
 // others, so each RP and class also has its own wait:
@@ -145,6 +147,21 @@
 //          and classes; the bound catches an RP that is passed over, not slow
 //          service.
 //
+// T1-C43 pauses a WriteReq while any sent write owes data, so a write passed
+// over again and again beside a stream of long bursts needs a count of its own:
+//   T1-C50 (write progress): while the oldest unsent write of RP x can go, the DUT
+//          sends at most 64 WriteReqs of other RPs. It can go when its first W
+//          beat is accepted, its credit has reached the DUT and none of x's
+//          sent writes owes data. The MAS promises progress and no share of the
+//          link (3.2.1); 64 is the bench's choice. Under Round-Robin a legal
+//          count stays below 40 on every build: the WriteReqs already in the TX
+//          pipeline (at most 25 or so, with their data, in the flit buffer and
+//          the stages beside it), those granted while x's credit crosses the RX
+//          path (8), and one turn of each other lane (3). Backpressure stops the
+//          sending and with it the count. Not judged: Port QoS and AXI QoS,
+//          which hold a write back for as long as the timer says (FEAT-R12,
+//          FEAT-R37), RPs on a merged lane and lanes that share a DEST_RP.
+//
 // Coverage (not while the remote die holds a class back for the end-of-test
 // usable-credit step): env.cg_crd, an RP starved and an RP eligible beside a
 // starved one (plan 3.15); env.cg_crd_part, an RP whose queued work of a class
@@ -182,6 +199,9 @@ class aou_t1_crd_flow_chk extends uvm_component;
   int unsigned    starve_cycles = 500;
   // Two flits on the narrowest (32-byte) FDI path.
   int unsigned    busy_cycles = 16;
+  // WriteReqs of other RPs a write that can go may see sent first (T1-C50).
+  localparam int unsigned PASS_BOUND = 64;
+  ucie_fdi_monitor fdi_mon;   // active PHY: flits delivered to the DUT
 
   // Sampled values of cg_crd, cg_crd_part and cg_crd_cls.
   int unsigned s_cls, s_ev, s_held;
@@ -299,6 +319,14 @@ class aou_t1_crd_flow_chk extends uvm_component;
   protected int unsigned w_ord_rp[$];
   protected int unsigned w_ord_owed[$];
   protected int unsigned epoch;
+  // T1-C50: x's oldest unsent write can go, and the WriteReqs of other RPs sent
+  // since; whether x holds credit for a write, and the count of delivered flits
+  // that shows the DUT has it.
+  protected bit          wr_ready[AOU_RP_MAX];
+  protected int unsigned passed[AOU_RP_MAX];
+  protected bit          wr_cred[AOU_RP_MAX];
+  protected int unsigned wr_cred_dlv[AOU_RP_MAX];
+  int unsigned           n_c50, max_passed;
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -585,6 +613,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
       if (q != null) begin
         if (c == AOU_CC_WREQ) begin
           bit answered;
+          pass(x);
           if (drop_aw(x, id, answered)) begin
             if (!answered) aw_sent[x].push_back(id);
             return;
@@ -634,6 +663,10 @@ class aou_t1_crd_flow_chk extends uvm_component;
       rp_last_msg[x][c] = 0;
       rp_last_qos[x][c] = 0;
     end
+    foreach (wr_ready[x]) begin
+      hold_write(x);
+      wr_cred[x] = 1'b0;
+    end
   endfunction
 
   // DISABLED or a new activation ends every open write and every wait. Called
@@ -663,6 +696,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
     aw_pend_attr[x].delete();
     aw_pend_qos[x].delete();
     aw_pend_t[x].delete();
+    hold_write(x);
     pend_beats[x] = 0;
     ar_pend[x].delete();
     ar_pend_qos[x].delete();
@@ -942,6 +976,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
         // S-port requests stay pending (see the header); the M-port side
         // restarts.
         for (int unsigned x = 0; x < cfg.n_rp; x++) begin
+          hold_write(x);
           rsp_clear(x);
           if (was_open) forget_m(x);
         end
@@ -955,6 +990,9 @@ class aou_t1_crd_flow_chk extends uvm_component;
         continue;
       end
       was_open = 1'b1;
+      for (int unsigned x = 0; x < cfg.n_rp; x++)
+        if (write_ready(x)) wr_ready[x] = 1'b1;
+        else hold_write(x);
       // A cycle the Adapter holds the TX (pl_trdy low, or a stall acknowledged)
       // neither counts nor ends a stall.
       if (fdi_ready()) judge();
@@ -966,7 +1004,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
     bit    st[AOU_RP_MAX];
     string why[AOU_RP_MAX];
     bit    any_st = 1'b0;
-    bit    held = held_back() || (blk != null && blk.blocked());
+    bit    blocked = blk != null && blk.blocked();
+    bit    held = held_back() || blocked;
     for (int unsigned x = 0; x < cfg.n_rp; x++) begin
       st[x] = starved(x, why[x]);
       if (st[x]) any_st = 1'b1;
@@ -988,7 +1027,7 @@ class aou_t1_crd_flow_chk extends uvm_component;
       if (sent[c] || el[c] < 0) begin
         stall[c] = 0;
         rep[c] = 1'b0;
-      end else if (!busy_other(c)) begin
+      end else if (!busy_other(c) && !blocked) begin
         if (stall[c] == 0) begin
           aou_rule_log::check("T1-C02", get_type_name());
           if (any_st) aou_rule_log::check("T1-C01", get_type_name());
@@ -1068,6 +1107,45 @@ class aou_t1_crd_flow_chk extends uvm_component;
       if (ty > tx) return 1'b1;
     end
     return 1'b0;
+  endfunction
+
+  // x's oldest unsent write can go (T1-C50, see the header).
+  protected function bit write_ready(int unsigned x);
+    bit c = cred(x, AOU_CC_WREQ) && cred(x, AOU_CC_WDATA);
+    // The remote die counts credit from when it builds the flit that carries it:
+    // at most the second flit delivered from then on.
+    if (c && !wr_cred[x] && fdi_mon != null) wr_cred_dlv[x] = fdi_mon.n_rx_flits + 2;
+    wr_cred[x] = c;
+    if (!c || (fdi_mon != null && fdi_mon.n_rx_flits < wr_cred_dlv[x])) return 1'b0;
+    if (aw_pend[x].size() == 0 || w_got[x] <= w_need[x] - pend_beats[x]) return 1'b0;
+    if (blk != null && blk.blocked()) return 1'b0;
+    if (rm != null && rm.prior_rp_axi.arb_mode.get_mirrored_value() inside {1, 2}) return 1'b0;
+    foreach (w_ord_rp[i]) if (w_ord_rp[i] == wire_of(x, AOU_CC_WREQ)) return 1'b0;
+    if (rp_map != null && rp_map.merged(x)) return 1'b0;
+    for (int unsigned y = 0; y < cfg.n_rp; y++)
+      if (y != x && wire_of(y, AOU_CC_WREQ) == wire_of(x, AOU_CC_WREQ)) return 1'b0;
+    return 1'b1;
+  endfunction
+
+  protected function void hold_write(int unsigned x);
+    wr_ready[x] = 1'b0;
+    passed[x] = 0;
+  endfunction
+
+  // The DUT sent a WriteReq of y: every other RP whose write could go was passed.
+  protected function void pass(int unsigned y);
+    hold_write(y);
+    for (int unsigned x = 0; x < cfg.n_rp; x++) begin
+      if (!wr_ready[x]) continue;
+      aou_rule_log::check("T1-C50", get_type_name());
+      passed[x]++;
+      if (passed[x] > max_passed) max_passed = passed[x];
+      if (passed[x] != PASS_BOUND + 1) continue;
+      if (!aou_unjudged::off(AOU_UJ_S, x)) n_c50++;
+      `AOU_UJ_RULE_ERROR("T1-C50", AOU_UJ_S, x, $sformatf(
+          {"T1-C50: RP%0d's oldest write has its first beat and credit, but the DUT sent ",
+           "%0d WriteReqs of other RPs while it waited"}, x, passed[x]))
+    end
   endfunction
 
   // The cycles after which a Normal or Low request of RP x has certainly been
@@ -1185,5 +1263,8 @@ class aou_t1_crd_flow_chk extends uvm_component;
     `uvm_info(get_type_name(), $sformatf(
         "longest per-RP wait per class ended at (WREQ RREQ WDATA RDATA WRESP): %0t %0t %0t %0t %0t",
         longest_at[0], longest_at[1], longest_at[2], longest_at[3], longest_at[4]), UVM_LOW)
+    `uvm_info(get_type_name(), $sformatf(
+        "most WriteReqs of other RPs sent past a write that can go: %0d of %0d allowed; T1-C50 %0d",
+        max_passed, PASS_BOUND, n_c50), UVM_LOW)
   endfunction
 endclass

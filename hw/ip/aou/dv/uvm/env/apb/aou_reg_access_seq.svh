@@ -4,7 +4,9 @@
 // Access-policy check: random full-register writes, each followed by a readback
 // compared field by field against the RDL access policy as predicted by the
 // register model (REG-R02 RW stores, REG-R03 RO ignores writes, REG-R04 W1C,
-// REG-R06 reserved). Self-clearing controls stay 0 here; REG-R05 checks the
+// REG-R06 reserved). Read-only status, which the model cannot predict, must read
+// the same after the write as before it (REG-R03; nothing else moves it here).
+// Self-clearing controls stay 0 here; REG-R05 checks the
 // write-only DEACTIVATE_FORCE reads back as 0, and REG-R11 that a write of 1 to
 // AOU_SW_RESET (write-only, self-clearing) reads back as 0 and returns every
 // register to its reset value (MAS 7.3.6).
@@ -25,8 +27,18 @@ class aou_reg_access_seq extends aou_reg_base_seq;
       regs.shuffle();
       foreach (regs[i]) begin
         uvm_reg_data_t val = uvm_reg_data_t'($urandom());
+        uvm_reg_data_t st = aou_reg_policy::ro_status_mask(regs[i]);
+        uvm_reg_data_t was = 0;
         val &= ~aou_reg_policy::side_effect_mask(regs[i]);
+        if (st != 0) rd_reg(regs[i], was);
         wr_reg(regs[i], val);
+        if (st != 0) begin
+          rd_reg(regs[i], got);
+          if (((got ^ was) & st) != 0)
+            `uvm_error(get_type_name(), $sformatf(
+                {"REG-R03: %s read-only status changed from 0x%08h to 0x%08h (bits 0x%08h) by ",
+                 "writing 0x%08h"}, regs[i].get_full_name(), was, got, (got ^ was) & st, val))
+        end
         check_reg(regs[i], "", $sformatf("after writing 0x%08h", val));
       end
     end

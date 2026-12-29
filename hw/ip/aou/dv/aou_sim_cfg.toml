@@ -89,6 +89,7 @@ sources = [
   "hw/ip/aou/dv/uvm/env/checker/AOU_FDI_CHECKER.sv",
   "hw/ip/aou/dv/uvm/env/checker/aou_fdi_checker_if.sv",
   "hw/ip/aou/dv/uvm/env/checker/aou_fdi_chk_dir_tap.sv",
+  "hw/ip/aou/dv/uvm/env/checker/aou_fdi_chk_x.sv",
   "hw/ip/aou/dv/uvm/env/checker/aou_fdi_chk_phy.sv",
   "hw/ip/aou/dv/uvm/env/l3/aou_l3_pkg.sv",
   "hw/ip/aou/dv/uvm/env/apb/aou_apb_if.sv",
@@ -98,8 +99,8 @@ sources = [
   "hw/ip/aou/dv/tb/aou_irq_if.sv",
   "hw/ip/aou/dv/tb/aou_rst_if.sv",
   "hw/ip/aou/dv/tb/aou_wdt_if.sv",
-  "hw/ip/aou/dv/tb/aou_rx_gs_if.sv",
   "hw/ip/aou/dv/tb/aou_tx_lane_if.sv",
+  "hw/ip/aou/dv/tb/aou_dbg_push_if.sv",
   "hw/ip/aou/dv/tb/aou_axi4pc_ctl_if.sv",
   "hw/ip/aou/dv/tb/aou_axi4pc_gate.sv",
   "hw/ip/aou/dv/uvm/env/axi4pc/aou_axi4pc_pkg.sv",
@@ -134,7 +135,7 @@ args = ["-covg_cont_on_error"]
 # longest run of the area on VCS with margin. Scenario plusargs stay on the
 # testlist entries (OPEN_ITEMS.md, "Scenario naming").
 [run_modes.smoke]
-description = "Bring-up gate: aou_sanity_test and one basic test per area"
+description = "Bring-up gate: aou_sanity_test, basic traffic and a deactivation"
 timeout_sec = 1800
 args = []
 
@@ -220,11 +221,18 @@ defines = ["AOU_AXI_DATA_BYTES=64", "AOU_FDI_DATA_W=512", "AOU_T1_AXI_AGENTS"]
 # FDI data path (FDI_CONFIG 0 SP_32B, 1 SP_64B, 2 SP_128B); tp<B1>_<B2> = two
 # PHYs with B1- and B2-byte FDI (3 TP_32B_64B, 4 TP_64B_128B; built with
 # TWO_PHY); -nxt =
-# TX_NXT_PACKING_EN 1, the registered TX packer output stage (AOU_TX_NXT_PACKING);
+# TX_NXT_PACKING_EN 1, the registered TX packer output stage (AOU_TX_NXT_PACKING),
+# which 2xmix41-sp128 also has;
 # -rxf =
 # non-default RX FIFO depths per RP and class with the RX FIFO register slices
 # off (AOU_RX_FIFO_ALT; the depths are AOU_T1_RX_DEPTH in
-# uvm/env/aou_t1_env_pkg.sv). Unused RPs repeat RP0's width because the DUT
+# uvm/env/aou_t1_env_pkg.sv). 2xmix-sp64-rxf also has other outstanding limits than
+# the RTL's 32: 21 at the S ports (AOU_S_MO_CNT), 48 at the M ports
+# (AOU_M_MO_CNT). 4xmix-sp256-rxf has another limit for every RP and direction
+# (AOU_MO_CNT_ALT; AOU_T1_S_MO_CNT and AOU_T1_M_MO_CNT, same file), so no
+# build covers the default limits of 32 together with the other RX FIFO depths;
+# 4xmix-sp256 covers them with the default depths.
+# Unused RPs repeat RP0's width because the DUT
 # sizes its ports to the widest of all four. The register bench
 # (aou_reg_sim_cfg.toml) carries the same targets so its DUT coverage merges
 # into T1's. <CONFIG>-assert adds the RTL's ASSERTION_ON checks (an error from
@@ -263,10 +271,10 @@ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=512", "AOU_RP0_DATA_W=512", "AOU_RP1
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1"]
 
 [targets.2xmix41-sp128]
-description = "Two RPs, 1024 and 256 bits, on one 128-byte FDI (single PHY)"
+description = "Two RPs, 1024 and 256 bits, on one 128-byte FDI, TX_NXT_PACKING_EN 1"
 build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=256",
-           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=2"]
+           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=2", "AOU_TX_NXT_PACKING=1"]
 
 [targets.1x256-sp32]
 description = "Narrowest RP and FDI (the RTL default FDI_CONFIG)"
@@ -292,10 +300,11 @@ build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=512", "AOU_RP0_DATA_W=512", "AOU_RP1_DATA_W=512",
            "AOU_RP2_DATA_W=512", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=1", "AOU_TX_NXT_PACKING=1"]
 [targets.2xmix-sp64-rxf]
-description = "Non-default RX FIFO depths, RX_*_FIFO_RS_EN=0 (3.25)"
+description = "Non-default RX FIFO depths, RX_*_FIFO_RS_EN=0 (3.25), 21/48 outstanding"
 build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=256",
-           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1", "AOU_RX_FIFO_ALT"]
+           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1", "AOU_RX_FIFO_ALT",
+           "AOU_S_MO_CNT=21", "AOU_M_MO_CNT=48"]
 
 # 128-byte FDI with one 1024-bit RP: the single-RP 128 B RX latency reference
 # (4xmix4211-sp128 mixes RP widths).
@@ -334,10 +343,11 @@ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
            "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5"]
 
 [targets.4xmix-sp256-rxf]
-description = "4xmix-sp256 with non-default RX FIFO depths (AOU_RX_FIFO_ALT)"
+description = "4xmix-sp256, other RX FIFO depths, own outstanding limit per RP and direction; not the default 32"
 build_dir = "hw/ip/aou/dv/build/uvm"
 defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
-           "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "AOU_RX_FIFO_ALT"]
+           "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "AOU_RX_FIFO_ALT",
+           "AOU_MO_CNT_ALT"]
 
 # The assertion builds of testlists/assertions.toml (the eight configurations the
 # ASSERTION_ON regression covers).

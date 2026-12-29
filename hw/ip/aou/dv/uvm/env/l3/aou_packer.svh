@@ -12,8 +12,11 @@
 //      CrdtGrants spread over both halves of the flit, placed between the
 //      messages of step 4;
 //   4. credited messages whose class has credit for every granule (consumed
-//      at the start) and whose class the link state allows, oldest first
-//      with requests and responses ahead of ReadData/WriteData (bulk_last),
+//      at the start) and whose class the link state allows (once our
+//      DeactivateReq is queued, no request, and WriteData only for WriteReqs
+//      already sent),
+//      oldest first with requests and responses ahead of ReadData/WriteData
+//      (bulk_last),
 //      or in random order across (RP, class) queues, never reordered within one;
 //      WriteData and ReadData in turn while both wait (data_alternate);
 //      a WriteReq the policy picked for wdata_first waits while its own
@@ -51,7 +54,6 @@ class aou_packer extends uvm_object;
   aou_flit       cut_flit;
   bit            cut_sent;
   int unsigned   flit_cnt;
-  int unsigned   credit_stalls;
   // The bulk data message placed last was a ReadData (pol.data_alternate).
   // A new or reset packer starts as if a WriteData went last, so with both
   // kinds waiting its first data message is the oldest ReadData.
@@ -160,13 +162,34 @@ class aou_packer extends uvm_object;
     cut_sent = 1'b0;
   endfunction
 
+  // The link state lets credited message m go. Once our DeactivateReq is queued
+  // or sent no new request goes (lnk.can_send()), but the data of a request
+  // already sent still does (AoU v0.8 8.4). WriteData therefore goes only while a
+  // WriteReq already placed on its RP is owed data; otherwise it belongs to a
+  // write whose WriteReq is held, and waits with it for the next activation.
+  function bit link_open(aou_msg m);
+    if (m.ignore_state) return 1'b1;
+    if (!lnk.can_send(m.cred_class())) return 1'b0;
+    return m.cred_class() != AOU_CC_WDATA ||
+           !lnk.deact_released() || wd_placed[m.rp] < wd_owed[m.rp];
+  endfunction
+
   function bit eligible(aou_msg m);
     aou_cred_class_e c = m.cred_class();
     if (m.cred_class() == AOU_CC_NONE)
       return m.ignore_state || !(lnk.state inside {AOU_LS_DISABLED, AOU_LS_ERROR});
-    if (!m.ignore_state && !lnk.can_send(c)) return 1'b0;
+    if (!link_open(m)) return 1'b0;
     if (cfg.pol.hold_credited) return 1'b0;
     return m.ignore_credits || crd.tx_can(int'(m.rp), c, m.num_granules());
+  endfunction
+
+  // The head of queue i waits for the DUT's credit and for nothing else.
+  function bit credit_blocked(int i);
+    aou_msg m;
+    if (q[i].size() == 0) return 1'b0;
+    m = q[i][0];
+    return m.cred_class() != AOU_CC_NONE && link_open(m) && !cfg.pol.hold_credited &&
+           !eligible(m);
   endfunction
 
   function bit adv_any();
@@ -225,7 +248,7 @@ class aou_packer extends uvm_object;
       if (q[i].size() > 0) begin
         if (eligible(q[i][0])) begin
           if (!held(i) && offered(q[i][0])) cand.push_back(i);
-        end else if (lnk.can_send(q[i][0].cred_class()) && !cfg.pol.hold_credited) credit_stalls++;
+        end
       end
     end
     if (!rsp_only && misc_q.size() > 0 && eligible(misc_q[0]) &&
@@ -257,7 +280,7 @@ class aou_packer extends uvm_object;
     // oldest candidate, but while data older than it waits, data of the other
     // kind queued after it can go ahead of it, at most one such message per
     // older data message: it leaves later, never starves. A WriteData can
-    // then also leave before its own WriteReq, as AoU v0.8 5.7 allows.
+    // then also leave before its own WriteReq, which AoU v0.8 does not forbid.
     if (cfg.pol.data_alternate && turn >= 0 && best != NQ &&
         best % AOU_CC_NUM inside {int'(AOU_CC_WDATA), int'(AOU_CC_RDATA)})
       return turn;

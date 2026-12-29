@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // AXI error responses on both sides and the R/B response error debug FIFO
-// (plan 9.1, 9.2, 9.13, 9.14; MAS software-operation 7.2.4).
+// (plan 4.24, 5.22, 9.13, 9.14; MAS software-operation 7.2.4).
 //
 // fifo (every RP at once): software enables remote access to each RP's FIFO
 // at its own debug address before activation. The remote die's writes and
@@ -11,7 +11,8 @@
 // (one per R beat, so a remote beat wider than the RP pushes once per RP
 // beat); the remote die reads the head entry at the debug address and pops
 // it with a write there (aou_t1_dbg_fifo_chk checks every read and pop):
-//   - one B error, then one R error;
+//   - one B error, a read and a pop of the FIFO it leaves empty, then one R
+//     error;
 //   - six errors in a row, four pops, one more error: the fifth and sixth
 //     (earlier on an RP narrower than the remote die) meet a full FIFO;
 //   - a B error and an R error issued 0..7 cycles apart, so some land in the
@@ -22,9 +23,11 @@
 // split (plan 15.11, 15.13; run with the limits below under 15): the remote
 // die's 16-beat bursts into local memory, which the RP splits, each touching
 // error regions near its start, middle or end (two, SLVERR and DECERR, in the
-// fourth). The merged BRESP must be the worst of the sub-burst responses and
-// each remote R beat the worst of the M-port beats it is built from (AXI4
-// A3.4.4 and MAS 3.6), which is what the scoreboard expects from the error
+// fourth). With remote beats wider than the RP a fifth burst has remote beats
+// built from an SLVERR and a DECERR M-port beat, in either order and at either
+// end of the beat (+remote_bytes=128 makes every narrower RP run it). The merged
+// BRESP must be the worst of the sub-burst responses and each remote R beat the
+// worst of the M-port beats it is built from (MAS 3.6), which is what the scoreboard expects from the error
 // regions. Each region is one RP beat wide and aligned to it, so an M-port
 // beat lies wholly inside or wholly outside it, also where the read
 // aggregator has merged narrow remote beats into one RP beat. The DUT gives
@@ -160,6 +163,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   bit [3:0]    err_cache = 4'd0;  // fifo part: their AxCACHE
   bit [63:0]   err_off = 64'd0;   // fifo part: added to their addresses
   static const int unsigned N_SPLIT = 4;     // split part: bursts per RP and direction
+  static const int unsigned MIXED_PAGE = 4;  // page of the extra burst wider remote beats get
   static const int unsigned SPLIT_LEN = 15;  // their AxLEN
 
   function new(string name = "aou_axi_err_resp_vseq");
@@ -193,6 +197,24 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
         if (k != 1) c.local_mem.add_error_region(s, s + 64'(w) - 1, AOU_AXI_SLVERR);
         if (k == 1 || k == 3) c.local_mem.add_error_region(d, d + 64'(w) - 1, AOU_AXI_DECERR);
       end
+      add_mixed(c, r, c.remote_bytes_of(src < 0 ? r : src));
+    end
+  endfunction
+
+  // split part, bb-byte remote beats on a narrower RP: two M-port beats of
+  // one remote beat fail differently. SLVERR then DECERR in the first two
+  // of remote beat 2, DECERR then SLVERR in the first two of beat 9, SLVERR
+  // then DECERR in the last two of beat 12.
+  static function void add_mixed(aou_t1_env_cfg c, int unsigned rp, int unsigned bb);
+    bit [63:0] w = 64'(c.rp_bytes[rp]);
+    bit [63:0] p = split_page(rp, MIXED_PAGE);
+    bit [63:0] at[3];
+    if (bb <= c.rp_bytes[rp]) return;
+    at = '{p + 64'(bb) * 64'd2, p + 64'(bb) * 64'd9, p + 64'(bb) * 64'd13 - 64'd2 * w};
+    foreach (at[i]) begin
+      c.local_mem.add_error_region(at[i], at[i] + w - 1, i == 1 ? AOU_AXI_DECERR : AOU_AXI_SLVERR);
+      c.local_mem.add_error_region(at[i] + w, at[i] + 2 * w - 1,
+                                   i == 1 ? AOU_AXI_SLVERR : AOU_AXI_DECERR);
     end
   endfunction
 
@@ -378,6 +400,12 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     // One of each kind.
     run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h011, b + 64'h40));
     fifo_take(rp);
+    // A read and a pop of the empty FIFO, both OKAY; the next error is then the
+    // head. (Limits that split the write push several entries: not empty yet.)
+    if (env.dbg_chk.is_empty(rp)) begin
+      fifo_read(rp);
+      fifo_pop(rp);
+    end
     run_one(1'b1, rp, err(rp, AOU_AXI_RD, 10'h022, b + 64'h140));
     fifo_take(rp);
     // Six errors into a four-entry FIFO, four pops, then one more error.
@@ -646,10 +674,12 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   task split_one(int unsigned rp);
     aou_txn_list_seq w = aou_txn_list_seq::type_id::create("split_wr");
     aou_txn_list_seq rd = aou_txn_list_seq::type_id::create("split_rd");
-    for (int unsigned k = 0; k < N_SPLIT; k++)
+    int unsigned n = N_SPLIT;
+    if (cfg.remote_bytes_of(src_rp(rp)) > cfg.rp_bytes[rp]) n = MIXED_PAGE + 1;
+    for (int unsigned k = 0; k < n; k++)
       w.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h050 + 10'(k), split_page(rp, k), SPLIT_LEN));
     run(w, 1'b1, rp);
-    for (int unsigned k = 0; k < N_SPLIT; k++)
+    for (int unsigned k = 0; k < n; k++)
       rd.items.push_back(mk(1'b1, rp, AOU_AXI_RD, 10'h058 + 10'(k), split_page(rp, k), SPLIT_LEN,
                             4'b0010));   // modifiable: the aggregator may merge it
     run(rd, 1'b1, rp);

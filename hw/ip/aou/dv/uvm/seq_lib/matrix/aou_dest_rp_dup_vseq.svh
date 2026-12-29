@@ -14,8 +14,9 @@
 // - from then until DISABLED a write of another value must leave DEST_RP
 //   unchanged. It is tried in ACTIVATE and in DEACTIVATE, where holding the
 //   DUT's TX keeps the FSM, and in ENABLED, before the traffic;
-// - INT_ACTIVATE_START must rise when the remote die asks and ACTIVATE_START
-//   is set but has no effect.
+// - with the remote die first, INT_ACTIVATE_START must be set, and set again
+//   after a write of 1 while ACTIVATE_START is 1 but has no effect: a received
+//   ActivateReq keeps raising it.
 // Between the two, with the link down, software sets ACTIVATE_START and
 // withdraws it before any ActivateReq: DEST_RP must be locked, then writable.
 // On a build with fewer than 4 RPs the first lane the build lacks starts with
@@ -53,7 +54,15 @@ class aou_dest_rp_dup_vseq extends aou_dp_vseq;
     end
     wait_cycles(HOLD);
     expect_field(p_sequencer.regs.aou_init.activate_start, 1, "FEAT-R38");
-    if (remote_first) expect_field(p_sequencer.regs.aou_init.int_activate_start, 1, "FEAT-R38");
+    if (remote_first) begin
+      expect_field(p_sequencer.regs.aou_init.int_activate_start, 1, "FEAT-R38");
+      // The first rise came before software set ACTIVATE_START. The clear, which
+      // keeps ACTIVATE_START at 1, shows that the cause still stands.
+      env.sw_isr.clear_act_irq();
+      wait_cycles(100);
+      expect_field(p_sequencer.regs.aou_init.activate_start, 1, "FEAT-R38");
+      expect_field(p_sequencer.regs.aou_init.int_activate_start, 1, "FEAT-R38");
+    end
     expect_dup(1'b1);
     hold_tx();
     write_field(dest_field(a), good);

@@ -48,6 +48,16 @@ tags = ["link"]
 run_modes = ["link"]
 args = ["+who=apb", "+deact_who=apb", "+busy=1"]
 
+# The remote die goes on sending requests after the DUT's DeactivateReq, past the
+# credit it held: the DUT must keep returning request credit (AoU v0.8 8.4).
+[[tests]]
+name = "aou_link_act_deact_test.late_reqs-1"
+module = { uvm = "aou_link_act_deact_test" }
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+late_reqs=1"]
+
 # The remote die acks a DUT ActivateReq before it sends its own Req, so its
 # ActivateReq can carry its initial CrdtGrant (4.4, v0.9 draft) when the Ack
 # did not; the DUT's RX takes a CrdtGrant beside an ActivateReq.
@@ -379,6 +389,26 @@ tags = ["link"]
 run_modes = ["link"]
 args = ["+credit=wresp", "+beside=1"]
 
+# 3.16: a remote die that implements only half of the message channels: a requester
+# only against one RP, a subordinate only against four RPs of different widths.
+[[tests]]
+name = "aou_zero_credit_test.partner-initiator.1x512-sp64"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+partner=initiator"]
+
+[[tests]]
+name = "aou_zero_credit_test.partner-responder.4xmix4211-sp128"
+module = { uvm = "aou_zero_credit_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["link"]
+run_modes = ["link"]
+args = ["+partner=responder"]
+
 # 4.32: the remote die holds its WriteReqs on one RP while their WriteData goes, so
 # the data of several writes waits in the DUT's RX W FIFO ahead of every WriteReq.
 [[tests]]
@@ -441,6 +471,17 @@ reseed = 3
 tags = ["link"]
 run_modes = ["link"]
 args = ["+early_act=1"]
+
+# 18.19: the remote die's only ActivateReq reaches the DUT while pl_state_sts still reads
+# Reset, after the rx_active handshake (UCIe r3.0 10.2.7 rule 3); the DUT must activate.
+[[tests]]
+name = "aou_link_act_deact_test.early_act-1.who-remote"
+module = { uvm = "aou_link_act_deact_test" }
+seed = 1
+reseed = 2
+tags = ["link"]
+run_modes = ["link"]
+args = ["+early_act=1", "+who=remote", "+ucie_rx_early=40", "+ucie_rx_early_pct=100"]
 
 # 1.10: re-activation with remote requests still in the RX FIFO behind held M ports
 # (aou_t1_rx_fifo_chk T1-L40/T1-C41).
@@ -665,12 +706,13 @@ args = ["+fdi_trdy=always"]
 
 [[groups]]
 name = "link"
-expected_count = 68
+expected_count = 72
 tests = [
   "aou_link_act_deact_test",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-0",
   "aou_link_act_deact_test.who-remote.deact_who-remote.busy-1",
   "aou_link_act_deact_test.who-apb.deact_who-apb.busy-1",
+  "aou_link_act_deact_test.late_reqs-1",
   "aou_link_act_deact_test.who-apb.l3_ack_first-1",
   "aou_link_act_deact_test.who-both.order-simul.deact_who-both.busy-1.fdi_trdy-random.4x512-sp64",
   "aou_link_act_deact_test.who-apb.deact_who-apb.busy-0.l3_late_adv_hold-60",
@@ -705,12 +747,15 @@ tests = [
   "aou_zero_credit_test.credit-wdata.beside-1",
   "aou_zero_credit_test.credit-rdata.beside-1",
   "aou_zero_credit_test.credit-wresp.beside-1",
+  "aou_zero_credit_test.partner-initiator.1x512-sp64",
+  "aou_zero_credit_test.partner-responder.4xmix4211-sp128",
   "aou_zero_credit_test.hold_wreq_rp-0",
   "aou_zero_credit_test.hold_wreq_rp-2.hold_max_len-31.4x512-sp64",
   "aou_zero_credit_test.fair-1.4x512-sp64",
   "aou_zero_credit_test.fair-1.4xmix4211-sp128",
   "aou_zero_credit_test.fair-1.fair_short-3.fair_long-0.4xmix4211-sp128",
   "aou_link_act_deact_test.early_act-1",
+  "aou_link_act_deact_test.early_act-1.who-remote",
   "aou_act_rx_drain_test",
   "aou_rx_credit_test",
   "aou_rx_credit_test.loops-3",

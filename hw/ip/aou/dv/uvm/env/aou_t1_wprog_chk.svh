@@ -19,18 +19,36 @@
 // A5.1 keeps W in AW order), so the oldest unfinished write owns the M port's
 // next W beats and the WriteData the remote die sends next. The data a write
 // has delivered is the beats the remote die put into flits (L3 ap_tx_msg) at
-// the WriteReq's size. Its W at the M port is owed:
-// - in full once every beat of it is sent: an earlier write's W must drain
-//   when WREADY returns, whatever a later write is still waiting for;
-// - in part as beats are assembled: once the bytes sent exceed the bytes the
-//   M port has carried for it by two of the current burst's beats (one for an
-//   unaligned start), the next beat is owed, so a merged beat may not wait for
-//   the rest of an aggregated burst.
+// the WriteReq's size. The M port's next W beat is owed once the bytes sent for
+// the write reach the end of that beat, or of its burst when that comes first:
+// - an earlier write's W must drain when WREADY returns, whatever a later write
+//   is still waiting for;
+// - a merged beat may not wait for the rest of an aggregated burst (MAS 3.8.2:
+//   issued as soon as it is assembled).
+// Both sides count the write's own bytes, in whole beats of its size. A burst
+// the aggregator promoted can start and end inside a bus-wide beat, so its
+// first and last beat can hold fewer bytes than the bus is wide.
+// A W beat may be taken before its AW (AXI4 A3.3). It belongs to the burst of
+// the next AW, or to a later one if WLASTs came between, so its WLAST is kept
+// until that AW gives the beat's size and its write, and is counted then.
 // Which M-port bursts make up a write (the splitter's cut) comes from
 // aou_t1_mshape_chk's model (aw_taken()). Where the bursts cannot be matched
 // (a debug-window write, which the DUT answers itself, or a burst after a
-// reset), the RP falls back until the next reset to the coarse condition: W
-// owed once the remote die has nothing queued at all.
+// reset), the RP falls back until the next reset or link restart to the coarse
+// condition: W owed once the remote die has nothing queued at all.
+//
+// Data sent is data received only while the link holds. From a link loss
+// (O_FDI_FSM_STATE LinkError, LinkReset or Disabled) nothing is owed: the DUT
+// drops what the Adapter still delivers (integration guide, "FDI RX flush"),
+// the Adapter drops the rest, and a write in progress ends with the core reset
+// that must follow (MAS 7.3.6). That lasts until the link is Active again, with
+// or without a core reset in between (none is due after a loss with AoU
+// DISABLED); what was in service before is dropped then.
+// A Retrain loses no data but holds back what the Adapter has yet to deliver,
+// for as long as it lasts (UCIe r3.0 10.3.3.4 sets no limit). While
+// O_FDI_FSM_STATE reads Retrain the count holds, neither growing nor starting
+// again, so a stall that began before the Retrain or outlasts it is still
+// reported. In L1 no write is in service: L1 is entered only with AoU DISABLED.
 `uvm_analysis_imp_decl(_wprog_rem)
 
 class aou_t1_wprog_chk extends uvm_component;
@@ -39,34 +57,41 @@ class aou_t1_wprog_chk extends uvm_component;
   uvm_analysis_imp_wprog_rem #(aou_msg, aou_t1_wprog_chk) rem_msg_imp;   // L3 ap_tx_msg
 
   aou_axi_vif_t     vif[];      // M ports
+  virtual aou_bringup_if brg_vif;   // O_FDI_FSM_STATE
   aou_l3_model      model;      // the remote die's transmit queue
   aou_t1_mshape_chk mshape;     // which M-port bursts make up a write
   int unsigned      bound = 2000;
 
   // A remote write in service on an RP: its beats, how many the remote die
-  // has sent, its beat bytes, the bytes the M port has carried for it and
-  // whether every one of its M-port bursts has had its AW.
+  // has sent, its beat bytes, the bytes of its M-port bursts that have had
+  // their AW and whether they all have.
   typedef struct {
     int unsigned n;
     int unsigned sent;
     int unsigned bytes;
-    longint      carried;
+    int unsigned aw_bytes;
     bit          aw_all;
   } wr_t;
-  // An M-port burst with its AW accepted: its beat bytes and whether it is
-  // its write's last.
+  // An M-port burst with its AW accepted: its beat bytes, where its next beat
+  // and the burst itself end, in bytes from the start of its write, and whether
+  // it is its write's last.
   typedef struct {
     int unsigned bytes;
+    int unsigned beat_end;
+    int unsigned burst_end;
     bit          last;
   } mb_t;
   protected wr_t         wq[4][$];
   protected mb_t         mq[4][$];
+  protected bit          early[4][$]; // WLAST of each W beat taken before its AW
   protected int unsigned orphan[4];   // WriteData sent ahead of its WriteReq
   protected bit          lost[4];
+  protected bit          down[4];     // link lost, not Active again yet
   protected int unsigned n_aw[];
   protected int unsigned n_wl[];
   protected int unsigned idle[];
   protected int unsigned longest;
+  protected int unsigned n_judged;    // waits for a W beat that was owed
   protected int unsigned n_lost;
 
   function new(string name, uvm_component parent);
@@ -82,6 +107,7 @@ class aou_t1_wprog_chk extends uvm_component;
   protected function void clear(int unsigned x);
     wq[x].delete();
     mq[x].delete();
+    early[x].delete();
     orphan[x] = 0;
     lost[x] = 1'b0;
   endfunction
@@ -94,13 +120,14 @@ class aou_t1_wprog_chk extends uvm_component;
   protected function void lose(int unsigned x);
     if (!lost[x]) n_lost++;
     lost[x] = 1'b1;
+    early[x].delete();
   endfunction
 
   // A message the remote die put into a flit.
   function void write_wprog_rem(aou_msg m);
     aou_msg_wreq q;
     int unsigned x = 32'(m.rp);
-    if (x >= 4) return;
+    if (x >= 4 || lost[x]) return;   // the fallback needs no list of writes
     if (m.msg_type == AOU_MT_WREQ && $cast(q, m)) begin
       wr_t w;
       bit  en;
@@ -108,7 +135,7 @@ class aou_t1_wprog_chk extends uvm_component;
       w.bytes = 1 << int'(q.size);
       w.sent = (orphan[x] < w.n) ? orphan[x] : w.n;
       orphan[x] -= w.sent;
-      w.carried = 0;
+      w.aw_bytes = 0;
       w.aw_all = 1'b0;
       wq[x].push_back(w);
       if (mshape != null && mshape.dbg != null &&
@@ -124,13 +151,19 @@ class aou_t1_wprog_chk extends uvm_component;
     end
   endfunction
 
+  protected static function int unsigned min(int unsigned a, int unsigned b);
+    return (a < b) ? a : b;
+  endfunction
+
   // An AW accepted at M port x: the burst belongs to the oldest write that
-  // still has bursts to issue.
+  // still has bursts to issue. Its W beats taken before the AW count now.
   protected function void take_aw(int unsigned x);
     mb_t b;
     int  agg;
     int  k = -1;
     bit  last;
+    int unsigned bytes;
+    int unsigned skip;
     foreach (wq[x][i])
       if (!wq[x][i].aw_all) begin
         k = i;
@@ -138,21 +171,29 @@ class aou_t1_wprog_chk extends uvm_component;
       end
     agg = (mshape == null) ? -1 :
           mshape.aw_taken(x, 1'b0, int'(vif[x].mon_cb.awid), vif[x].mon_cb.awaddr,
-                          vif[x].mon_cb.awsize, vif[x].mon_cb.awlen, last);
+                          vif[x].mon_cb.awsize, vif[x].mon_cb.awlen, last, bytes, skip);
     if (agg < 0 || k < 0) begin
       lose(x);
       return;
     end
     b.bytes = 1 << int'(vif[x].mon_cb.awsize);
+    b.burst_end = wq[x][k].aw_bytes + bytes;
+    b.beat_end = min(wq[x][k].aw_bytes + b.bytes - skip, b.burst_end);
     b.last = last;
+    wq[x][k].aw_bytes = b.burst_end;
     if (last) wq[x][k].aw_all = 1'b1;
     mq[x].push_back(b);
+    while (early[x].size() > 0 && mq[x].size() > 0) take_w(x, early[x].pop_front());
   endfunction
 
-  // A W beat at M port x.
+  // A W beat at M port x. With no burst open, its AW is still to come.
   protected function void take_w(int unsigned x, bit wlast);
-    if (lost[x] || mq[x].size() == 0 || wq[x].size() == 0) return;
-    wq[x][0].carried += longint'(mq[x][0].bytes);
+    if (lost[x]) return;
+    if (mq[x].size() == 0) begin
+      early[x].push_back(wlast);
+      return;
+    end
+    mq[x][0].beat_end = min(mq[x][0].beat_end + mq[x][0].bytes, mq[x][0].burst_end);
     if (!wlast) return;
     if (mq[x][0].last) void'(wq[x].pop_front());
     void'(mq[x].pop_front());
@@ -160,12 +201,22 @@ class aou_t1_wprog_chk extends uvm_component;
 
   // 1: M port x owes its next W beat.
   protected function bit owed(int unsigned x);
-    if (n_aw[x] <= n_wl[x]) return 1'b0;
+    if (down[x] || n_aw[x] <= n_wl[x]) return 1'b0;
     if (lost[x]) return model.pk.queued_msgs() == 0;
     if (mq[x].size() == 0 || wq[x].size() == 0) return 1'b0;
-    if (wq[x][0].sent == wq[x][0].n) return 1'b1;
-    return longint'(wq[x][0].sent) * longint'(wq[x][0].bytes) >=
-           wq[x][0].carried + 2 * longint'(mq[x][0].bytes);
+    return wq[x][0].sent * wq[x][0].bytes >= mq[x][0].beat_end;
+  endfunction
+
+  // Follows the link for M port x (see the header).
+  protected function void follow_link(int unsigned x);
+    case (brg_vif.mon_cb.fdi_fsm_state)
+      FDI_STS_LINKERROR, FDI_STS_LINKRESET, FDI_STS_DISABLED: down[x] = 1'b1;
+      FDI_STS_ACTIVE: begin
+        if (down[x]) clear(x);
+        down[x] = 1'b0;
+      end
+      default: ;
+    endcase
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -184,6 +235,7 @@ class aou_t1_wprog_chk extends uvm_component;
     forever begin
       bit wh;
       @(vif[r].mon_cb);
+      if (r < 4) follow_link(r);
       if (vif[r].mon_cb.resetn !== 1'b1) begin
         n_aw[r] = 0;
         n_wl[r] = 0;
@@ -203,11 +255,12 @@ class aou_t1_wprog_chk extends uvm_component;
         continue;
       end
       if (vif[r].mon_cb.wvalid === 1'b1) continue;   // backpressure: paused
+      if (brg_vif.mon_cb.fdi_fsm_state == FDI_STS_RETRAIN) continue;   // the count holds
       if (r >= 4 || !owed(r)) begin
         idle[r] = 0;
         continue;
       end
-      idle[r]++;
+      if (idle[r]++ == 0 && !aou_unjudged::off(AOU_UJ_M, r)) n_judged++;
       if (idle[r] > longest) longest = idle[r];
       if (idle[r] == bound) begin
         `AOU_UJ_RULE_ERROR("T1-C46", AOU_UJ_M, r, $sformatf(
@@ -219,10 +272,10 @@ class aou_t1_wprog_chk extends uvm_component;
   endtask
 
   function void report_phase(uvm_phase phase);
-    aou_rule_log::check("T1-C46", get_type_name());
+    aou_rule_log::check("T1-C46", get_type_name(), n_judged);
     `uvm_info(get_type_name(), $sformatf(
-        {"longest wait for a W beat whose data the remote die had sent: %0d cycles; ",
-         "%0d times an RP could not match its bursts and fell back"}, longest, n_lost),
+        {"%0d waits for a W beat whose data the remote die had sent, the longest %0d cycles; ",
+         "%0d times an RP could not match its bursts and fell back"}, n_judged, longest, n_lost),
         UVM_LOW)
   endfunction
 endclass

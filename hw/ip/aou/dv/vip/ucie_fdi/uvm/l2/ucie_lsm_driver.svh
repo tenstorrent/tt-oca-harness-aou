@@ -55,11 +55,22 @@
 // the link in Reset, and a later LSM_EV_LINKERROR, the test's own answer to
 // the same request, then only runs the bringup. LinkReset and Disabled
 // answered end as the Adapter's own LinkReset and Disabled events do.
-// Power management is the Adapter's alone for now (README "Known limits"):
-// it enters L1 on its own event, without lp_state_req L1 (§10.2.9,
-// §10.3.3.2 rule 2 have it wait for that request), a Protocol Layer's L1 or
-// L2 request is not answered, and lp_wake_req in L1 starts the exit
-// (pm_exit_loop) where §10.2.9 has the Active request start it.
+//
+// Power management follows §10.2.9 (pm_loop). An L1 or L2 request in Active
+// is answered between the Adapter's events: the stall handshake, the remote
+// die's answer (cfg.remote_rsp_max) while RX flits go on, then either the PM
+// state asked for, a refusal (cfg.pm_refuse_pct: Active.PMNAK, a sub-state
+// where every Active rule holds, left for Active on the Protocol Layer's
+// Active request) or a Retrain (cfg.pm_retrain_pct), as when the link
+// retrains before the remote die has answered, or the two sides asked for
+// different PM states and the Adapter ends both requests that way (r4.0
+// §10.2.9, Implementation Note). The Protocol Layer's Active request, or the
+// remote die's (LSM_EV_L1_EXIT), ends PM: L1 through Retrain, L2 through Reset
+// with pl_inband_pres low on the way (Table 10-3) and the Active entry from
+// there.
+// With cfg.pm_by_adapter, for a Protocol Layer that never requests PM, none of
+// that runs: the Adapter enters L1 on its own event (LSM_EV_L1_ENTRY), which
+// UCIe does not have, and lp_wake_req in L1 starts the exit (pm_exit_loop).
 // After LinkError/LinkReset/Disabled -> Reset the training restarts on
 // cfg.restart_on (UCIe r3.0 §10.3.3.8 allows either trigger): by default on
 // the Adapter's own decision (software, say; cfg.sw_restart_delay cycles),
@@ -78,20 +89,23 @@
 // cfg.remote_active_first_pct the rx_active handshake of an Active entry from
 // Reset or Retrain may come before the request (the remote die went first).
 //
-// The status outputs follow the state: pl_protocol_vld rises with
-// pl_inband_pres and falls on entry to LinkError or Reset (r3.0 Table 10-3),
-// pl_phyinl1 is high in L1 and, with cfg.recenter_en, pl_phyinrecenter while
-// the link trains. pl_protocol, pl_protocol_flitfmt, pl_speedmode,
-// pl_max_speedmode and pl_lnk_cfg hold the cfg's values; pl_phyinl2,
-// pl_cerror, pl_nferror and pl_trainerror stay 0 (no L2, no error reporting).
+// The status outputs follow the state: pl_protocol_vld rises some clocks after
+// pl_inband_pres (cfg.protocol_vld_lag_max) and falls on entry to LinkError or
+// Reset (r3.0 Table 10-3), pl_phyinl1 is high in L1 and pl_phyinl2 in L2, some
+// clocks after the entry (cfg.phyinl_lag_max; late_loop), and, with
+// cfg.recenter_en, pl_phyinrecenter while the link trains. pl_protocol,
+// pl_protocol_flitfmt, pl_speedmode, pl_max_speedmode and pl_lnk_cfg hold the
+// cfg's values; pl_cerror, pl_nferror and pl_trainerror stay 0 (no error
+// reporting).
 //
 // Events can also end another way (ucie_lsm_item::to): a Retrain that ends in
-// LinkError, LinkReset or Disabled, a LinkReset or Disabled that escalates to
-// LinkError, and LSM_EV_ABORT, a bringup or a PM exit from L1 that the
-// Adapter abandons part-way (do_abort). LinkError may follow any state,
-// Disabled and LinkReset any but LinkError (UCIe r3.0 Figure 10-19).
+// LinkError, LinkReset or Disabled, a LinkReset or Disabled that goes on to
+// LinkError, a LinkReset that goes on to Disabled, and LSM_EV_ABORT, a
+// bringup or a PM exit from L1 that the Adapter abandons part-way (do_abort).
+// LinkError may follow any state, Disabled and LinkReset any but LinkError
+// (UCIe r3.0 Figure 10-19).
 //
-// The Protocol Layer may gate its clocks in Reset, LinkReset, Disabled and L1
+// The Protocol Layer may gate its clocks in Reset, LinkReset, Disabled, L1 and L2
 // (r3.0 §10.2.3; lsm_gated). Every status change out of one of those states
 // follows r3.0 §10.2.3.2: to anything but LinkError pl_clk_req is raised
 // first and held until the new status is out (rule 7); to LinkError it comes
@@ -99,10 +113,11 @@
 // and then the Adapter waits for lp_clk_ack before its next transition (rule
 // 6). Every move of pl_inband_pres, pl_rx_active_req, pl_phyinl1 or
 // pl_phyinrecenter in one of those states is covered by a pl_clk_req handshake
-// (rule 5). The link-state monitor checks all three (FDI-R20, R21, R22).
+// (rule 5; pl_phyinl2 too). The link-state monitor checks all three (FDI-R20, R21, R22).
 // pl_clk_req is high while the running job or a pl_inband_pres drop a test
 // runs beside it (do_inband_drop) asks for it (clk_drive), so a release by
-// one never drops a request the other still relies on.
+// one never drops a request the other still relies on; a late pl_phyinl1 or
+// pl_phyinl2 takes such a hold too. With cfg.clk_req_tied it is always high.
 class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   `uvm_component_utils(ucie_lsm_driver)
 
@@ -125,11 +140,17 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   int unsigned    n_le;          // Adapter-initiated LinkErrors (events)
   int unsigned    n_le_mid_tx;   // ... entered inside a TX flit
   int unsigned    n_le_mid_rx;   // ... entered inside an RX flit
+  int unsigned    n_le_stalls;   // LinkErrors in which the Adapter started a stall
+  int unsigned    n_pm;          // L1 and L2 entered on lp_state_req
+  int unsigned    n_pm_refused;  // L1 and L2 requests answered with Active.PMNAK
+  int unsigned    n_pm_retrain;  // ... with a Retrain
 
   local bit       busy;
   local bit       ev_busy;       // an event or the reset bringup is running
   local bit       reacting;      // answering a Protocol Layer request (the loops below)
-  local bit       le_absorbed;   // req_loop took a requested LinkError down to Reset between events
+  // req_loop took a requested LinkError down to Reset between events, and the
+  // link is still in that Reset.
+  local bit       le_absorbed;
   // req_loop stopping the running job (run_job) to answer a request: taking
   // keeps the other loops and the next event off meanwhile, job_abort stops
   // the job, no_cut marks a part the job finishes first (a PM entry's stall).
@@ -138,7 +159,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   local bit       no_cut;
   // What run_job runs.
   typedef enum {JOB_EVENT, JOB_BRINGUP, JOB_PM_EXIT, JOB_ERROR_RETRAIN, JOB_LINKERROR,
-                JOB_LINKDOWN, JOB_FINISH} job_e;
+                JOB_LINKDOWN, JOB_FINISH, JOB_PM_ENTRY, JOB_PM_ACK} job_e;
   local job_e     job;           // the job running (run_job), for the log
   local ucie_lsm_ev_e ev_kind;   // the event running (ev_busy)
   local bit       ans_le;        // req_loop's answer under way: a LinkError ...
@@ -147,6 +168,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   local bit       inband_was;    // ... before its last change
   local time      inband_t;      // ... when it last changed
   local bit       le_on_way;     // an LSM_EV_LINKERROR on its way to LinkError
+  local bit       le_from_active;  // LinkError was entered from Active
   local bit       down_reset;    // Reset entered from LinkError/LinkReset/Disabled
   // pl_clk_req has two owners: the running job (clk_req_q, what it asks for)
   // and pl_inband_pres drops a test runs beside the job (clk_ext, how many of
@@ -157,6 +179,15 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   local int unsigned clk_ext;
   local bit       clk_pin;       // pl_clk_req as driven
   local time      clk_req_t;     // when pl_clk_req last rose
+  // pl_protocol_vld as driven and when it rose, and the clocks until a late
+  // rise is due (0: none); the same for pl_phyinl1 and pl_phyinl2 after a PM
+  // entry (late_loop). pm_id counts the status changes, so that a late one
+  // never reaches the next state.
+  local bit       vld_q;
+  local time      vld_t;
+  local int unsigned vld_left;
+  local int unsigned phy_left;
+  local int unsigned pm_id;
   local bit       wake_ack_q;
   local bit       wake_ack_hold; // an abort keeps pl_wake_ack low (ucie_lsm_item::hold_wake_ack)
   local bit       rx_req_q;
@@ -195,9 +226,11 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
           fork
             main_loop();
             req_loop();
+            pm_loop();
             pm_exit_loop();
             error_loop();
             restart_loop();
+            late_loop();
             while (lsm_vif.drv_cb.rst_n === 1'b1) @(lsm_vif.drv_cb);
           join_any
           disable fork;
@@ -228,22 +261,23 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     lsm_vif.drv_cb.pl_speedmode <= cfg.speedmode;
     lsm_vif.drv_cb.pl_max_speedmode <= cfg.max_speedmode;
     lsm_vif.drv_cb.pl_lnk_cfg <= cfg.lnk_cfg;
-    lsm_vif.drv_cb.pl_phyinl2 <= 1'b0;
     lsm_vif.drv_cb.pl_cerror <= 1'b0;
     lsm_vif.drv_cb.pl_nferror <= 1'b0;
     lsm_vif.drv_cb.pl_trainerror <= 1'b0;
-    lsm_vif.drv_cb.pl_protocol_vld <= 1'b0;
+    set_vld(1'b0);
     set_recenter(1'b0);
     set_state(LSM_RESET);
+    phy_left = 0;
     set_inband(1'b0);
     // Reset ends any handshake: no wait for lp_clk_ack (clk_drive).
     clk_req_q = 1'b0;
     clk_ext = 0;
-    clk_pin = 1'b0;
-    lsm_vif.drv_cb.pl_clk_req <= 1'b0;
+    clk_pin = cfg.clk_req_tied;
+    lsm_vif.drv_cb.pl_clk_req <= clk_pin;
     set_rx_req(1'b0);
     foreach (gate[i]) gate[i].open = 1'b0;
     foreach (gate[i]) gate[i].rx_early = 1'b0;
+    foreach (gate[i]) gate[i].rx_off = 1'b0;
     foreach (gate[i]) gate[i].retrain_req = 1'b0;
     link_active = 1'b0;
     down_reset = 1'b0;
@@ -295,6 +329,8 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
           JOB_LINKERROR:     answer_linkerror(cut);
           JOB_LINKDOWN:      answer_linkdown(r);
           JOB_FINISH:        finish_down();
+          JOB_PM_ENTRY:      answer_pm(r);
+          JOB_PM_ACK:        pmnak_ack();
           default: ;
         endcase
       end
@@ -349,7 +385,8 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     bit ds = r === req_code(LSM_REQ_DISABLED);
     case (state)
       LSM_RESET: return rst_down;
-      LSM_ACTIVE, LSM_RETRAIN, LSM_L1: return lr ? LSM_REQ_LINKRESET : ds ? LSM_REQ_DISABLED :
+      LSM_ACTIVE, LSM_ACTIVE_PMNAK, LSM_RETRAIN, LSM_L1, LSM_L2:
+                                       return lr ? LSM_REQ_LINKRESET : ds ? LSM_REQ_DISABLED :
                                                    LSM_REQ_NOP;
       LSM_LINKRESET: return ds ? LSM_REQ_DISABLED : LSM_REQ_NOP;
       default: return LSM_REQ_NOP;
@@ -380,7 +417,8 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     // left so: Reset -> Disabled is also the Adapter's move when the remote
     // die asks over the sideband (r3.0 §10.3.3.1 rule 3), which is how this
     // request's handshake completes (§10.3.3.8 Implementation Note).
-    if (!le && !(state inside {LSM_ACTIVE, LSM_RETRAIN, LSM_L1, LSM_RESET} ||
+    if (!le && !(state inside {LSM_ACTIVE, LSM_ACTIVE_PMNAK, LSM_RETRAIN, LSM_L1, LSM_L2,
+                               LSM_RESET} ||
                  state == LSM_LINKRESET && r == LSM_REQ_DISABLED))
       r = LSM_REQ_NOP;
     wake_ack_hold = 1'b0;
@@ -403,7 +441,9 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   local function string job_desc(job_e j);
     case (j)
       JOB_BRINGUP:       return "bringup";
-      JOB_PM_EXIT:       return "PM exit on lp_wake_req";
+      JOB_PM_EXIT:       return "PM exit";
+      JOB_PM_ENTRY:      return "answer to an L1 or L2 request";
+      JOB_PM_ACK:        return "return from Active.PMNAK";
       JOB_ERROR_RETRAIN: return "Retrain on pl_error";
       JOB_LINKERROR:     return "answer to lp_linkerror";
       JOB_LINKDOWN:      return "answer to a LinkReset or Disabled request";
@@ -428,16 +468,18 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       fcov.sample_own(ucie_lsm_fcov::EV_LINKERROR_ON_REQUEST);
       case (state)
         LSM_RESET:     fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_RESET);
-        LSM_ACTIVE:    fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_ACTIVE);
+        LSM_ACTIVE, LSM_ACTIVE_PMNAK:
+                       fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_ACTIVE);
         LSM_RETRAIN:   fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_RETRAIN);
         LSM_L1:        fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_L1);
+        LSM_L2:        fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_L2);
         LSM_LINKRESET: fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_LINKRESET);
         LSM_DISABLED:  fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_IN_DISABLED);
         default: ;
       endcase
       if (cut) fcov.sample_request(ucie_lsm_fcov::RQ_LINKERROR_CUTS_EVENT);
     end
-    if (state == LSM_ACTIVE && cfg.le_react_max != 0) le_react_wait();
+    if (in_active() && cfg.le_react_max != 0) le_react_wait();
     linkerror_down(cfg.dwell());
     if (cut && cfg.rebringup_after_down) do_bringup();
     else le_absorbed = 1'b1;
@@ -507,33 +549,163 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   local function ucie_lsm_fcov::rq_ans_e down_bin(ucie_lsm_state_e to, ucie_lsm_state_e from);
     if (to == LSM_LINKRESET)
       case (from)
-        LSM_ACTIVE:  return ucie_lsm_fcov::RQ_LINKRESET_IN_ACTIVE;
+        LSM_ACTIVE, LSM_ACTIVE_PMNAK: return ucie_lsm_fcov::RQ_LINKRESET_IN_ACTIVE;
         LSM_RETRAIN: return ucie_lsm_fcov::RQ_LINKRESET_IN_RETRAIN;
         LSM_L1:      return ucie_lsm_fcov::RQ_LINKRESET_IN_L1;
+        LSM_L2:      return ucie_lsm_fcov::RQ_LINKRESET_IN_L2;
         default:     return ucie_lsm_fcov::RQ_LINKRESET_IN_RESET;
       endcase
     case (from)
-      LSM_ACTIVE:    return ucie_lsm_fcov::RQ_DISABLED_IN_ACTIVE;
+      LSM_ACTIVE, LSM_ACTIVE_PMNAK: return ucie_lsm_fcov::RQ_DISABLED_IN_ACTIVE;
       LSM_RETRAIN:   return ucie_lsm_fcov::RQ_DISABLED_IN_RETRAIN;
       LSM_L1:        return ucie_lsm_fcov::RQ_DISABLED_IN_L1;
+      LSM_L2:        return ucie_lsm_fcov::RQ_DISABLED_IN_L2;
       LSM_LINKRESET: return ucie_lsm_fcov::RQ_DISABLED_IN_LINKRESET;
       default:       return ucie_lsm_fcov::RQ_DISABLED_IN_RESET;
     endcase
   endfunction
 
-  // The Adapter's answer to a PM exit the Protocol Layer starts in L1 with
-  // lp_wake_req (UCIe r3.0 §10.2.9 has its Active request start the exit;
-  // README "Known limits"): pl_wake_ack (wake_responder), the pl_clk_req
-  // handshake before the status leaves L1 (§10.2.3.2 rule 7), Retrain, and
-  // Active once the Protocol Layer requests it. A Protocol Layer does this
-  // when it has traffic to send while the link is in L1.
+  // Active or its sub-state Active.PMNAK, where every Active rule holds
+  // (UCIe r3.0 §10.3).
+  function bit in_active();
+    return state inside {LSM_ACTIVE, LSM_ACTIVE_PMNAK};
+  endfunction
+
+  // The Protocol Layer's PM requests (UCIe r3.0 §10.2.9; see the header): L1
+  // or L2 in Active, Active in Active.PMNAK, L1 and L2. Each waits for an event in
+  // progress, a plain wait (LSM_EV_IDLE) excepted; nothing in UCIe bounds the
+  // answer.
+  local task pm_loop();
+    forever begin
+      ucie_lsm_req_e r;
+      job_e j;
+      @(lsm_vif.drv_cb);
+      if (!cfg.react_en || cfg.pm_by_adapter || reacting || taking ||
+          ev_busy && ev_kind != LSM_EV_IDLE || lsm_vif.drv_cb.lp_linkerror === 1'b1)
+        continue;
+      r = req_decode(lsm_vif.drv_cb.lp_state_req);
+      case (state)
+        LSM_ACTIVE: begin
+          if (!link_active || !(r inside {LSM_REQ_L1, LSM_REQ_L2})) continue;
+          j = JOB_PM_ENTRY;
+        end
+        LSM_ACTIVE_PMNAK: begin
+          if (r != LSM_REQ_ACTIVE) continue;
+          j = JOB_PM_ACK;
+        end
+        LSM_L1, LSM_L2: begin
+          if (r != LSM_REQ_ACTIVE) continue;
+          j = JOB_PM_EXIT;
+          if (fcov != null)
+            fcov.sample_request(state == LSM_L1 ? ucie_lsm_fcov::RQ_ACTIVE_IN_L1 :
+                                                  ucie_lsm_fcov::RQ_ACTIVE_IN_L2);
+        end
+        default: continue;
+      endcase
+      reacting = 1'b1;
+      `uvm_info(get_type_name(), $sformatf("lp_state_req %s in %s (r3.0 §10.2.9)", r.name(),
+                state.name()), UVM_MEDIUM)
+      run_job(j, null, r);
+      reacting = 1'b0;
+    end
+  endtask
+
+  // The answer to an L1 or L2 request in Active. The Protocol Layer has blocked
+  // new flits; its Receiver goes on taking them until PM is certain ("must
+  // continue receiving protocol data or Flits while the status is Active or
+  // Active.PMNAK"). The Adapter asks the remote die only after the stall
+  // handshake, and from then on the request is answered before anything else
+  // (no_cut), as for the Adapter's own PM entry (do_l1_entry). A framing error
+  // outstanding by then (replay_due) ends the request in a Retrain.
+  local task answer_pm(ucie_lsm_req_e r);
+    int unsigned pct = $urandom_range(99);
+    bit retrain;
+    wait_cycles(cfg.lat());
+    link_active = 1'b0;
+    foreach (gate[i]) begin
+      gate[i].rx_early = !parked(i);
+      gate[i].open = 1'b0;
+    end
+    wait_cycles(2);
+    foreach (gate[i]) while (gate[i].tx_busy || gate[i].stall_busy) @(lsm_vif.drv_cb);
+    no_cut = 1'b1;
+    stall_all(1'b1);
+    if (cfg.remote_rsp_max != 0) wait_cycles($urandom_range(cfg.remote_rsp_max));
+    if (pct < cfg.pm_refuse_pct) begin
+      stall_all(1'b0);
+      n_pm_refused++;
+      if (fcov != null) fcov.sample_request(ucie_lsm_fcov::RQ_PM_REFUSED);
+      set_state(LSM_ACTIVE_PMNAK);
+      open_gates();
+      no_cut = 1'b0;
+      return;
+    end
+    retrain = pct < cfg.pm_refuse_pct + cfg.pm_retrain_pct || replay_due();
+    if (!retrain) begin
+      // PM is certain unless a flit still on its way ends in an error.
+      foreach (gate[i]) gate[i].rx_early = 1'b0;
+      wait_cycles(2);
+      foreach (gate[i]) while (!gate[i].at_boundary()) @(lsm_vif.drv_cb);
+      retrain = replay_due();
+    end
+    if (retrain) begin
+      stall_all(1'b0);
+      no_cut = 1'b0;
+      n_pm_retrain++;
+      if (fcov != null) fcov.sample_request(ucie_lsm_fcov::RQ_PM_RETRAIN);
+      do_retrain(cfg.dwell());
+      return;
+    end
+    n_pm++;
+    if (fcov != null)
+      fcov.sample_request(r == LSM_REQ_L1 ? ucie_lsm_fcov::RQ_L1_IN_ACTIVE :
+                                            ucie_lsm_fcov::RQ_L2_IN_ACTIVE);
+    rx_active(1'b0);
+    set_state(r == LSM_REQ_L1 ? LSM_L1 : LSM_L2);
+    wait_cycles(cfg.lat());
+    stall_all(1'b0);
+    no_cut = 1'b0;
+  endtask
+
+  // A framing error is outstanding: a cancelled unit waits for the Retrain that
+  // comes before its replay (UCIe r3.0 Table 10-3 pl_error). PM needs every
+  // flit delivered (§10.2.9), so the link enters no L1 or L2 before that.
+  local function bit replay_due();
+    bit due;
+    foreach (gate[i]) due |= gate[i].replay_wait;
+    return due;
+  endfunction
+
+  // Active.PMNAK -> Active on the Protocol Layer's Active request (r3.0 Table
+  // 10-4 note b). The mainband runs on.
+  local task pmnak_ack();
+    wait_cycles(cfg.lat());
+    set_state(LSM_ACTIVE);
+  endtask
+
+  // A stall handshake of the Adapter's on every FDI (a PM entry's, or one in
+  // LinkError): raised and acknowledged, or ended.
+  local task stall_all(bit on);
+    foreach (rsp[i])
+      if (rsp[i] != null && !parked(i)) begin
+        if (on) rsp[i].stall_begin();
+        else rsp[i].stall_end();
+      end
+  endtask
+
+  // With cfg.pm_by_adapter: the exit from an L1 the Adapter entered on its own,
+  // when the Protocol Layer raises lp_wake_req there (it has traffic to send):
+  // pl_wake_ack (wake_responder), the pl_clk_req handshake before the status
+  // leaves L1 (UCIe r3.0 §10.2.3.2 rule 7), Retrain, and Active once the
+  // Protocol Layer requests it.
   local task pm_exit_loop();
     forever begin
       @(lsm_vif.drv_cb);
       // A wake that comes with lp_linkerror or a LinkReset or Disabled request
       // is the wake handshake of that request (r3.0 §10.2.3.1), which
       // req_loop answers.
-      if (!cfg.react_en || busy || ev_busy || reacting || taking || state != LSM_L1 ||
+      if (!cfg.react_en || !cfg.pm_by_adapter || busy || ev_busy || reacting || taking ||
+          state != LSM_L1 ||
           lsm_vif.drv_cb.lp_wake_req !== 1'b1 || lsm_vif.drv_cb.lp_linkerror === 1'b1 ||
           down_request() != LSM_REQ_NOP)
         continue;
@@ -547,6 +719,21 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
 
   local task do_pm_exit();
     wait_cycles(cfg.lat());
+    pm_leave();
+  endtask
+
+  // PM -> Active (UCIe r3.0 §10.2.9), pl_clk_req first (§10.2.3.2 rule 7). L1:
+  // through Retrain, where Active is a level (§10.3.3.4 rule 1). L2: through
+  // Reset, where pl_inband_pres falls and, the link still trained, rises again
+  // (Table 10-3; r4.0 spells the order out), and from there as any Active
+  // entry from Reset: the request is a new NOP->Active (§10.3.3.1 rule 1).
+  local task pm_leave();
+    if (state == LSM_L2) begin
+      move_to(LSM_RESET);
+      set_inband(1'b0);
+      do_bringup();
+      return;
+    end
     move_to(LSM_RETRAIN);
     wait_req(LSM_REQ_ACTIVE, "FDI-R41");
     clk_handshake(1'b0);
@@ -610,7 +797,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     forever begin
       bit req;
       @(lsm_vif.drv_cb);
-      if (busy || ev_busy || reacting || taking || state != LSM_ACTIVE || !link_active) continue;
+      if (busy || ev_busy || reacting || taking || !in_active() || !link_active) continue;
       foreach (gate[i]) req |= gate[i].retrain_req;
       if (!req) continue;
       reacting = 1'b1;
@@ -629,13 +816,21 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       LSM_EV_BRINGUP:     do_bringup();
       LSM_EV_RETRAIN:     do_retrain(dwell, it.to);
       LSM_EV_LINKERROR:   do_linkerror(dwell);
-      LSM_EV_L1_ENTRY:    do_l1_entry();
+      LSM_EV_L1_ENTRY: begin
+        do_l1_entry();
+        if (it.then_exit && state == LSM_L1) begin
+          wait_cycles(dwell);
+          if (fcov != null) fcov.sample_own(ucie_lsm_fcov::EV_L1_EXIT);
+          do_l1_exit();
+        end
+      end
       LSM_EV_L1_EXIT:     do_l1_exit();
-      LSM_EV_LINK_RESET:  do_link_reset(dwell, it.to == LSM_LINKERROR);
+      LSM_EV_LINK_RESET:  do_link_reset(dwell, it.to);
       LSM_EV_INBAND_DROP: inband_drop(dwell, 1'b0);
       LSM_EV_CLK_WAKE:    do_clk_wake();
-      LSM_EV_DISABLED:    do_disabled(dwell, it.to == LSM_LINKERROR);
+      LSM_EV_DISABLED:    do_disabled(dwell, it.to);
       LSM_EV_ABORT:       do_abort(it, dwell);
+      LSM_EV_RX_PAUSE:    do_rx_pause(dwell);
       default:            wait_cycles(dwell);
     endcase
   endtask
@@ -651,9 +846,13 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     if (!ok) `uvm_fatal(get_type_name(), {s.name(), " has no pl_state_sts encoding"})
     if (s != state) `uvm_info(get_type_name(), $sformatf("pl_state_sts %s -> %s (0x%0h)",
                                                          state.name(), s.name(), code), UVM_MEDIUM)
-    if (s != state && s inside {LSM_LINKERROR, LSM_RESET})
-      lsm_vif.drv_cb.pl_protocol_vld <= 1'b0;
-    lsm_vif.drv_cb.pl_phyinl1 <= s == LSM_L1;
+    if (s != state && s inside {LSM_LINKERROR, LSM_RESET}) set_vld(1'b0);
+    if (s != state) begin
+      pm_id++;
+      phy_left = s inside {LSM_L1, LSM_L2} ?
+                 $urandom_range(cfg.phyinl_lag_max, cfg.phyinl_lag_min) : 0;
+    end
+    if (phy_left == 0) set_phyinl(s);
     // Retrain is training; Active and the link-down states are not. Reset
     // keeps the value: a bringup raises it when training starts.
     if (s == LSM_RETRAIN) set_recenter(1'b1);
@@ -664,7 +863,9 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       pl_restart = 1'b0;
       rst_down = LSM_REQ_NOP;
     end
+    if (s != state) le_from_active = s == LSM_LINKERROR && in_active();
     state = s;
+    if (s != LSM_RESET) le_absorbed = 1'b0;  // the link has left that Reset
     if (s inside {LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED}) down_reset = 1'b1;
     // A request answered is new again once its state is reached (req_loop).
     if (s == LSM_LINKERROR) begin
@@ -690,8 +891,8 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     return cfg.park_idle_phy && cfg.n_phy > 1 && p != cfg.active_phy;
   endfunction
 
-  // pl_protocol_vld is 1 whenever pl_inband_pres is (the values are valid
-  // before the Protocol Layer samples them, r3.0 Table 10-3).
+  // pl_protocol_vld follows pl_inband_pres up, at once or some clocks later
+  // (cfg.protocol_vld_lag_max, late_loop).
   local task set_inband(bit v);
     if (v != inband_q) begin
       inband_was = inband_q;
@@ -699,7 +900,49 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     end
     inband_q = v;
     lsm_vif.drv_cb.pl_inband_pres <= v;
-    if (v) lsm_vif.drv_cb.pl_protocol_vld <= 1'b1;
+    if (v && !vld_q && vld_left == 0) begin
+      vld_left = $urandom_range(cfg.protocol_vld_lag_max);
+      if (vld_left == 0) set_vld(1'b1);
+    end else if (!v) begin
+      vld_left = 0;
+    end
+  endtask
+
+  local task set_vld(bit v);
+    if (v && !vld_q) vld_t = $time;
+    vld_q = v;
+    vld_left = 0;
+    lsm_vif.drv_cb.pl_protocol_vld <= v;
+  endtask
+
+  local task set_phyinl(ucie_lsm_state_e s);
+    lsm_vif.drv_cb.pl_phyinl1 <= s == LSM_L1;
+    lsm_vif.drv_cb.pl_phyinl2 <= s == LSM_L2;
+  endtask
+
+  // The late rises of pl_protocol_vld, and of pl_phyinl1 and pl_phyinl2. The
+  // latter move in a state where the Protocol Layer may be clock gated, so
+  // they take a pl_clk_req handshake of their own (UCIe r3.0 §10.2.3.2 rule
+  // 5), beside whatever the running job does. Asleep while none is due.
+  local task late_loop();
+    fork
+      forever begin
+        wait (vld_left != 0);
+        @(lsm_vif.drv_cb);
+        if (vld_left != 0 && --vld_left == 0) set_vld(1'b1);
+      end
+      forever begin
+        int unsigned id;
+        wait (phy_left != 0);
+        @(lsm_vif.drv_cb);
+        if (phy_left == 0 || --phy_left != 0) continue;
+        id = pm_id;
+        clk_ext_hold(1'b1);
+        if (id == pm_id) set_phyinl(state);
+        wait_pl_out("lp_clk_ack", 4'h1, "FDI-R18");
+        clk_ext_hold(1'b0);
+      end
+    join
   endtask
 
   local task set_recenter(bit v);
@@ -738,7 +981,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // simulator runs the two processes.
   local task clk_drive();
     forever begin
-      bit want = clk_req_q || clk_ext != 0;
+      bit want = clk_req_q || clk_ext != 0 || cfg.clk_req_tied;
       if (want == clk_pin) return;
       if (lsm_vif.drv_cb.lp_clk_ack !== clk_pin) begin
         wait_pl_out("lp_clk_ack", {3'b0, clk_pin}, want ? "FDI-R19" : "FDI-R18");
@@ -890,20 +1133,25 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     return cfg.remote_active_first_pct != 0 && $urandom_range(99) < cfg.remote_active_first_pct;
   endfunction
 
+  // It runs outside the processes a reset stops, so it ends its wait itself, and
+  // looks at the reset last, in the very clock that ended it.
   local task wake_responder();
     forever begin
       @(lsm_vif.drv_cb);
-      if (lsm_vif.drv_cb.rst_n !== 1'b1) begin
-        wake_ack_q = 1'b0;
-        lsm_vif.drv_cb.pl_wake_ack <= 1'b0;
-      end else if ((lsm_vif.drv_cb.lp_wake_req === 1'b1) != wake_ack_q &&
-                   !(wake_ack_hold && !wake_ack_q)) begin
+      if ((lsm_vif.drv_cb.lp_wake_req === 1'b1) != wake_ack_q && !(wake_ack_hold && !wake_ack_q))
+      begin
         bit want = !wake_ack_q;
-        repeat (cfg.lat() - 1) @(lsm_vif.drv_cb);
-        if ((lsm_vif.drv_cb.lp_wake_req === 1'b1) == want && !(want && wake_ack_hold)) begin
+        for (int unsigned n = cfg.lat(); n > 1 && lsm_vif.drv_cb.rst_n === 1'b1; n--)
+          @(lsm_vif.drv_cb);
+        if (lsm_vif.drv_cb.rst_n === 1'b1 && (lsm_vif.drv_cb.lp_wake_req === 1'b1) == want &&
+            !(want && wake_ack_hold)) begin
           wake_ack_q = want;
           lsm_vif.drv_cb.pl_wake_ack <= want;
         end
+      end
+      if (lsm_vif.drv_cb.rst_n !== 1'b1) begin
+        wake_ack_q = 1'b0;
+        lsm_vif.drv_cb.pl_wake_ack <= 1'b0;
       end
     end
   endtask
@@ -955,13 +1203,16 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     foreach (gate[i]) begin
       while (!(stall_wait ? gate[i].quiet() : gate[i].at_boundary())) begin
         @(lsm_vif.drv_cb);
-        if (++n == 100000) begin
+        if (++n == cfg.flit_end_timeout) begin
           `uvm_error(get_type_name(), $sformatf("phy%0d mainband never reached a flit boundary%s",
                      i, stall_wait ? " with no stall handshake under way" : ""))
           return;
         end
       end
     end
+    // What the caller does next answers any framing error: a Retrain, or a
+    // link-down that drops the flit. A PM entry looks at replay_due() first.
+    foreach (gate[i]) gate[i].retrain_req = 1'b0;
   endtask
 
   // A stall handshake carried into LinkError (close_gates without stall_wait)
@@ -987,6 +1238,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // rx_active handshake already started (remote_first) is only completed.
   local task active_entry();
     wait_cycles(cfg.lat());
+    foreach (gate[i]) gate[i].rx_off = 1'b0;  // an RX pause a request cut short
     if (rx_req_q) wait_pl_out("lp_rx_active_sts", 4'h1, "FDI-R26");
     else rx_active(1'b1);
     if (cfg.rx_early > 0 && state inside {LSM_RESET, LSM_RETRAIN} &&
@@ -996,13 +1248,22 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
       wait_cycles($urandom_range(cfg.rx_early));
     end
     wait_cycles(cfg.lat());
+    // The Protocol Layer samples the negotiated protocol in Reset (r3.0 Table
+    // 10-3 pl_protocol_vld): at least one clock with it valid.
+    while (state == LSM_RESET && (!vld_q || vld_t == $time)) @(lsm_vif.drv_cb);
     set_state(LSM_ACTIVE);
     foreach (gate[i]) gate[i].abort = 1'b0;
     foreach (gate[i]) gate[i].stall_cut = 1'b0;
-    foreach (gate[i]) gate[i].open = !parked(i);
-    foreach (gate[i]) gate[i].rx_early = 1'b0;
-    link_active = 1'b1;
+    open_gates();
   endtask
+
+  local function void open_gates();
+    foreach (gate[i]) begin
+      gate[i].open = !parked(i);
+      gate[i].rx_early = 1'b0;
+    end
+    link_active = 1'b1;
+  endfunction
 
   // -------------------------------------------------------------------------
   // Events
@@ -1053,8 +1314,8 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     int unsigned trig = 0;
     int unsigned n = 0;
     bit          rx_first;
-    if (state != LSM_ACTIVE) begin
-      `uvm_error(get_type_name(), $sformatf("Retrain requested in %s; ignored", state.name()))
+    if (!in_active()) begin
+      ignored("Retrain");
       return;
     end
     if (!(to inside {LSM_UNKNOWN, LSM_ACTIVE, LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED}))
@@ -1088,6 +1349,33 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     active_entry();
   endtask
 
+  // The rx_active handshake down and up again with the status Active
+  // throughout (UCIe r3.0 §10.2.7 rule 6 lets the Adapter do so; no flit goes
+  // to the Protocol Layer from the fall to the new handshake's end). The TX
+  // side runs on. A request answered meanwhile ends it where it stands.
+  task do_rx_pause(int unsigned dwell);
+    if (!in_active()) begin
+      ignored("RX pause");
+      return;
+    end
+    foreach (gate[i]) gate[i].rx_off = 1'b1;
+    wait_cycles(2);
+    foreach (gate[i]) while (gate[i].rx_busy) @(lsm_vif.drv_cb);
+    rx_active(1'b0);
+    wait_cycles(dwell);
+    rx_active(1'b1);
+    foreach (gate[i]) gate[i].rx_off = 1'b0;
+  endtask
+
+  // An event the state does not allow. With the Protocol Layer requesting PM on
+  // its own, a test's event may find the link in L1 or L2, or already out of
+  // it, or retrained: that is no mistake of the test.
+  local function void ignored(string what);
+    string m = $sformatf("%s requested in %s; ignored", what, state.name());
+    if (cfg.pm_by_adapter || n_pm + n_pm_retrain == 0) `uvm_error(get_type_name(), m)
+    else `uvm_info(get_type_name(), m, UVM_LOW)
+  endfunction
+
   // NOP->Active progress in Retrain: 0 none, 1 NOP seen, 2 Active after NOP
   // (stays 2: the Adapter has taken the request).
   local function int unsigned retrain_trigger(int unsigned trig);
@@ -1098,10 +1386,10 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   endfunction
 
   task do_linkerror(int unsigned dwell);
-    if (!(le_absorbed && state != LSM_ACTIVE)) begin
+    if (!le_absorbed) begin
       le_on_way = 1'b1;
       n_le++;
-      if (state == LSM_ACTIVE && $urandom_range(99) < cfg.le_mid_flit_pct) abort_mid_flit();
+      if (in_active() && $urandom_range(99) < cfg.le_mid_flit_pct) abort_mid_flit();
       linkerror_down(dwell);
     end
     le_absorbed = 1'b0;
@@ -1120,7 +1408,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     int unsigned n;
     bit tx;
     bit rx;
-    while (n < 5000) begin
+    while (n < cfg.mid_flit_wait) begin
       foreach (gate[i]) begin
         tx |= gate[i].tx_busy;
         rx |= gate[i].rx_busy;
@@ -1179,9 +1467,12 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // ms minimum residency), seen from the second clock of the stay on. Either
   // way never while lp_linkerror is 1, nor before a stall handshake carried
   // into LinkError has finished (leave_linkerror). pl_clk_req, if high, is
-  // released first.
+  // released first. The stay may begin with a stall handshake of its own
+  // (le_stall).
   local task linkerror_stay(int unsigned dwell);
     int unsigned n;
+    if (le_from_active && cfg.le_stall_pct != 0 && $urandom_range(99) < cfg.le_stall_pct)
+      le_stall();
     forever begin
       if (cfg.down_exit_on != LSM_EXIT_PL && n >= dwell) break;
       if (cfg.down_exit_on != LSM_EXIT_INTERNAL && n >= 2 && n >= cfg.linkerror_min_res &&
@@ -1195,6 +1486,22 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     end
     if (clk_req_q) clk_handshake(1'b0);
     leave_linkerror();
+  endtask
+
+  // A stall handshake the Adapter starts in LinkError (cfg.le_stall_pct; UCIe
+  // r3.0 §10.3.3.7), some clocks after it left Active: the TX responder drains
+  // what the Protocol Layer still presents, the rest of a flit the LinkError
+  // cut included, until lp_stallack.
+  local task le_stall();
+    foreach (gate[i]) if (gate[i].stall_busy) return;  // one carried in runs already
+    wait_cycles($urandom_range(8, 1));
+    `uvm_info(get_type_name(), "LinkError: the Adapter stalls and drains the Protocol Layer",
+              UVM_MEDIUM)
+    n_le_stalls++;
+    if (fcov != null) fcov.sample_own(ucie_lsm_fcov::EV_STALL_IN_LINKERROR);
+    stall_all(1'b1);
+    wait_cycles(cfg.lat());
+    stall_all(1'b0);
   endtask
 
   // LinkReset or Disabled until its exit to Reset (r3.0 §10.3.3.5 rule 1,
@@ -1229,8 +1536,7 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   // in LinkError "as long as lp_linkerror=1", and the Protocol Layer may hold
   // it as long as it likes, so the wait has no bound and no error (the monitor
   // checks the exit, FDI-R49). cfg.linkerror_hold_report only reports it.
-  // A stall handshake still open is let finish first (stalls_done); none
-  // starts in LinkError.
+  // A stall handshake still open is let finish first (stalls_done).
   local task leave_linkerror();
     int unsigned n;
     stalls_done();
@@ -1247,21 +1553,33 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     set_state(LSM_RESET);
   endtask
 
-  // PM entry: stall the Protocol Layer's TX at a flit boundary first (r3.0 §10.3.2,
-  // FDI-R38). A request the Protocol Layer makes meanwhile waits until the
-  // stall handshake is complete (no_cut): LinkError need not wait for it
+  // The Adapter's own L1 entry (cfg.pm_by_adapter), without the request r3.0
+  // has it wait for (§10.3.3.2 rule 2). It stalls the Protocol Layer's TX at a
+  // flit boundary first (§10.3.2, FDI-R38). A request the Protocol Layer makes
+  // meanwhile waits until the stall handshake is complete (no_cut): LinkError need not wait for it
   // (§10.3.3.7) but may. With `cut` LinkReset or Disabled (do_abort, it.early)
   // the status moves on to it, and pl_inband_pres falls, in the first clock
   // of L1, under a pl_clk_req the caller raised before the entry (§10.2.3.2
   // rule 7). The stall handshake then completes all four phases before L1 is
   // reported, the alternate order the §10.3.2 Implementation Note allows,
-  // so the PM entry is complete before the status changes again.
+  // so the PM entry is complete before the status changes again. A framing
+  // error outstanding (replay_due) is dealt with first, by a Retrain.
   task do_l1_entry(ucie_lsm_state_e cut = LSM_UNKNOWN);
+    if (!cfg.pm_by_adapter) begin
+      `uvm_error(get_type_name(), {"L1 entry by the Adapter without cfg.pm_by_adapter: UCIe r3.0 ",
+                 "§10.3.3.2 rule 2 has it wait for lp_state_req L1; ignored"})
+      return;
+    end
     if (state != LSM_ACTIVE) begin
       `uvm_error(get_type_name(), $sformatf("L1 entry requested in %s; ignored", state.name()))
       return;
     end
     close_gates();
+    while (replay_due()) begin
+      do_retrain(cfg.dwell());
+      while (replay_due()) @(lsm_vif.drv_cb);
+      close_gates();
+    end
     no_cut = 1'b1;
     foreach (rsp[i]) if (rsp[i] != null && !parked(i)) rsp[i].stall_begin();
     rx_active(1'b0);
@@ -1280,60 +1598,65 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
     no_cut = 1'b0;
   endtask
 
-  // PM exit requested by the remote side: clk_req before leaving L1, then
-  // Retrain, and Active once the Protocol Layer requests it (UCIe r3.0 §10.2.9,
-  // §10.2.3.2 rule 7; FDI-R41).
+  // PM exit, from L1 or L2, requested by the remote side: clk_req before
+  // leaving it, then pm_leave (UCIe r3.0 §10.2.9, §10.2.3.2 rule 7; FDI-R41).
   task do_l1_exit();
-    if (state != LSM_L1) begin
-      `uvm_error(get_type_name(), $sformatf("L1 exit requested in %s; ignored", state.name()))
+    if (!(state inside {LSM_L1, LSM_L2})) begin
+      ignored("PM exit");
       return;
     end
     clk_handshake(1'b1);
     wait_cycles(cfg.lat());
-    set_state(LSM_RETRAIN);
-    wait_req(LSM_REQ_ACTIVE, "FDI-R41");
-    clk_handshake(1'b0);
-    active_entry();
+    pm_leave();
   endtask
 
-  task do_link_reset(int unsigned dwell, bit escalate = 1'b0);
-    link_down(LSM_LINKRESET, dwell, escalate);
+  task do_link_reset(int unsigned dwell, ucie_lsm_state_e next = LSM_UNKNOWN);
+    link_down(LSM_LINKRESET, dwell, next);
     if (cfg.rebringup_after_down) do_bringup();
   endtask
 
   // Adapter-initiated Disabled (software Link Disable or the remote partner,
   // r3.0 §10.3.3.6).
-  task do_disabled(int unsigned dwell, bit escalate = 1'b0);
-    link_down(LSM_DISABLED, dwell, escalate);
+  task do_disabled(int unsigned dwell, ucie_lsm_state_e next = LSM_UNKNOWN);
+    link_down(LSM_DISABLED, dwell, next);
     if (cfg.rebringup_after_down) do_bringup();
   endtask
 
   // LinkReset or Disabled, then Reset (down_stay: after `dwell` cycles on the
   // Adapter's internal request, or on the Protocol Layer's Active request;
-  // r3.0 §10.3.3.5 rule 1, §10.3.3.6). Entered from Active, Retrain, L1,
+  // r3.0 §10.3.3.5 rule 1, §10.3.3.6). Entered from Active, Retrain, L1, L2,
   // Reset or (Disabled) LinkReset (§10.3.3.1 rules 2 and 3, §10.3.3.5 rule
-  // 2, §10.3.3.8). With `escalate` the Adapter goes on to LinkError before
-  // Reset after the dwell (LinkReset and Disabled may both move to LinkError,
-  // §10.3.3.5 rule 4, §10.3.3.6). LinkReset and Disabled are states where the
+  // 2, §10.3.3.8). With `next` the Adapter goes on to another state after the
+  // dwell, before Reset: LinkError from either (§10.3.3.5 rule 4, §10.3.3.6),
+  // or Disabled from LinkReset, on its own request or the remote die's
+  // (§10.3.3.5 rule 2; r4.0 has the status change once the sideband handshake
+  // is done, which the dwell stands for). LinkReset and Disabled are states where the
   // Protocol Layer may gate its clocks (UCIe r3.0 §10.2.3), so pl_clk_req is
   // released for the stay and raised again before the status leaves (rules 6
   // and 7); entered from Reset, LinkReset or L1, the request comes first,
   // before rx_active falls, there as well (rule 5).
-  local task link_down(ucie_lsm_state_e s, int unsigned dwell, bit escalate = 1'b0);
+  local task link_down(ucie_lsm_state_e s, int unsigned dwell,
+                       ucie_lsm_state_e next = LSM_UNKNOWN);
+    if (!(next inside {LSM_UNKNOWN, LSM_LINKERROR} ||
+          next == LSM_DISABLED && s == LSM_LINKRESET))
+      `uvm_fatal(get_type_name(), {s.name(), " cannot end in ", next.name()})
     close_gates();
     if (lsm_gated(state) && state != s && !clk_req_q) clk_handshake(1'b1);
     rx_active(1'b0);
     move_to(s);
     set_inband(1'b0);
     clk_release();
-    if (escalate) begin
+    if (next != LSM_UNKNOWN) begin
       wait_cycles(dwell);
-      `uvm_info(get_type_name(), {s.name(), " escalates to LinkError"}, UVM_LOW)
-      move_to(LSM_LINKERROR);
-      linkerror_stay(dwell);
-      return;
+      `uvm_info(get_type_name(), {s.name(), " goes on to ", next.name()}, UVM_LOW)
+      move_to(next);
+      if (next == LSM_LINKERROR) begin
+        linkerror_stay(dwell);
+        return;
+      end
+      clk_release();
     end
-    down_stay(s, dwell);
+    down_stay(next == LSM_UNKNOWN ? s : next, dwell);
     move_to(LSM_RESET);
     clk_release();
   endtask
@@ -1392,8 +1715,10 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
                                    " (UCIe r3.0 §10.2.3.2 rule 7; it.gap 0)"})
     `uvm_info(get_type_name(), {"abort: ", it.convert2string()}, UVM_LOW)
     if (it.in_l1) begin
-      if (state != LSM_ACTIVE) begin
-        `uvm_error(get_type_name(), $sformatf("L1 abort requested in %s; ignored", state.name()))
+      if (state != LSM_ACTIVE || !cfg.pm_by_adapter) begin
+        `uvm_error(get_type_name(), $sformatf(
+                   "L1 abort requested in %s, pm_by_adapter %0b; ignored", state.name(),
+                   cfg.pm_by_adapter))
         return;
       end
       if (early) clk_handshake(1'b1);
@@ -1492,15 +1817,23 @@ class ucie_lsm_driver extends uvm_driver #(ucie_lsm_item);
   //  - not once the Protocol Layer may have requested Active: the drop does
   //    not stop an Active entry under way, which then runs with
   //    pl_inband_pres low;
-  //  - not across a reset (rst_n low): the reset clears the drop's hold, but
-  //    the drop runs on, waits for an lp_clk_ack the reset Protocol Layer may
-  //    not give (FDI-R18 after req_timeout) and raises pl_inband_pres at its
-  //    end, in the middle of the next bringup;
   //  - not while the link may leave Reset otherwise (a LinkReset, Disabled or
   //    LinkError request, an abort): the drop raises pl_inband_pres at its end
   //    in whatever state the link is then in.
+  // A reset ends it where it stands. It runs in the caller's process, so it may
+  // still have moved a pin in the reset's first clock after run_phase drove
+  // them all back; they are driven back once more.
   task do_inband_drop(int unsigned dwell);
-    inband_drop(dwell, 1'b1);
+    fork
+      begin
+        fork
+          inband_drop(dwell, 1'b1);
+          while (lsm_vif.drv_cb.rst_n === 1'b1) @(lsm_vif.drv_cb);
+        join_any
+        disable fork;
+      end
+    join
+    if (lsm_vif.drv_cb.rst_n !== 1'b1) drive_idle();
   endtask
 
   local task inband_drop(int unsigned dwell, bit beside);

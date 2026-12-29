@@ -154,8 +154,10 @@ class aou_rx_lat_mon extends uvm_component;
     return "";
   endfunction
 
+  // The Adapter's header and CRC bytes are not L3's.
   static function bit same_bytes(aou_l3_flit_item lf, ucie_flit_item rf);
-    foreach (lf.bytes[i]) if (lf.bytes[i] != rf.data[i]) return 0;
+    foreach (lf.bytes[i])
+      if (!ucie_fdi_pkg::is_adapter_byte(i) && lf.bytes[i] != rf.data[i]) return 0;
     return 1;
   endfunction
 

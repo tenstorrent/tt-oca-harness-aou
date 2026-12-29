@@ -36,7 +36,7 @@ class aou_fdi_t1_link_stress_test extends aou_fdi_t1_bringup_test;
       ucie_lsm_event_seq ev;
       case ($urandom_range(6))
         0: ev = ucie_lsm_event_seq::of(LSM_EV_RETRAIN);
-        1: ev = ucie_lsm_l1_seq::type_id::create("ev");
+        1: ev = ucie_lsm_event_seq::of(LSM_EV_L1_ENTRY);  // and its end, l1_cycle()
         2: ev = ucie_lsm_event_seq::of(LSM_EV_LINKERROR);
         3: ev = ucie_lsm_event_seq::of(LSM_EV_LINK_RESET);
         4: ev = ucie_lsm_event_seq::of(LSM_EV_CLK_WAKE);
@@ -54,7 +54,8 @@ class aou_fdi_t1_link_stress_test extends aou_fdi_t1_bringup_test;
       `uvm_info(get_type_name(), $sformatf("event %0d: %s%s", i, ev.ev_kind.name(),
                 ev.ev_to == LSM_UNKNOWN ? "" : {" ending in ", ev.ev_to.name()}), UVM_LOW)
       fork
-        ev.start(env.lsm.sqr);
+        if (ev.ev_kind == LSM_EV_L1_ENTRY) l1_cycle();
+        else ev.start(env.lsm.sqr);
         send_flits($urandom_range(6, 1), 40);
       join
       wait_link_up(ev.ev_kind.name());

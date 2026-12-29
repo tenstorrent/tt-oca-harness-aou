@@ -304,7 +304,7 @@ tags = ["features"]
 run_modes = ["features"]
 args = ["+lp_reset=1"]
 
-# 16.11/16.12: the early table fills to 32 writes (AWREADY held) and drains as the
+# 16.11/16.12: the early table fills to RPn_S_WR_MO_CNT writes (AWREADY held) and drains as the
 # remote B responses arrive. Every build has early response, so it runs on each.
 [[tests]]
 name = "aou_early_bresp_test.early_en-1.early_full-1"
@@ -465,7 +465,8 @@ args = ["+early_en=per_rp", "+dp_buf_pct=50"]
 # 16.17: the manager keeps an AW waiting at the early-response limit. MAS 3.7.5 says
 # O_PENDING_CNT_OVER fires and reaches the interrupt controller; the signal was
 # unconnected and PR #89 removed it for the write-transaction watchdog
-# INT_EARLY_WDT_ERR, so FEAT-R21 is not checked and the run reports the watchdog pin.
+# INT_EARLY_WDT_ERR, so FEAT-R21 is not checked. The watchdog is on here and expires
+# while the AW waits (env.cg_wdt expiry_aw_waiting).
 [[tests]]
 name = "aou_early_bresp_test.early_en-1.early_full-1.early_over-1"
 module = { uvm = "aou_early_bresp_test" }
@@ -479,7 +480,8 @@ args = ["+early_en=1", "+early_full=1", "+early_over=1"]
 # 16.17-16.23: the write-transaction watchdog (MAS software-operation 7.2.6).
 # Writes hang until it expires; software reads and clears it, the device is
 # reset (AOU_SW_RESET or I_RESETN, random per seed unless +wdt_reset), and it
-# expires again; aou_t1_wdt_chk checks every step. Early
+# expires again. The sequence's status reads, aou_t1_wdt_chk (when the interrupt
+# rises), aou_t1_irq_chk and aou_t1_tr_done_chk judge it. Early
 # response, the RP that hangs and the reset are random per seed.
 [[tests]]
 name = "aou_wdt_test"
@@ -507,7 +509,8 @@ args = ["+wdt_case=near_miss", "+wdt_thr=64"]
 # B handshakes of non-bufferable writes, placed by holding BREADY, restart the
 # count T-3..T idle cycles after their AW, with another write still hung (no
 # expiry: a watchdog that ignored responses would fire), then one comes 2
-# cycles after the threshold, after the expiry. The threshold must exceed the
+# cycles after the threshold, after the expiry. After the device reset one B comes
+# at T/2 and nothing follows it. The threshold must exceed the
 # write round trip.
 [[tests]]
 name = "aou_wdt_test.wdt_case-near_miss_b.wdt_thr-400"

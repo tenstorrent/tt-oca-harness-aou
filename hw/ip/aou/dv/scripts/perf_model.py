@@ -667,8 +667,9 @@ def judge(meas, tgt):
     return ("+".join(bad) or "PASS"), ratio
 
 
-def collect(out_dir):
-    """[(run_dir, perf)] for every out/**/perf.json."""
+def collect(out_dir, unread=None):
+    """[(run_dir, perf)] for every out/**/perf.json; the paths of those that can't be read
+    are added to the list unread."""
     res = []
     for p in sorted(glob.glob(os.path.join(out_dir, "**", "perf.json"), recursive=True)):
         try:
@@ -676,6 +677,8 @@ def collect(out_dir):
                 res.append((os.path.dirname(p), json.load(fh)))
         except (OSError, ValueError) as e:
             print(f"skip {p}: {e}", file=sys.stderr)
+            if unread is not None:
+                unread.append(p)
     return res
 
 
@@ -687,10 +690,10 @@ def run_verdict(run_dir):
         return "?"
 
 
-def judge_runs(out_dir, table, live=False):
+def judge_runs(out_dir, table, live=False, unread=None):
     """Rows: one per (run, bandwidth window, link with data or a target)."""
     rows = []
-    for run_dir, perf in collect(out_dir):
+    for run_dir, perf in collect(out_dir, unread):
         b = perf.get("build", {})
         own = {}
         if live:
@@ -729,7 +732,15 @@ def _f(v, fmt="{:.2f}"):
     return "-" if v is None else fmt.format(v)
 
 
+def write_report(path, text):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 def cmd_check(args):
+    if args.output:   # a check that stops part-way must not leave an older report
+        write_report(args.output, "# Performance check\n\nThis check did not finish.\n")
     table = read_svh()
     live = bool(os.environ.get("D2D_COMPARE"))
     lines = ["# Performance check", "",
@@ -754,7 +765,16 @@ def cmd_check(args):
         bad += len(drift)
     else:
         lines += ["D2D_COMPARE not set: no drift check, no per-run model.", ""]
-    rows = judge_runs(args.out_dir, table, live)
+    unread = []
+    rows = judge_runs(args.out_dir, table, live, unread)
+    if not rows and not unread:
+        nothing = f"no perf.json with a bandwidth window under {args.out_dir}"
+        print(f"perf_check: {nothing}; nothing judged", file=sys.stderr)
+        lines += [f"Nothing judged, which counts as failing: {nothing}.", ""]
+        bad += 1
+    bad += len(unread)
+    if unread:
+        lines += ["Not readable, counted as failing:", ""] + [f"- {p}" for p in unread] + [""]
     lines += ["Check: BELOW (T1-P02), ABOVE (T1-P03), MIX (T1-P04), SHORT (steady state below "
               "min_ss_flits). mix err: largest message-count difference from the model's mix.",
               "", "| run | verdict | window | dir | measured B/cyc | model | ratio | check | "
@@ -766,9 +786,7 @@ def cmd_check(args):
         bad += not r["verdict"].startswith("PASS")
     text = "\n".join(lines) + "\n"
     if args.output:
-        os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-        with open(args.output, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        write_report(args.output, text)
         print(f"wrote {args.output}")
     else:
         sys.stdout.write(text)

@@ -17,7 +17,7 @@
 // tell an execution the DUT asked for before the reset from one it asks for
 // afterwards.
 // Like a local subordinate it gives each response a BUSER or one RUSER per
-// beat from cfg.user_mode; aou_t1_l4a_adapter sends them as the FLEX of the
+// beat from cfg.user_pat; aou_t1_l4a_adapter sends them as the FLEX of the
 // WriteResp/ReadData and aou_t1_attr_chk checks the DUT's S port presents them.
 // Cycles are counted on cfg.vif's mon_cb; vif is needed only for nonzero latency
 // or same-ID waits.
@@ -101,7 +101,7 @@ class aou_remote_axi_model extends uvm_component;
         `uvm_error(get_type_name(), $sformatf("write request needs %0d data/strb beats: %s",
                                               req.beats(), req.convert2string()))
       else rsp.bresp = cfg.mem.axi_write(rsp, cfg.exclusive_en);
-      rsp.buser = cfg.one_user();
+      rsp.buser = cfg.next_user();
     end else begin
       if (!rd_next.exists(id)) begin
         rd_next[id]  = 0;

@@ -7,11 +7,15 @@ The model tests need D2D_COMPARE (a d2d-compare checkout) and are skipped
 without it. Run: D2D_COMPARE=<checkout> python3 scripts/test_perf_model.py
 """
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -454,6 +458,54 @@ class TableTest(unittest.TestCase):
         self.assertEqual(rows["l2r"]["verdict"], "PASS")
         self.assertEqual(rows["r2l"]["verdict"], "BELOW+SHORT")
         self.assertEqual(rows["l2r"]["build"], "vcs-t1-1x512-sp64")
+
+
+class CheckTest(unittest.TestCase):
+    def check(self, out, output=None):
+        err = io.StringIO()
+        with unittest.mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()) as text, \
+                contextlib.redirect_stderr(err):
+            os.environ.pop("D2D_COMPARE", None)
+            rc = pm.cmd_check(argparse.Namespace(out_dir=out, output=output))
+        return rc, text.getvalue() + err.getvalue()
+
+    def test_nothing_judged_fails(self):
+        """No perf.json, one without a window, and one that can't be read are not a pass."""
+        with tempfile.TemporaryDirectory() as out:
+            rc, text = self.check(out)
+            self.assertEqual(rc, 1, text)
+            self.assertIn("nothing judged", text)
+            path = os.path.join(out, "perf.json")
+            for body, want in (('{"windows": []}', "nothing judged"),
+                               ('{"windows": [', "0 window links judged, 1 drift/failing")):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                rc, text = self.check(out)
+                self.assertEqual(rc, 1, text)
+                self.assertIn(want, text)
+
+    def test_report_is_this_check(self):
+        """With nothing to judge the report says so and keeps the lines before it (the drift, with
+        a live model); a check that stops part-way says that it did not finish."""
+        with tempfile.TemporaryDirectory() as out:
+            report = os.path.join(out, "perf_check.md")
+
+            def old():
+                with open(report, "w", encoding="utf-8") as fh:
+                    fh.write("an older report\n")
+            old()
+            self.assertEqual(self.check(out, report)[0], 1)
+            with open(report, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertNotIn("an older report", text)
+            self.assertIn("Nothing judged", text)
+            self.assertIn("no drift check", text)
+            old()
+            with unittest.mock.patch.object(pm, "judge_runs", side_effect=KeyError("x")), \
+                    self.assertRaises(KeyError):
+                self.check(out, report)
+            with open(report, encoding="utf-8") as fh:
+                self.assertIn("did not finish", fh.read())
 
 
 if __name__ == "__main__":

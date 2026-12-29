@@ -7,6 +7,7 @@
 package aou_apb_pkg;
   import uvm_pkg::*;
   `include "uvm_macros.svh"
+  import aou_rule_pkg::*;
 
   typedef enum bit {
     AOU_APB_READ,

@@ -69,8 +69,8 @@ so nothing may be added that works only through it.
   freshness), which the GitHub smoke workflow runs before building.
 - **Script changes come with self-tests of their edge cases.** The scripts need
   Python 3.12 or later; `ruff check` (repository root) must stay clean, and every
-  `scripts/test_*.py` and `scripts/bugs/test_*.py` must pass (the GitHub
-  `python.yml` workflow runs both). A change that selects, matches, filters or
+  `scripts/test_*.py` and `scripts/bugs/test_*.py` must pass (`make lint`
+  and the GitHub `python.yml` workflow run both). A change that selects, matches, filters or
   summarizes runs adds a self-test case for each of these that applies: an empty
   selection, which must mean nothing or an explicit error, never "all"; IDs that
   share a prefix (`a` and `a.b`, since `run_list.py` accepts a dotted RID, and `a`
@@ -159,11 +159,10 @@ so nothing may be added that works only through it.
   3. Stimulus quality ("every RP reached 32 pending", "the sweep reached
      offset X", "at least one stall ended") is functional coverage: a bin of a
      covergroup that feeds its `aou_fc_group`, never an error.
-- Example: the debug-window check T1-E19 used to sit in the error test's
-  sequence, which compared the beats of the reads it issued. Now
-  `aou_t1_dbg_fifo_chk` predicts each RP's error FIFO from the M-port error
-  responses and remote completions it observes, and checks every debug-window
-  read and pop in any test; the sequence only issues them.
+- Example: for the debug window (T1-E19), `aou_t1_dbg_fifo_chk` predicts each
+  RP's error FIFO from the M-port error responses and remote completions it
+  observes, and checks every debug-window read and pop in any test; the
+  sequence only issues them.
 
 ## Reporting bugs
 

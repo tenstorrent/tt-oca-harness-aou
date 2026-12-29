@@ -16,18 +16,16 @@
 //   INT_ACTIVATE_START    AOU_INIT.INT_ACTIVATE_START, no mask (MAS 7.2.1 lists none)
 //   INT_DEACTIVATE_START  AOU_INIT.INT_DEACTIVATE_START, no mask
 //   INT_FDI_LINK_DOWN     AOU_INIT.INT_FDI_LINK_DOWN, INT_FDI_LINK_DOWN_MASK
-// INT_EARLY_WDT_ERR is judged by aou_t1_wdt_chk (FEAT-R27) from its status
-// taps; here it only feeds the coverage.
+//   INT_EARLY_WDT_ERR     WRITE_EARLY_RESPONSE_RPn.WDT_TRANS_TIMEOUT_ERR, INT_EARLY_WDT_MASK
 //
 // Black-box: the status is known only from the register reads software makes
 // (in any test), the mask from the writes to AOU_INTERRUPT_MASK. Reads and
-// writes are seen on the SFR's APB port on the core clock (aou_wdt_if, the tap
-// aou_t1_wdt_chk judges its reads on), so a read is compared with the pins in
-// the cycle the SFR samples the register (the setup cycle; the data returns in
-// the access cycle). No document gives a delay between a status bit or a mask
-// and its pin; the pin is judged in the same cycle as the status it reflects
-// (taken from the RTL, where each pin is a combinational function of the
-// status and mask flops).
+// writes are seen on the SFR's APB port on the core clock (aou_wdt_if), so a
+// read is compared with the pins in the cycle the SFR samples the register (the
+// setup cycle; the data returns in the access cycle). No document gives a delay
+// between a status bit or a mask and its pin; the pin is judged in the same
+// cycle as the status it reflects (taken from the RTL, where each pin is a
+// combinational function of the status and mask flops).
 //   REG-R12: a read showing a status bit set with its mask clear finds the
 //            interrupt high in the cycle the register was sampled.
 //   REG-R13: an interrupt whose mask bits are all set is low (every cycle).
@@ -53,7 +51,6 @@ class aou_t1_irq_chk extends uvm_component;
   `uvm_component_utils(aou_t1_irq_chk)
 
   localparam int N_IRQ = 8;
-  localparam int WDT = 7;          // INT_EARLY_WDT_ERR: coverage only
   localparam int MAX_SLOT = 32;
 
   aou_core     rm;
@@ -170,7 +167,7 @@ class aou_t1_irq_chk extends uvm_component;
       `AOU_FC_REG_XIGN("act_start|deact_start,s0m1p0|s1m1p0")
       fc_irq.plan("19.1", "x_state", "act_start,*");
       fc_irq.plan("19.2", "x_state", "deact_start,*");
-      fc_irq.plan("19.5", "x_state", "early_resp,s1m0p1");
+      fc_irq.plan("16.5 19.5", "x_state", "early_resp,s1m0p1");
       fc_irq.plan("19.6", "x_state", "linkreset,s1m0p1");
       fc_irq.plan("19.7", "x_state", "si0_id,s1m1p0");
       fc_irq.plan("19.8", "x_state", "mi0_id,s1m1p0");
@@ -181,6 +178,7 @@ class aou_t1_irq_chk extends uvm_component;
       fc_irq.plan("19.9", "x_state", "early_resp,s1m1p0");
       fc_irq.plan("19.10", "x_state", "linkreset,s1m1p0");
       fc_irq.plan("16.21", "x_state", "early_wdt,s1m1p0");
+      fc_irq.plan("19.13", "x_state", "link_down,*");
     end
     fc_w1c = db.group("env.cg_irq_w1c", fresh);
     if (fresh) begin
@@ -203,6 +201,7 @@ class aou_t1_irq_chk extends uvm_component;
                         "clear_race"})
       fc_w1c.plan("19.11");
       fc_w1c.plan("20.13", "x_w1c", "si0_id,clear_set");
+      fc_w1c.plan("19.13", "x_w1c", "link_down,clear_none|clear_set");
       fc_w1c.plan("9.9 19.4", "x_w1c", "mi0_id,clear_none|clear_set");
     end
     fc_tmo = db.group("env.cg_tmo", fresh);
@@ -301,7 +300,7 @@ class aou_t1_irq_chk extends uvm_component;
                "split_rid_mismatch_err", "int_mi0_id_mismatch_mask");
       add_slot(3, $sformatf("write_early_response_rp%0d", r), r,
                "write_resp_err", "int_early_resp_mask");
-      add_slot(WDT, $sformatf("write_early_response_rp%0d", r), r,
+      add_slot(7, $sformatf("write_early_response_rp%0d", r), r,
                "wdt_trans_timeout_err", "int_early_wdt_mask");
     end
     add_slot(4, "aou_init", -1, "int_activate_start", "");
@@ -404,7 +403,6 @@ class aou_t1_irq_chk extends uvm_component;
         sample_actmsg(d);
       end
       known_set[s] = st;
-      if (i == WDT) continue;
       aou_rule_log::check("REG-R12", get_type_name());
       if (um != 0 && !rd_pins[i]) begin
         aou_rule_log::fire("REG-R12", get_type_name());
@@ -461,7 +459,6 @@ class aou_t1_irq_chk extends uvm_component;
 
   protected function void per_cycle(bit [N_IRQ-1:0] pins);
     for (int i = 0; i < N_IRQ; i++) begin
-      if (i == WDT) continue;
       aou_rule_log::check("REG-R13", get_type_name());
       if (pins[i] && all_masked(i, mask)) begin
         if (!mask_rep[i]) begin

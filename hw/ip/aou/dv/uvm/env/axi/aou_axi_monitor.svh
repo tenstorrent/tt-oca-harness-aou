@@ -4,7 +4,7 @@
 // Rebuilds complete transactions from the pins and publishes them on ap: a
 // write after its B handshake, a read after its last R beat. W bursts pair with
 // AWs in order whichever comes first. With cfg.checks_en it also checks the
-// protocol rules AXI-R01..R19 (checkers/rules.csv), all from mon_cb samples.
+// protocol rules AXI-R01..R20 (checkers/rules.csv), all from mon_cb samples.
 // With cfg.cov_en it samples txn_cg, zero_cg, depth_cg and order_cg.
 class aou_axi_monitor extends uvm_monitor;
   `uvm_component_utils(aou_axi_monitor)
@@ -33,16 +33,11 @@ class aou_axi_monitor extends uvm_monitor;
   protected time             wt_q[$];
   protected aou_axi_mon_item b_q[$];    // waiting for B
   protected aou_axi_mon_item r_q[$];    // waiting for R
-  // Responses still owed for transactions a reset aborted (reset_flush):
-  // within stale_window the next response on such an ID is the stale one.
-  // The manager driver on the same port keeps the same window (its new
-  // requests on such an ID wait for it to pass). 0: nothing outlives the
-  // reset on this port (the responder is the bench's subordinate driver).
-  time                   stale_window = 10us;
-  protected int unsigned stale_b[bit [9:0]];
-  protected int unsigned stale_r[bit [9:0]];
-  protected time         stale_until;
   int unsigned n_aborted;
+  // Evaluations of rule AXI-R<n>, for the rule ledger (count_checks()).
+  localparam int N_RULE = 20;
+  protected int unsigned n_chk[N_RULE + 1];
+  protected bit          hw_rst_q;   // hw_resetn was low at the clock before
   // sw_reset_window(): open while software requests AOU_SW_RESET.
   protected bit          rst_win;
   // W bursts begun before the request whose AW has not been seen yet.
@@ -224,20 +219,13 @@ class aou_axi_monitor extends uvm_monitor;
   endfunction
 
   task run_phase(uvm_phase phase);
-    bit in_reset;
     forever begin
       @(vif.mon_cb);
       cyc++;
+      if (cfg.checks_en) check_reset();
       if (vif.mon_cb.resetn !== 1'b1) begin
-        // Once, at the reset's first edge. The env's reset_flush() comes at
-        // that edge or a later one (the reset agent and sw_reset_core() sample
-        // the same reset) and sets the stale window the manager driver uses,
-        // so the two never disagree on what is stale; a flush at every reset
-        // cycle would push this monitor's window past the driver's.
-        if (!in_reset) reset_flush(1'b1);
-        in_reset = 1'b1;
+        reset_flush(1'b1);
       end else begin
-        in_reset = 1'b0;
         if (cfg.checks_en) check_stable();
         sample_cycle();
         save_prev();
@@ -246,8 +234,11 @@ class aou_axi_monitor extends uvm_monitor;
   endtask
 
   function void check_phase(uvm_phase phase);
-    if (cfg.checks_en && live_outstanding() > 0)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+    if (!cfg.checks_en) return;
+    n_chk[17] += n_wr + n_rd;
+    count_checks();
+    if (live_outstanding() > 0)
+      `AOU_UJ_RULE_ERROR("AXI-R17", cfg.uj_path, cfg.rp, $sformatf(
           {"AXI-R17: at end of test %0d AW without W, ",
            "%0d W without AW, %0d W beats, %0d writes without B, %0d reads without RLAST"},
           aw_q.size(), wb_q.size(), wd_q.size(), b_q.size(), r_q.size()))
@@ -259,10 +250,21 @@ class aou_axi_monitor extends uvm_monitor;
         n_r_zero), UVM_LOW)
   endfunction
 
+  // The rule ledger counts a rule on the ports where it judges the DUT: the
+  // request rules where the bench is the subordinate, the response rules where
+  // it is the manager. AXI-R19 judges the bench's own requests.
+  protected function void count_checks();
+    for (int r = 1; r <= N_RULE; r++) begin
+      if (r inside {3, 5, 7, 8, 9, 19} ? !sub_side : (r > 16 || sub_side))
+        aou_rule_log::check($sformatf("AXI-R%02d", r), get_type_name(), n_chk[r]);
+    end
+  endfunction
+
   // Reset contract. bus_reset (the port's own reset, I_RESETN or AOU_SW_RESET):
-  // forget in-flight transactions without publishing them, drop a response
-  // that would still arrive for one (stale_window, as the manager driver
-  // does), and don't judge the handshakes the reset cut short. Otherwise
+  // forget in-flight transactions without publishing them, and don't judge the
+  // handshakes the reset cut short. The reset loses those transactions and no
+  // response to one may be presented after it (integration guide 3.1.1), so a
+  // later response that answers no request is AXI-R07 or AXI-R08. Otherwise
   // (abort_traffic(); no reset) they stay tracked and are published if they
   // complete, but may never complete, so the end of test does not count them
   // as missing.
@@ -274,14 +276,7 @@ class aou_axi_monitor extends uvm_monitor;
       n_aborted += aw_q.size() + b_q.size() + r_q.size();
       return;
     end
-    if (stale_window > 0) begin
-      foreach (b_q[k]) stale_b[b_q[k].txn.id] = stale_b.exists(b_q[k].txn.id) ?
-                                                stale_b[b_q[k].txn.id] + 1 : 1;
-      foreach (r_q[k]) stale_r[r_q[k].txn.id] = stale_r.exists(r_q[k].txn.id) ?
-                                                stale_r[r_q[k].txn.id] + 1 : 1;
-    end
     n_aborted += outstanding();
-    stale_until = $time + stale_window;
     clear();
   endfunction
 
@@ -306,18 +301,6 @@ class aou_axi_monitor extends uvm_monitor;
     foreach (b_q[k]) if (!b_q[k].txn.aborted) n++;
     foreach (r_q[k]) if (!r_q[k].txn.aborted) n++;
     return n;
-  endfunction
-
-  // Within stale_window a response on an ID with a stale count is taken as
-  // the stale one; after it, a stale count only absorbs a response nothing
-  // else matches (a late answer to an aborted request).
-  protected function bit is_stale(bit rd, bit [9:0] id);
-    return $time <= stale_until && owes(rd, id);
-  endfunction
-
-  protected function bit owes(bit rd, bit [9:0] id);
-    if (rd) return stale_r.exists(id) && stale_r[id] > 0;
-    return stale_b.exists(id) && stale_b[id] > 0;
   endfunction
 
   protected function void clear();
@@ -380,30 +363,76 @@ class aou_axi_monitor extends uvm_monitor;
     p_r       = r_payload();
   endfunction
 
+  // All byte lanes in m, as a data mask.
+  protected function bit [1023:0] lane_bits(bit [127:0] m);
+    bit [1023:0] d;
+    foreach (m[l]) d[8*l +: 8] = {8{m[l]}};
+    return d;
+  endfunction
+
+  // The payload of a handshake is known. AXI leaves the unused byte lanes of WDATA
+  // and RDATA undefined, so data counts only in the lanes set in lanes, and is
+  // looked at in detail only when some bit of it is unknown.
+  protected function void check_known(string ch, bit ctl_unknown, logic [1023:0] data = '0,
+                                      bit [127:0] lanes = '0);
+    n_chk[18]++;
+    if (ctl_unknown)
+      `AOU_UJ_RULE_ERROR("AXI-R18", cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R18: the %s payload is X or Z at its handshake", ch))
+    if ($isunknown(data & data_mask) && $isunknown(data & data_mask & lane_bits(lanes)))
+      `AOU_UJ_RULE_ERROR("AXI-R18", cfg.uj_path, cfg.rp, $sformatf(
+          "AXI-R18: %sDATA is X or Z on an active byte lane", ch))
+  endfunction
+
+  // AXI-R20, on the VALIDs the DUT drives: low at every clock that samples I_RESETN
+  // low, the first one included (the reset is asynchronous), and at the first clock
+  // that samples it high, as VALID may rise only after that clock (AXI4 A3.1.2). Not
+  // for AOU_SW_RESET (DECISIONS D19).
+  protected function void check_reset();
+    bit in_rst = vif.mon_cb.hw_resetn === 1'b0;
+    if (in_rst || hw_rst_q) begin
+      n_chk[20]++;
+      if ((sub_side ? {vif.mon_cb.awvalid, vif.mon_cb.wvalid, vif.mon_cb.arvalid} :
+                      {1'b0, vif.mon_cb.bvalid, vif.mon_cb.rvalid}) !== 3'b000)
+        `AOU_UJ_RULE_ERROR("AXI-R20", cfg.uj_path, cfg.rp, $sformatf(
+            "AXI-R20: %s not low %s", sub_side ? "AWVALID, WVALID or ARVALID" :
+            "BVALID or RVALID", in_rst ? "in reset" : "at the first clock after reset"))
+    end
+    hw_rst_q = in_rst;
+  endfunction
+
   // Once VALID is high it stays high, with a stable payload, until READY.
   protected function void check_stable();
     if ($isunknown({vif.mon_cb.awvalid, vif.mon_cb.wvalid, vif.mon_cb.bvalid,
-                    vif.mon_cb.arvalid, vif.mon_cb.rvalid}))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, "AXI-R18: a VALID signal is X or Z out of reset")
+                    vif.mon_cb.arvalid, vif.mon_cb.rvalid, vif.mon_cb.awready,
+                    vif.mon_cb.wready, vif.mon_cb.bready, vif.mon_cb.arready,
+                    vif.mon_cb.rready}))
+      `AOU_UJ_RULE_ERROR("AXI-R18", cfg.uj_path, cfg.rp,
+                         "AXI-R18: a VALID or READY signal is X or Z out of reset")
+    n_chk[1] += int'(p_awvalid === 1'b1 && p_awready !== 1'b1);
+    n_chk[2] += int'(p_wvalid === 1'b1 && p_wready !== 1'b1);
+    n_chk[3] += int'(p_bvalid === 1'b1 && p_bready !== 1'b1);
+    n_chk[4] += int'(p_arvalid === 1'b1 && p_arready !== 1'b1);
+    n_chk[5] += int'(p_rvalid === 1'b1 && p_rready !== 1'b1);
     if (p_awvalid === 1'b1 && p_awready !== 1'b1 &&
         (vif.mon_cb.awvalid !== 1'b1 || aw_payload() !== p_aw))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+      `AOU_UJ_RULE_ERROR("AXI-R01", cfg.uj_path, cfg.rp,
           "AXI-R01: AWVALID dropped or AW payload changed before AWREADY")
     if (p_wvalid === 1'b1 && p_wready !== 1'b1 &&
         (vif.mon_cb.wvalid !== 1'b1 || w_payload() !== p_w))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+      `AOU_UJ_RULE_ERROR("AXI-R02", cfg.uj_path, cfg.rp,
           "AXI-R02: WVALID dropped or W payload changed before WREADY")
     if (p_bvalid === 1'b1 && p_bready !== 1'b1 &&
         (vif.mon_cb.bvalid !== 1'b1 || b_payload() !== p_b))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+      `AOU_UJ_RULE_ERROR("AXI-R03", cfg.uj_path, cfg.rp,
           "AXI-R03: BVALID dropped or B payload changed before BREADY")
     if (p_arvalid === 1'b1 && p_arready !== 1'b1 &&
         (vif.mon_cb.arvalid !== 1'b1 || ar_payload() !== p_ar))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+      `AOU_UJ_RULE_ERROR("AXI-R04", cfg.uj_path, cfg.rp,
           "AXI-R04: ARVALID dropped or AR payload changed before ARREADY")
     if (p_rvalid === 1'b1 && p_rready !== 1'b1 &&
         (vif.mon_cb.rvalid !== 1'b1 || r_payload() !== p_r))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp,
+      `AOU_UJ_RULE_ERROR("AXI-R05", cfg.uj_path, cfg.rp,
           "AXI-R05: RVALID dropped or R payload changed before RREADY")
   endfunction
 
@@ -455,6 +484,7 @@ class aou_axi_monitor extends uvm_monitor;
       it.txn.reset_outstanding = 1'b1;
       rst_w_first--;
     end
+    if (cfg.checks_en) check_known("AW", $isunknown(aw_payload()));
     check_addr(it.txn, "AW");
     aw_q.push_back(it);
   endfunction
@@ -475,6 +505,7 @@ class aou_axi_monitor extends uvm_monitor;
     it.txn.rresp = new[it.txn.beats()];
     it.txn.ruser = new[it.txn.beats()];
     it.txn.t_r   = new[it.txn.beats()];
+    if (cfg.checks_en) check_known("AR", $isunknown(ar_payload()));
     check_addr(it.txn, "AR");
     r_q.push_back(it);
   endfunction
@@ -482,31 +513,34 @@ class aou_axi_monitor extends uvm_monitor;
   protected function void check_addr(aou_axi_txn t, string ch);
     int unsigned total;
     if (!cfg.checks_en) return;
+    for (int r = 10; r <= 14; r++) n_chk[r]++;
+    n_chk[15] += int'(t.lock);
+    n_chk[19] += int'(cfg.incr_only);
     if (t.burst == 2'b11)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R12", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R12: %s burst type is reserved: %s", ch, t.convert2string()))
     else if (cfg.incr_only && t.burst != AOU_AXI_INCR)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R19", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R19: %s burst type %0d on an INCR-only port (test stimulus error): %s", ch,
           t.burst, t.convert2string()))
     if ((32'd1 << t.size) > cfg.data_bytes)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R13", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R13: %s size %0d is wider than the %0d-byte bus", ch, t.size, cfg.data_bytes))
     if (t.crosses_4k())
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R10", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R10: %s INCR burst crosses 4KB: %s", ch, t.convert2string()))
     if (t.burst == AOU_AXI_WRAP &&
         (!(t.len inside {8'd1, 8'd3, 8'd7, 8'd15}) || (t.addr & (64'(t.beat_bytes()) - 1)) != 0))
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R11", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R11: %s WRAP needs len 2/4/8/16 and an aligned start: %s", ch, t.convert2string()))
     if (t.burst == AOU_AXI_FIXED && t.len > 15)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R14", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R14: %s FIXED burst longer than 16 beats: %s", ch, t.convert2string()))
     if (t.lock) begin
       total = t.beats() * t.beat_bytes();
       if (total > 128 || (total & (total - 1)) != 0 || t.len > 15 ||
           (t.addr & (64'(total) - 1)) != 0)
-        `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+        `AOU_UJ_RULE_ERROR("AXI-R15", cfg.uj_path, cfg.rp, $sformatf(
             "AXI-R15: %s exclusive access must be 2^n bytes up to 128, aligned, 16 beats max: %s",
             ch, t.convert2string()))
     end
@@ -514,6 +548,9 @@ class aou_axi_monitor extends uvm_monitor;
 
   protected function void on_w();
     aou_axi_mon_item it;
+    if (cfg.checks_en)
+      check_known("W", $isunknown({vif.mon_cb.wstrb & strb_mask, vif.mon_cb.wlast,
+                                   vif.mon_cb.wuser}), vif.mon_cb.wdata, vif.mon_cb.wstrb);
     if (rst_win && wd_q.size() == 0 && aw_q.size() == 0) rst_w_first++;
     wd_q.push_back(vif.mon_cb.wdata & data_mask);
     ws_q.push_back(vif.mon_cb.wstrb);
@@ -522,7 +559,7 @@ class aou_axi_monitor extends uvm_monitor;
     // The burst in progress belongs to the first AW still without W data.
     if (cfg.checks_en && aw_q.size() > wb_q.size() && wb_q.size() == 0 &&
         wd_q.size() == aw_q[0].txn.beats() + 1)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R06", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R06: W burst runs past AWLEN without WLAST: %s", aw_q[0].txn.convert2string()))
     if (vif.mon_cb.wlast === 1'b1) begin
       it = aou_axi_mon_item::type_id::create("it");
@@ -558,13 +595,15 @@ class aou_axi_monitor extends uvm_monitor;
       it.txn.t_w   = w.txn.t_w;
       it.w_cyc     = w.w_cyc;
       if (cfg.checks_en) begin
+        n_chk[6]++;
+        n_chk[16] += it.txn.strb.size();
         if (it.txn.data.size() != it.txn.beats())
-          `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          `AOU_UJ_RULE_ERROR("AXI-R06", cfg.uj_path, cfg.rp, $sformatf(
               "AXI-R06: WLAST after %0d beats, AWLEN says %0d: %s", it.txn.data.size(),
               it.txn.beats(), it.txn.convert2string()))
         foreach (it.txn.strb[i]) begin
           if ((it.txn.strb[i] & ~(it.txn.lane_mask(i) & strb_mask)) != '0)
-            `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+            `AOU_UJ_RULE_ERROR("AXI-R16", cfg.uj_path, cfg.rp, $sformatf(
                 "AXI-R16: WSTRB %0h on inactive lanes in beat %0d (active %0d..%0d): %s",
                 it.txn.strb[i], i, it.txn.lane_lo(i), it.txn.lane_hi(i), it.txn.convert2string()))
         end
@@ -577,10 +616,8 @@ class aou_axi_monitor extends uvm_monitor;
     aou_axi_mon_item it;
     bit [9:0] id = vif.mon_cb.bid;
     longint unsigned last_hs;
-    if (is_stale(1'b0, id)) begin
-      stale_b[id]--;
-      return;
-    end
+    if (cfg.checks_en) n_chk[7]++;
+    if (cfg.checks_en) check_known("B", $isunknown(b_payload()));
     foreach (b_q[k]) begin
       if (b_q[k].txn.id == id) begin
         it = b_q[k];
@@ -589,6 +626,12 @@ class aou_axi_monitor extends uvm_monitor;
         it.txn.buser  = vif.mon_cb.buser;
         it.txn.t_done = $time;
         last_hs = it.addr_cyc > it.w_cyc ? it.addr_cyc : it.w_cyc;
+        // AXI4 A3.3.1: BVALID waits for both handshakes. One already high in the
+        // cycle that completes them was raised without knowing of it.
+        if (cfg.checks_en && b_start <= last_hs)
+          `AOU_UJ_RULE_ERROR("AXI-R07", cfg.uj_path, cfg.rp, $sformatf(
+              "AXI-R07: BVALID rose %0d cycles before the write's last AW/W handshake was over: %s",
+              last_hs + 1 - b_start, it.txn.convert2string()))
         if (b_start == last_hs + 1) n_b_zero++;
         if (cfg.cov_en) begin
           sample_zero(1'b0, b_start == last_hs + 1);
@@ -599,12 +642,8 @@ class aou_axi_monitor extends uvm_monitor;
         return;
       end
     end
-    if (owes(1'b0, id)) begin
-      stale_b[id]--;
-      return;
-    end
     if (cfg.checks_en)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R07", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R07: B ID %0h matches no write whose AW and last W handshakes are done", id))
   endfunction
 
@@ -612,15 +651,25 @@ class aou_axi_monitor extends uvm_monitor;
     aou_axi_mon_item it;
     bit [9:0] id = vif.mon_cb.rid;
     bit last;
-    if (is_stale(1'b1, id)) begin
-      if (vif.mon_cb.rlast === 1'b1) stale_r[id]--;
-      return;
-    end
+    if (cfg.checks_en) n_chk[8]++;
+    if (cfg.checks_en)
+      check_known("R", $isunknown({vif.mon_cb.rid, vif.mon_cb.rresp, vif.mon_cb.rlast,
+                                   vif.mon_cb.ruser}));
     foreach (r_q[k]) begin
       if (r_q[k].txn.id == id) begin
         it = r_q[k];
-        if (it.beats == 0) it.first_cyc = r_start;
+        if (cfg.checks_en) n_chk[9]++;
+        if (it.beats == 0) begin
+          it.first_cyc = r_start;
+          if (cfg.checks_en && r_start <= it.addr_cyc)
+            `AOU_UJ_RULE_ERROR("AXI-R08", cfg.uj_path, cfg.rp, $sformatf(
+                "AXI-R08: RVALID rose %0d cycles before the read's AR handshake was over: %s",
+                it.addr_cyc + 1 - r_start, it.txn.convert2string()))
+        end
         if (it.beats < it.txn.beats()) begin
+          // The data of an error beat has no meaning.
+          if (cfg.checks_en && !vif.mon_cb.rresp[1])
+            check_known("R", 1'b0, vif.mon_cb.rdata, it.txn.lane_mask(it.beats));
           it.txn.data[it.beats]  = vif.mon_cb.rdata & data_mask;
           it.txn.rresp[it.beats] = vif.mon_cb.rresp;
           it.txn.ruser[it.beats] = vif.mon_cb.ruser;
@@ -629,7 +678,7 @@ class aou_axi_monitor extends uvm_monitor;
         it.beats++;
         last = (it.beats >= it.txn.beats());
         if (cfg.checks_en && (vif.mon_cb.rlast === 1'b1) != last)
-          `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+          `AOU_UJ_RULE_ERROR("AXI-R09", cfg.uj_path, cfg.rp, $sformatf(
               "AXI-R09: RLAST=%0b on beat %0d of %0d: %s", vif.mon_cb.rlast, it.beats,
               it.txn.beats(), it.txn.convert2string()))
         if (last || vif.mon_cb.rlast === 1'b1) begin
@@ -646,12 +695,8 @@ class aou_axi_monitor extends uvm_monitor;
         return;
       end
     end
-    if (owes(1'b1, id)) begin
-      if (vif.mon_cb.rlast === 1'b1) stale_r[id]--;
-      return;
-    end
     if (cfg.checks_en)
-      `AOU_UJ_ERROR(cfg.uj_path, cfg.rp, $sformatf(
+      `AOU_UJ_RULE_ERROR("AXI-R08", cfg.uj_path, cfg.rp, $sformatf(
           "AXI-R08: R ID %0h matches no outstanding read", id))
   endfunction
 
