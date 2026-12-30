@@ -1129,7 +1129,8 @@ class aou_t1_env_cfg extends uvm_object;
 
   // The remote die's bursts are capped so that each DUT M port stays within the
   // outstanding bursts the bench's Axi4PC checker tracks per direction
-  // (AOU_T1_AXI4PC_BURSTS). The DUT splits a remote request into sub-bursts of
+  // (AOU_T1_AXI4PC_BURSTS). The DUT splits a remote request (exclusives and
+  // Non-modifiable ones of up to 16 beats excepted) into sub-bursts of
   // MAX_ARBURSTLEN+1 (MAX_AWBURSTLEN+1) beats and issues them back to back, so
   // with n requests in service an M port may have n x ceil(beats / (split + 1))
   // bursts outstanding (MAS, AXI transaction splitter, "Outstanding requests";

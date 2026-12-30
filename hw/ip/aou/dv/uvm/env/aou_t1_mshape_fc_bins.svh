@@ -54,8 +54,9 @@
 // least 256. A request whose remote length fits the split length (down) so
 // becomes at most 4 x limit beats, at most four bursts; one whose remote
 // length alone would split (down_long, at least limit + 1 beats) becomes at
-// least 2 x limit + 2 beats, at least three bursts, or one burst when it is an
-// exclusive, which is never split.
+// least 2 x limit + 2 beats, at least three bursts, or one burst when the
+// splitter keeps it whole (an exclusive, or a Non-modifiable request of at
+// most 16 beats).
 `define AOU_T1_MSHAPE_FC_X_DOWN(B) \
   `B``_XIGN("*,down,many|lots") `B``_XIGN("*,down_long,two")
 // env.cg_conv: a remote request that takes another width-conversion slot than

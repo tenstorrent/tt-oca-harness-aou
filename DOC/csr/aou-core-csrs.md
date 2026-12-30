@@ -454,11 +454,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
+<p>Maximum AXI read burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read, and a Non-modifiable read (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
+<p>Maximum AXI write burst length for split transactions on RP0. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write, and a Non-modifiable write (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 ### error_info_rp0 register
 
@@ -630,11 +630,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
+<p>Maximum AXI read burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read, and a Non-modifiable read (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
+<p>Maximum AXI write burst length for split transactions on RP1. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write, and a Non-modifiable write (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 ### error_info_rp1 register
 
@@ -806,11 +806,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
+<p>Maximum AXI read burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read, and a Non-modifiable read (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
+<p>Maximum AXI write burst length for split transactions on RP2. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write, and a Non-modifiable write (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 ### error_info_rp2 register
 
@@ -982,11 +982,11 @@ Don't override. Generated from: aou_core
 
 #### max_arburstlen field
 
-<p>Maximum AXI read burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read is never split, whatever this value.</p>
+<p>Maximum AXI read burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive read, and a Non-modifiable read (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 #### max_awburstlen field
 
-<p>Maximum AXI write burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write is never split, whatever this value.</p>
+<p>Maximum AXI write burst length for split transactions on RP3. Legal values are 2^n - 1: 0, 1, 3, 7, 15, 31, 63, 127, 255. Any other written value is stored as 0xF (16 beats). An exclusive write, and a Non-modifiable write (AxCACHE[1] = 0) of 16 beats or fewer at the manager port, is never split, whatever this value.</p>
 
 ### error_info_rp3 register
 

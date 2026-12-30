@@ -13,12 +13,15 @@
 // each request queues the bursts it must become and each M-port burst takes
 // the head of its queue:
 //   FEAT-R01: no M-port burst is longer than MAX_AxBURSTLEN + 1 beats, unless
-//             it is an exclusive access, which has at most 16 (AXI4 A7.2.4);
+//             it is an exclusive access, which has at most 16 (AXI4 A7.2.4),
+//             or a Non-modifiable one (AxCACHE[1]=0) of at most 16 beats;
 //   FEAT-R02: a request of n beats at the RP's width becomes
 //             ceil(n / (MAX_AxBURSTLEN + 1)) bursts, each of MAX_AxBURSTLEN + 1
 //             beats but the last, the first at the request's address and each
-//             next one where the previous ended; an exclusive request becomes
-//             one burst whatever the limit (AXI4 A7.2.5);
+//             next one where the previous ended; an exclusive request (AXI4
+//             A7.2.5), and a Non-modifiable one of at most 16 beats (AXI4
+//             A4.3.1: only a longer one may be broken up), become one burst
+//             whatever the limit;
 //   FEAT-R03: with the aggregator on, an eligible narrow sub-burst of more
 //             than one beat (of a modifiable, non-exclusive request) is
 //             promoted to the bus width, its length the number of bus-wide
@@ -252,18 +255,24 @@ class aou_t1_mshape_chk extends uvm_component;
     return x < 4 ? done_pc[x][rd][id] : 0;
   endfunction
 
+  // A request of n beats at the RP's width that the splitter must not cut
+  // (FEAT-R02): exclusive, or Non-modifiable and at most 16 beats.
+  static function bit whole(bit lock, bit [3:0] cache, int unsigned n);
+    return lock || (!cache[1] && n <= 16);
+  endfunction
+
   // The M-port bursts the splitter makes of a remote request of this size and
-  // length on RP x (FEAT-R02): one for an exclusive access and for a request to
-  // the debug address, else as many as its beats, counted at the RP's width when
-  // it is wider, need at the split length.
-  function int unsigned n_bursts(int unsigned x, bit rd, bit lock, bit [63:0] addr,
-                                 int unsigned size, int unsigned beats);
+  // length on RP x (FEAT-R02): one for a request it must not cut (whole()) and
+  // for one to the debug address, else as many as its beats, counted at the RP's
+  // width when it is wider, need at the split length.
+  function int unsigned n_bursts(int unsigned x, bit rd, bit lock, bit [3:0] cache,
+                                 bit [63:0] addr, int unsigned size, int unsigned beats);
     int unsigned wsz = $clog2(rp_bytes[x]);
     int unsigned per = limit(x, rd);
     bit en;
-    if (lock || (dbg != null && align(addr, 7) == dbg.window_of(x, en) && en)) return 1;
+    if (dbg != null && align(addr, 7) == dbg.window_of(x, en) && en) return 1;
     if (size > wsz) beats = beats << (size - wsz);
-    return (beats + per - 1) / per;
+    return whole(lock, cache, beats) ? 1 : (beats + per - 1) / per;
   endfunction
 
   static function bit [63:0] align(bit [63:0] a, int unsigned sz);
@@ -345,7 +354,8 @@ class aou_t1_mshape_chk extends uvm_component;
       s = wsz;
     end
     per = limit(x, rd);
-    subs = n_bursts(x, rd, q.lock, q.addr, 32'(q.size), 32'(q.len) + 1);
+    subs = n_bursts(x, rd, q.lock, q.cache, q.addr, 32'(q.size),
+                    32'(q.len) + 1);
     on = agg_on(x);
     elig = q.cache[1] && !q.lock;
     n_req++;
@@ -424,12 +434,14 @@ class aou_t1_mshape_chk extends uvm_component;
               UVM_HIGH)
     per = limit(x, rd);
     aou_rule_log::check("FEAT-R01", get_type_name());
-    if (t.beats() > (t.lock ? 16 : per)) begin
+    // An exclusive burst has at most 16 beats; a Non-modifiable one may be
+    // longer than the limit when it has at most 16 (kept whole, FEAT-R02).
+    if (t.beats() > (t.lock ? 16 : (!t.cache[1] && per < 16) ? 16 : per)) begin
       bit en;
       if (!(dbg != null && align(t.addr, 7) == dbg.window_of(x, en) && en))
         bad(x, "FEAT-R01", $sformatf("RP%0d M-port %sburst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
-                                  t.lock ? "exclusive " : "", t.beats(), rd ? "AR" : "AW", per - 1,
-                                  t.convert2string()));
+                                  t.lock ? "exclusive " : !t.cache[1] ? "Non-modifiable " : "",
+                                  t.beats(), rd ? "AR" : "AW", per - 1, t.convert2string()));
     end
     if (!exp_q[x][rd].exists(int'(t.id)) || exp_q[x][rd][int'(t.id)].size() == 0) begin
       // A request in the debug window queues nothing (whether or not the

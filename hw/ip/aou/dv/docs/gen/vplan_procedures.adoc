@@ -1046,6 +1046,9 @@ message the DUT sends is the USER its AXI port got (AoU v0.8 5.2 / 11.1:
 FLEX = USER[15:0] in the Basic Profile; DP-R08) and that the USER its ports
 present for the remote die's messages is their FLEX (DP-R12), the
 scoreboard the data, and xfer_cov.attr_cg shows every value was carried.
+Bursts are 1 to 16 beats and the split lengths come from the feature draw,
+so Non-modifiable bursts (AxCACHE[1]=0) of up to 16 beats meet
+short split lengths, which must not cut them (AXI4 A4.3.1, aou_t1_mshape_chk).
 
 ----
 +attr_user=1 (plan 4.30) lowers MAX_AxBURSTLEN to 4 beats on every RP, then
@@ -3152,7 +3155,9 @@ resp (every RP, both directions): single and burst writes and reads into
 SLVERR/DECERR regions, bursts that run from one region into the other or
 into OKAY memory; every beat's response must reach the requester unchanged.
 split (plan 15.11, 15.13; run with the limits below under 15): the remote
-die's 16-beat bursts into local memory, which the RP splits, each touching
+die's 16-beat bursts into local memory, modifiable (AxCACHE 0010: the DUT
+keeps a Non-modifiable burst of up to 16 beats whole, AXI4 A4.3.1), which the
+RP splits, each touching
 error regions near its start, middle or end (two, SLVERR and DECERR, in the
 fourth). With remote beats wider than the RP a fifth burst has remote beats
 built from an SLVERR and a DECERR M-port beat, in either order and at either
@@ -3500,7 +3505,8 @@ port. Before activation every RP's MAX_AWBURSTLEN and MAX_ARBURSTLEN are set
 to +split, 1 (two beats) or 31 (32 beats); each seed draws one of the two
 unless +split is given. The in-flight requests ask for 16 to 32 beats (the
 bench caps a wider remote die's bursts lower, aou_t1_env_cfg::cap_m_lens()):
-with the two-beat limit the DUT splits every one of them on its M port; with
+with the two-beat limit the DUT splits every one of them on its M port but
+a Non-modifiable one of 16 beats, which it keeps whole (AXI4 A4.3.1); with
 the 32-beat limit it splits none while the remote die is no wider than the RP
 (the limit counts M-port beats, so a long request from a wider remote die can
 still be split). Each in-flight batch opens with one write and then one read,

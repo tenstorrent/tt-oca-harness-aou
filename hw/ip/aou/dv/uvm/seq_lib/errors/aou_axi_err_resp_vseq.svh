@@ -21,7 +21,9 @@
 // SLVERR/DECERR regions, bursts that run from one region into the other or
 // into OKAY memory; every beat's response must reach the requester unchanged.
 // split (plan 15.11, 15.13; run with the limits below under 15): the remote
-// die's 16-beat bursts into local memory, which the RP splits, each touching
+// die's 16-beat bursts into local memory, modifiable (AxCACHE 0010: the DUT
+// keeps a Non-modifiable burst of up to 16 beats whole, AXI4 A4.3.1), which the
+// RP splits, each touching
 // error regions near its start, middle or end (two, SLVERR and DECERR, in the
 // fourth). With remote beats wider than the RP a fifth burst has remote beats
 // built from an SLVERR and a DECERR M-port beat, in either order and at either
@@ -165,6 +167,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   static const int unsigned N_SPLIT = 4;     // split part: bursts per RP and direction
   static const int unsigned MIXED_PAGE = 4;  // page of the extra burst wider remote beats get
   static const int unsigned SPLIT_LEN = 15;  // their AxLEN
+  static const bit [3:0]    SPLIT_CACHE = 4'b0010;  // their AxCACHE: modifiable, so split
 
   function new(string name = "aou_axi_err_resp_vseq");
     super.new(name);
@@ -475,19 +478,20 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     if (pair_jitter) cfg.m_sub_cfg[rp].timing.apply(cfg.local_timing);
   endtask
 
-  // Debug-FIFO entries a B/R pair pushed, from its responses. A failing
-  // write pushes one B entry per M-port burst the splitter cut it into:
+  // Debug-FIFO entries a B/R pair pushed, from its responses. A failing write
+  // pushes one B entry per M-port burst the splitter cut it into:
   // ceil(n / (MAX_AWBURSTLEN + 1)) for a write of n beats at the RP's width
   // (remote/RP beats per remote beat when the remote die is wider, one per
-  // remote beat when it is narrower), with the RP's split limit as programmed
-  // (drawn or pinned; register mirror). The aggregator, which a modifiable
-  // err_cache makes eligible, promotes each of those bursts on its own and
-  // never merges separate writes (MAS 3.8.2), so it changes no count. A
-  // failing read pushes one entry per failing beat as the splitter sees it:
-  // remote/RP beats per remote beat when the remote die is wider, otherwise
-  // one per remote beat (the aggregator re-expands a merged beat into the
-  // narrow beats it was built from first). At most the FIFO's depth, since
-  // later pushes were dropped.
+  // remote beat when it is narrower), with the RP's split limit as programmed (drawn or
+  // pinned; register mirror), or one when the splitter keeps it whole
+  // (Non-modifiable and at most 16 beats, AXI4 A4.3.1). The aggregator, which
+  // a modifiable err_cache makes eligible, promotes each of those bursts on
+  // its own and never merges separate writes (MAS 3.8.2), so it changes no
+  // count. A failing read pushes one entry per failing beat as the splitter
+  // sees it: remote/RP beats per remote beat when the remote die is wider,
+  // otherwise one per remote beat (the aggregator re-expands a merged beat
+  // into the narrow beats it was built from first). At most the FIFO's depth,
+  // since later pushes were dropped.
   function int unsigned pair_entries(int unsigned rp, aou_axi_txn pt[$]);
     int unsigned rb = rbytes(rp);
     int unsigned k = (rb > cfg.rp_bytes[rp]) ? rb / cfg.rp_bytes[rp] : 1;
@@ -495,7 +499,9 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     int unsigned n = 0;
     foreach (pt[i]) begin
       if (pt[i].dir == AOU_AXI_WR) begin
-        if (pt[i].bresp != AOU_AXI_OKAY) n += (pt[i].beats() * k + per - 1) / per;
+        int unsigned wb = pt[i].beats() * k;
+        if (pt[i].bresp != AOU_AXI_OKAY)
+          n += (!pt[i].cache[1] && wb <= 16) ? 1 : (wb + per - 1) / per;
       end else begin
         if (pt[i].rresp.size() != pt[i].beats())
           `uvm_fatal(get_type_name(), $sformatf(
@@ -677,11 +683,12 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     int unsigned n = N_SPLIT;
     if (cfg.remote_bytes_of(src_rp(rp)) > cfg.rp_bytes[rp]) n = MIXED_PAGE + 1;
     for (int unsigned k = 0; k < n; k++)
-      w.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h050 + 10'(k), split_page(rp, k), SPLIT_LEN));
+      w.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h050 + 10'(k), split_page(rp, k), SPLIT_LEN,
+                           SPLIT_CACHE));
     run(w, 1'b1, rp);
     for (int unsigned k = 0; k < n; k++)
       rd.items.push_back(mk(1'b1, rp, AOU_AXI_RD, 10'h058 + 10'(k), split_page(rp, k), SPLIT_LEN,
-                            4'b0010));   // modifiable: the aggregator may merge it
+                            SPLIT_CACHE));
     run(rd, 1'b1, rp);
     foreach (w.done_q[i])
       `uvm_info(get_type_name(), $sformatf("RP%0d split write %0h: BRESP %0d", rp,

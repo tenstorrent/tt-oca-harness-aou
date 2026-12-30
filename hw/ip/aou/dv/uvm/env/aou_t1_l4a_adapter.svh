@@ -16,6 +16,7 @@
 //   the request gets one response: the worst BRESP of its sub-bursts, or
 //   ReadData packed from them. The spec leaves splitting to the
 //   implementation. A legal burst never crosses 4KB; the split guards that too.
+//   Unlike the DUT's, it also splits a Non-modifiable burst of 16 beats or fewer.
 //   An exclusive request is never split (its reservation covers the whole),
 //   so it may exceed the maximum burst length: legal AXI, since nothing makes
 //   a subordinate split. An exclusive is at most 16 beats and 128 bytes (AXI4

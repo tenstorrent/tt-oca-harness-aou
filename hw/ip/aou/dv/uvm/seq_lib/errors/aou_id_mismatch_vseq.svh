@@ -81,7 +81,8 @@
 // to +split, 1 (two beats) or 31 (32 beats); each seed draws one of the two
 // unless +split is given. The in-flight requests ask for 16 to 32 beats (the
 // bench caps a wider remote die's bursts lower, aou_t1_env_cfg::cap_m_lens()):
-// with the two-beat limit the DUT splits every one of them on its M port; with
+// with the two-beat limit the DUT splits every one of them on its M port but
+// a Non-modifiable one of 16 beats, which it keeps whole (AXI4 A4.3.1); with
 // the 32-beat limit it splits none while the remote die is no wider than the RP
 // (the limit counts M-port beats, so a long request from a wider remote die can
 // still be split). Each in-flight batch opens with one write and then one read,
@@ -223,7 +224,8 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     sw_deactivate();
   endtask
 
-  // Every RP splits remote requests longer than +split + 1 beats (MAS 3.6).
+  // Every RP splits remote requests longer than +split + 1 beats, except exclusive
+  // ones and Non-modifiable ones of 16 beats or fewer (MAS 3.6).
   task program_split();
     aou_t1_feature_cfg f = aou_t1_feature_cfg::type_id::create("f");
     int n = split_len;
@@ -365,10 +367,11 @@ class aou_id_mismatch_vseq extends aou_err_base_vseq;
     `uvm_info(get_type_name(), {"orphan ", what}, UVM_LOW)
     drv.orphan_hold = 32'hFFFF_FFFF;
     drv.inject_orphan(rd, id, AOU_AXI_OKAY);
-    // The in-flight requests are at least 3 M-port beats: all of them are split
-    // under the 2-beat limit. Under the 32-beat limit a request is split only
-    // when a wider remote die makes it more than 32 M-port beats; such a stray
-    // is still counted as not split.
+    // The in-flight requests are at least 3 M-port beats: under the 2-beat
+    // limit all of them are split, except a Non-modifiable one of 16 beats or
+    // fewer; the stray is counted as split all the same. Under the 32-beat
+    // limit a request is split only when a wider remote die makes it more than
+    // 32 M-port beats; such a stray is still counted as not split.
     env.stim.sample_stray_rsp(1'b0, rd, !inflight ? 0 : split_len + 1 < 32 ? 2 : 1);
     if (detect_only) begin
       detect_then_reset(what, rp, rd, id);
