@@ -1372,7 +1372,7 @@ FSM waits for this before initiating the wake handshake.
 [.monospaced]#++O_LP_CLK_ACK++#.
 
 |I_PL_WAKE_ACK |input |1 |PL acknowledgement of LP wake request. It must
-follow [.monospaced]#++O_LP_WAKE_REQ++# in both directions, one or more cycles later,
+rise one or more cycles after [.monospaced]#++O_LP_WAKE_REQ++# rises and fall after it falls,
 also when the Adapter does not gate its clocks (UCIe r3.0 Table 10-3). It must
 not be tied to 1: the bringup FSM starts no wake handshake while it is 1.
 Earlier versions came up with it tied to 1 if the Adapter did not gate its
@@ -2045,7 +2045,8 @@ are:
 *Wake handshake.* The [.monospaced]#++lp_wake_req++# column gives the level each state asks
 for. Every handshake completes in four phases: request up, acknowledge up,
 request down, acknowledge down. [.monospaced]#++lp_wake_req++# therefore rises only while
-[.monospaced]#++pl_wake_ack++# is 0 and falls only while it is 1:
+[.monospaced]#++pl_wake_ack++# is 0 and falls only while it is 1, except that
+[.monospaced]#++I_RESETN++# clears it at once:
 
 * A state that asks for 0 before the PL has acknowledged the request
 (RESET, WAIT_PRESENCE, LINKERROR or LINKDOWN, entered on a lost

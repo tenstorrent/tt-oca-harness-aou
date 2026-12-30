@@ -358,7 +358,7 @@ gmake -C vip/ucie_fdi/dv lint
 gmake -C vip/ucie_fdi/dv build SIM=verilator JOBS="$jobs"
 gmake -C vip/ucie_fdi/dv regress SIM=verilator RUNS=ci JOBS="$jobs"   # "regress: all <n> runs passed"
 
-# The T1 bench and its three smoke scenarios
+# The T1 bench and its four smoke scenarios
 gmake build SIM=verilator TB=t1 CONFIG=1x512-sp64 JOBS="$jobs" LSF=0
 python3 scripts/run_list.py --sim verilator --tb t1 --target 1x512-sp64 --items smoke -j "$jobs" --rid mac   # every line of the summary says PASS
 ```

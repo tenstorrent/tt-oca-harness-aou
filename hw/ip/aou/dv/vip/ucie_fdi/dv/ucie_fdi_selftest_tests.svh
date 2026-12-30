@@ -2189,6 +2189,9 @@ class ucie_fdi_neg_test extends ucie_fdi_smoke_test;
       "x_irdy", "x_valid", "x_stallack", "x_state", "x_wake", "x_clk_ack", "x_rx_sts",
       "x_linkerror", "x_data": begin
         catcher.rule = "FDI-R68";
+        // An unknown request is not high: it rises again under the acknowledge
+        // when that is slow to fall.
+        if (neg == "x_wake") catcher.also = '{"FDI-R75"};
         // An unknown acknowledge is not high either.
         if (neg == "x_clk_ack") catcher.also = '{"FDI-R19"};
         if (neg == "x_rx_sts") catcher.also = '{"FDI-R28"};

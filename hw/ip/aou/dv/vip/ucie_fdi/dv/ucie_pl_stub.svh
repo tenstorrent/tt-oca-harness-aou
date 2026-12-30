@@ -382,9 +382,12 @@ class ucie_pl_stub extends uvm_component;
       linkerror(mb.mon_cb.pl_state_sts);
       requests();
       // The handshake's request stays until its acknowledge, and a new one
-      // waits until that acknowledge has fallen (last word on it).
-      if (lsm.mon_cb.lp_wake_req !== lsm.mon_cb.pl_wake_ack)
-        lsm.lp_wake_req <= lsm.mon_cb.lp_wake_req;
+      // waits until that acknowledge has fallen (last word on it). An unknown
+      // request (+neg=x_wake) is not held: the value driven above replaces it.
+      if (lsm.mon_cb.lp_wake_req === 1'b1 && lsm.mon_cb.pl_wake_ack !== 1'b1)
+        lsm.lp_wake_req <= 1'b1;
+      else if (lsm.mon_cb.lp_wake_req === 1'b0 && lsm.mon_cb.pl_wake_ack === 1'b1)
+        lsm.lp_wake_req <= 1'b0;
       tx(mb.mon_cb.pl_state_sts);
     end
   endtask

@@ -10,9 +10,10 @@
 // while the Adapter holds the link in Retrain: LinkError may follow any state
 // (UCIe r3.0 Figure 10-19), so the Adapter answers it there too, and the DUT
 // must raise and hold lp_linkerror as in Active. Last, the request as the
-// Adapter leaves Active for LinkReset or Disabled: lp_linkerror is then high
-// under a status in which the Adapter may gate its clocks, so lp_wake_req must
-// be high with it (UCIe r3.0 §10.2.3.1; FDI-R16, FDI-M02).
+// Adapter leaves Active for LinkReset or Disabled, at a random clock:
+// lp_linkerror may then be high under a status in which the Adapter may gate
+// its clocks, and lp_wake_req must be high with it (UCIe r3.0 §10.2.3.1;
+// FDI-R16, FDI-M02).
 // Before the activation, with the core DISABLED, the request is held through
 // an L1 and the DUT's way out of it, up to its Active request: the DUT ignores
 // it there (integration guide, "Supported State Transitions"), so the link

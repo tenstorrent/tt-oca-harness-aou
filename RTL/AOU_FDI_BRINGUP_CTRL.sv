@@ -459,6 +459,7 @@ module AOU_FDI_BRINGUP_CTRL (
     // only while pl_wake_ack is low and falls only while it is high. A
     // request that is no longer wanted is held until PL acknowledges it,
     // and a new one waits until the previous acknowledge has fallen.
+    // Only I_RESETN ends a handshake early: it clears lp_wake_req at once.
     // ================================================================
     logic w_wake_wanted;
 
