@@ -56,7 +56,8 @@ FAKE_MAKE = textwrap.dedent("""\
     gate = os.environ.get("FAKE_GATE", "")
 
     def event(kind):
-        line = "%s %.3f %s %s %d prio=%s queue=%s\\n" % (kind, time.time(), v["TEST"], v["SEED"], os.getpid(),
+        # %r keeps the exact time: a rounded one can be later than a time the test takes afterwards.
+        line = "%s %r %s %s %d prio=%s queue=%s\\n" % (kind, time.time(), v["TEST"], v["SEED"], os.getpid(),
                                                         v.get("JOB_PRIORITY", ""), v.get("JOB_QUEUE", ""))
         fd = os.open(os.environ["FAKE_EVENTS"], os.O_WRONLY | os.O_APPEND | os.O_CREAT)
         os.write(fd, line.encode())
