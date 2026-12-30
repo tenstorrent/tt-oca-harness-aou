@@ -496,23 +496,35 @@ Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.mis
 //
 // AOU_TX_AXI_BUFFER: the ReadData message builder of the extra R lanes (TX_R_LANES > 1). Its
 // RDLEN is the one the RP's 3-to-1 AXI mux (AOU_AXI4MUX_3X1_TOP) drives with each ReadData beat:
-// 00, 01 or 10 only. One block per checksum, as the lane count differs by build.
-CHECKSUM: "3561481949 254782162"
+// 00, 01 or 10 only. One block per checksum, as the lane count differs by build, and the line
+// checksum also by whether the choice of the lanes looks up how their ReadData fit (widest FDI
+// 128 bytes).
+CHECKSUM: "2395283888 1430139682"
 ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
 MODULE: AOU_TX_AXI_BUFFER
 ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
 Block 91 "857683678" "raw = '0;"
-CHECKSUM: "3561481949 4176701010"
+CHECKSUM: "2395283888 3420627143"
+ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
+MODULE: AOU_TX_AXI_BUFFER
+ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
+Block 91 "857683678" "raw = '0;"
+CHECKSUM: "2395283888 3983033019"
 ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
 MODULE: AOU_TX_AXI_BUFFER
 ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
 Block 81 "857683678" "raw = '0;"
-CHECKSUM: "3561481949 3293090883"
+CHECKSUM: "2395283888 458996217"
+ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
+MODULE: AOU_TX_AXI_BUFFER
+ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
+Block 81 "857683678" "raw = '0;"
+CHECKSUM: "2395283888 351796635"
 ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
 MODULE: AOU_TX_AXI_BUFFER
 ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
 Branch 10 "450750142" "rdlen" (3) "rdlen default"
-CHECKSUM: "3561481949 3369705473"
+CHECKSUM: "2395283888 1059772248"
 ANNOTATION: "ModuleName: AOU_TX_AXI_BUFFER"
 MODULE: AOU_TX_AXI_BUFFER
 ANNOTATION: "Dead default: RDLEN comes from the RP's 3-to-1 mux, which drives only 256, 512 or 1024 bits (00, 01, 10)"
