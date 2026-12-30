@@ -135,19 +135,22 @@ TBD
 [[aou-area]]
 === Area
 
-<<table-10>> gives the size of [.monospaced]#++AOU_CORE_TOP++# for two configurations in gate equivalents: the cell area divided by the area of the smallest two-input NAND gate of the cell library.
+<<table-10>> gives the size of [.monospaced]#++AOU_CORE_TOP++# for three configurations in gate equivalents: the cell area divided by the area of the smallest two-input NAND gate of the cell library.
 
 [[table-10]]
 
-[cols=",",options="header",]
-.AOU_CORE_TOP size on a 64-byte FDI ([.monospaced]#++FDI_CFG_SP_64B++#) with the default FIFO depths
+[cols=",,",options="header",]
+.AOU_CORE_TOP size with the default FIFO depths
 |=============================
-|Configuration | Size (gate equivalents)
-|1RP (AXI : 512bit) |1.36 M
-|2RP (AXI : 512bit & 256bit) |2.77 M
+|Configuration |FDI | Size (gate equivalents)
+|1RP (AXI : 512bit) |64-byte ([.monospaced]#++FDI_CFG_SP_64B++#) |1.36 M
+|2RP (AXI : 512bit & 256bit) |64-byte ([.monospaced]#++FDI_CFG_SP_64B++#) |2.77 M
+|4RP (AXI : 1024bit, 512bit, 256bit & 256bit) |128-byte ([.monospaced]#++FDI_CFG_SP_128B++#) |5.71 M
 |=============================
 
-Conditions of the measurement (2026/12/23, on the RTL of 2026/12/22): physical synthesis of [.monospaced]#++AOU_TOP++# without placement or routing, in an advanced FinFET process, with a 1 GHz AOU_CORE clock. The parameters are the defaults apart from [.monospaced]#++RP_COUNT++#, the AXI data widths of the RPs and [.monospaced]#++FDI_CONFIG++#. The figures are those of [.monospaced]#++AOU_CORE_TOP++#; the logic of [.monospaced]#++AOU_TOP++# outside it is below 1 %. No memory macro is used: every FIFO and store is built from flip-flops.
+Conditions of the measurement (1RP and 2RP: 2026/12/23, on the RTL of 2026/12/22; 4RP: 2026/12/29, on the RTL of the 2026/12/30 revision of this document): physical synthesis of [.monospaced]#++AOU_TOP++# without placement or routing, in an advanced FinFET process, with a 1 GHz AOU_CORE clock. The parameters are the defaults apart from [.monospaced]#++RP_COUNT++#, the AXI data widths of the RPs and [.monospaced]#++FDI_CONFIG++#. The figures are those of [.monospaced]#++AOU_CORE_TOP++#; the logic of [.monospaced]#++AOU_TOP++# outside it is below 1 %. No memory macro is used: every FIFO and store is built from flip-flops.
+
+In these syntheses the paths between flip-flops meet the 1 GHz clock at the slow corners, or miss it by no more than about 1 % of the clock period. That includes the 4RP configuration, which takes up to three WriteData and three ReadData messages per cycle (xref:{aou-architecture-xref}#aou-tx_core[TX_CORE]). The paths through the ports of [.monospaced]#++AOU_TOP++# depend on the constraints of the integration and are not part of this statement.
 
 FIFO depths of the measurement, which are the defaults: the RX AW, AR and B FIFOs have 44 entries each, the RX write-data and read-data granule stores 600 granules each (xref:{aou-architecture-xref}#table-2[Default store depths per FDI width]), and the FIFOs of the TX AXI buffer 2 entries each.
 
@@ -158,7 +161,9 @@ With 1 RP the area divides as follows.
 
 With 2 RP the RX FIFOs and stores of each RP take about 29 % and the rest a little over 42 %. The FIFOs and stores are the same size for the 512-bit and the 256-bit RP, because their depths do not depend on the AXI data width of the RP.
 
-These figures do not cover two things that make a build larger. [.monospaced]#++FDI_CFG_SP_256B++# raises the default depth of the granule stores to 960 granules. Several RPs on a 128- or 256-byte FDI add TX message slots (xref:{aou-architecture-xref}#aou-tx_core[TX_CORE]).
+With 4 RP on a 128-byte FDI the RX FIFOs and stores of each RP take about 14 %, again the same for every RP, and the rest a little under 44 %.
+
+Two things make a build larger. Several RPs on a 128- or 256-byte FDI add TX message slots (xref:{aou-architecture-xref}#aou-tx_core[TX_CORE]): the 4RP figure includes them, and the 1RP and 2RP figures have none. [.monospaced]#++FDI_CFG_SP_256B++# raises the default depth of the granule stores to 960 granules, which no figure here covers.
 
 ifndef::release[]
 [[appendix-a-records-of-changes]]
@@ -214,6 +219,7 @@ ifndef::release[]
 | |2026/12/23 |Tenstorrent | |Exclusive accesses at every combination of local and remote data width (issue #193; Data width converter, AXI Transaction Splitter, AXI Aggregator, MAX BURSTLEN, R/B Response Error Debug FIFO; integration guide, Exclusive Accesses). The read aggregator promotes only modifiable, non-exclusive reads, as the write aggregator does for writes; before, it promoted every narrow multi-beat read. The splitter never splits an exclusive access, whatever [.monospaced]#++MAX_AxBURSTLEN++#; before, it cut a longer one, and the merged response could report EXOKAY for a write that was exclusive only in part. The downsizer returns the worst RRESP of the beats it merges, and EXOKAY only when all of them are EXOKAY; before, it combined them with a bitwise OR, which made DECERR of EXOKAY and SLVERR. EXOKAY no longer enters the R/B response error debug FIFO. The shape of an exclusive access at the manager port is stated for every width combination.
 | |2026/12/23 |Tenstorrent | |Round-Robin write-data order (TX_CORE, TX_CORE QoS Scheme, Figure 4, [.monospaced]#++ARB_MODE++#): a WriteData wider than 256 bits goes ahead of an open 256-bit burst only on a build whose widest FDI is 64 bytes (a single 64-byte PHY, or two PHYs of 32 and 64 bytes). Before, a build with a single 32-byte PHY had the same exception, where a 256-bit burst alone fills the 12-granule steps and it changed only the order of the data.
 | |2026/12/23 |Tenstorrent | |Area (Table 10) measured again on the RTL of 2026/12/22 and given in gate equivalents: 1.36 M for one 512-bit RP and 2.77 M for a 512-bit and a 256-bit RP on a 64-byte FDI. The measurement conditions, the FIFO depths in granules and the division of the area replace Figure 31 and the earlier figures in um^2, which predated the RX granule stores and the TX flit buffer.
+| |2026/12/30 |Tenstorrent | |Area (Table 10): a third configuration, four RPs of 1024, 512, 256 and 256 bits on a 128-byte FDI, 5.71 M gate equivalents, with its division of the area. The flop-to-flop timing of the three syntheses at 1 GHz is stated. The overview gives the default depths of the RX data stores in granules (600, or 960 on a 256-byte FDI), as Table 2 does; it still gave the earlier depths in entries.
 |======================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
 
 endif::release[]
