@@ -98,7 +98,9 @@ poisoned cancelled halves and bubbles go to the DUT RX;
 3. L1 entry and exit while the AoU core is still DISABLED: L1 is entered
 only from DISABLED (MAS 7.3.6), and this bench has no remote die to
 answer the activation below, so the core never leaves ACTIVATE after it.
-The Adapter ends L1, or the DUT does first (aou_l1_exit_seq);
+The Adapter ends L1, or the DUT does first (aou_l1_exit_seq). Then a
+second L1 entry that an activation request meets, so the DUT wants the
+Adapter awake again while the last pl_wake_ack may still be high;
 4. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
 ActivateReq, which the L1 monitor must capture on the DUT TX;
 5. link events (Retrain) and more flits.
@@ -120,7 +122,7 @@ Adapter has reached Reset. Until then the DUT must hold the link down
 [cols="3,2,1,1,3",options="header"]
 |===
 | Scenario | Arguments | Seeds | Target | Plan items
-| `aou_fdi_t1_bringup_test` |  | 1 |  | 18.10,22.1,22.2,22.3,18.32,18.33
+| `aou_fdi_t1_bringup_test` |  | 1 |  | 18.10,18.20,22.1,22.2,22.3,18.32,18.33
 | `aou_fdi_t1_bringup_test.ucie_inband_drop_clk_lag-2` | `+ucie_inband_drop_clk_lag=2` | 1-2 |  | 22.1,18.21
 |===
 
@@ -158,7 +160,11 @@ raise and hold on the DUT's O_LP_LINKERROR (FDI-M07); the Adapter then
 takes the link down, which brings the DUT back. Then the same request
 while the Adapter holds the link in Retrain: LinkError may follow any state
 (UCIe r3.0 Figure 10-19), so the Adapter answers it there too, and the DUT
-must raise and hold lp_linkerror as in Active.
+must raise and hold lp_linkerror as in Active. Last, the request as the
+Adapter leaves Active for LinkReset or Disabled, at a random clock:
+lp_linkerror may then be high under a status in which the Adapter may gate
+its clocks, and lp_wake_req must be high with it (UCIe r3.0 §10.2.3.1;
+FDI-R16, FDI-M02).
 Before the activation, with the core DISABLED, the request is held through
 an L1 and the DUT's way out of it, up to its Active request: the DUT ignores
 it there (integration guide, "Supported State Transitions"), so the link
@@ -166,7 +172,7 @@ returns to Active with lp_linkerror low, which the bringup model checks.
 
 *Procedure.* The class's own `run_phase` (see the file).
 
-*Rules named.* `FDI-M07`
+*Rules named.* `FDI-M02`, `FDI-M07`, `FDI-R16`
 
 *Pass criteria.* The base test's end-of-test checks: scoreboard drained, every declared expectation met, no unexpected `UVM_ERROR`/`UVM_FATAL`, the FDI checker clean; `scripts/check_run.py` judges the log against `expected_fail.yaml`.
 

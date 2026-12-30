@@ -140,6 +140,7 @@ Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`;
 | `cg_link_state` | The Adapter states the DUT lives through, and what it requests in each | Transitions: Reset→Active; Active↔Retrain; Active→L1; L1→Retrain; Active→LinkReset→Reset; Active→Disabled→Reset; LinkReset→Disabled; Active, Retrain or Reset→LinkError; LinkError→Reset. The 7 states. DUT requests NOP, Active, L1. Status × request: only the pairs UCIe r3.0 Table 10-4 gives a meaning to (Reset: NOP, Active; Active: Active; L1: L1, Active; Retrain: NOP, Active; LinkError, LinkReset, Disabled: NOP) | `l2.cg_link_state`
 | `cg_bringup_fsm` | The bring-up controller's sequence, in FDI terms | waiting for `pl_inband_pres` and giving up when it drops; the sideband wake handshake; the Active request and Active; Retrain and its return or link error; L1 and its two exits (clock wake, or a wake request); LinkError or link down back to Reset; the Adapter abandoning a bring-up or an L1 exit part-way (LinkError, LinkReset or Disabled from each waiting state), `pl_inband_pres` dropping while the DUT waits for `pl_wake_ack` or has requested Active: every transition the bring-up model can make (35 bins; Active straight to Reset and L1 straight to Reset ignored, as UCIe r3.0 §10.2.9 and §10.3.3.1 give L1 no arc to Reset; waiting for a trigger or L1 straight to link-down need LinkReset or Disabled in the state's first clock under a `pl_clk_req` held from before it, UCIe r3.0 §10.2.3.2 rule 7) | `l2.cg_bringup_fsm`
 | `cg_inject_ignored` | `I_SW_LINKERROR_INJECT` high where the DUT ignores it (integration guide, Supported State Transitions) | L1; the L1 clock wake; the wake states before Active: `lp_wake_req` raised, waiting for `pl_wake_ack`, Active requested | `l2.cg_inject_ignored`
+| `cg_wake_corner` | The corners of the wake handshake (UCIe r3.0 §10.2.3.1) | a wake request no longer wanted but held until `pl_wake_ack`; a new one waiting for the previous `pl_wake_ack` to fall; `lp_linkerror` high while the Adapter reports a state in which it may gate its clocks | `l2.cg_wake_corner`
 |===
 
 `cg_sw_reset_link` (report name `env.cg_sw_reset_link`) shows where the FDI
@@ -622,7 +623,7 @@ Areas), with the groups that serve as evidence for their stimulus-shape items.
 [cols="3,4",options="header"]
 |===
 | Plan area | Groups
-| FDI bring-up and link events | `cg_fdi_xfer`, `cg_phy`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_fdi_nop`, `cg_fdi_rx_pid`, `cg_link_state`, `cg_bringup_fsm`, `cg_inject_ignored`, `cg_sw_reset_link`
+| FDI bring-up and link events | `cg_fdi_xfer`, `cg_phy`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_fdi_nop`, `cg_fdi_rx_pid`, `cg_link_state`, `cg_bringup_fsm`, `cg_inject_ignored`, `cg_wake_corner`, `cg_sw_reset_link`
 | Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`, `cg_force_deact`, `cg_tr_complete`, `cg_act_irq_owed`
 | Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_part`, `cg_crd_cls`, `cg_crd_rr`, `cg_crd_order`, `cg_crd_enc`, `cg_grant_slot`
 | Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_data_mix`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`, `cg_half_rps`, `cg_flit_rps`, `cg_tx_lane`

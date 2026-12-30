@@ -32,6 +32,13 @@ package aou_fdi_layer_pkg;
     BRG_LINKDOWN         // Adapter in LinkReset/Disabled
   } aou_brg_state_e;
 
+  // Corners of the wake handshake that aou_lsm_cov counts
+  typedef enum bit [1:0] {
+    BRG_WK_HELD,       // no longer wanted, held for its pl_wake_ack
+    BRG_WK_WAITS,      // wanted, waiting for the previous pl_wake_ack to fall
+    BRG_WK_LINKERROR   // lp_linkerror high under a clock-gated status
+  } aou_brg_wake_e;
+
   // Bringup software pins of the DUT (integrator guide §3.15)
   typedef enum bit {
     LSM_SW_ACTIVATE,

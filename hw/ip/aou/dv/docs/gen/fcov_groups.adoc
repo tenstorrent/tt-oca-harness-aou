@@ -85,6 +85,7 @@
 | `cg_link_state` | `l2.cg_link_state` | `aou_lsm_cov` | `uvm/env/fdi/l2/aou_lsm_cov.svh` | `cp_tr`, `cp_sts`, `cp_req` | `x_sts_req`
 | `cg_bringup_fsm` | `l2.cg_bringup_fsm` | `aou_lsm_cov` | `uvm/env/fdi/l2/aou_lsm_cov.svh` | `cp_tr` | -
 | `cg_inject_ignored` | `l2.cg_inject_ignored` | `aou_lsm_cov` | `uvm/env/fdi/l2/aou_lsm_cov.svh` | `cp_state` | -
+| `cg_wake_corner` | `l2.cg_wake_corner` | `aou_lsm_cov` | `uvm/env/fdi/l2/aou_lsm_cov.svh` | `cp_ev` | -
 | `cg_act_fsm` | `l3.cg_act_fsm` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_trans` | -
 | `cg_act_op` | `l3.cg_act_op` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_op`, `cp_dir`, `cp_legal` | `x_op_dir_legal`
 | `cg_msg` | `l3.cg_msg` | `aou_l3_cov` | `uvm/env/l3/aou_l3_cov.svh` | `cp_kind`, `cp_rp`, `cp_dir` | `x_kind_rp_dir`

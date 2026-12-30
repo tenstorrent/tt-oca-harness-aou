@@ -33,6 +33,13 @@
 // O_FDI_FSM_STATE in the next clock took the link-down, and is held to
 // BRG_LINKDOWN from that clock on; any other is held to BRG_LINKERROR.
 //
+// lp_wake_req (FDI-M02): wanted from WAKE_ASSERT through ACTIVE and RETRAIN,
+// and in LINKERROR as long as lp_linkerror must be high, since the status may
+// meanwhile be one in which the Adapter gates its clocks (UCIe r3.0
+// §10.2.3.1). Every handshake completes in four phases (guide §6.6.3): the
+// request rises only once the previous pl_wake_ack has fallen, and one that is
+// no longer wanted is held until pl_wake_ack answers it.
+//
 // The link is taken down and restarted by software on the UCIe controller,
 // never by this IP (integrator guide §6.6.2 "After a link-down"):
 //  - an AoU deactivation leaves the FDI link alone: the FSM stays ACTIVE and
@@ -47,7 +54,7 @@
 //    the Adapter leaves LinkError on its own, §10.3.3.7);
 //  - LinkReset or Disabled from the Adapter (BRG_LINKDOWN)
 //    means Link Status Down (Table 10-3): O_FDI_LINK_UP=0, O_FDI_FSM_STATE
-//    follows pl_state_sts, lp_state_req=NOP and lp_wake_req=0 until the
+//    follows pl_state_sts, lp_state_req=NOP and no wake is wanted until the
 //    Adapter reports Reset;
 //  - in BRG_RESET the request is NOP whatever the state was entered from:
 //    the training trigger after a link-down (§10.3.3.8) is software's or the
@@ -102,6 +109,7 @@ class aou_bringup_model extends uvm_object;
   local bit          le_fell;      // ... and has fallen before the Adapter reported LinkError
   local bit          le_sw_reset;  // a software reset has been seen since LINKERROR entry
   local bit          rt_nop_done;  // the first cycle of this Retrain, which requests NOP, is over
+  local bit          wake_q;       // lp_wake_req as predicted for this clock
   local bit          ld_disabled;  // BRG_LINKDOWN: the Adapter last reported Disabled
   local bit          tie;          // last clock's LinkError request met a link-down ...
   local aou_brg_state_e tie_st;    // ... in this state (see the header)
@@ -119,8 +127,10 @@ class aou_bringup_model extends uvm_object;
     endcase
   endfunction
 
-  function bit pred_wake_req();
-    return st inside {BRG_WAKE_ASSERT, BRG_WAKE_WAIT_ACK, BRG_REQ_ACTIVE, BRG_ACTIVE, BRG_RETRAIN};
+  // Whether the state just entered wants the Adapter awake.
+  local function bit wake_wanted();
+    return st inside {BRG_WAKE_ASSERT, BRG_WAKE_WAIT_ACK, BRG_REQ_ACTIVE, BRG_ACTIVE,
+                      BRG_RETRAIN} || (st == BRG_LINKERROR && le_by_req && !le_seen);
   endfunction
 
   function ucie_lsm_state_e pred_fsm();
@@ -203,6 +213,7 @@ class aou_bringup_model extends uvm_object;
       le_fell = 1'b0;
       le_sw_reset = 1'b0;
       rt_nop_done = 1'b0;
+      wake_q = 1'b0;
       ld_disabled = 1'b0;
       tie = 1'b0;
       return;
@@ -210,7 +221,10 @@ class aou_bringup_model extends uvm_object;
 
     if (tie) begin
       tie = 1'b0;
-      if (b.fsm_state inside {FDI_STS_LINKRESET, FDI_STS_DISABLED}) st = BRG_LINKDOWN;
+      if (b.fsm_state inside {FDI_STS_LINKRESET, FDI_STS_DISABLED}) begin
+        st = BRG_LINKDOWN;
+        wake_q = 1'b0;  // acknowledged since before ACTIVE, so it falls at once
+      end
       moved(tie_st, st);
     end
     fsm_code = sts_code(pred_fsm(), ok);
@@ -225,8 +239,9 @@ class aou_bringup_model extends uvm_object;
         mismatch(0, "lp_state_req", $sformatf("DUT 0x%0h, expected %s%s", o.lp_state_req,
                                               pred_req().name(), why()));
     end
-    if (cmp(1, o.wake_req == pred_wake_req()))
-      mismatch(1, "lp_wake_req", $sformatf("DUT %0b%s", o.wake_req, why()));
+    if (cmp(1, o.wake_req == wake_q))
+      mismatch(1, "lp_wake_req", $sformatf("DUT %0b, pl_wake_ack %0b%s", o.wake_req, o.wake_ack,
+                                           why()));
     if (cmp(2, o.clk_ack == prev_clk_req))
       mismatch(2, "lp_clk_ack", $sformatf("DUT %0b", o.clk_ack));
     // lp_rx_active_sts rises on pl_rx_active_req outside Reset/LinkError and,
@@ -306,6 +321,11 @@ class aou_bringup_model extends uvm_object;
       moved(st, nxt);
     end
     st = nxt;
+    // The request moves only when the acknowledge has caught up with it.
+    if (wake_q == o.wake_ack) wake_q = wake_wanted();
+    else if (cov != null && wake_q != wake_wanted())
+      cov.sample_wake(wake_q ? BRG_WK_HELD : BRG_WK_WAITS);
+    if (cov != null && o.linkerror && lsm_gated(o.sts)) cov.sample_wake(BRG_WK_LINKERROR);
     prev_clk_req = o.clk_req;
     prev_rx_req = o.rx_active_req;
     prev_rx_sts = o.rx_active_sts;
@@ -335,7 +355,7 @@ class aou_bringup_model extends uvm_object;
       end
       BRG_WAKE_ASSERT:   return BRG_WAKE_WAIT_ACK;
       BRG_WAKE_WAIT_ACK: begin
-        if (o.wake_ack) return BRG_REQ_ACTIVE;
+        if (wake_q && o.wake_ack) return BRG_REQ_ACTIVE;
         if (!o.inband_pres && pl_reset) return BRG_RESET;
       end
       BRG_REQ_ACTIVE:    begin

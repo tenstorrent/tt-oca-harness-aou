@@ -11,6 +11,7 @@ sequenceDiagram
     ADP->>BRG: pl_state_sts = L1 (0100)
     Note over CORE,ADP: L1 - lp_state_req = L1, lp_wake_req = 0, O_FDI_LINK_UP = 0, O_FDI_FSM_STATE = 0x4
     Note over CORE,ADP: O_INT_FSM_IN_ACTIVE stays 1 - no INT_FDI_LINK_DOWN
+    ADP->>BRG: pl_wake_ack = 0 (always before the next lp_wake_req)
     opt software activates from L1
         SW->>CORE: APB write AOU_INIT.ACTIVATE_START = 1
         Note over CORE,BRG: ActivateReq queued (O_INT_FSM_IN_ACTIVE is 1), held in the TX path with its Ack timer running - the write wakes nothing

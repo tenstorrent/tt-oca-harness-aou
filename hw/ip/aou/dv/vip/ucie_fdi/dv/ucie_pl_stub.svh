@@ -26,8 +26,10 @@
 //    pl_inband_pres is 1, and in Active and Retrain (§10.2.3.1); low in L1, so
 //    the Adapter's PM exit stays its own (the self-test's L1 events), unless
 //    `wake_in_l1` asks the stub to start the exit itself (r3.0 §10.2.9).
-//    It never withdraws lp_wake_req before pl_wake_ack has answered it: the
-//    two are a full handshake (§10.2.3.1).
+//    It never withdraws lp_wake_req before pl_wake_ack has answered it, nor
+//    raises it again before that pl_wake_ack has fallen: the two are a full
+//    handshake (§10.2.3.1). A request of its own that leaves a clock-gated
+//    state waits for that too, so it always comes with lp_wake_req.
 //  - `linkerror_req` raises lp_linkerror in `linkerror_in` (Active by
 //    default; LSM_UNKNOWN: any state but LinkError; out of Active from the
 //    state's second clock, in Reset with `linkerror_up` 0 or 1 only before
@@ -379,9 +381,13 @@ class ucie_pl_stub extends uvm_component;
       state_req(mb.mon_cb.pl_state_sts);
       linkerror(mb.mon_cb.pl_state_sts);
       requests();
-      // The handshake's request stays until its acknowledge (last word on it).
+      // The handshake's request stays until its acknowledge, and a new one
+      // waits until that acknowledge has fallen (last word on it). An unknown
+      // request (+neg=x_wake) is not held: the value driven above replaces it.
       if (lsm.mon_cb.lp_wake_req === 1'b1 && lsm.mon_cb.pl_wake_ack !== 1'b1)
         lsm.lp_wake_req <= 1'b1;
+      else if (lsm.mon_cb.lp_wake_req === 1'b0 && lsm.mon_cb.pl_wake_ack === 1'b1)
+        lsm.lp_wake_req <= 1'b0;
       tx(mb.mon_cb.pl_state_sts);
     end
   endtask
@@ -622,6 +628,11 @@ class ucie_pl_stub extends uvm_component;
     end
   endfunction
 
+  // The last pl_wake_ack has not fallen yet, so lp_wake_req cannot rise.
+  local function bit wake_busy();
+    return lsm.mon_cb.lp_wake_req !== 1'b1 && lsm.mon_cb.pl_wake_ack === 1'b1;
+  endfunction
+
   // The "wake" and "wake_held" violations: no lp_wake_req for a request in Reset.
   local function bit no_wake();
     return bad inside {"wake", "wake_held"};
@@ -663,7 +674,7 @@ class ucie_pl_stub extends uvm_component;
         end else begin
           lsm.lp_wake_req <= up;
           if (up && up_n >= act_delay && nop_seen && proto_held &&
-              lsm.mon_cb.pl_wake_ack === 1'b1)
+              lsm.mon_cb.lp_wake_req === 1'b1 && lsm.mon_cb.pl_wake_ack === 1'b1)
             lsm.lp_state_req <= act;
           else lsm.lp_state_req <= nop;
         end
@@ -685,7 +696,7 @@ class ucie_pl_stub extends uvm_component;
         nop_seen = 1'b0;
       end
       LSM_L1, LSM_L2: begin
-        bit leave = pm_exit_after != 0 && st_cycles >= pm_exit_after;
+        bit leave = pm_exit_after != 0 && st_cycles >= pm_exit_after && !wake_busy();
         lsm.lp_wake_req <= leave || wake_in_l1 && st == LSM_L1;
         lsm.lp_state_req <= leave ? act : sts;  // the same codes on both signals
         nop_seen = 1'b0;
@@ -697,6 +708,7 @@ class ucie_pl_stub extends uvm_component;
         // The exit request of LinkError, LinkReset and Disabled (Table 10-4),
         // with its wake handshake (r3.0 §10.2.3.1).
         if ((held_active || bad == "held_forever") && st_cycles >= 2 && !plan_due(st) &&
+            !wake_busy() &&
             sts_decode(sts) inside {LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED}) begin
           holding = 1'b1;
           exit_asked = 1'b1;
@@ -748,7 +760,7 @@ class ucie_pl_stub extends uvm_component;
       n_held++;
       return 1'b0;  // NOP now (nop_seen is 0), Active from the next clock
     end
-    if (early_trigger && !up && !early_done && st_cycles >= 2 &&
+    if (early_trigger && !up && !early_done && st_cycles >= 2 && !wake_busy() &&
         lsm.mon_cb.lp_state_req === req_code(LSM_REQ_NOP)) begin
       early_done = 1'b1;
       if ($urandom_range(99) < early_pct) begin
@@ -820,7 +832,7 @@ class ucie_pl_stub extends uvm_component;
                 UVM_MEDIUM)
       return;
     end
-    raise = !cur_le && le_due(st);
+    raise = !cur_le && le_due(st) && !(lsm_gated(st) && wake_busy());
     if (raise) begin
       le_wait = 1;
       if (own_woke) n_le_gated++;
@@ -884,6 +896,7 @@ class ucie_pl_stub extends uvm_component;
     bit pm = pm_block();
     if (!req_on) begin
       if (!plan_due(st) || holding && st == LSM_RESET) return;
+      if (lsm_gated(st) && wake_busy()) return;
       // In Reset only after a NOP of at least one clock (Table 10-4 note a).
       if (st == LSM_RESET && lsm.mon_cb.lp_state_req !== req_code(LSM_REQ_NOP)) return;
       if (pm && presenting && bad != "pm_stream") return;  // the flit under way first

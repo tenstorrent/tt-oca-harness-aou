@@ -36,9 +36,6 @@ reseed = 2
 tags = ["g1a"]
 run_modes = ["g1a"]
 
-# Known DUT bug (tenstorrent/tt-oca-harness-aou#233): the DUT can withdraw
-# lp_wake_req before pl_wake_ack has answered it, which the UCIe FDI model rejects
-# (FDI-R73) on most seeds. The scenario stays out of the smoke and ci groups until the fix merges.
 [[tests]]
 name = "aou_fdi_t1_bringup_test"
 module = { uvm = "aou_fdi_t1_bringup_test" }

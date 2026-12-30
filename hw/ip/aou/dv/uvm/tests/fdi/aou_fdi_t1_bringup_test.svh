@@ -13,7 +13,9 @@
 // 3. L1 entry and exit while the AoU core is still DISABLED: L1 is entered
 //    only from DISABLED (MAS 7.3.6), and this bench has no remote die to
 //    answer the activation below, so the core never leaves ACTIVATE after it.
-//    The Adapter ends L1, or the DUT does first (aou_l1_exit_seq);
+//    The Adapter ends L1, or the DUT does first (aou_l1_exit_seq). Then a
+//    second L1 entry that an activation request meets, so the DUT wants the
+//    Adapter awake again while the last pl_wake_ack may still be high;
 // 4. APB AOU_INIT.activate_start (0x08 bit 0) makes the core send an
 //    ActivateReq, which the L1 monitor must capture on the DUT TX;
 // 5. link events (Retrain) and more flits.
@@ -154,6 +156,25 @@ class aou_fdi_t1_bringup_test extends uvm_test;
     `uvm_info(get_type_name(), "L1 entry and exit, AoU DISABLED", UVM_LOW)
     l1_cycle();
     wait_link_up("L1 exit");
+    send_flits(4, 50);
+    l1_meets_activate();
+  endtask
+
+  // I_SW_ACTIVATE_START in one of the first clocks of L1: the DUT leaves L1 at
+  // once, and the Adapter answers its lp_wake_req with the PM exit.
+  local task l1_meets_activate();
+    ucie_lsm_event_seq entry = ucie_lsm_event_seq::of(LSM_EV_L1_ENTRY, "l1_entry");
+    int unsigned n = 0;
+    fork
+      entry.start(env.lsm.sqr);
+      begin
+        while (env.lsm.drv.state != LSM_L1 && n++ < link_timeout) @(lsm_vif.mon_cb);
+        repeat ($urandom_range(3)) @(lsm_vif.mon_cb);
+        `uvm_info(get_type_name(), "pulsing I_SW_ACTIVATE_START on the L1 entry", UVM_LOW)
+        env.fdi_layer.pulse_sw(LSM_SW_ACTIVATE, 2);
+      end
+    join
+    wait_link_up("L1 exit on an activation request");
     send_flits(4, 50);
   endtask
 

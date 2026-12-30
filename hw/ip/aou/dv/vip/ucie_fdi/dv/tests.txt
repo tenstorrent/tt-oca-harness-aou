@@ -127,6 +127,7 @@ neg_ack_mid       ucie_fdi_neg_test +neg=ack_mid
 neg_wake_ack      ucie_fdi_neg_test +neg=wake_ack
 neg_wake_drop     ucie_fdi_neg_test +neg=wake_drop
 ci.neg_wake_short ucie_fdi_neg_test +neg=wake_short
+neg_wake_again    ucie_fdi_neg_test +neg=wake_again
 neg_clk_fall      ucie_fdi_neg_test +neg=clk_fall
 neg_clk_late      ucie_fdi_neg_test +neg=clk_late
 neg_clk_short     ucie_fdi_neg_test +neg=clk_short

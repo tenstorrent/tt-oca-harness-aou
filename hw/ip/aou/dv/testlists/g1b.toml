@@ -12,8 +12,6 @@ schema_version = 1
 # every list all.toml includes; a name carries the plusargs, target or area only
 # where the test alone would repeat.
 
-# Known DUT bug (tenstorrent/tt-oca-harness-aou#233): most seeds fail FDI-R73, so
-# the scenario stays out of the ci group until the fix merges.
 [[tests]]
 name = "aou_fdi_t1_bringup_spec_test"
 module = { uvm = "aou_fdi_t1_bringup_spec_test" }
@@ -21,8 +19,6 @@ seed = 1
 tags = ["g1b"]
 run_modes = ["g1b"]
 
-# Known DUT bug (tenstorrent/tt-oca-harness-aou#233): most seeds fail FDI-R73, so
-# the scenario stays out of the ci group until the fix merges.
 [[tests]]
 name = "aou_fdi_t1_linkerror_spec_test"
 module = { uvm = "aou_fdi_t1_linkerror_spec_test" }
@@ -42,8 +38,6 @@ run_modes = ["g1b"]
 # pl_wake_ack held back) and after the DUT's Active request, and pl_inband_pres
 # falling again in Reset (UCIe r3.0 §10.2.3), with the pl_clk_req ordering of
 # §10.2.3.2. The bringup model checks the DUT's requests and its hold-down.
-# Known DUT bug (tenstorrent/tt-oca-harness-aou#233): most seeds fail FDI-R73, so
-# the scenario stays out of the ci group until the fix merges.
 [[tests]]
 name = "aou_fdi_t1_abort_test"
 module = { uvm = "aou_fdi_t1_abort_test" }

@@ -1371,7 +1371,15 @@ FSM waits for this before initiating the wake handshake.
 |I_PL_CLK_REQ |input |1 |PL clock request. LP responds with
 [.monospaced]#++O_LP_CLK_ACK++#.
 
-|I_PL_WAKE_ACK |input |1 |PL acknowledgement of LP wake request.
+|I_PL_WAKE_ACK |input |1 |PL acknowledgement of LP wake request. It must
+rise one or more cycles after [.monospaced]#++O_LP_WAKE_REQ++# rises and fall after it falls,
+also when the Adapter does not gate its clocks (UCIe r3.0 Table 10-3). It must
+not be tied to 1: the bringup FSM starts no wake handshake while it is 1.
+Earlier versions came up with it tied to 1 if the Adapter did not gate its
+clocks; this version hangs in WAKE_WAIT_ACK at the first bring-up. If it never
+falls, or is only a pulse, the first bring-up works, and this version hangs
+there at the next wake: the next bring-up after a link-down, or the next L1
+exit.
 
 |I_PL_RX_ACTIVE_REQ |input |1 |PL requests RX activation. LP responds
 with [.monospaced]#++O_LP_RX_ACTIVE_STS++#.
@@ -1918,7 +1926,8 @@ trigger. The trigger can be:
 * [.monospaced]#++I_INT_ACTIVATE_START++# (from the corepass:[']s activation controller)
 * [.monospaced]#++I_PL_CLK_REQ++# (PL-initiated clock request)
 3.  *WAKE_ASSERT / WAKE_WAIT_ACK*: The LP-initiated wake handshake.
-[.monospaced]#++lp_wake_req++# is asserted and the FSM waits for [.monospaced]#++pl_wake_ack++#.
+[.monospaced]#++lp_wake_req++# is asserted, once [.monospaced]#++pl_wake_ack++# of the previous handshake
+has fallen, and the FSM waits for [.monospaced]#++pl_wake_ack++#.
 4.  *REQ_ACTIVE*: Wake handshake complete. The FSM drives
 [.monospaced]#++lp_state_req = ACTIVE++# and waits for both [.monospaced]#++pl_state_sts = ACTIVE++# and
 [.monospaced]#++pl_rx_active_req = 1++#.
@@ -1933,7 +1942,8 @@ stays 1; in LINKERROR, LINKDOWN and RESET both are 0.
 
 *After a link-down*: after a LinkError (once [.monospaced]#++AOU_CON0.AOU_SW_RESET++#
 has been applied, see below), or a LinkReset or Disabled the PL reports,
-the FSM drives [.monospaced]#++lp_state_req = NOP++# with [.monospaced]#++lp_wake_req = 0++#,
+the FSM drives [.monospaced]#++lp_state_req = NOP++# with [.monospaced]#++lp_wake_req = 0++#
+(once a wake request still pending has been acknowledged),
 follows the PL to Reset and waits in RESET for [.monospaced]#++pl_inband_pres++#,
 exactly as after a cold reset. It gives no training trigger of its own.
 Software restarts the link on the UCIe controller (the D2D adapterpass:[']s
@@ -1974,7 +1984,9 @@ or [.monospaced]#++pl_clk_req = 1++#
 
 |WAKE_ASSERT |WAKE_WAIT_ACK |Unconditional (1 cycle)
 
-|WAKE_WAIT_ACK |REQ_ACTIVE |[.monospaced]#++pl_wake_ack = 1++#
+|WAKE_WAIT_ACK |REQ_ACTIVE |[.monospaced]#++pl_wake_ack = 1++# while
+[.monospaced]#++lp_wake_req = 1++# (an acknowledge left from the previous handshake does
+not count)
 
 |WAKE_WAIT_ACK, REQ_ACTIVE |RESET |[.monospaced]#++pl_inband_pres = 0++# AND
 [.monospaced]#++pl_state_sts = RESET++#
@@ -2026,9 +2038,27 @@ are:
 |RETRAIN |NOP in its first cycle, then Active |1 |Yes |0
 |L1 |L1 |0 |Yes |0
 |L1_CLK_WAKE |L1 |0 |Yes |0
-|LINKERROR |NOP |0 |No |1 on the LPpass:[']s own request, from entry until the PL reports LinkError; otherwise 0
+|LINKERROR |NOP |1 while [.monospaced]#++lp_linkerror++# is 1; otherwise 0 |No |1 on the LPpass:[']s own request, from entry until the PL reports LinkError; otherwise 0
 |LINKDOWN |NOP |0 |Yes |0
 |=======================================================================
+
+*Wake handshake.* The [.monospaced]#++lp_wake_req++# column gives the level each state asks
+for. Every handshake completes in four phases: request up, acknowledge up,
+request down, acknowledge down. [.monospaced]#++lp_wake_req++# therefore rises only while
+[.monospaced]#++pl_wake_ack++# is 0 and falls only while it is 1, except that
+[.monospaced]#++I_RESETN++# clears it at once:
+
+* A state that asks for 0 before the PL has acknowledged the request
+(RESET, WAIT_PRESENCE, LINKERROR or LINKDOWN, entered on a lost
+[.monospaced]#++pl_inband_pres++# or a link-down) keeps [.monospaced]#++lp_wake_req++# at 1 until
+[.monospaced]#++pl_wake_ack++# rises.
+* WAKE_ASSERT and WAKE_WAIT_ACK keep [.monospaced]#++lp_wake_req++# at 0 until the
+[.monospaced]#++pl_wake_ack++# of the previous handshake has fallen. This happens, for
+example, when an activation request meets the L1 entry.
+
+In LINKERROR the wake request accompanies [.monospaced]#++lp_linkerror++#. The PL may report
+LinkReset, Disabled or L1 just as the FSM raises [.monospaced]#++lp_linkerror++#, and it may
+gate its clocks in those states (UCIe r3.0 10.2.3.1).
 
 *Output timing.* The FSM takes a transition on the first
 [.monospaced]#++I_CLK++# edge at which its trigger is present, and the outputs of the
@@ -2037,7 +2067,9 @@ that caused the transition by one [.monospaced]#++I_CLK++# cycle, with no furthe
 WAKE_ASSERT and L1_CLK_WAKE last one cycle, so [.monospaced]#++lp_wake_req++# rises one
 cycle after the activation request (or, from L1, two cycles after
 [.monospaced]#++pl_clk_req++#) and [.monospaced]#++pl_wake_ack++# is looked at from the following
-cycle. [.monospaced]#++lp_clk_ack++# copies [.monospaced]#++pl_clk_req++# one cycle later in every state,
+cycle. [.monospaced]#++lp_wake_req++# rises later only if [.monospaced]#++pl_wake_ack++# of the previous
+handshake is still 1: one cycle after that has fallen. A [.monospaced]#++lp_wake_req++# that is
+held for its acknowledge falls one cycle after [.monospaced]#++pl_wake_ack++# rises. [.monospaced]#++lp_clk_ack++# copies [.monospaced]#++pl_clk_req++# one cycle later in every state,
 including RESET, LINKERROR and LINKDOWN. [.monospaced]#++lp_rx_active_sts++# rises one cycle
 after [.monospaced]#++pl_rx_active_req++# when the FSM is in, or entering, a state where
 the table allows it, and falls one cycle after [.monospaced]#++pl_rx_active_req++# falls,
@@ -2060,7 +2092,8 @@ link even if the drain completed, so the FSM holds the link down in LINKERROR
 [.monospaced]#++O_FDI_LINK_UP = 0++#) until software has applied that reset, whether
 the LinkError came from the Adapter, from [.monospaced]#++O_AOU_REQ_LINKRESET++# or
 from [.monospaced]#++I_SW_LINKERROR_INJECT++#. On its own request the FSM drives
-[.monospaced]#++O_LP_LINKERROR++# until the PL reports LinkError. It requests nothing
+[.monospaced]#++O_LP_LINKERROR++# until the PL reports LinkError, and keeps
+[.monospaced]#++O_LP_WAKE_REQ++# at 1 with it. It requests nothing
 to leave LinkError: the Adapter leaves for Reset on its own internal
 request (software on the UCIe controller). [.monospaced]#++pl_clk_req++# is still
 acknowledged meanwhile, but does not restart the link. Recovery is the
@@ -2152,8 +2185,9 @@ gap analysis):
 [width="100%",cols="<50%,<50%",options="header",]
 |=======================================================================
 |ID |Description
-|GAP-1 |No wake handshake timeout. If [.monospaced]#++pl_wake_ack++# never arrives, the
-FSM hangs in ST_WAKE_WAIT_ACK indefinitely.
+|GAP-1 |No wake handshake timeout. If [.monospaced]#++pl_wake_ack++# never arrives, or never
+falls after the previous handshake, the FSM hangs in ST_WAKE_WAIT_ACK
+indefinitely.
 
 |GAP-3 |L2 (deep low-power) state is not implemented.
 
@@ -2161,7 +2195,7 @@ FSM hangs in ST_WAKE_WAIT_ACK indefinitely.
 LINKDOWN: [.monospaced]#++O_FDI_LINK_UP++# and [.monospaced]#++O_INT_FSM_IN_ACTIVE++# drop
 (AOU_CORE raises [.monospaced]#++INT_FDI_LINK_DOWN++# if AoU was in use),
 [.monospaced]#++O_FDI_FSM_STATE++# reports Disabled (or LinkReset) as the PL did,
-[.monospaced]#++lp_state_req++# is NOP and [.monospaced]#++lp_wake_req++# is 0. The FSM
+[.monospaced]#++lp_state_req++# is NOP and [.monospaced]#++lp_wake_req++# is 0 (once acknowledged). The FSM
 leaves for RESET when the PL reports Reset. The FSM never requests
 Disabled itself; software does that on the UCIe controller.
 
