@@ -215,7 +215,7 @@ addrmap aou_core {
         regwidth = 32;
         name = "AXI Error Info1 RP0";
         desc = "Debug address register (lower) for RP0.";
-        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP0. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
+        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP0. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
         field { sw = r; } reserved_6_0[6:0] = 0;
     } axi_error_info1_rp0 @ 0x0030;
 
@@ -280,7 +280,7 @@ addrmap aou_core {
         regwidth = 32;
         name = "AXI Error Info1 RP1";
         desc = "Debug address register (lower) for RP1.";
-        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP1. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
+        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP1. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
         field { sw = r; } reserved_6_0[6:0] = 0;
     } axi_error_info1_rp1 @ 0x0048;
 
@@ -345,7 +345,7 @@ addrmap aou_core {
         regwidth = 32;
         name = "AXI Error Info1 RP2";
         desc = "Debug address register (lower) for RP2.";
-        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP2. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
+        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP2. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
         field { sw = r; } reserved_6_0[6:0] = 0;
     } axi_error_info1_rp2 @ 0x0060;
 
@@ -410,7 +410,7 @@ addrmap aou_core {
         regwidth = 32;
         name = "AXI Error Info1 RP3";
         desc = "Debug address register (lower) for RP3.";
-        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP3. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
+        field { sw = rw; desc = "Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP3. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros."; } debug_lower_addr[31:7] = 0;
         field { sw = r; } reserved_6_0[6:0] = 0;
     } axi_error_info1_rp3 @ 0x0078;
 

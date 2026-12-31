@@ -643,7 +643,9 @@ accept bursts of up to 16 beats on these ports. See Burst Splitting in
 [.monospaced]#++DOC/MAS/architecture.adoc++#.
 
 The 16 beats are counted after data-width conversion, which turns a remote
-beat wider than the RP into 2 or 4 beats. To keep every Non-modifiable access
+beat wider than the RP into 2 or 4 beats, or fewer for the first remote beat
+of an unaligned read: a converted read keeps its [.monospaced]#++ARADDR++#,
+and the port issues no beat below the one that holds it. To keep every Non-modifiable access
 of up to 16 remote beats whole, set both
 [.monospaced]#++MAX_AxBURSTLEN++# fields to 31 (remote die twice as wide as
 the RP) or 63 (four times as wide). The local interconnect must then accept
