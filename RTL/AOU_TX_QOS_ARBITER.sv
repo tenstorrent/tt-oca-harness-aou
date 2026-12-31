@@ -54,81 +54,76 @@ logic   [RP_CNT-1:0]    w_grant_last;
 
 logic   [RP_CNT-1:0]    r_grant;
 logic   [RP_CNT-1:0]    w_grant_next;
-logic   [RP_CNT-1:0]    w_grant_rr_next, w_grant_qos_next;
 
 logic   [RP_CNT-1:0]    r_prev_req;
 logic                   r_keep_prev_req;
 logic                   w_any_request;
-logic   [RP_CNT-1:0]    w_rr_req;
 
-// I_REQ is gated by credit, which can be withdrawn without a send (credit clear on
-// disable). Fall back to the live request rather than hold a grant nobody can use.
-assign w_rr_req = (r_keep_prev_req & |(r_prev_req & I_REQ)) ? (r_prev_req & I_REQ) : I_REQ;
+logic                               w_qos_mode;
+// The RP the round-robin order starts after: the last grant, RP0 if there is none.
+logic   [RP_CNT-1:0]                w_last;
+logic   [RP_CNT-1:0][1:0]           w_level;        // a request of a higher level goes first
+logic   [RP_CNT-1:0]                w_can_win;
+// [i][j] = 1: j comes before i in round-robin order
+logic   [RP_CNT-1:0][RP_CNT-1:0]    w_rr_before;
+// [i][j] = 1: a request of j goes before one of i
+logic   [RP_CNT-1:0][RP_CNT-1:0]    w_before;
+
+// The priority of every pair of RPs is formed without I_REQ, which waits for the credit
+// check, so the grant is one AND-OR after I_REQ.
+assign w_qos_mode = I_ARB_MODE inside {2'b01, 2'b10};
+assign w_last     = (|r_grant) ? r_grant : RP_CNT'(1);
+
+always_comb begin
+    for (int unsigned i = 0; i < RP_CNT; i++) begin
+        // Level: the QoS in the QoS modes. In the round-robin modes the RPs that requested
+        // when the grant was first held back go before the others. I_REQ is gated by credit,
+        // which can be withdrawn without a send (credit clear on disable); such an RP no
+        // longer requests, so it holds no other RP back.
+        w_level[i]   = w_qos_mode ? I_QOS[i] : {1'b0, r_keep_prev_req & r_prev_req[i]};
+        // In the QoS modes an RP with QoS 0 is never granted. Without a last grant the
+        // round-robin modes grant nothing.
+        w_can_win[i] = w_qos_mode ? (|I_QOS[i]) : (|r_grant);
+    end
+end
+
+always_comb begin
+    w_rr_before = '0;
+    for (int unsigned i = 0; i < RP_CNT; i++) begin
+        for (int unsigned j = 0; j < RP_CNT; j++) begin
+            for (int unsigned g = 0; g < RP_CNT; g++) begin
+                // Places of j and i in the order that starts after g and ends with g.
+                if (((j + RP_CNT - 1 - g) % RP_CNT) < ((i + RP_CNT - 1 - g) % RP_CNT)) begin
+                    w_rr_before[i][j] = w_rr_before[i][j] | w_last[g];
+                end
+            end
+            w_before[i][j] = (j != i) & ((w_level[j] > w_level[i])
+                                      | ((w_level[j] == w_level[i]) & w_rr_before[i][j]));
+        end
+    end
+end
+
+// Without a request the round-robin modes show the last grant, the QoS modes none.
+always_comb begin
+    for (int unsigned i = 0; i < RP_CNT; i++) begin
+        w_grant_next[i] = (I_REQ[i] & w_can_win[i] & ~|(I_REQ & w_before[i]))
+                        | (~w_any_request & ~w_qos_mode & r_grant[i]);
+    end
+end
 
 generate
-    if(RP_CNT == 4) begin
-        AOU_4X1_RR_ARBITER u_tx_rr_arbiter(
-            .I_REQUEST      (w_rr_req       ),
-            .I_GRANT        (r_grant        ),
-            .O_GRANT_NEXT   ( w_grant_rr_next  )
-        );
+    if (RP_CNT > 1) begin
         always @(posedge I_CLK or negedge I_RESETN) begin
             if (~I_RESETN) begin
-                r_grant <= 4'b1000;
-            end else if (w_any_request & I_ARB_EN) begin
-                r_grant <= w_grant_last;
-            end
-        end
-    end else if (RP_CNT == 3) begin
-        AOU_3X1_RR_ARBITER u_tx_rr_arbiter(
-            .I_REQUEST      (w_rr_req       ),
-            .I_GRANT        (r_grant        ),
-            .O_GRANT_NEXT   ( w_grant_rr_next  )
-        );
-        always @(posedge I_CLK or negedge I_RESETN) begin
-            if (~I_RESETN) begin
-                r_grant <= 3'b100;
-            end else if (w_any_request & I_ARB_EN) begin
-                r_grant <= w_grant_last;
-            end
-        end
-    end else if (RP_CNT == 2) begin
-        AOU_2X1_RR_ARBITER u_tx_rr_arbiter(
-            .I_REQUEST      (w_rr_req       ),
-            .I_GRANT        (r_grant        ),
-            .O_GRANT_NEXT   ( w_grant_rr_next  )
-        );
-        always @(posedge I_CLK or negedge I_RESETN) begin
-            if (~I_RESETN) begin
-                r_grant <= 2'b10;
+                r_grant <= RP_CNT'(1) << (RP_CNT-1);
             end else if (w_any_request & I_ARB_EN) begin
                 r_grant <= w_grant_last;
             end
         end
     end else begin
         assign r_grant = 1'b1;
-        assign w_grant_rr_next = r_grant;
     end
 endgenerate
-
-AOU_TX_QOS_CURRENT_ARBITER #(
-    .RP_CNT         (RP_CNT      )
-) u_tx_cur_qos_arbiter(
-    .I_REQ          (I_REQ        ),
-    .I_GRANT        (r_grant        ),
-    .I_QOS          (I_QOS          ),
-    .O_GRANT_NEXT   (w_grant_qos_next  )
-);
-
-always_comb begin
-    case (I_ARB_MODE)
-        2'b00 : w_grant_next = w_grant_rr_next;
-        2'b01 : w_grant_next = w_grant_qos_next; //Port Priority
-        2'b10 : w_grant_next = w_grant_qos_next; //Qos Priority
-        2'b11 : w_grant_next = w_grant_rr_next;
-        default: w_grant_next = w_grant_rr_next;
-    endcase
-end
 
 assign w_any_request = |I_REQ;
 assign w_grant_last  = (|I_LANE_GRANT) ? I_LANE_GRANT : w_grant_next;
@@ -152,40 +147,5 @@ always @(posedge I_CLK or negedge I_RESETN) begin
 end
 
 assign O_GRANTED_AGENT = w_grant_next;
-
-endmodule
-
-module AOU_TX_QOS_CURRENT_ARBITER # (
-    parameter RP_CNT = 4,
-    localparam RP_CNT_WD = (RP_CNT>1)?$clog2(RP_CNT) : 1
-)(
-    input  logic [RP_CNT-1:0]        I_REQ,
-    input  logic [RP_CNT-1:0]        I_GRANT,
-    input  logic [RP_CNT-1:0][1:0]   I_QOS,
-    output logic [RP_CNT-1:0]        O_GRANT_NEXT
-);
-
-logic [1:0] w_max_qos;
-int idx;
-int cur_idx;
-
-always_comb begin
-    w_max_qos = 2'b00;
-    O_GRANT_NEXT = 'b0;
-    cur_idx   = 'd0;
-    for (int unsigned i = 0; i < RP_CNT ; i++) begin
-        if (I_GRANT[i] == 1'b1) cur_idx = i;
-    end
-    
-    for (int unsigned k = 1 ; k <= RP_CNT ; k++) begin
-        idx = (cur_idx + k >= RP_CNT) ? cur_idx + k - RP_CNT : cur_idx + k;
-
-        if ((I_QOS[idx[RP_CNT_WD-1:0]] > w_max_qos) && (I_REQ[idx[RP_CNT_WD-1:0]] == 1'b1)) begin
-            w_max_qos = I_QOS[idx[RP_CNT_WD-1:0]];
-            O_GRANT_NEXT = 'b0;
-            O_GRANT_NEXT[idx[RP_CNT_WD-1:0]] = 1'b1;
-        end
-    end
-end
 
 endmodule
