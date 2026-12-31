@@ -35,6 +35,12 @@
 // aggregator has merged narrow remote beats into one RP beat. The DUT gives
 // such a beat's RRESP to every narrow beat built from it (MAS 3.8.3), so a
 // narrower region would leave narrow neighbours that rightly return its error.
+// Ahead of the split bursts, where the remote die is wider than the RP, it also
+// reads from an unaligned start just above an error region that fills the rest
+// of the same remote beat below it, once for each RP beat the start can lie in
+// (short_reads()). The DUT must not fetch the RP beats below the start, so each
+// read returns OKAY and the debug FIFO stays empty. One more read starts in the
+// 128 bytes of the debug address but not at it, so it goes to local memory.
 // Then ordinary traffic must still complete.
 // Knobs:
 //   +part=all|fifo|resp|split
@@ -63,7 +69,9 @@
 //                   RP, each failing read is one aggregated M-port beat that
 //                   pushes one entry per remote beat; +err_off=32 with a
 //                   remote die wider than the RP is an unaligned write whose
-//                   entry carries the address aligned down to AWSIZE. With
+//                   entry carries the address aligned down to AWSIZE, and an
+//                   unaligned read with no entry for an RP beat below its
+//                   start. With
 //                   +max_arburstlen below +err_len the failing reads are
 //                   split as well: each sub-burst is aggregated on its own.
 //                   A failing transaction (err_len+1 beats of the remote
@@ -166,6 +174,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   bit [63:0]   err_off = 64'd0;   // fifo part: added to their addresses
   static const int unsigned N_SPLIT = 4;     // split part: bursts per RP and direction
   static const int unsigned MIXED_PAGE = 4;  // page of the extra burst wider remote beats get
+  static const int unsigned SHORT_PAGE = 5;  // page of the short_reads() regions
   static const int unsigned SPLIT_LEN = 15;  // their AxLEN
   static const bit [3:0]    SPLIT_CACHE = 4'b0010;  // their AxCACHE: modifiable, so split
 
@@ -201,6 +210,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
         if (k == 1 || k == 3) c.local_mem.add_error_region(d, d + 64'(w) - 1, AOU_AXI_DECERR);
       end
       add_mixed(c, r, c.remote_bytes_of(src < 0 ? r : src));
+      add_short(c, r, c.remote_bytes_of(src < 0 ? r : src));
     end
   endfunction
 
@@ -219,6 +229,19 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       c.local_mem.add_error_region(at[i] + w, at[i] + 2 * w - 1,
                                    i == 1 ? AOU_AXI_SLVERR : AOU_AXI_DECERR);
     end
+  endfunction
+
+  // short_reads(), bb-byte remote beats on a narrower RP: block i of the page
+  // fails in the first i RP beats of its first remote beat, SLVERR or DECERR.
+  static function void add_short(aou_t1_env_cfg c, int unsigned rp, int unsigned bb);
+    int unsigned w = c.rp_bytes[rp];
+    for (int unsigned i = 1; i < bb / w; i++)
+      c.local_mem.add_error_region(short_block(rp, i), short_block(rp, i) + 64'(i * w) - 64'd1,
+                                   i[0] ? AOU_AXI_SLVERR : AOU_AXI_DECERR);
+  endfunction
+
+  static function bit [63:0] short_block(int unsigned rp, int unsigned i);
+    return split_page(rp, SHORT_PAGE) + 64'(i) * 64'h200;
   endfunction
 
   // split part: one 4KB page of local memory per burst, after the regions above.
@@ -491,7 +514,8 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   // sees it: remote/RP beats per remote beat when the remote die is wider,
   // otherwise one per remote beat (the aggregator re-expands a merged beat
   // into the narrow beats it was built from first). At most the FIFO's depth,
-  // since later pushes were dropped.
+  // since later pushes were dropped. An unaligned read (err_off) wider than the
+  // RP skips the RP beats below its start.
   function int unsigned pair_entries(int unsigned rp, aou_axi_txn pt[$]);
     int unsigned rb = rbytes(rp);
     int unsigned k = (rb > cfg.rp_bytes[rp]) ? rb / cfg.rp_bytes[rp] : 1;
@@ -508,6 +532,8 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
               "RP%0d: pair read 0x%0h has %0d responses for %0d beats",
               rp, pt[i].id, pt[i].rresp.size(), pt[i].beats()))
         foreach (pt[i].rresp[j]) if (pt[i].rresp[j] != AOU_AXI_OKAY) n += k;
+        if (pt[i].rresp[0] != AOU_AXI_OKAY && k > 1)
+          n -= 32'(pt[i].addr & 64'(rb - 1)) / cfg.rp_bytes[rp];
       end
     end
     return (n < env.dbg_chk.depth) ? n : env.dbg_chk.depth;
@@ -667,6 +693,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       `uvm_fatal(get_type_name(), $sformatf(
           "+part=split needs legal +max_awburstlen and +max_arburstlen below %0d (got %0d, %0d)",
           SPLIT_LEN, aw, ar))
+    short_part();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       if (!reached(r)) continue;
       fork
@@ -675,6 +702,46 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       join_none
     end
     wait fork;
+  endtask
+
+  // short_reads() on every RP narrower than the remote die that reaches it.
+  task short_part();
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r) || rbytes(r) <= cfg.rp_bytes[r]) continue;
+      fork
+        automatic int unsigned rr = r;
+        short_reads(rr);
+      join_none
+    end
+    wait fork;
+  endtask
+
+  // RP rp's debug FIFO is empty. For each RP beat i above the first of a remote
+  // beat, two reads with one ID, of one and of two remote beats, that start 4
+  // bytes into it: every byte below in the remote beat fails (add_short()), so a
+  // fetch of one would return its error and push an entry. A read of the last RP
+  // beat of the remote beat at the debug address reaches the M port
+  // (aou_t1_mshape_chk): the window is that one address. Then one read of the
+  // last RP beat of a failing remote beat pushes exactly one entry, which must be
+  // the head (aou_t1_dbg_fifo_chk): nothing entered the FIFO before it.
+  task short_reads(int unsigned rp);
+    int unsigned w = cfg.rp_bytes[rp];
+    int unsigned rb = rbytes(rp);
+    aou_txn_list_seq rd = aou_txn_list_seq::type_id::create("short_rd");
+    for (int unsigned i = 1; i < rb / w; i++)
+      for (int unsigned len = 0; len < 2; len++)
+        rd.items.push_back(mk(1'b1, rp, AOU_AXI_RD, 10'h060 + 10'(i),
+                              short_block(rp, i) + 64'(i * w) + 64'd4, len, SPLIT_CACHE));
+    rd.items.push_back(mk(1'b1, rp, AOU_AXI_RD, 10'h071, dbg_addr(rp) + 64'(rb - w)));
+    run(rd, 1'b1, rp);
+    if (!env.dbg_chk.is_empty(rp))
+      `uvm_error(get_type_name(), $sformatf(
+          "RP%0d: a read pushed a debug FIFO entry for an error below its start address", rp))
+    run_one(1'b1, rp, mk(1'b1, rp, AOU_AXI_RD, 10'h070, err_base(1'b0, rp) + 64'(rb - w)));
+    fifo_take(rp);
+    if (!env.dbg_chk.is_empty(rp))
+      `uvm_error(get_type_name(), $sformatf(
+          "RP%0d: a read of the last RP beat of a remote beat pushed more than one entry", rp))
   endtask
 
   task split_one(int unsigned rp);

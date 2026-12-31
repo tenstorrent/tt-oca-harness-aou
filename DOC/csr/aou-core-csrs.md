@@ -575,7 +575,7 @@ Don't override. Generated from: aou_core
 
 #### debug_lower_addr field
 
-<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP0. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros.</p>
+<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP0. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros.</p>
 
 ### axi_slv_id_mismatch_err_rp0 register
 
@@ -751,7 +751,7 @@ Don't override. Generated from: aou_core
 
 #### debug_lower_addr field
 
-<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP1. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros.</p>
+<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP1. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros.</p>
 
 ### axi_slv_id_mismatch_err_rp1 register
 
@@ -927,7 +927,7 @@ Don't override. Generated from: aou_core
 
 #### debug_lower_addr field
 
-<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP2. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros.</p>
+<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP2. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros.</p>
 
 ### axi_slv_id_mismatch_err_rp2 register
 
@@ -1103,7 +1103,7 @@ Don't override. Generated from: aou_core
 
 #### debug_lower_addr field
 
-<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP3. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: an access to a debug address not aligned to its AxSIZE would miss the window, and one narrower than the RP not aligned to the RP's width would read zeros.</p>
+<p>Bits [31:7] of the dedicated AXI address used to access R/B response error debug information for RP3. Together with debug_upper_addr, defines the target address for error information access. Bits [6:0] of the address are reserved and read as zero, so the address is 128-byte aligned: a write wider than the RP to a debug address not aligned to its AWSIZE would miss the window, and an access narrower than the RP to one not aligned to the RP's width would read zeros.</p>
 
 ### axi_slv_id_mismatch_err_rp3 register
 

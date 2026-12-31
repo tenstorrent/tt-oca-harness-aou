@@ -30,8 +30,9 @@
 //             width, a request that is not modifiable or is exclusive) reaches
 //             the M port with its own address, size and length.
 // A request wider than the RP is first cut into RP-wide beats (MAS 3.6.1,
-// 3.6.2: the splitter counts beats at the manager port's width), from the
-// start of its first remote beat. A request to the R/B
+// 3.6.2: the splitter counts beats at the manager port's width): a read from
+// the RP-wide beat that holds its start address, which it keeps, a write from
+// the start of its first remote beat (MAS "Data width converter"). A request to the R/B
 // response error debug address is never split or aggregated (MAS 7.2.4) and is
 // left to aou_t1_dbg_fifo_chk. Queues are bounded by the requests in service.
 // need_from/need_to (bytes, 0: off) state a test's intent: a run must promote
@@ -107,6 +108,7 @@ class aou_t1_mshape_chk extends uvm_component;
   protected int cv_agg;
   protected int cv_down;
   protected int cv_prom;     // width and beat size of a promoted request, else -1
+  protected int cv_first;    // ratio and first remote beat of a downsized read, else -1
   // cg_conv: per RP, the writes whose WriteData is not all sent (first: none
   // sent yet) and WriteData sent ahead of its request; per ID, the slot of the
   // latest request.
@@ -158,6 +160,9 @@ class aou_t1_mshape_chk extends uvm_component;
     cp_prom: coverpoint cv_prom {
       `AOU_T1_MSHAPE_FC_PROM(AOU_FC_CG)
     }
+    cp_first: coverpoint cv_first {
+      `AOU_T1_MSHAPE_FC_FIRST(AOU_FC_CG)
+    }
     x_prom: cross cp_dir, cp_prom;
     x_split: cross cp_dir, cp_limit, cp_subs;
     x_start: cross cp_dir, cp_start, cp_subs;
@@ -196,6 +201,7 @@ class aou_t1_mshape_chk extends uvm_component;
       p = fc_split.cp("cp_agg"); `AOU_T1_MSHAPE_FC_AGG(AOU_FC_REG)
       p = fc_split.cp("cp_down"); `AOU_T1_MSHAPE_FC_DOWN(AOU_FC_REG)
       p = fc_split.cp("cp_prom"); `AOU_T1_MSHAPE_FC_PROM(AOU_FC_REG)
+      p = fc_split.cp("cp_first"); `AOU_T1_MSHAPE_FC_FIRST(AOU_FC_REG)
       void'(fc_split.add_cross("x_prom", "cp_dir cp_prom"));
       p = fc_split.add_cross("x_split", "cp_dir cp_limit cp_subs");
       `AOU_T1_MSHAPE_FC_X_SPLIT(AOU_FC_REG)
@@ -210,6 +216,7 @@ class aou_t1_mshape_chk extends uvm_component;
       void'(fc_split.add_cross("x_start_down", "cp_dir cp_start cp_down"));
       fc_split.plan("7.11", "x_start_agg", "*,unaligned,*");
       fc_split.plan("7.11", "x_start_down", "*,unaligned,*");
+      fc_split.plan("7.11", "cp_first");
       fc_split.plan("15.1", "cp_subs", "one");
       fc_split.plan("15.2", "x_split", "wr,*,two");
       fc_split.plan("15.3", "x_split", "wr,*,few");
@@ -261,6 +268,24 @@ class aou_t1_mshape_chk extends uvm_component;
     return lock || (!cache[1] && n <= 16);
   endfunction
 
+  // A remote request to RP x's R/B response error debug address (MAS 7.2.4). The
+  // decode follows the width conversion, where a read keeps its start address,
+  // so only a read of the exact address is one. Any write that starts in its 128
+  // bytes is taken for one.
+  protected function bit to_window(int unsigned x, bit rd, bit [63:0] addr);
+    bit en;
+    return dbg != null && (rd ? addr : align(addr, 7)) == dbg.window_of(x, en) && en;
+  endfunction
+
+  // The RP-wide beats (AxSIZE wsz) the downsizer makes of a wider request of
+  // `beats` beats: all those of its remote beats, but for a read none before the
+  // one that holds its start address.
+  static function int unsigned cut_beats(bit rd, bit [63:0] addr, int unsigned size,
+                                         int unsigned wsz, int unsigned beats);
+    int unsigned n = beats << (size - wsz);
+    return rd ? n - 32'((addr - align(addr, size)) >> wsz) : n;
+  endfunction
+
   // The M-port bursts the splitter makes of a remote request of this size and
   // length on RP x (FEAT-R02): one for a request it must not cut (whole()) and
   // for one to the debug address, else as many as its beats, counted at the RP's
@@ -269,9 +294,8 @@ class aou_t1_mshape_chk extends uvm_component;
                                  bit [63:0] addr, int unsigned size, int unsigned beats);
     int unsigned wsz = $clog2(rp_bytes[x]);
     int unsigned per = limit(x, rd);
-    bit en;
-    if (dbg != null && align(addr, 7) == dbg.window_of(x, en) && en) return 1;
-    if (size > wsz) beats = beats << (size - wsz);
+    if (to_window(x, rd, addr)) return 1;
+    if (size > wsz) beats = cut_beats(rd, addr, size, wsz, beats);
     return whole(lock, cache, beats) ? 1 : (beats + per - 1) / per;
   endfunction
 
@@ -319,8 +343,8 @@ class aou_t1_mshape_chk extends uvm_component;
     int unsigned subs;
     bit          on;
     bit          elig;
-    bit          en;
     bit          down;
+    int          first = -1;
     bit [63:0]   start;
     if (x >= n_rp) return;
     if (m.msg_type inside {AOU_MT_WDATA, AOU_MT_WDATAF}) begin
@@ -332,7 +356,7 @@ class aou_t1_mshape_chk extends uvm_component;
     end
     if (!(m.msg_type inside {AOU_MT_WREQ, AOU_MT_RREQ}) || !$cast(q, m)) return;
     rd = m.msg_type == AOU_MT_RREQ;
-    if (dbg != null && align(q.addr, 7) == dbg.window_of(x, en) && en) begin
+    if (to_window(x, rd, q.addr)) begin
       if (!rd) begin
         wr_q[x].push_back('{int'(q.id), 0, 32'(q.len) + 1, 1'b1});
         pair_wdata(x);
@@ -345,12 +369,15 @@ class aou_t1_mshape_chk extends uvm_component;
     start = q.addr;
     down = s > wsz;
     if (down) begin
-      // The downsizer cuts every remote beat into RP-wide beats, from the
-      // start of the remote beat that holds the first byte (taken from the
-      // runs: the MAS gives no address for a cut burst; the bytes before the
-      // request's start carry no strobes).
-      start = align(q.addr, s);
-      n = n << (s - wsz);
+      // The downsizer cuts every remote beat into RP-wide beats. A read keeps
+      // its start address and takes no beat below it; a write starts at the
+      // remote beat that holds its first byte (the bytes before the request's
+      // start carry no strobes).
+      n = cut_beats(rd, q.addr, s, wsz, n);
+      if (rd) begin
+        first = n - (int'(q.len) << (s - wsz));
+        first += 8 * int'(s - wsz);
+      end else start = align(q.addr, s);
       s = wsz;
     end
     per = limit(x, rd);
@@ -393,7 +420,7 @@ class aou_t1_mshape_chk extends uvm_component;
     if (!aou_unjudged::off(AOU_UJ_M, x))
       sample(rd, per, subs, align(q.addr, int'(q.size)) != q.addr, !on ? 0 : !elig ? 4 :
              (s >= wsz) ? 3 : (n == 1) ? 2 : 1,
-             !down ? 0 : (int'(q.len) + 1 <= per) ? 1 : 2, int'((wsz - 5) * 8 + s));
+             !down ? 0 : (int'(q.len) + 1 <= per) ? 1 : 2, int'((wsz - 5) * 8 + s), first);
     if (rd) note_slot(x, 1'b1, int'(q.id), n_req, aou_dl_for_size(q.size));
     else begin
       wr_q[x].push_back('{int'(q.id), n_req, 32'(q.len) + 1, 1'b1});
@@ -402,7 +429,7 @@ class aou_t1_mshape_chk extends uvm_component;
   endfunction
 
   protected function void sample(bit rd, int unsigned per, int unsigned subs, bit unal, int agg,
-                                 int down, int prom);
+                                 int down, int prom, int first);
     cv_dir = int'(rd);
     cv_limit = int'(per);
     cv_subs = int'(subs);
@@ -410,8 +437,10 @@ class aou_t1_mshape_chk extends uvm_component;
     cv_agg = agg;
     cv_down = down;
     cv_prom = (agg == 1) ? prom : -1;
+    cv_first = first;
     cg_split.sample();
-    fc_split.sample(cv_dir, cv_limit, cv_subs, cv_start, cv_agg, cv_down, cv_prom);
+    fc_split.sample(cv_dir, cv_limit, cv_subs, cv_start, cv_agg, cv_down, cv_prom,
+                    cv_first);
   endfunction
 
   // A broken rule on RP x's M port (logged only, and not counted, while a test
@@ -438,7 +467,7 @@ class aou_t1_mshape_chk extends uvm_component;
     // longer than the limit when it has at most 16 (kept whole, FEAT-R02).
     if (t.beats() > (t.lock ? 16 : (!t.cache[1] && per < 16) ? 16 : per)) begin
       bit en;
-      if (!(dbg != null && align(t.addr, 7) == dbg.window_of(x, en) && en))
+      if (!(dbg != null && (rd ? t.addr : align(t.addr, 7)) == dbg.window_of(x, en) && en))
         bad(x, "FEAT-R01", $sformatf("RP%0d M-port %sburst of %0d beats, MAX_%sBURSTLEN=%0d: %s", x,
                                   t.lock ? "exclusive " : !t.cache[1] ? "Non-modifiable " : "",
                                   t.beats(), rd ? "AR" : "AW", per - 1, t.convert2string()));
@@ -448,7 +477,7 @@ class aou_t1_mshape_chk extends uvm_component;
       // window was enabled when it was sent), and a burst of a request that a
       // reset flushed is dropped by the M-port monitor with the bus.
       bit en;
-      if (dbg != null && align(t.addr, 7) == dbg.window_of(x, en)) return;
+      if (dbg != null && (rd ? t.addr : align(t.addr, 7)) == dbg.window_of(x, en)) return;
       // The first 8 are reported one by one and the total at the end of the
       // test; one on a given-up port is only logged and not counted.
       aou_rule_log::check("FEAT-R33", get_type_name());

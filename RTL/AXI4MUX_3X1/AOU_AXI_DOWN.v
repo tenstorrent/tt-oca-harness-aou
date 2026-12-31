@@ -388,6 +388,7 @@ AOU_AXI_DOWN_RDATA_ORDER #(
     .I_RESETN                        (I_RESETN),
 
     .I_AXI_ArId                      (O_M_ARID), 
+    .I_AXI_ArStartIdx                (I_S_ARADDR[$clog2(I_DATA_WD/8)-1:$clog2(O_DATA_WD/8)]),
     .I_AXI_ArValid                   (I_S_ARVALID),
     .I_AXI_ArReady                   (O_S_ARREADY),
     

@@ -31,7 +31,9 @@ run_modes = ["err_int"]
 
 # Splitter error merge: 16-beat remote bursts split into sub-bursts, one (or
 # two) of which hit an error region one RP beat wide; merged BRESP and
-# per-beat RRESP.
+# per-beat RRESP. A remote die wider than the RP first reads from unaligned
+# starts just above an error region in the same remote beat: OKAY, and no debug
+# FIFO entry.
 [[tests]]
 name = "aou_axi_err_resp_test.part-split.max_awburstlen-3.max_arburstlen-3"
 module = { uvm = "aou_axi_err_resp_test" }
@@ -281,16 +283,17 @@ args = ["+part=fifo", "+pop_lead=16", "+wresp_crd=1", "+crd_delay=256"]
 
 # Failing 64-byte writes at a 32-byte offset into a 256-bit RP: the width
 # converter aligns the address down to AWSIZE and the B entry carries that
-# address (MAS 7.2.4).
+# address (MAS 7.2.4). The failing 64-byte reads at that offset fetch, and push an
+# entry for, the upper 32 bytes only.
 [[tests]]
-name = "aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32"
+name = "aou_axi_err_resp_test.part-fifo.err_off-32.remote_bytes-64.1x256-sp32"
 module = { uvm = "aou_axi_err_resp_test" }
 target = "1x256-sp32"
 seed = 1
 reseed = 2
 tags = ["err_int"]
 run_modes = ["err_int"]
-args = ["+part=fifo", "+err_off=32"]
+args = ["+part=fifo", "+err_off=32", "+remote_bytes=64"]
 
 [[tests]]
 name = "aou_before_enable_test"
@@ -700,7 +703,7 @@ tests = [
   "aou_axi_err_resp_test.part-fifo.take_pair-1.take_group-3.take_wflood-6.dbg_len-3.wresp_crd-1.crd_delay-48",
   "aou_axi_err_resp_test.part-fifo.err_len-1.err_off-32.agg_en-1.remote_bytes-32.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-3.err_off-32.agg_en-1.remote_bytes-32.max_awburstlen-3.max_arburstlen-1.4x512-sp64",
-  "aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32",
+  "aou_axi_err_resp_test.part-fifo.err_off-32.remote_bytes-64.1x256-sp32",
   "aou_before_enable_test",
   "aou_id_mismatch_test.side-mgr.kind-b",
   "aou_id_mismatch_test.side-mgr.kind-r",

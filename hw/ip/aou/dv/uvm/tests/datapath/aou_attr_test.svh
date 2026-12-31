@@ -23,7 +23,8 @@ typedef class aou_split_test;   // pick_rps()
 // channel, in an unsplit one-beat write, split 16-beat bursts (several B
 // merged into one WriteResp) and, with +remote_bytes wider than the RP, reads
 // the DUT downsizes (several local R beats merged into one ReadData, which
-// carries the first beat's RUSER). A remote die narrower than the RP, or
+// carries the first beat's RUSER, also where the first ReadData is that one
+// beat). A remote die narrower than the RP, or
 // the aggregator (aou_aggregator_test +agg_en=1), merges WriteData beats into
 // one W beat, which carries the first one's WUSER. l3.cg_flex counts the FLEX values seen.
 // +attr_excl=1 (plan 4.25, 5.23) adds the exclusive rounds of aou_attr_vseq
