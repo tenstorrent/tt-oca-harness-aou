@@ -32,13 +32,16 @@ module AOU_AXI_DOWN_RDATA_ORDER #(
 
     parameter  RD_MO_CNT         = 32,
     localparam RD_MO_IDX_WD      = $clog2(RD_MO_CNT),
-    localparam RD_MO_CNT_WD      = $clog2(RD_MO_CNT+1)
+    localparam RD_MO_CNT_WD      = $clog2(RD_MO_CNT+1),
+    localparam UP_N              = I_DATA_WD/O_DATA_WD,
+    localparam UP_WD             = $clog2(UP_N)
 )
 (
     input  logic                                I_CLK,
     input  logic                                I_RESETN,
 
     input  logic  [AXI_ID_WD-1:0]               I_AXI_ArId,
+    input  logic  [UP_WD-1:0]                   I_AXI_ArStartIdx,   // narrow beat of the first wide beat the read starts at
     input  logic                                I_AXI_ArValid,
     input  logic                                I_AXI_ArReady,
 
@@ -60,9 +63,6 @@ module AOU_AXI_DOWN_RDATA_ORDER #(
 
     output logic                                O_DEST_TABLE_ID_ERR
 );
-
-localparam UP_N          = I_DATA_WD/O_DATA_WD;
-localparam UP_WD         = $clog2(UP_N);
 
 typedef struct  packed {
     logic [AXI_ID_WD-1:0]           id;
@@ -157,7 +157,7 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
     else begin
         if (I_AXI_ArReady & I_AXI_ArValid & O_AR_Slot_Available_Flag) begin
             artable[w_artable_wptr_cur].id            <= I_AXI_ArId;
-            artable[w_artable_wptr_cur].burst_cnt     <= '0;
+            artable[w_artable_wptr_cur].burst_cnt     <= I_AXI_ArStartIdx;
             artable[w_artable_wptr_cur].rresp         <= RESP_EXOKAY;
             artable[w_artable_wptr_cur].ruser         <= '0;
             artable[w_artable_wptr_cur].ruser_vld     <= '0;
@@ -222,9 +222,9 @@ end
 assign O_ReorderBuf_MValid = &artable[w_artable_rptr_cur].burst_cnt;
 assign O_ReorderBuf_MData  = {I_AXI_RData, artable[w_artable_rptr_cur].rdata};
 assign O_ReorderBuf_MResp  = w_merged_rresp;
-// A merged beat leaves on narrow beat UP_N-1 of its group at the earliest and
-// UP_N >= 2, so the first beat's RUSER is always in the table before it is read.
-assign O_ReorderBuf_MUser  = artable[w_artable_rptr_cur].ruser;
+// A read that starts in the last narrow beat of its first wide beat has that
+// merged beat leave on its first R beat, before the table holds the RUSER.
+assign O_ReorderBuf_MUser  = artable[w_artable_rptr_cur].ruser_vld ? artable[w_artable_rptr_cur].ruser : I_AXI_RUser;
 assign O_RReadyNonBlocking = ~(&artable[w_artable_rptr_cur].burst_cnt);
 assign O_ReorderBuf_MId    = artable[w_artable_rptr_cur].id;
 //------------------------------------------------------------------

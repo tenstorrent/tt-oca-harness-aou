@@ -40,6 +40,14 @@
 // remote length alone would already split (down_long).
 `define AOU_T1_MSHAPE_FC_DOWN(B) \
   `B``_BIN(same, 0, 0) `B``_BIN(down, 1, 1) `B``_BIN(down_long, 2, 2)
+// A downsized read, by the RP-wide beats of its first remote beat the M port
+// fetches: from the one that holds the start address to the last (ratio code x
+// 8 + beats; the codes 1 and 2 are a remote beat of 2 and 4 RP-wide beats). With
+// one, the first ReadData is built from a single R beat.
+`define AOU_T1_MSHAPE_FC_FIRST(B) \
+  `B``_BIN(half_1, 9, 9) `B``_BIN(half_2, 10, 10) \
+  `B``_BIN(quarter_1, 17, 17) `B``_BIN(quarter_2, 18, 18) `B``_BIN(quarter_3, 19, 19) \
+  `B``_BIN(quarter_4, 20, 20)
 // A request is cut into at most 256 / limit bursts: one that is not
 // downsized has at most 256 beats, and a downsized one at most 128 RP-wide
 // beats (4 KB at 32 B or more per beat).
@@ -54,7 +62,8 @@
 // least 256. A request whose remote length fits the split length (down) so
 // becomes at most 4 x limit beats, at most four bursts; one whose remote
 // length alone would split (down_long, at least limit + 1 beats) becomes at
-// least 2 x limit + 2 beats, at least three bursts, or one burst when the
+// least 2 x limit + 1 beats (an unaligned read leaves out the beats before its
+// start), at least three bursts, or one burst when the
 // splitter keeps it whole (an exclusive, or a Non-modifiable request of at
 // most 16 beats).
 `define AOU_T1_MSHAPE_FC_X_DOWN(B) \

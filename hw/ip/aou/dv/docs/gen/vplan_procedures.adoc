@@ -1065,7 +1065,8 @@ aou_attr_vseq first: all ones, a walking bit, random values and 0 on every
 channel, in an unsplit one-beat write, split 16-beat bursts (several B
 merged into one WriteResp) and, with +remote_bytes wider than the RP, reads
 the DUT downsizes (several local R beats merged into one ReadData, which
-carries the first beat's RUSER). A remote die narrower than the RP, or
+carries the first beat's RUSER, also where the first ReadData is that one
+beat). A remote die narrower than the RP, or
 the aggregator (aou_aggregator_test +agg_en=1), merges WriteData beats into
 one W beat, which carries the first one's WUSER. l3.cg_flex counts the FLEX values seen.
 
@@ -1126,7 +1127,10 @@ sub-bursts on the M port when the test lowered it, so the DUT merges
 several B into one WriteResp, and
 downsized when the DUT's port is narrower than the remote's, so several
 local R beats merge into one ReadData whose FLEX is the first beat's), eight
-4-byte beats, and a one-beat read. aou_t1_attr_chk compares the FLEX of
+4-byte beats, and a one-beat read. Where the DUT's port is narrower, the
+remote die also reads one and four beats from the last local beat of a remote
+beat: the first ReadData is then made of a single R beat, whose RUSER it and
+the read's other ReadData carry. aou_t1_attr_chk compares the FLEX of
 every DUT message with the USER value (DP-R08) and the USER the DUT's ports
 present for the remote die's messages with their FLEX (DP-R12).
 The remote die then sends each RP trios of same-ID writes that follow each
@@ -3175,6 +3179,12 @@ beat lies wholly inside or wholly outside it, also where the read
 aggregator has merged narrow remote beats into one RP beat. The DUT gives
 such a beat's RRESP to every narrow beat built from it (MAS 3.8.3), so a
 narrower region would leave narrow neighbours that rightly return its error.
+Ahead of the split bursts, where the remote die is wider than the RP, it also
+reads from an unaligned start just above an error region that fills the rest
+of the same remote beat below it, once for each RP beat the start can lie in
+(short_reads()). The DUT must not fetch the RP beats below the start, so each
+read returns OKAY and the debug FIFO stays empty. One more read starts in the
+128 bytes of the debug address but not at it, so it goes to local memory.
 Then ordinary traffic must still complete.
 Knobs:
 
@@ -3231,7 +3241,9 @@ failing reads are always modifiable with +agg_en=1). With
 RP, each failing read is one aggregated M-port beat that
 pushes one entry per remote beat; +err_off=32 with a
 remote die wider than the RP is an unaligned write whose
-entry carries the address aligned down to AWSIZE. With
+entry carries the address aligned down to AWSIZE, and an
+unaligned read with no entry for an RP beat below its
+start. With
 
 ----
 +max_arburstlen below +err_len the failing reads are
@@ -3385,7 +3397,7 @@ in flight, returns the same entry.
 | `aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.4x512-sp64` | `+part=fifo +take_overlap=4 +take_flood=15` | 1-2 | `4x512-sp64` | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.read_after_pop-1.4x512-sp64` | `+part=fifo +take_overlap=4 +take_flood=15 +read_after_pop=1` | 1-2 | `4x512-sp64` | 9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64` | `+part=fifo +pop_lead=16 +wresp_crd=1 +crd_delay=256` | 1-2 | `4x512-sp64` | 9.13,9.14
-| `aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32` | `+part=fifo +err_off=32` | 1-2 | `1x256-sp32` | 9.13,9.14
+| `aou_axi_err_resp_test.part-fifo.err_off-32.remote_bytes-64.1x256-sp32` | `+part=fifo +err_off=32 +remote_bytes=64` | 1-2 | `1x256-sp32` | 9.13,9.14
 | `aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq` | `+T1_VSEQ=aou_dbg_off_vseq` | 1-2 | `1x512-sp64` | 9.18
 | `aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq.dbg_on-5` | `+T1_VSEQ=aou_dbg_off_vseq +dbg_on=5` | 1-2 | `4x512-sp64` | 9.18,9.13,9.14
 | `aou_axi_err_resp_test.part-fifo.1x256-sp32` | `+part=fifo` | 1-3 | `1x256-sp32` | 9.19
