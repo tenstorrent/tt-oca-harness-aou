@@ -345,7 +345,8 @@ if (TX_LANES > 1) begin : g_w_lanes
     // All lanes are chosen in parallel. An open burst with a beat to send is held back only
     // by an older one with a beat for the same destination RP: a burst passed over for one
     // lane cannot get a later lane of the same cycle. The bursts not held back take the
-    // lanes in age order, so a burst's lane is the number of such bursts older than it.
+    // lanes in age order, so a burst's lane is the number of such bursts older than it. Lanes
+    // 1 and up are used only with I_LANE_OK, as far as there are lanes.
     logic [AXI_SLV_NUM-1:0][AXI_SLV_NUM-1:0] w_same_dest;
     // [i][q] = 1: q's open burst was opened before i's and has the same destination RP
     logic [AXI_SLV_NUM-1:0][AXI_SLV_NUM-1:0] w_same_older;
@@ -416,8 +417,8 @@ if (TX_LANES > 1) begin : g_w_lanes
                       & (I_S_AWVALID & (|w_w_req) & ~|w_open_cnt[AXI_SLV_NUM:TX_LANES]);
 
     // The first beat of a new AW goes in the lane after the open bursts' beats, that of a
-    // second AW in the lane after it. Extra lane k is lane k+1. (Without open bursts the
-    // first AW's beat is in lane 0, which w_w_grant gives it.)
+    // second AW in the lane after it. Extra lane k is lane k+1. (When no open burst
+    // can send, the first AW's beat is in lane 0, which w_w_grant gives it.)
     always_comb begin
         for (int unsigned k = 0; k < XL; k++) begin
             w_w_x_grant[k] = w_open_lane[k] | (w_w_new  & {AXI_SLV_NUM{w_open_cnt[k+1]}})
@@ -458,7 +459,8 @@ if (TX_LANES > 1) begin : g_w_lanes
         assign O_M_W_X_WVALID[k]     = |w_w_x_grant[k];
     end
 
-    // A new burst's first beat always goes with its AW, whichever lane it is in.
+    // A new burst's first beat always goes with its AW, whichever lane it is in (I_S_AW1_SEL
+    // is within O_S_AW1_OK).
     always_comb begin
         w_w_x_pop = w_w_new | w_w_new1;
         for (int unsigned k = 0; k < XL; k++) w_w_x_pop = w_w_x_pop | w_open_lane[k];

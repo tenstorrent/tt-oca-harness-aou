@@ -60,7 +60,9 @@ logic                   r_keep_prev_req;
 logic                   w_any_request;
 
 logic                               w_qos_mode;
-// The RP the round-robin order starts after: the last grant, RP0 if there is none.
+// The RP the round-robin order starts after: the last grant. r_grant is one-hot from reset and
+// loads only when the parent takes a granted request, so it stays one-hot and "no last grant"
+// (then RP0) does not occur.
 logic   [RP_CNT-1:0]                w_last;
 logic   [RP_CNT-1:0][1:0]           w_level;        // a request of a higher level goes first
 logic   [RP_CNT-1:0]                w_can_win;
@@ -77,12 +79,12 @@ assign w_last     = (|r_grant) ? r_grant : RP_CNT'(1);
 always_comb begin
     for (int unsigned i = 0; i < RP_CNT; i++) begin
         // Level: the QoS in the QoS modes. In the round-robin modes the RPs that requested
-        // when the grant was first held back go before the others. I_REQ is gated by credit,
-        // which can be withdrawn without a send (credit clear on disable); such an RP no
-        // longer requests, so it holds no other RP back.
+        // when the grant was first held back go before the others while it is held. I_REQ is
+        // gated by credit, which can be withdrawn without a send (credit clear on disable);
+        // such an RP no longer requests, so it holds no other RP back.
         w_level[i]   = w_qos_mode ? I_QOS[i] : {1'b0, r_keep_prev_req & r_prev_req[i]};
-        // In the QoS modes an RP with QoS 0 is never granted. Without a last grant the
-        // round-robin modes grant nothing.
+        // In the QoS modes an RP with QoS 0 is never granted. Without a last grant,
+        // which does not occur, the round-robin modes grant nothing.
         w_can_win[i] = w_qos_mode ? (|I_QOS[i]) : (|r_grant);
     end
 end
