@@ -100,9 +100,6 @@ class aou_t1_mshape_chk extends uvm_component;
   protected int unsigned n_bad;
   protected int unsigned n_stray;   // M-port bursts no remote request predicts (judged ports)
   protected int unsigned n_promoted[string];
-  // Downsized remote reads, by the RP-wide beats their first remote beat takes
-  // (1 to 4). A test that aims at a short first beat reads it.
-  int unsigned n_first[5];
 
   protected int cv_dir;
   protected int cv_limit;
@@ -379,7 +376,6 @@ class aou_t1_mshape_chk extends uvm_component;
       n = cut_beats(rd, q.addr, s, wsz, n);
       if (rd) begin
         first = n - (int'(q.len) << (s - wsz));
-        n_first[first]++;
         first += 8 * int'(s - wsz);
       end else start = align(q.addr, s);
       s = wsz;

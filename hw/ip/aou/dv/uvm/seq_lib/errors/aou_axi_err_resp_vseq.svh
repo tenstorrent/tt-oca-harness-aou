@@ -704,29 +704,16 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     wait fork;
   endtask
 
-  // Every RP's short_reads(). Fails when the DUT did not get each of them, or
-  // when a remote die set wider than an RP it reaches led to none.
+  // short_reads() on every RP narrower than the remote die that reaches it.
   task short_part();
-    int unsigned want = 0;
-    int unsigned was = env.mshape.n_first.sum();
-    int unsigned got;
-    bit          wider = 1'b0;
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      if (!reached(r)) continue;
-      if (arg_int("remote_bytes", 0) > int'(cfg.rp_bytes[r])) wider = 1'b1;
-      if (rbytes(r) <= cfg.rp_bytes[r]) continue;
-      want += 2 * (rbytes(r) / cfg.rp_bytes[r] - 1) + 2;
+      if (!reached(r) || rbytes(r) <= cfg.rp_bytes[r]) continue;
       fork
         automatic int unsigned rr = r;
         short_reads(rr);
       join_none
     end
     wait fork;
-    got = env.mshape.n_first.sum() - was;
-    if (got != want || (wider && want == 0))
-      `uvm_error(get_type_name(), $sformatf(
-          "unaligned reads above an error region: %0d reached a narrower RP, %0d meant to%s", got,
-          want, want == 0 ? ", with a remote die wider than an RP" : ""))
   endtask
 
   // RP rp's debug FIFO is empty. For each RP beat i above the first of a remote

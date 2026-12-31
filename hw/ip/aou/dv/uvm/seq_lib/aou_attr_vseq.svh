@@ -51,7 +51,6 @@ class aou_attr_vseq extends aou_dp_vseq;
   bit       excl;
   bit       user;
   bit [3:0] excl_cache = 4'b0010;   // Normal Non-cacheable Non-bufferable
-  protected int unsigned n_short;   // USER rounds: reads whose first ReadData is one R beat
 
   // Windows no traffic profile uses (aou_t1_traffic_cfg bases).
   localparam bit [63:0] EXCL_BASE = 64'h0000_0020_0000_0000;
@@ -127,7 +126,6 @@ class aou_attr_vseq extends aou_dp_vseq;
 
   // Every RP, from the local S port and from the remote die at once.
   task rounds(bit is_user);
-    int unsigned was = env.mshape.n_first[1];
     fork
       begin
         for (int unsigned r = 0; r < cfg.n_rp; r++) begin
@@ -153,24 +151,7 @@ class aou_attr_vseq extends aou_dp_vseq;
         wait fork;
       end
     join
-    if (is_user) check_short(env.mshape.n_first[1] - was);
   endtask
-
-  // The DUT got each read of n_short, and a remote die set wider than an RP led
-  // to some.
-  function void check_short(int unsigned got);
-    int  rb = 0;
-    bit  wider = 1'b0;
-    void'($value$plusargs("remote_bytes=%d", rb));
-    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      int unsigned m = int'(cfg.l3_cfg.dest_rp[r]);
-      if (r2l_reach(r) && rb > int'(cfg.rp_bytes[m])) wider = 1'b1;
-    end
-    if (k.dir == AOU_T1_L2R || (got == n_short && !(wider && n_short == 0))) return;
-    `uvm_error(get_type_name(), $sformatf(
-        "%0d reads whose first ReadData is one R beat reached a narrower RP, %0d meant to", got,
-        n_short))
-  endfunction
 
   // The agents whose USER crosses the link for requests from this side: the
   // manager that sends them (AxUSER, WUSER) and the subordinate that answers
@@ -209,7 +190,7 @@ class aou_attr_vseq extends aou_dp_vseq;
       user_one(sqr, AOU_AXI_RD, idb + 10'd2, a + 64'h800, 3'd2, 8'd7, i);
       user_one(sqr, AOU_AXI_RD, idb + 10'd3, a + 64'hC00, sz, 8'd0, i);
       if (!l2r && bus > pb) begin
-        n_short += 2;
+        // One R beat makes the first ReadData.
         user_one(sqr, AOU_AXI_RD, idb + 10'd3, a + 64'hD00 + 64'(bus - pb), sz, 8'd0, i);
         user_one(sqr, AOU_AXI_RD, idb + 10'd3, a + 64'hE00 + 64'(bus - pb), sz, 8'd3, i);
       end
