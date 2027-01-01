@@ -125,6 +125,7 @@ import packet_def_pkg::*;
     logic   [G_CNT-1:0]                 w_cover;
     logic   [G_CNT-1:0]                 w_start;
     logic   [G_CNT-1:0][IN_CNT_WD-1:0]  w_pre;          // covered granules before i
+    logic   [G_CNT-1:0][IN_CNT_WD-1:0]  w_upto;         // covered granules up to and including i
     logic   [IN_CNT_WD-1:0]             w_in_cnt;       // covered granules this cycle
     logic   [G_CNT-1:0][G_WD-1:0]       w_cmp;          // compacted granules
 
@@ -147,10 +148,18 @@ import packet_def_pkg::*;
     assign w_start = I_SSTART & w_cover;
 
     always_comb begin
+        // running count by parallel prefix: step s joins each block of s granules
+        // to the total of the block below it
+        for (int i = 0; i < G_CNT; i++)
+            w_upto[i] = IN_CNT_WD'(w_cover[i]);
+        for (int s = 1; s < G_CNT; s = s * 2)
+            for (int i = 0; i < G_CNT; i++)
+                if (((i / s) % 2) == 1)
+                    w_upto[i] = w_upto[i] + w_upto[(i / s) * s - 1];
         w_pre[0] = '0;
         for (int i = 1; i < G_CNT; i++)
-            w_pre[i] = w_pre[i-1] + IN_CNT_WD'(w_cover[i-1]);
-        w_in_cnt = w_pre[G_CNT-1] + IN_CNT_WD'(w_cover[G_CNT-1]);
+            w_pre[i] = w_upto[i-1];
+        w_in_cnt = w_upto[G_CNT-1];
 
         // compaction: covered granule i lands in slot w_pre[i]
         w_cmp = '0;
@@ -244,7 +253,8 @@ import packet_def_pkg::*;
 //-----------------------------------------------------------------------------
 // Message control FIFO, pushed at each start granule
 //-----------------------------------------------------------------------------
-    logic   [G_CNT-1:0][$clog2(MAX_STARTS+1)-1:0]   w_start_pre;
+    logic   [G_CNT-1:0][$clog2(MAX_STARTS+1)-1:0]   w_start_pre;    // starts before i
+    logic   [G_CNT-1:0][$clog2(MAX_STARTS+1)-1:0]   w_start_upto;   // starts up to and including i
     logic   [G_CNT-1:0][STREAM_WD-1:0]              w_start_pos;
     logic   [G_CNT-1:0][ROW_WD-1:0]                 w_start_row;
     logic   [G_CNT-1:0][BANK_WD-1:0]                w_start_bank;
@@ -252,9 +262,16 @@ import packet_def_pkg::*;
     logic   [MAX_STARTS-1:0][CTRL_WD-1:0]           w_ctrl_sdata;
 
     always_comb begin
+        // running count by parallel prefix, as for w_upto
+        for (int i = 0; i < G_CNT; i++)
+            w_start_upto[i] = ($clog2(MAX_STARTS+1))'(w_start[i]);
+        for (int s = 1; s < G_CNT; s = s * 2)
+            for (int i = 0; i < G_CNT; i++)
+                if (((i / s) % 2) == 1)
+                    w_start_upto[i] = w_start_upto[i] + w_start_upto[(i / s) * s - 1];
         w_start_pre[0] = '0;
         for (int i = 1; i < G_CNT; i++)
-            w_start_pre[i] = w_start_pre[i-1] + ($clog2(MAX_STARTS+1))'(w_start[i-1]);
+            w_start_pre[i] = w_start_upto[i-1];
 
         // stream position of each start and the word it lands in
         for (int i = 0; i < G_CNT; i++) begin

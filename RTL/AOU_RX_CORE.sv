@@ -549,8 +549,11 @@ import packet_def_pkg::*;
     // misc lanes: lane 0 replays a straddled CrdtGrant, lanes 2h+1 and 2h+2 the
     // first and second Misc message of half flit h (h = 1 only on a 2048-bit
     // FDI). Lane 1 is also the Activation lane: an Activation is alone at G0.
-    // w_misc_pre[i] counts the Misc starts before granule i in its half flit.
+    // w_misc_pre[i] counts the Misc starts before granule i in its half flit, up
+    // to 2 (two or more). It is a parallel prefix of two flags: any, two or more.
     logic   [G_CNT-1:0][1:0]                w_misc_pre;
+    logic   [G_CNT-1:0]                     w_misc_any, w_misc_two;
+    logic   [G_CNT-1:0]                     w_misc_any_q, w_misc_two_q;     // the step before
     logic   [MISC_LANES-1:0]                w_misc_lane_valid;
     logic   [MISC_LANES-1:0][1:0][G_WD-1:0] w_misc_lane_g;
     st_misc_grantcredit_packet  [MISC_LANES-1:0]    w_misc_packet;
@@ -559,12 +562,25 @@ import packet_def_pkg::*;
     logic   [ACT_REQ_G-1:0][G_WD-1:0]       w_act_req_spec;     // byte-reversed: spec bit order
 
     always_comb begin
+        w_misc_any   = '0;
+        w_misc_two   = '0;
+        w_misc_any_q = '0;
+        w_misc_two_q = '0;
         for (int i = 0; i < G_CNT; i++)
-            if (i % 24 == 0)
-                w_misc_pre[i] = '0;
-            else
-                w_misc_pre[i] = (w_misc_pre[i-1] == 2'd3) ? 2'd3 :
-                                w_misc_pre[i-1] + 2'(b_start_misc[i-1]);
+            if (i % 24 != 0)
+                w_misc_any[i] = b_start_misc[i-1];
+        for (int s = 1; s < 24; s = s * 2) begin
+            w_misc_any_q = w_misc_any;
+            w_misc_two_q = w_misc_two;
+            for (int i = 0; i < G_CNT; i++)
+                if ((i % 24) >= s) begin
+                    w_misc_any[i] = w_misc_any_q[i] | w_misc_any_q[i-s];
+                    w_misc_two[i] = w_misc_two_q[i] | w_misc_two_q[i-s] |
+                                    (w_misc_any_q[i] & w_misc_any_q[i-s]);
+                end
+        end
+        for (int i = 0; i < G_CNT; i++)
+            w_misc_pre[i] = {w_misc_two[i], w_misc_any[i] & ~w_misc_two[i]};
 
         w_misc_lane_valid[0] = r_valid & r_nd_valid & (r_nd_class == ND_MISC);
         w_misc_lane_g[0]     = {r_g[0], r_nd_g[0]};
@@ -574,9 +590,10 @@ import packet_def_pkg::*;
             for (int i = 0; i < G_CNT; i++) begin
                 if (b_start_misc[i] && (i / 24 == (l-1) / 2) &&
                     (w_misc_pre[i] == 2'((l-1) % 2))) begin
+                    // at most one granule matches a lane, so the matches are ORed;
                     // a CrdtGrant starting in the last granule is replayed next half flit
-                    w_misc_lane_valid[l] = (i < G_CNT-1) || (r_g[i][3:1] != MISC_OP_CRDTGRANT);
-                    w_misc_lane_g[l]     = {b_g[i+1], b_g[i]};
+                    w_misc_lane_valid[l] = w_misc_lane_valid[l] | (i < G_CNT-1) | (r_g[i][3:1] != MISC_OP_CRDTGRANT);
+                    w_misc_lane_g[l]     = w_misc_lane_g[l] | {b_g[i+1], b_g[i]};
                 end
             end
         end
