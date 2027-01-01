@@ -70,7 +70,8 @@ areas:
     files: [RTL/AOU_RX_CORE.sv]
   credit:
     description: Credit advertisement, CrdtGrant/MsgCredit accounting, credit violations
-    files: [RTL/AOU_CRD_CTRL.sv, RTL/AOU_RX_CRD_CTRL.sv, RTL/AOU_TX_CRD_CTRL.sv]
+    files: [RTL/AOU_CRD_CTRL.sv, RTL/AOU_RX_CRD_CTRL.sv, RTL/AOU_RX_CRD_SEL.sv,
+            RTL/AOU_TX_CRD_CTRL.sv]
   tx-arbiter:
     description: TX per-RP buffering and arbitration, AW/W alignment
     files: [RTL/AOU_TX_AXI_BUFFER.sv, RTL/AOU_TX_QOS_ARBITER.sv, RTL/AOU_TX_ARBITER.sv,
