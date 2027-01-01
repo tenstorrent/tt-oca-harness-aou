@@ -84,6 +84,7 @@ st_artable [RD_MO_CNT-1:0] artable;
 
 logic [((UP_N-1)*O_DATA_WD)-1:0]   nxt_rdata;
 logic [RD_MO_CNT-1:0]              w_artable_r_onehot;
+logic [RD_MO_CNT-1:0]              w_artable_r_above;      // an entry above this one matches
 logic [RD_MO_IDX_WD-1:0]           w_artable_wptr_cur, w_artable_rptr_cur;
 
 logic [RD_MO_CNT_WD-1:0]           r_arcnt, w_arcnt_next;
@@ -211,9 +212,15 @@ always_comb begin
         w_artable_r_onehot[i] = artable[i].pending & (artable[i].id == I_AXI_RId) & (artable[i].rid_numbering == 'd0);
     end
 
+    // The highest matching entry is used. It is the one with no match above it.
+    w_artable_r_above = w_artable_r_onehot >> 1;
+    for (integer s=1; s<RD_MO_CNT; s=s*2) begin
+        w_artable_r_above = w_artable_r_above | (w_artable_r_above >> s);
+    end
+
     for (integer i=0; i<RD_MO_CNT; i=i+1) begin
-        if (w_artable_r_onehot[i]) begin
-            w_artable_rptr_cur = i;
+        if (w_artable_r_onehot[i] & ~w_artable_r_above[i]) begin
+            w_artable_rptr_cur = w_artable_rptr_cur | $bits(w_artable_rptr_cur)'(i);
         end
     end
 end
