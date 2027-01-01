@@ -35,11 +35,11 @@
 // regression.
 
 // AOU_AGGREGATOR_INFO: Declared but never assigned or read.
-// RTL/AXI4MUX_3X1/AOU_AGGREGATOR_INFO.sv:92
+// RTL/AXI4MUX_3X1/AOU_AGGREGATOR_INFO.sv:93
 -node tb_top.u_dut.*.reorder_table.w_artable_clean_onehot
 
 // AOU_AGGREGATOR_INFO: Tied to 0.
-// RTL/AXI4MUX_3X1/AOU_AGGREGATOR_INFO.sv:380
+// RTL/AXI4MUX_3X1/AOU_AGGREGATOR_INFO.sv:381
 -node tb_top.u_dut.*.reorder_table.w_begin_addr_off
 
 // AOU_ASYMMETRIC_RP_PROC: WDLEN of each RP is a constant set from that RP's data-width parameter.
@@ -135,13 +135,13 @@
 
 // AOU_FIFO_RP: Each is the O_SREADY of an AOU_SYNC_FIFO_NS1M instantiated with ALWAYS_READY=1,
 // which is the constant 1.
-// RTL/AOU_FIFO_RP.sv:157,165,241,249,325,333; RTL/AOU_SYNC_FIFO_NS1M.sv:146
+// RTL/AOU_FIFO_RP.sv:157,165,241,249,325,333; RTL/AOU_SYNC_FIFO_NS1M.sv:179
 -node tb_top.u_dut.*.u_aou_fifo_rp.w_ar_fwd_rs_ready
 -node tb_top.u_dut.*.u_aou_fifo_rp.w_aw_fwd_rs_ready
 -node tb_top.u_dut.*.u_aou_fifo_rp.w_b_fwd_rs_ready
 
 // AOU_SPLIT_RD_PENDING_INFO: Declared but never assigned or read.
-// RTL/AXI4MUX_3X1/AOU_SPLIT_RD_PENDING_INFO.sv:78
+// RTL/AXI4MUX_3X1/AOU_SPLIT_RD_PENDING_INFO.sv:79
 -node tb_top.u_dut.*.u_aou_split_tr_arch.w_artable_clean_onehot
 
 // AOU_TX_AXI_BUFFER: Only declared; their uses are commented out.

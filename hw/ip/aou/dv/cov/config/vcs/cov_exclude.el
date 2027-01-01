@@ -431,7 +431,7 @@ Condition 4 "1566332211" "(I_AR_VALID && O_AR_MAP_READY && I_AR_READY) 1 -1" (3 
 // 4.4), and a straddled ReadReq left over by a link down that software follows with no
 // AOU_SW_RESET.
 // One block per variant (FDI width and RP count).
-CHECKSUM: "2229309469 2003248612"
+CHECKSUM: "2702887194 2003248612"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
@@ -440,7 +440,7 @@ ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message
 Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
 ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
 Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
-CHECKSUM: "2229309469 2259058489"
+CHECKSUM: "2702887194 2259058489"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
@@ -449,7 +449,7 @@ ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message
 Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
 ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
 Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
-CHECKSUM: "2229309469 3083895113"
+CHECKSUM: "2702887194 3083895113"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
@@ -458,7 +458,7 @@ ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message
 Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
 ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
 Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
-CHECKSUM: "2229309469 2208370394"
+CHECKSUM: "2702887194 2208370394"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
@@ -467,7 +467,7 @@ ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message
 Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
 ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
 Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
-CHECKSUM: "2229309469 1641974669"
+CHECKSUM: "2702887194 1641974669"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
@@ -476,7 +476,7 @@ ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message
 Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
 ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
 Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
-CHECKSUM: "2229309469 3653494039"
+CHECKSUM: "2702887194 3653494039"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
@@ -485,7 +485,7 @@ ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message
 Condition 2 "316560448" "(g[7:4] == packet_def_pkg::MSG_MISC) 1 -1" (1 "0")
 ANNOTATION: "Lane 1 holds an Activation message only when it is valid: only a CrdtGrant in the last granule is held back"
 Condition 39 "2822065051" "(w_misc_lane_valid[1] & (w_misc_activation_packet.misc_op == MISC_OP_ACTIVATION)) 1 -1" (1 "01")
-CHECKSUM: "2229309469 2106901319"
+CHECKSUM: "2702887194 2106901319"
 ANNOTATION: "ModuleName: AOU_RX_CORE"
 MODULE: AOU_RX_CORE
 ANNOTATION: "Called only from the MSG_MISC arm of the length decode: the message type is always Misc"
