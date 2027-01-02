@@ -191,6 +191,11 @@ import packet_def_pkg::*;
 
     input                       I_REQ_CRD_ADVERTISE_EN,
     input                       I_RSP_CRD_ADVERTISE_EN,
+    // Per-RP credit disable (ASYMMETRIC_RP_PROC_CON.RP_CRD_DISABLE), set by software
+    // before activation for the local RPs the remote die does not send to. Such an RP
+    // advertises no credit, in the CrdtGrant and in the MsgCredit headers (AoU v0.8 6.2,
+    // 6.4.2: the credit fields of an RP that is not in use are zero).
+    input  [RP_COUNT-1:0]       I_RP_CRD_DISABLE,
 
     input                       I_STATUS_DISABLE
 
@@ -351,7 +356,7 @@ generate
             best_index_aw[j] = 'd0;
             o_aou_msgcrdt_wreqcred[j] = 'd0;
             o_aou_crdtgrant_wreqcred[j]  = 'd0;
-            if(I_REQ_CRD_ADVERTISE_EN) begin
+            if(I_REQ_CRD_ADVERTISE_EN & ~I_RP_CRD_DISABLE[j]) begin
                 for(int unsigned i = 0; i<8 ; i=i+1) begin
                     if((CREDIT_TABLE[i]) <= {1'b0, generate_rp_aw_credit_available[j].w_cnt_aw_credit_rx_available}) begin
                         best_index_aw[j]            = i;
@@ -366,7 +371,7 @@ generate
             best_index_ar[j] = 'd0;
             o_aou_msgcrdt_rreqcred[j] = 'd0;
             o_aou_crdtgrant_rreqcred[j] = 'd0;
-            if(I_REQ_CRD_ADVERTISE_EN) begin
+            if(I_REQ_CRD_ADVERTISE_EN & ~I_RP_CRD_DISABLE[j]) begin
                 for(int unsigned i = 0; i<8 ; i=i+1) begin
                     if((CREDIT_TABLE[i]) <= {1'b0, generate_rp_ar_credit_available[j].w_cnt_ar_credit_rx_available}) begin
                         best_index_ar[j]            = i;
@@ -381,7 +386,7 @@ generate
             best_index_w[j] = 'd0;
             o_aou_msgcrdt_wdatacred[j] = 'd0;
             o_aou_crdtgrant_wdatacred[j] = 'd0;
-            if(I_REQ_CRD_ADVERTISE_EN) begin
+            if(I_REQ_CRD_ADVERTISE_EN & ~I_RP_CRD_DISABLE[j]) begin
                 for(int unsigned i = 0; i<8 ; i=i+1) begin
                     if({2'b0, (CREDIT_TABLE[i])} <= generate_rp_w_credit_available[j].w_cnt_w_credit_rx_available) begin
                         best_index_w[j] =i;
@@ -396,7 +401,7 @@ generate
             best_index_r[j] = 'd0;
             o_aou_msgcrdt_rdatacred[j] = 'd0;
             o_aou_crdtgrant_rdatacred[j] = 'd0;
-            if(I_RSP_CRD_ADVERTISE_EN) begin
+            if(I_RSP_CRD_ADVERTISE_EN & ~I_RP_CRD_DISABLE[j]) begin
                 for(int unsigned i = 0; i<8 ; i=i+1) begin
                     if({2'b0, (CREDIT_TABLE[i])} <= generate_rp_r_credit_available[j].w_cnt_r_credit_rx_available) begin
                         best_index_r[j] =i;
@@ -411,7 +416,7 @@ generate
             best_index_b[j] = 'd0;
             o_aou_msgcrdt_wrespcred[j] = 'd0;
             o_aou_crdtgrant_wrespcred[j] = 'd0;
-            if(I_RSP_CRD_ADVERTISE_EN) begin
+            if(I_RSP_CRD_ADVERTISE_EN & ~I_RP_CRD_DISABLE[j]) begin
                 for(int unsigned i = 0; i<4 ; i=i+1) begin
                     if((CREDIT_TABLE[i]) <= generate_rp_b_credit_available[j].w_cnt_b_credit_rx_available) begin
                         best_index_b[j] =i;

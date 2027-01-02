@@ -547,6 +547,7 @@ import packet_def_pkg::*;
     logic    [1:0]                                      w_rp2_tx_rp_sel                 ;
     logic    [1:0]                                      w_rp3_tx_rp_sel                 ;
     logic                                               w_asymmetric_rp_sel             ;    
+    logic [3:0]                                         w_rp_crd_disable                ;
 //----------------------------------------------------------------------------
     logic [MISC_LANES-1:0][1:0]  w_rxcore_crdtgrant_wrespcred3   ;
     logic [MISC_LANES-1:0][1:0]  w_rxcore_crdtgrant_wrespcred2   ;
@@ -1016,7 +1017,8 @@ import packet_def_pkg::*;
         .O_RP1_TX_RP_SEL                                                ( w_rp1_tx_rp_sel                       ), 
         .O_RP2_TX_RP_SEL                                                ( w_rp2_tx_rp_sel                       ), 
         .O_RP3_TX_RP_SEL                                                ( w_rp3_tx_rp_sel                       ), 
-        .O_ASYMMETRIC_RP_EN                                             ( w_asymmetric_rp_sel                   ) 
+        .O_ASYMMETRIC_RP_EN                                             ( w_asymmetric_rp_sel                   ),
+        .O_RP_CRD_DISABLE                                               ( w_rp_crd_disable                      )
     );
 
     assign O_ERR_INFO_RID_MISMATCH_ERR          = w_mi0_id_mismatch_mask ? 1'b0 : w_err_info_rid_mismatch_err;
@@ -1189,6 +1191,7 @@ import packet_def_pkg::*;
         .I_REQ_CRD_ADVERTISE_EN         ( w_req_crd_advertise_en        ),
         .I_TX_REQ_CREDITED_MESSAGE_EN   ( w_tx_req_credited_message_en  ),
         .I_RSP_CRD_ADVERTISE_EN         ( w_rsp_crd_advertise_en        ),
+        .I_RP_CRD_DISABLE               ( w_rp_crd_disable[RP_COUNT-1:0]),
         .I_TX_RSP_CREDITED_MESSAGE_EN   ( w_tx_rsp_credited_message_en  ),
 
         .I_STATUS_DISABLE               ( w_status_disabled             ),

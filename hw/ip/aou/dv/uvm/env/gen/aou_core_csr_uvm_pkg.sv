@@ -910,7 +910,8 @@ package aou_core_csr_uvm_pkg;
         rand uvm_reg_field rp1_tx_rp_sel;
         rand uvm_reg_field rp2_tx_rp_sel;
         rand uvm_reg_field rp3_tx_rp_sel;
-        rand uvm_reg_field reserved_31_9;
+        rand uvm_reg_field rp_crd_disable;
+        rand uvm_reg_field reserved_31_13;
 
         function new(string name = "aou_core__asymmetric_rp_proc_con");
             super.new(name, 32, UVM_NO_COVERAGE);
@@ -927,8 +928,10 @@ package aou_core_csr_uvm_pkg;
             this.rp2_tx_rp_sel.configure(this, 2, 5, "RW", 1, 'h2, 1, 1, 0);
             this.rp3_tx_rp_sel = new("rp3_tx_rp_sel");
             this.rp3_tx_rp_sel.configure(this, 2, 7, "RW", 1, 'h3, 1, 1, 0);
-            this.reserved_31_9 = new("reserved_31_9");
-            this.reserved_31_9.configure(this, 23, 9, "RO", 1, 'h0, 1, 1, 0);
+            this.rp_crd_disable = new("rp_crd_disable");
+            this.rp_crd_disable.configure(this, 4, 9, "RW", 1, 'h0, 1, 1, 0);
+            this.reserved_31_13 = new("reserved_31_13");
+            this.reserved_31_13.configure(this, 19, 13, "RO", 1, 'h0, 1, 1, 0);
         endfunction : build
     endclass : aou_core__asymmetric_rp_proc_con
 
