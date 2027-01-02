@@ -56,6 +56,7 @@ module AOU_SPLIT_RD_PENDING_INFO #(
     output logic  [AXI_ADDR_WD-1:0]       O_CUR_ARADDR,
     output logic                          O_ReorderBuf_MValid,
     output logic  [AXI_ADDR_WD +2 -1:0]   O_ReorderBuf_MData,
+    output logic  [RD_MO_CNT-1:0]         O_ReorderBuf_MSel,      // entry of the read the R beat belongs to, one-hot, 0 if none
 
     output logic                          O_DEST_TABLE_ID_ERR
 );
@@ -208,6 +209,7 @@ end
 assign O_CUR_ARADDR         = artable[w_artable_rptr_cur].araddr[AXI_ADDR_WD-1:0];
 assign O_ReorderBuf_MValid  = I_AXI_RValid & I_AXI_RReady & I_AXI_RLast & (artable[w_artable_rptr_cur].burst_len == 'd0);
 assign O_ReorderBuf_MData   = {artable[w_artable_rptr_cur].araddr[AXI_ADDR_WD-1:0], artable[w_artable_rptr_cur].muxid};
+assign O_ReorderBuf_MSel    = w_artable_r_onehot;
 
 assign O_DEST_TABLE_ID_ERR  = I_AXI_RValid & I_AXI_RReady & ~(|w_artable_r_onehot);
 ///////////////////////////////////////////////////////////////////////////////////

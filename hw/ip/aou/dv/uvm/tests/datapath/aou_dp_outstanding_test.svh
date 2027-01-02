@@ -41,8 +41,8 @@
 // every remote read 1024 bits wide, so on a narrower RP all the requests the
 // M port keeps in service pass the downsizer.
 // +dp_err=1: one 4 KB page in eight of every RP's window answers SLVERR or
-// DECERR, so with +dp_mfull the M port's error responses meet full split and
-// downsize tables (the scoreboard expects them). The pages are in the local
+// DECERR, so with +dp_mfull the M port's error responses meet full split
+// tables (the scoreboard expects them). The pages are in the local
 // memory, which remote-originated traffic reaches; when the test's traffic is
 // local-originated only (+dp_sfull without +dp_mfull), they are in the remote
 // die's memory instead, so the S ports' error responses meet full ports (a bufferable write

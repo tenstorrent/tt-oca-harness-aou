@@ -242,13 +242,7 @@ module AOU_AXI4MUX_3X1_TOP #(
     output                              O_SPLIT_RID_MISMATCH_ERROR,
 
     output      [ ID_WD-1: 0]           O_AGGRE_MISMATCH_RID, 
-    output                              O_AGGRE_RID_MISMATCH_ERROR,
-
-    output      [ ID_WD-1: 0]           O_DOWN1024_MISMATCH_RID, 
-    output                              O_DOWN1024_RID_MISMATCH_ERROR,
-
-    output      [ ID_WD-1: 0]           O_DOWN512_MISMATCH_RID, 
-    output                              O_DOWN512_RID_MISMATCH_ERROR
+    output                              O_AGGRE_RID_MISMATCH_ERROR
 
 );
 
@@ -371,6 +365,7 @@ wire [ 1: 0]                 I_SPLIT_RRESP;
 wire [15: 0]                 I_SPLIT_RUSER;
 wire                         I_SPLIT_RLAST;
 wire [ADDR_WD-1:0]           I_SPLIT_ADDR_CNT;
+wire [RD_MO_CNT-1:0]         I_SPLIT_RD_SEL;
 wire                         I_SPLIT_RVALID;
 wire                         O_SPLIT_RREADY;
 
@@ -686,6 +681,7 @@ if(DATA_WD == 512) begin
         .I_M_RUSER        ( I_SPLIT_RUSER    ),
         .I_M_RLAST        ( I_SPLIT_RLAST    ),
         .I_M_ADDR_CNT     ( I_SPLIT_ADDR_CNT ),
+        .I_M_RD_SEL       ( I_SPLIT_RD_SEL   ),
         .I_M_RVALID       ( I_SPLIT_RVALID   ),
         .O_M_RREADY       ( O_SPLIT_RREADY   ),
 
@@ -713,15 +709,8 @@ if(DATA_WD == 512) begin
         .I_M_BRESP        ( I_SPLIT_BRESP_RS ),
         .I_M_BUSER        ( I_SPLIT_BUSER_RS ),
         .I_M_BVALID       ( I_SPLIT_BVALID_RS),
-        .O_M_BREADY       ( O_SPLIT_BREADY_RS),
-
-        .O_DOWN1024_MISMATCH_RID        (O_DOWN1024_MISMATCH_RID        ),
-        .O_DOWN1024_RID_MISMATCH_ERROR  (O_DOWN1024_RID_MISMATCH_ERROR  )
-       
+        .O_M_BREADY       ( O_SPLIT_BREADY_RS)
     );
-
-    assign O_DOWN512_MISMATCH_RID       = '0;
-    assign O_DOWN512_RID_MISMATCH_ERROR = 1'b0;
 
 end else if (DATA_WD == 1024) begin
 
@@ -925,11 +914,6 @@ end else if (DATA_WD == 1024) begin
 
     );
 
-    assign O_DOWN512_MISMATCH_RID        = '0;
-    assign O_DOWN512_RID_MISMATCH_ERROR  = 1'b0;
-    assign O_DOWN1024_MISMATCH_RID       = '0;
-    assign O_DOWN1024_RID_MISMATCH_ERROR = 1'b0;
-
 end else if (DATA_WD == 256) begin
 
     AOU_AXI4MUX_3X1_256 #(
@@ -1103,6 +1087,8 @@ end else if (DATA_WD == 256) begin
         .I_M_RRESP        ( I_SPLIT_RRESP    ),
         .I_M_RUSER        ( I_SPLIT_RUSER    ),
         .I_M_RLAST        ( I_SPLIT_RLAST    ),
+        .I_M_ADDR_CNT     ( I_SPLIT_ADDR_CNT ),
+        .I_M_RD_SEL       ( I_SPLIT_RD_SEL   ),
         .I_M_RVALID       ( I_SPLIT_RVALID   ),
         .O_M_RREADY       ( O_SPLIT_RREADY   ),
 
@@ -1130,14 +1116,7 @@ end else if (DATA_WD == 256) begin
         .I_M_BRESP        ( I_SPLIT_BRESP_RS ),
         .I_M_BUSER        ( I_SPLIT_BUSER_RS ),
         .I_M_BVALID       ( I_SPLIT_BVALID_RS),
-        .O_M_BREADY       ( O_SPLIT_BREADY_RS),
-
-        .O_DOWN1024_MISMATCH_RID        (O_DOWN1024_MISMATCH_RID        ),
-        .O_DOWN1024_RID_MISMATCH_ERROR  (O_DOWN1024_RID_MISMATCH_ERROR  ),
-        
-        .O_DOWN512_MISMATCH_RID         (O_DOWN512_MISMATCH_RID         ),
-        .O_DOWN512_RID_MISMATCH_ERROR   (O_DOWN512_RID_MISMATCH_ERROR   )
-
+        .O_M_BREADY       ( O_SPLIT_BREADY_RS)
     );
 
 end
@@ -1198,6 +1177,7 @@ AOU_AXI_SPLIT_TR #(
     .O_S_RUSER        ( I_SPLIT_RUSER    ),
     .O_S_RLAST        ( I_SPLIT_RLAST    ),
     .O_S_ADDR_CNT     ( I_SPLIT_ADDR_CNT ),
+    .O_S_RD_SEL       ( I_SPLIT_RD_SEL   ),
     .O_S_RVALID       ( I_SPLIT_RVALID   ),
     .I_S_RREADY       ( O_SPLIT_RREADY   ),
 

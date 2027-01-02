@@ -92,15 +92,25 @@ end
 localparam  CMP_WD = (AW > ICH_CNT_WD) ? AW : ICH_CNT_WD;
 
 logic [FIFO_DEPTH-1:0][AW-1:0]                      w_ent_dist;
-logic [FIFO_DEPTH-1:0][ICH_CNT-1:0]                 w_ent_sel;
+
+// Entries BANK_N apart share one write mux, which serves the first BANK_N valid lanes of a push.
+// BANK_N is the smallest divisor of FIFO_DEPTH that leaves at most a quarter of the lanes over.
+// Lanes after the first BANK_N valid ones (only lanes BANK_N and up can be) go through a small mux
+// per position. If there is no such divisor, each entry has its own mux.
+function automatic int f_bank_n();
+    for (int n = 1; n < FIFO_DEPTH; n++)
+        if ((n + ICH_CNT / 4 >= ICH_CNT) && (FIFO_DEPTH % n == 0)) return n;
+    return FIFO_DEPTH;
+endfunction
+localparam  int BANK_N = f_bank_n();
+localparam  int BANK_E = FIFO_DEPTH / BANK_N;       // entries per bank
+localparam  int OVER_N = (ICH_CNT > BANK_N) ? ICH_CNT - BANK_N : 0;
 
 always_comb begin
     for (int j = 0; j < FIFO_DEPTH; j++) begin
         w_ent_dist[j] = AW'(j) - r_wr_ptr;
         if (AW'(j) < r_wr_ptr)
             w_ent_dist[j] = w_ent_dist[j] + AW'(FIFO_DEPTH);    // modulo 2**AW
-        for (int i = 0; i < ICH_CNT; i++)
-            w_ent_sel[j][i] = O_SREADY & I_SVALID[i] & (CMP_WD'(w_before[i]) == CMP_WD'(w_ent_dist[j]));
     end
 end
 
@@ -125,12 +135,85 @@ endfunction
 // address when FIFO_DEPTH is not a power of two. This avoids X don't-care
 // injection that would otherwise expand into a large set of LEC "E" key
 // points (with the associated runtime / abort cost).
-for (genvar j = 0; j < FIFO_DEPTH; j++) begin : gen_entry
-    always_ff @ (posedge I_CLK or negedge I_RESETN) begin
-        if (~I_RESETN)
-            r_fifo[j] <= '0;
-        else if (|w_ent_sel[j])
-            r_fifo[j] <= sel_lane(w_ent_sel[j], I_SDATA);
+if (BANK_E > 1) begin : gen_shared
+    logic [FIFO_DEPTH-1:0]                  w_ent_near;     // within BANK_N of the write pointer
+    logic [BANK_N-1:0][AW-1:0]              w_bank_dist;    // distance of the bank's near entry
+    logic [BANK_N-1:0][ICH_CNT-1:0]         w_bank_sel;
+    logic [BANK_N-1:0][FIFO_WIDTH-1:0]      w_bank_data;
+
+    always_comb begin
+        for (int j = 0; j < FIFO_DEPTH; j++)
+            w_ent_near[j] = (32'(w_ent_dist[j]) < BANK_N);
+        for (int b = 0; b < BANK_N; b++) begin
+            w_bank_dist[b] = '0;
+            for (int e = 0; e < BANK_E; e++)
+                w_bank_dist[b] = w_bank_dist[b] | (w_ent_dist[b + e*BANK_N] & {AW{w_ent_near[b + e*BANK_N]}});
+            for (int i = 0; i < ICH_CNT; i++)
+                w_bank_sel[b][i] = O_SREADY & I_SVALID[i] & (CMP_WD'(w_before[i]) == CMP_WD'(w_bank_dist[b]));
+        end
+    end
+    for (genvar b = 0; b < BANK_N; b++) begin : gen_bank
+        assign w_bank_data[b] = sel_lane(w_bank_sel[b], I_SDATA);
+    end
+
+    if (OVER_N > 0) begin : gen_over
+        logic [FIFO_DEPTH-1:0]                  w_ent_over;     // a lane after the first BANK_N writes it
+        logic [FIFO_DEPTH-1:0][FIFO_WIDTH-1:0]  w_ent_over_data;
+        logic [OVER_N-1:0]                  w_over_vld;
+        logic [OVER_N-1:0][FIFO_WIDTH-1:0]  w_over_data;
+        always_comb begin
+            for (int d = 0; d < OVER_N; d++) begin
+                w_over_vld[d]  = 1'b0;
+                w_over_data[d] = '0;
+                for (int i = BANK_N + d; i < ICH_CNT; i++)
+                    if (O_SREADY & I_SVALID[i] & (32'(w_before[i]) == BANK_N + d)) begin
+                        w_over_vld[d]  = 1'b1;
+                        w_over_data[d] = w_over_data[d] | I_SDATA[i];
+                    end
+            end
+            for (int j = 0; j < FIFO_DEPTH; j++) begin
+                w_ent_over[j]      = 1'b0;
+                w_ent_over_data[j] = '0;
+                for (int d = 0; d < OVER_N; d++)
+                    if (32'(w_ent_dist[j]) == BANK_N + d) begin
+                        w_ent_over[j]      = w_over_vld[d];
+                        w_ent_over_data[j] = w_ent_over_data[j] | w_over_data[d];
+                    end
+            end
+        end
+        for (genvar j = 0; j < FIFO_DEPTH; j++) begin : gen_entry
+            always_ff @ (posedge I_CLK or negedge I_RESETN) begin
+                if (~I_RESETN)
+                    r_fifo[j] <= '0;
+                else if ((w_ent_near[j] & (|w_bank_sel[j % BANK_N])) | w_ent_over[j])
+                    r_fifo[j] <= w_ent_near[j] ? w_bank_data[j % BANK_N] : w_ent_over_data[j];
+            end
+        end
+    end else begin : gen_no_over
+        for (genvar j = 0; j < FIFO_DEPTH; j++) begin : gen_entry
+            always_ff @ (posedge I_CLK or negedge I_RESETN) begin
+                if (~I_RESETN)
+                    r_fifo[j] <= '0;
+                else if (w_ent_near[j] & (|w_bank_sel[j % BANK_N]))
+                    r_fifo[j] <= w_bank_data[j % BANK_N];
+            end
+        end
+    end
+end else begin : gen_own
+    logic [FIFO_DEPTH-1:0][ICH_CNT-1:0]     w_ent_sel;
+
+    always_comb begin
+        for (int j = 0; j < FIFO_DEPTH; j++)
+            for (int i = 0; i < ICH_CNT; i++)
+                w_ent_sel[j][i] = O_SREADY & I_SVALID[i] & (CMP_WD'(w_before[i]) == CMP_WD'(w_ent_dist[j]));
+    end
+    for (genvar j = 0; j < FIFO_DEPTH; j++) begin : gen_entry
+        always_ff @ (posedge I_CLK or negedge I_RESETN) begin
+            if (~I_RESETN)
+                r_fifo[j] <= '0;
+            else if (|w_ent_sel[j])
+                r_fifo[j] <= sel_lane(w_ent_sel[j], I_SDATA);
+        end
     end
 end
 

@@ -95,6 +95,7 @@ module AOU_AXI_SPLIT_TR #(
     output wire [15: 0]                 O_S_RUSER,
     output wire                         O_S_RLAST,
     output wire [ADDR_WD-1:0]           O_S_ADDR_CNT,
+    output wire [RD_MO_CNT-1:0]         O_S_RD_SEL,     // pending table entry of the read, one-hot or 0, the same for all its beats
     output wire                         O_S_RVALID,
     input                               I_S_RREADY,
  
@@ -245,7 +246,7 @@ wire                                w_s_awready;
 
 //----------------------------------------------------
 //--------------------------------------------------------------
-localparam AXI_RCH_PAYLOAD_WD  = ID_WD + DATA_WD + 2 + 16 + 1 + ADDR_WD; // + RUSER
+localparam AXI_RCH_PAYLOAD_WD  = ID_WD + DATA_WD + 2 + 16 + 1 + ADDR_WD + RD_MO_CNT; // + RUSER
 wire [AXI_RCH_PAYLOAD_WD - 1:0] w_aou_axi_split_tr_rch_rs_sdata;
 wire [AXI_RCH_PAYLOAD_WD - 1:0] w_aou_axi_split_tr_rch_rs_mdata;
 
@@ -255,6 +256,7 @@ wire [1:0]                                O_S_RRESP_RS     ;
 wire [15:0]                               O_S_RUSER_RS     ;
 wire                                      O_S_RLAST_RS     ;
 wire [ADDR_WD-1:0]                        O_S_ADDR_CNT_RS  ;
+wire [RD_MO_CNT-1:0]                      O_S_RD_SEL_RS    ;
 wire                                      O_S_RVALID_RS    ;
 wire                                      I_S_RREADY_RS    ;
 
@@ -263,6 +265,7 @@ assign w_aou_axi_split_tr_rch_rs_sdata = {O_S_RID_RS       ,
                                           O_S_RRESP_RS     ,
                                           O_S_RUSER_RS     ,
                                           O_S_ADDR_CNT_RS  ,
+                                          O_S_RD_SEL_RS    ,
                                           O_S_RLAST_RS     };
 
 assign {O_S_RID   ,    
@@ -270,6 +273,7 @@ assign {O_S_RID   ,
         O_S_RRESP ,  
         O_S_RUSER ,
         O_S_ADDR_CNT,  
+        O_S_RD_SEL,
         O_S_RLAST} = w_aou_axi_split_tr_rch_rs_mdata;
 
 generate
@@ -822,6 +826,7 @@ AOU_SPLIT_RD_PENDING_INFO #(
     .O_CUR_ARADDR               ( w_rresp_err_araddr    ),
     .O_ReorderBuf_MValid        ( O_S_RLAST_RS          ),
     .O_ReorderBuf_MData         ( {O_S_ADDR_CNT_RS, O_S_RID_RS[1:0]} ),
+    .O_ReorderBuf_MSel          ( O_S_RD_SEL_RS         ),
 
     .O_DEST_TABLE_ID_ERR        ( O_DEST_TABLE_RID_ERR  )
 

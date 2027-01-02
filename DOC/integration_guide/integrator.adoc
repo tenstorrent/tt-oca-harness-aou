@@ -288,14 +288,14 @@ default as [.monospaced]#++RP0_RX_W_FIFO_DEPTH++#.
 
 |RP3_RX_B_FIFO_DEPTH |parameter |44 |RX B FIFO depth for RP3.
 
-|RX_AW_FIFO_RS_EN |parameter |1 |When 1, inserts an output
-register-slice on the RX AW FIFO read port. Trades latency (+1 cycle)
-for timing closure.
+|RX_AW_FIFO_RS_EN |parameter |1 |When 1, registers the received write
+requests in front of the RX AW FIFOs. Trades latency (+1 cycle) for timing
+closure. The AW and AR FIFOs of all RPs share the data register.
 
-|RX_AR_FIFO_RS_EN |parameter |1 |RX AR FIFO output register-slice enable
+|RX_AR_FIFO_RS_EN |parameter |1 |The same register in front of the RX AR FIFOs
 (see [.monospaced]#++RX_AW_FIFO_RS_EN++#).
 
-|RX_B_FIFO_RS_EN |parameter |1 |RX B FIFO output register-slice enable
+|RX_B_FIFO_RS_EN |parameter |1 |A register of the same kind in front of the RX B FIFOs
 (see [.monospaced]#++RX_AW_FIFO_RS_EN++#). The W and R paths have no such parameter:
 the granule stores register their own input and output.
 

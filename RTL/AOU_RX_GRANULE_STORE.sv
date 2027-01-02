@@ -82,7 +82,8 @@ import packet_def_pkg::*;
     localparam  STREAM_WD   = $clog2(STREAM_G + 1),
     localparam  MIN_MSG_G   = IS_READ ? R256b_G : WF256b_G,
     localparam  MAX_STARTS  = (G_CNT + MIN_MSG_G - 1) / MIN_MSG_G,
-    localparam  CTRL_DEPTH  = DEPTH_G / MIN_MSG_G + 2,
+    // rounded up to a multiple of MAX_STARTS, so that the control FIFO can share its write muxes
+    localparam  CTRL_DEPTH  = ((DEPTH_G / MIN_MSG_G + 2 + MAX_STARTS - 1) / MAX_STARTS) * MAX_STARTS,
     localparam  CTRL_WD     = ROW_WD + BANK_WD + OFF_WD + CNT_WD + 2 + 1,
     localparam  RD_STREAM_G = RD_WORDS * WG,
     localparam  OUT_WD      = DATA_WD + (IS_READ ? EXT_WD : (STRB_WD + 1)) + 2 + 16
@@ -147,6 +148,25 @@ import packet_def_pkg::*;
     assign w_cover = I_SCOVER & {G_CNT{I_SVALID}};
     assign w_start = I_SSTART & w_cover;
 
+    // a + b by carry look-ahead, written as gates. With '+', synthesis may merge all the running
+    // counts and the adders behind them into one datapath block that is too large to generate.
+    function automatic logic [IN_CNT_WD-1:0] f_join(input logic [IN_CNT_WD-1:0] a, input logic [IN_CNT_WD-1:0] b);
+        logic [IN_CNT_WD-1:0] g, p, c;
+        g = a & b;
+        p = a ^ b;
+        c = '0;
+        for (int k = 1; k < IN_CNT_WD; k++) begin
+            c[k] = 1'b0;
+            for (int m = 0; m < k; m++) begin
+                logic t;
+                t = g[m];
+                for (int n = m + 1; n < k; n++) t = t & p[n];
+                c[k] = c[k] | t;
+            end
+        end
+        f_join = p ^ c;
+    endfunction
+
     always_comb begin
         // running count by parallel prefix: step s joins each block of s granules
         // to the total of the block below it
@@ -155,7 +175,7 @@ import packet_def_pkg::*;
         for (int s = 1; s < G_CNT; s = s * 2)
             for (int i = 0; i < G_CNT; i++)
                 if (((i / s) % 2) == 1)
-                    w_upto[i] = w_upto[i] + w_upto[(i / s) * s - 1];
+                    w_upto[i] = f_join(w_upto[i], w_upto[(i / s) * s - 1]);
         w_pre[0] = '0;
         for (int i = 1; i < G_CNT; i++)
             w_pre[i] = w_upto[i-1];
@@ -255,9 +275,12 @@ import packet_def_pkg::*;
 //-----------------------------------------------------------------------------
     logic   [G_CNT-1:0][$clog2(MAX_STARTS+1)-1:0]   w_start_pre;    // starts before i
     logic   [G_CNT-1:0][$clog2(MAX_STARTS+1)-1:0]   w_start_upto;   // starts up to and including i
-    logic   [G_CNT-1:0][STREAM_WD-1:0]              w_start_pos;
-    logic   [G_CNT-1:0][ROW_WD-1:0]                 w_start_row;
-    logic   [G_CNT-1:0][BANK_WD-1:0]                w_start_bank;
+    // per start lane: the granules before the start, its header bits, stream position and word
+    logic   [MAX_STARTS-1:0][IN_CNT_WD-1:0]         w_lane_pre;
+    logic   [MAX_STARTS-1:0][2:0]                   w_lane_hdr;     // {DLENGTH, WriteDataFull}
+    logic   [MAX_STARTS-1:0][STREAM_WD-1:0]         w_lane_pos;
+    logic   [MAX_STARTS-1:0][ROW_WD-1:0]            w_lane_row;
+    logic   [MAX_STARTS-1:0][BANK_WD-1:0]           w_lane_bank;
     logic   [MAX_STARTS-1:0]                        w_ctrl_svalid;
     logic   [MAX_STARTS-1:0][CTRL_WD-1:0]           w_ctrl_sdata;
 
@@ -273,32 +296,32 @@ import packet_def_pkg::*;
         for (int i = 1; i < G_CNT; i++)
             w_start_pre[i] = w_start_upto[i-1];
 
-        // stream position of each start and the word it lands in
-        for (int i = 0; i < G_CNT; i++) begin
-            w_start_pos[i]  = STREAM_WD'(r_resid_cnt) + STREAM_WD'(w_pre[i]);
-            w_start_row[i]  = '0;
-            w_start_bank[i] = '0;
-            for (int k = 0; k < WR_WORDS; k++)
-                if (w_start_pos[i][STREAM_WD-1:OFF_WD] == (STREAM_WD-OFF_WD)'(k)) begin
-                    w_start_row[i]  = w_wr_row_k[k];
-                    w_start_bank[i] = w_wr_bank_k[k];
-                end
-        end
-
+        // Lane l takes start number l. Selecting the start before the additions needs one adder
+        // per lane instead of one per granule. Each lane matches at most one granule.
         w_ctrl_svalid = '0;
-        w_ctrl_sdata  = '0;
+        w_lane_pre    = '0;
+        w_lane_hdr    = '0;
         for (int l = 0; l < MAX_STARTS; l++)
             for (int i = 0; i < G_CNT; i++)
                 if (w_start[i] && (w_start_pre[i] == ($clog2(MAX_STARTS+1))'(l))) begin
-                    w_ctrl_svalid[l]   = 1'b1;
-                    w_ctrl_sdata[l]    = w_ctrl_sdata[l] | {
-                        w_start_row[i],
-                        w_start_bank[i],
-                        w_start_pos[i][OFF_WD-1:0],
-                        r_wr_cnt + CNT_WD'(w_pre[i]),
-                        I_SGRANULE[i][1:0],                          // DLENGTH
-                        (I_SGRANULE[i][7:4] == MSG_WRF_DATA) };      // WriteDataFull
+                    w_ctrl_svalid[l] = 1'b1;
+                    w_lane_pre[l]    = w_lane_pre[l] | w_pre[i];
+                    w_lane_hdr[l]    = w_lane_hdr[l] | {I_SGRANULE[i][1:0], (I_SGRANULE[i][7:4] == MSG_WRF_DATA)};
                 end
+
+        // stream position of each start and the word it lands in
+        for (int l = 0; l < MAX_STARTS; l++) begin
+            w_lane_pos[l]  = STREAM_WD'(r_resid_cnt) + STREAM_WD'(w_lane_pre[l]);
+            w_lane_row[l]  = '0;
+            w_lane_bank[l] = '0;
+            for (int k = 0; k < WR_WORDS; k++)
+                if (w_lane_pos[l][STREAM_WD-1:OFF_WD] == (STREAM_WD-OFF_WD)'(k)) begin
+                    w_lane_row[l]  = w_wr_row_k[k];
+                    w_lane_bank[l] = w_wr_bank_k[k];
+                end
+            w_ctrl_sdata[l] = {w_lane_row[l], w_lane_bank[l], w_lane_pos[l][OFF_WD-1:0],
+                               r_wr_cnt + CNT_WD'(w_lane_pre[l]), w_lane_hdr[l]};
+        end
     end
 
     logic                   w_ctrl_mvalid;

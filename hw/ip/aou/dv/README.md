@@ -1272,7 +1272,7 @@ a sequence makes only report a violation.
 
 Some RTL modules carry their own checks under `ASSERTION_ON` (FIFO ready/valid,
 no push of more lanes than the multi-lane FIFO has entries, M-port AW/AR stability in
-the 1xN switch, table ID errors in the early-response, aggregator, splitter and downsizer
+the 1xN switch, table ID errors in the early-response, aggregator and splitter
 tables, AWREADY and WVALID within 500 cycles of
 AWVALID in the WLAST generator). All of them are on in `+rtl_asserts=1` runs.
 `make build RTL_ASSERT=1` compiles them into its own `-assert` build

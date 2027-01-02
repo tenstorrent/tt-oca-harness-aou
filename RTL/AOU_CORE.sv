@@ -390,13 +390,12 @@ import packet_def_pkg::*;
 `endif
 
     //From RX_CORE
-    output  [RP_COUNT-1:0][REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]     O_RD_REQ_FIFO_SDATA,
+    output  [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]                   O_REQ_FIFO_SDATA,       // AW and AR, all RPs
     output  [RP_COUNT-1:0][REQ_LANES-1:0]                           O_RD_REQ_FIFO_SVALID,
 
-    output  [RP_COUNT-1:0][REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]     O_WR_REQ_FIFO_SDATA,
     output  [RP_COUNT-1:0][REQ_LANES-1:0]                           O_WR_REQ_FIFO_SVALID,
 
-    output  [RP_COUNT-1:0][B_LANES-1:0][B_FIFO_WIDTH-1:0]           O_WR_RESP_FIFO_SDATA,
+    output  [B_LANES-1:0][B_FIFO_WIDTH-1:0]                         O_WR_RESP_FIFO_SDATA,   // all RPs
     output  [RP_COUNT-1:0][B_LANES-1:0]                             O_WR_RESP_FIFO_SVALID,
 
     // tagged granule stream to the W and R granule stores
@@ -1737,10 +1736,9 @@ import packet_def_pkg::*;
         .I_FDI_PL_DATA                      ( w_fdi_pl_data                     ),
         .I_FDI_PL_FLIT_CANCEL               ( w_fdi_pl_flit_cancel              ),
 
-        .O_RD_REQ_FIFO_SDATA                ( O_RD_REQ_FIFO_SDATA               ),
+        .O_REQ_FIFO_SDATA                   ( O_REQ_FIFO_SDATA                  ),
         .O_RD_REQ_FIFO_SVALID               ( O_RD_REQ_FIFO_SVALID              ),
 
-        .O_WR_REQ_FIFO_SDATA                ( O_WR_REQ_FIFO_SDATA               ),
         .O_WR_REQ_FIFO_SVALID               ( O_WR_REQ_FIFO_SVALID              ),
 
         .O_WR_RESP_FIFO_SDATA               ( O_WR_RESP_FIFO_SDATA              ),

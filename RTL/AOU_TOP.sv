@@ -104,12 +104,12 @@ import packet_def_pkg::*;
     parameter   RP3_RX_R_FIFO_DEPTH         = (FDI_IF_WD0 == 2048) ? 960 : 600,  // RP3 RX read-data granule-store depth, in granules.
     parameter   RP3_RX_B_FIFO_DEPTH         = 44,  // RP3 RX write-response FIFO depth.
 
-    parameter   RX_AW_FIFO_RS_EN            = 1,  // Register slice on the RX write-address FIFO
-                                                  // output.
-    parameter   RX_AR_FIFO_RS_EN            = 1,  // Register slice on the RX read-address FIFO
-                                                  // output.
-    parameter   RX_B_FIFO_RS_EN             = 1,  // Register slice on the RX write-response FIFO
-                                                  // output.
+    parameter   RX_AW_FIFO_RS_EN            = 1,  // Register in front of the RX
+                                                  // write-address FIFOs.
+    parameter   RX_AR_FIFO_RS_EN            = 1,  // Register in front of the RX
+                                                  // read-address FIFOs.
+    parameter   RX_B_FIFO_RS_EN             = 1,  // Register in front of the RX
+                                                  // write-response FIFOs.
 
     parameter   RP0_AXI_DATA_WD             = 512,  // RP0 AXI data width, in bits.
     parameter   RP1_AXI_DATA_WD             = 512,  // RP1 AXI data width, in bits.
