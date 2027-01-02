@@ -192,6 +192,7 @@ module AOU_CORE_SFR #(
     output      [1:0]       O_RP2_TX_RP_SEL,
     output      [1:0]       O_RP3_TX_RP_SEL,
     output                  O_ASYMMETRIC_RP_EN,
+    output      [3:0]       O_RP_CRD_DISABLE,
 
     //Manual input, output
 
@@ -426,6 +427,7 @@ reg [1:0]           r_asymmetric_rp_proc_con_rp0_tx_rp_sel;
 reg [1:0]           r_asymmetric_rp_proc_con_rp1_tx_rp_sel;
 reg [1:0]           r_asymmetric_rp_proc_con_rp2_tx_rp_sel;
 reg [1:0]           r_asymmetric_rp_proc_con_rp3_tx_rp_sel;
+reg [3:0]           r_asymmetric_rp_proc_con_rp_crd_disable;
 
 always @(posedge I_PCLK or negedge I_PRESETN) begin
     if (!I_PRESETN) begin
@@ -1597,6 +1599,14 @@ always @(posedge I_PCLK or negedge I_PRESETN) begin
        r_asymmetric_rp_proc_con_rp3_tx_rp_sel  <= I_PWDATA[8:7];
     end
 end
+
+always @(posedge I_PCLK or negedge I_PRESETN) begin
+    if (!I_PRESETN) begin
+       r_asymmetric_rp_proc_con_rp_crd_disable  <= 4'h0;
+    end else if (I_PSEL & ~I_PENABLE & I_PWRITE & (I_PADDR[15:0] == SFR_ASYMMETRIC_RP_PROC_CON_ADDR)) begin
+       r_asymmetric_rp_proc_con_rp_crd_disable  <= I_PWDATA[12:9];
+    end
+end
 // PROFILE_CFG_RPn (RO, constant 0: this design implements the Basic Profile
 // only, ProfileID/Rev/Opt 0/0/0, and announces it for every RP; a write is
 // ignored) and PROFILE_RMT_RPn (RO, written by the activation FSM).
@@ -1702,7 +1712,7 @@ always @(posedge I_PCLK or negedge I_PRESETN) begin
         SFR_WRITE_EARLY_RESPONSE_WDT_CTL_ADDR :
             r_rdata <= { r_write_early_response_wdt_ctl_wdt_threshold};
         SFR_ASYMMETRIC_RP_PROC_CON_ADDR :
-            r_rdata <= { 23'd0, r_asymmetric_rp_proc_con_rp3_tx_rp_sel, r_asymmetric_rp_proc_con_rp2_tx_rp_sel, r_asymmetric_rp_proc_con_rp1_tx_rp_sel, r_asymmetric_rp_proc_con_rp0_tx_rp_sel, r_asymmetric_rp_proc_con_asymmetric_rp_en};        
+            r_rdata <= { 19'd0, r_asymmetric_rp_proc_con_rp_crd_disable, r_asymmetric_rp_proc_con_rp3_tx_rp_sel, r_asymmetric_rp_proc_con_rp2_tx_rp_sel, r_asymmetric_rp_proc_con_rp1_tx_rp_sel, r_asymmetric_rp_proc_con_rp0_tx_rp_sel, r_asymmetric_rp_proc_con_asymmetric_rp_en};        
         SFR_PROFILE_CFG_RP0_ADDR,
         SFR_PROFILE_CFG_RP1_ADDR,
         SFR_PROFILE_CFG_RP2_ADDR,
@@ -1794,6 +1804,7 @@ assign O_RP1_TX_RP_SEL = r_asymmetric_rp_proc_con_rp1_tx_rp_sel;
 assign O_RP2_TX_RP_SEL = r_asymmetric_rp_proc_con_rp2_tx_rp_sel;
 assign O_RP3_TX_RP_SEL = r_asymmetric_rp_proc_con_rp3_tx_rp_sel;
 assign O_ASYMMETRIC_RP_EN = r_asymmetric_rp_proc_con_asymmetric_rp_en;
+assign O_RP_CRD_DISABLE = r_asymmetric_rp_proc_con_rp_crd_disable;
 
 assign O_SPLIT_BID_MISMATCH_ERROR = r_error_info_rp0_split_bid_mismatch_err | r_error_info_rp1_split_bid_mismatch_err | r_error_info_rp2_split_bid_mismatch_err | r_error_info_rp3_split_bid_mismatch_err;
 assign O_RID_MISMATCH_ERROR = r_error_info_rp0_rid_mismatch_err | r_error_info_rp1_rid_mismatch_err | r_error_info_rp2_rid_mismatch_err | r_error_info_rp3_rid_mismatch_err;

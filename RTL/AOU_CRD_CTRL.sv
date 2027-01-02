@@ -211,6 +211,7 @@ import packet_def_pkg::*;
     input                                       I_REQ_CRD_ADVERTISE_EN      ,
     input                                       I_TX_REQ_CREDITED_MESSAGE_EN,
     input                                       I_RSP_CRD_ADVERTISE_EN      , 
+    input       [RP_COUNT-1:0]                  I_RP_CRD_DISABLE            ,
     input                                       I_TX_RSP_CREDITED_MESSAGE_EN,
 
     input                                       I_STATUS_DISABLE,
@@ -296,6 +297,7 @@ AOU_RX_CRD_CTRL
 
     .I_REQ_CRD_ADVERTISE_EN     (I_REQ_CRD_ADVERTISE_EN     ), 
     .I_RSP_CRD_ADVERTISE_EN     (I_RSP_CRD_ADVERTISE_EN     ), 
+    .I_RP_CRD_DISABLE           (I_RP_CRD_DISABLE           ),
 
     .I_STATUS_DISABLE           (I_STATUS_DISABLE           ) 
 );

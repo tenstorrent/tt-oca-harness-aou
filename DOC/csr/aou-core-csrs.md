@@ -1166,14 +1166,15 @@ Don't override. Generated from: aou_core
 
 <p>Software-configured mapping of each local subordinate-port RP to the local TX lane its requests are sent on, for dies with different numbers of active RPs; DEST_RP then names the remote RP of each lane. With asymmetric_rp_en clear every RP keeps its own index (RP n on lane n) and the rpN_tx_rp_sel fields are ignored. With it set, each RP's requests go on the lane in its rpN_tx_rp_sel field; RPs that select the same lane are merged onto it and share its remote RP, credits and arbitration slot, and their AXI IDs are remapped so that the responses return to the originating RP with the original ID restored. Static configuration: program this register while the activation FSM is DISABLED and no AXI traffic is outstanding, and leave it unchanged until all outstanding traffic has drained. Each rpN_tx_rp_sel value must be below RP_COUNT: with asymmetric_rp_en set, a value of RP_COUNT or above (RP_COUNT 2 or 3) holds AWREADY, WREADY and ARREADY low on every subordinate port, without an error flag, until it is corrected. On an RP_COUNT=1 build the register has no effect. AOU_SW_RESET returns the register to its reset value; a deactivation does not change it.</p>
 
-|Bits|   Identifier   |Access|Reset|Name|
-|----|----------------|------|-----|----|
-|  0 |asymmetric_rp_en|  rw  | 0x0 |  — |
-| 2:1|  rp0_tx_rp_sel |  rw  | 0x0 |  — |
-| 4:3|  rp1_tx_rp_sel |  rw  | 0x1 |  — |
-| 6:5|  rp2_tx_rp_sel |  rw  | 0x2 |  — |
-| 8:7|  rp3_tx_rp_sel |  rw  | 0x3 |  — |
-|31:9|  reserved_31_9 |   r  | 0x0 |  — |
+| Bits|   Identifier   |Access|Reset|Name|
+|-----|----------------|------|-----|----|
+|  0  |asymmetric_rp_en|  rw  | 0x0 |  — |
+| 2:1 |  rp0_tx_rp_sel |  rw  | 0x0 |  — |
+| 4:3 |  rp1_tx_rp_sel |  rw  | 0x1 |  — |
+| 6:5 |  rp2_tx_rp_sel |  rw  | 0x2 |  — |
+| 8:7 |  rp3_tx_rp_sel |  rw  | 0x3 |  — |
+| 12:9| rp_crd_disable |  rw  | 0x0 |  — |
+|31:13| reserved_31_13 |   r  | 0x0 |  — |
 
 #### asymmetric_rp_en field
 
@@ -1194,6 +1195,10 @@ Don't override. Generated from: aou_core
 #### rp3_tx_rp_sel field
 
 <p>Local TX lane that RP3's requests are sent on when asymmetric_rp_en is set; the lane's DEST_RP field names the remote RP. Must be below RP_COUNT. Reset 3 (RP3 on lane 3).</p>
+
+#### rp_crd_disable field
+
+<p>Per-RP credit disable, bit n for local RPn. A set bit stops AOU_CORE from advertising any credit for RPn, in the CrdtGrant sent at activation and in the MsgCredit headers after it, so the remote die cannot send to RPn. Set it for every local RP the remote die does not send to, for example the RPs a remote die with fewer RPs lacks (AoU v0.8 6.2, 6.4.2). Write this field only while the activation FSM is DISABLED. Bits at or above RP_COUNT are ignored. Reset 0 (every RP advertises credit).</p>
 
 ### profile_cfg_rp0 register
 
