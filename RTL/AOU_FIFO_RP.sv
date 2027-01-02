@@ -50,11 +50,7 @@ module AOU_FIFO_RP
     parameter   G_CNT                       = 24,       // granules per decode cycle
     localparam  G_WD                        = 40,
     localparam  REQ_LANES                   = G_CNT/3 + 1,
-    localparam  B_LANES                     = G_CNT,
-
-    parameter   AW_FWD_RS_EN                = 1,
-    parameter   B_FWD_RS_EN                 = 1,
-    parameter   AR_FWD_RS_EN                = 1
+    localparam  B_LANES                     = G_CNT
 )
 (
     input                                                       I_CLK,
@@ -103,53 +99,9 @@ module AOU_FIFO_RP
     output      [B_FIFO_WIDTH-1:0]                              O_WR_RESP_FIFO_MDATA,
     output                                                      O_WR_RESP_FIFO_MVALID
 );
-    logic w_aw_fwd_rs_ready;
-    logic w_ar_fwd_rs_ready;
-    logic w_b_fwd_rs_ready;
-
-    logic [REQ_LANES-1:0]                           w_wr_req_fifo_svalid;
-    logic [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]     w_wr_req_fifo_sdata;
-
-    logic [REQ_LANES-1:0]                           w_rd_req_fifo_svalid;
-    logic [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]     w_rd_req_fifo_sdata;
-
-    logic [B_LANES-1:0]                             w_wr_resp_fifo_svalid;
-    logic [B_LANES-1:0][B_FIFO_WIDTH-1:0]           w_wr_resp_fifo_sdata;
-
 //-----------------------------------------------------------------------------
 // WriteReq
 //-----------------------------------------------------------------------------
-    generate
-    if(AW_FWD_RS_EN) begin : gen_aw_rs
-
-    logic   [REQ_LANES-1:0]                         w_wr_req_fwd_rs_mvalid;
-    logic   [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]   w_wr_req_fwd_rs_mdata;
-    logic   w_aw_fwd_rs_valid;
-
-        AOU_FWD_RS #(
-            .DATA_WIDTH         (REQ_LANES*(AW_AR_FIFO_WIDTH+1))
-        ) u_aou_rx_aw_fwd_rs
-        (
-            .I_CLK              ( I_CLK                     ),
-            .I_RESETN           ( I_RESETN                  ),
-
-            .I_SVALID           ( |I_WR_REQ_FIFO_SVALID     ),
-            .I_SDATA            ( {I_WR_REQ_FIFO_SVALID, I_WR_REQ_FIFO_SDATA}),
-            .O_SREADY           (),
-
-            .I_MREADY           ( w_aw_fwd_rs_ready         ),
-            .O_MDATA            ( {w_wr_req_fwd_rs_mvalid, w_wr_req_fwd_rs_mdata}),
-            .O_MVALID           ( w_aw_fwd_rs_valid         )
-        );
-        assign w_wr_req_fifo_svalid = w_wr_req_fwd_rs_mvalid & {REQ_LANES{w_aw_fwd_rs_valid}};
-        assign w_wr_req_fifo_sdata  = w_wr_req_fwd_rs_mdata;
-
-    end else begin : gen_aw_direct
-        assign w_wr_req_fifo_svalid = I_WR_REQ_FIFO_SVALID;
-        assign w_wr_req_fifo_sdata  = I_WR_REQ_FIFO_SDATA;
-    end
-    endgenerate
-
     AOU_SYNC_FIFO_NS1M #(
         .FIFO_WIDTH                 ( AW_AR_FIFO_WIDTH                  ),
         .FIFO_DEPTH                 ( AW_FIFO_DEPTH                     ),
@@ -160,9 +112,9 @@ module AOU_FIFO_RP
         .I_CLK                      ( I_CLK                             ),
         .I_RESETN                   ( I_RESETN                          ),
         // write transaction
-        .I_SVALID                   ( w_wr_req_fifo_svalid              ),
-        .I_SDATA                    ( w_wr_req_fifo_sdata               ),
-        .O_SREADY                   ( w_aw_fwd_rs_ready                 ),
+        .I_SVALID                   ( I_WR_REQ_FIFO_SVALID              ),
+        .I_SDATA                    ( I_WR_REQ_FIFO_SDATA               ),
+        .O_SREADY                   (                                   ),
         // read transaction
         .I_MREADY                   ( I_WR_REQ_FIFO_MREADY              ),
         .O_MDATA                    ( O_WR_REQ_FIFO_MDATA               ),
@@ -203,37 +155,6 @@ module AOU_FIFO_RP
 //-----------------------------------------------------------------------------
 // ReadReq
 //-----------------------------------------------------------------------------
-    generate
-    if(AR_FWD_RS_EN) begin : gen_ar_rs
-
-    logic   [REQ_LANES-1:0]                         w_rd_req_fwd_rs_mvalid;
-    logic   [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]   w_rd_req_fwd_rs_mdata;
-    logic   w_ar_fwd_rs_valid;
-
-        AOU_FWD_RS #(
-            .DATA_WIDTH         (REQ_LANES*(AW_AR_FIFO_WIDTH+1))
-        ) u_aou_rx_ar_fwd_rs
-        (
-            .I_CLK              ( I_CLK                     ),
-            .I_RESETN           ( I_RESETN                  ),
-
-            .I_SVALID           ( |I_RD_REQ_FIFO_SVALID     ),
-            .I_SDATA            ( {I_RD_REQ_FIFO_SVALID, I_RD_REQ_FIFO_SDATA}),
-            .O_SREADY           (),
-
-            .I_MREADY           ( w_ar_fwd_rs_ready         ),
-            .O_MDATA            ( {w_rd_req_fwd_rs_mvalid, w_rd_req_fwd_rs_mdata}),
-            .O_MVALID           ( w_ar_fwd_rs_valid         )
-        );
-        assign w_rd_req_fifo_svalid = w_rd_req_fwd_rs_mvalid & {REQ_LANES{w_ar_fwd_rs_valid}};
-        assign w_rd_req_fifo_sdata  = w_rd_req_fwd_rs_mdata;
-
-    end else begin : gen_ar_direct
-        assign w_rd_req_fifo_svalid = I_RD_REQ_FIFO_SVALID;
-        assign w_rd_req_fifo_sdata  = I_RD_REQ_FIFO_SDATA;
-    end
-    endgenerate
-
     AOU_SYNC_FIFO_NS1M #(
         .FIFO_WIDTH                 ( AW_AR_FIFO_WIDTH                  ),
         .FIFO_DEPTH                 ( AR_FIFO_DEPTH                     ),
@@ -244,9 +165,9 @@ module AOU_FIFO_RP
         .I_CLK                      ( I_CLK                             ),
         .I_RESETN                   ( I_RESETN                          ),
         // write transaction
-        .I_SVALID                   ( w_rd_req_fifo_svalid              ),
-        .I_SDATA                    ( w_rd_req_fifo_sdata               ),
-        .O_SREADY                   ( w_ar_fwd_rs_ready                 ),
+        .I_SVALID                   ( I_RD_REQ_FIFO_SVALID              ),
+        .I_SDATA                    ( I_RD_REQ_FIFO_SDATA               ),
+        .O_SREADY                   (                                   ),
         // read transaction
         .I_MREADY                   ( I_RD_REQ_FIFO_MREADY              ),
         .O_MDATA                    ( O_RD_REQ_FIFO_MDATA               ),
@@ -287,37 +208,6 @@ module AOU_FIFO_RP
 //-----------------------------------------------------------------------------
 // WriteResp
 //-----------------------------------------------------------------------------
-    generate
-    if(B_FWD_RS_EN) begin : gen_b_rs
-
-        logic [B_LANES-1:0]                     w_wr_resp_fwd_rs_mvalid;
-        logic                                   w_b_fwd_rs_valid;
-        logic [B_LANES-1:0][B_FIFO_WIDTH-1:0]   w_wr_resp_fwd_rs_mdata;
-
-    AOU_FWD_RS #(
-            .DATA_WIDTH         ( B_LANES*(B_FIFO_WIDTH+1) )
-    ) u_aou_rx_b_fwd_rs
-    (
-        .I_CLK              ( I_CLK                     ),
-        .I_RESETN           ( I_RESETN                  ),
-
-        .I_SVALID           ( |I_WR_RESP_FIFO_SVALID    ),
-        .I_SDATA            ( {I_WR_RESP_FIFO_SVALID, I_WR_RESP_FIFO_SDATA}),
-        .O_SREADY           (                           ),
-
-        .I_MREADY           ( w_b_fwd_rs_ready          ),
-        .O_MDATA            ( {w_wr_resp_fwd_rs_mvalid, w_wr_resp_fwd_rs_mdata}),
-        .O_MVALID           ( w_b_fwd_rs_valid          )
-    );
-        assign w_wr_resp_fifo_svalid = w_wr_resp_fwd_rs_mvalid & {B_LANES{w_b_fwd_rs_valid}};
-        assign w_wr_resp_fifo_sdata  = w_wr_resp_fwd_rs_mdata;
-
-    end else begin : gen_b_direct
-        assign w_wr_resp_fifo_svalid  = I_WR_RESP_FIFO_SVALID;
-        assign w_wr_resp_fifo_sdata   = I_WR_RESP_FIFO_SDATA;
-    end
-    endgenerate
-
     AOU_SYNC_FIFO_NS1M #(
         .FIFO_WIDTH                 ( B_FIFO_WIDTH                  ),
         .FIFO_DEPTH                 ( B_FIFO_DEPTH                  ),
@@ -328,9 +218,9 @@ module AOU_FIFO_RP
         .I_CLK                      ( I_CLK                         ),
         .I_RESETN                   ( I_RESETN                      ),
         // write transaction
-        .I_SVALID                   ( w_wr_resp_fifo_svalid         ),
-        .I_SDATA                    ( w_wr_resp_fifo_sdata          ),
-        .O_SREADY                   ( w_b_fwd_rs_ready              ),
+        .I_SVALID                   ( I_WR_RESP_FIFO_SVALID         ),
+        .I_SDATA                    ( I_WR_RESP_FIFO_SDATA          ),
+        .O_SREADY                   (                               ),
         // read transaction
         .I_MREADY                   ( I_WR_RESP_FIFO_MREADY         ),
         .O_MDATA                    ( O_WR_RESP_FIFO_MDATA          ),

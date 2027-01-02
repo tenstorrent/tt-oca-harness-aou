@@ -36,6 +36,7 @@ module AOU_AW_W_ALIGNER #(
     parameter   AXI_LEN_WD    = 8,
     // W beats sent per cycle (lanes), each from a different RP. Lane 0 is the W
     // path as before; lanes 1 and up exist only when TX_LANES > 1.
+    // At most AXI_SLV_NUM.
     parameter   TX_LANES      = 1,
     // AWs taken per cycle. 2: a second AW (I_S_AW1_SEL) may be taken beside the first,
     // its first beat in the lane after the first AW's; only with TX_LANES > 1.
@@ -341,87 +342,96 @@ assign O_M_WUSER       = I_S_WUSER[w_w_sel] ;
 assign O_M_WVALID      = |w_w_grant;
 
 if (TX_LANES > 1) begin : g_w_lanes
-    // Open bursts the extra lanes take, lane by lane after lane 0.
-    logic [XL-1:0][AXI_SLV_NUM-1:0] w_open_lane;
-    // RPs whose beat goes this cycle from an open burst (lane 0 included).
-    logic [AXI_SLV_NUM-1:0]         w_taken;
-    logic                           w_aw_dest_busy;
+    // All lanes are chosen in parallel. An open burst with a beat to send is held back only
+    // by an older one with a beat for the same destination RP: a burst passed over for one
+    // lane cannot get a later lane of the same cycle. The bursts not held back take the
+    // lanes in age order, so a burst's lane is the number of such bursts older than it. Lanes
+    // 1 and up are used only with I_LANE_OK, as far as there are lanes.
+    logic [AXI_SLV_NUM-1:0][AXI_SLV_NUM-1:0] w_same_dest;
+    // [i][q] = 1: q's open burst was opened before i's and has the same destination RP
+    logic [AXI_SLV_NUM-1:0][AXI_SLV_NUM-1:0] w_same_older;
+    // Open bursts with a beat to send that are not held back.
+    logic [AXI_SLV_NUM-1:0]                  w_open_go;
+    logic [AXI_SLV_NUM-1:0][AXI_SLV_NUM-1:0] w_open_ahead;  // [i]: those older than i's
+    // One-hot counts: how many are ahead of each RP's burst, and how many there are.
+    logic [AXI_SLV_NUM-1:0][AXI_SLV_NUM:0]   w_open_pos;
+    logic [AXI_SLV_NUM:0]                    w_open_cnt;
+    // Open bursts the extra lanes take.
+    logic [XL-1:0][AXI_SLV_NUM-1:0]          w_open_lane;
+    // RPs with no open burst and a new burst's first beat waiting, whose destination RP no
+    // open burst has a beat for: their AW may go beside the open bursts if a lane is left.
+    // All 0 without I_LANE_OK.
+    logic [AXI_SLV_NUM-1:0]                  w_new_ok;
+
+    // Number of bits set in v, one-hot: bit n is set when n bits are. One level of 2:1
+    // muxes per bit of v, no adder.
+    function automatic logic [AXI_SLV_NUM:0] f_count_oh(input logic [AXI_SLV_NUM-1:0] v);
+        logic [AXI_SLV_NUM:0] cnt;
+        cnt = (AXI_SLV_NUM+1)'(1);
+        for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
+            if (v[i]) cnt = cnt << 1;
+        end
+        return cnt;
+    endfunction
 
     always_comb begin
-        logic [AXI_SLV_NUM-1:0] cand;
-        logic                   prev;
-        w_taken = (|w_w_req) ? w_w_oldest : '0;
-        prev    = |w_w_req;
-        for (int unsigned k = 0; k < XL; k++) begin
-            for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
-                cand[i] = w_w_req[i] & ~w_taken[i] & I_LANE_OK & prev;
-                for (int unsigned j = 0; j < AXI_SLV_NUM; j++) begin
-                    if (w_taken[j] && (I_S_DEST_RP[j] == I_S_DEST_RP[i])) cand[i] = 1'b0;
-                end
+        for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
+            for (int unsigned q = 0; q < AXI_SLV_NUM; q++) begin
+                w_same_dest[i][q]  = (I_S_DEST_RP[q] == I_S_DEST_RP[i]);
+                w_same_older[i][q] = (q != i) & r_w_older[q][i] & w_same_dest[i][q];
             end
-            w_open_lane[k] = '0;
-            for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
-                if (cand[i]) begin
-                    w_open_lane[k][i] = 1'b1;
-                    for (int unsigned q = 0; q < AXI_SLV_NUM; q++) begin
-                        if (cand[q] & r_w_older[q][i]) w_open_lane[k][i] = 1'b0;
-                    end
-                end
-            end
-            w_taken = w_taken | w_open_lane[k];
-            prev    = |w_open_lane[k];
+            w_open_go[i] = w_w_req[i] & ~|(w_w_req & w_same_older[i]);
         end
     end
 
-    // The offered AW's destination RP is already in a lane this cycle.
     always_comb begin
-        w_aw_dest_busy = 1'b0;
-        for (int unsigned j = 0; j < AXI_SLV_NUM; j++) begin
-            if (w_taken[j] && (I_S_DEST_RP[j] == I_S_DEST_RP[I_S_AW_RP_SEL[RP_SEL_WD-1:0]])) w_aw_dest_busy = 1'b1;
+        for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
+            for (int unsigned q = 0; q < AXI_SLV_NUM; q++) begin
+                w_open_ahead[i][q] = (q != i) & w_open_go[q] & r_w_older[q][i];
+            end
+            w_open_pos[i] = f_count_oh(w_open_ahead[i]);
+        end
+        w_open_cnt = f_count_oh(w_open_go);
+    end
+
+    always_comb begin
+        for (int unsigned k = 0; k < XL; k++) begin
+            for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
+                w_open_lane[k][i] = I_LANE_OK & w_open_go[i] & w_open_pos[i][k+1];
+            end
         end
     end
 
-    // A new AW beside open bursts: lane 0 is taken, the last lane is free.
-    assign w_aw_x_can = ~w_aw_busy & I_S_AWVALID & w_aw_w1_vld & (|w_w_req) & I_LANE_OK
-                      & ~|w_open_lane[XL-1] & ~w_aw_dest_busy;
+    // A new AW goes beside open bursts only when a lane is left, and then every open burst
+    // that is not held back has one. So the destination RPs in use are those of all open
+    // bursts with a beat to send, and this need not wait for the lanes. It is formed per RP
+    // beside the AW arbitration, whose result only selects.
+    always_comb begin
+        for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
+            w_new_ok[i] = I_LANE_OK & ~r_wbusy[i] & I_S_WVALID[i] & ~|(w_w_req & w_same_dest[i]);
+        end
+    end
 
-    // Its first beat goes in the first free lane.
-    // A second AW's first beat goes in the lane after the first AW's: extra lane 0 when
-    // the first AW's beat is in lane 0, else the lane after the first free one.
+    // A new AW beside open bursts: lane 0 is taken, and a lane is left.
+    assign w_aw_x_can = |(w_new_ok & w_aw_sel_oh)
+                      & (I_S_AWVALID & (|w_w_req) & ~|w_open_cnt[AXI_SLV_NUM:TX_LANES]);
+
+    // The first beat of a new AW goes in the lane after the open bursts' beats, that of a
+    // second AW in the lane after it. Extra lane k is lane k+1. (When no open burst
+    // can send, the first AW's beat is in lane 0, which w_w_grant gives it.)
     always_comb begin
         for (int unsigned k = 0; k < XL; k++) begin
-            w_w_x_grant[k] = w_open_lane[k];
-            if (!(|w_open_lane[k]) && ((k == 0) || (|w_open_lane[(k == 0) ? 0 : k-1]))) begin
-                w_w_x_grant[k] = w_w_x_grant[k] | ((|w_w_req) ? w_w_new : '0);
-            end
-            if (!(|w_w_req)) begin
-                if (k == 0) w_w_x_grant[k] = w_w_x_grant[k] | w_w_new1;
-            end else if ((k >= 1) && !(|w_open_lane[(k == 0) ? 0 : k-1])
-                         && ((k == 1) || (|w_open_lane[(k < 2) ? 0 : k-2]))) begin
-                w_w_x_grant[k] = w_w_x_grant[k] | w_w_new1;
-            end
+            w_w_x_grant[k] = w_open_lane[k] | (w_w_new  & {AXI_SLV_NUM{w_open_cnt[k+1]}})
+                                            | (w_w_new1 & {AXI_SLV_NUM{w_open_cnt[k]}});
         end
     end
 
     if (AW_LANES > 1) begin : g_aw1
-        logic                   w_aw1_lane_free;
-        // A lane is left after the first AW's beat: without open bursts that beat is in
-        // lane 0 and extra lane 0 is free; beside open bursts the last two lanes must be.
-        if (XL > 1) begin : g_free2
-            assign w_aw1_lane_free = !(|w_w_req) || !(|w_open_lane[XL-2]);
-        end else begin : g_free1
-            assign w_aw1_lane_free = !(|w_w_req);
-        end
-        // None of this depends on the first AW, so the request side can choose the
-        // second one in parallel with the arbitration of the first rather than after it.
-        always_comb begin
-            for (int unsigned i = 0; i < AXI_SLV_NUM; i++) begin
-                O_S_AW1_OK[i] = I_LANE_OK & w_aw1_lane_free & ~r_wbusy[i] & I_S_WVALID[i];
-                for (int unsigned j = 0; j < AXI_SLV_NUM; j++) begin
-                    if (w_taken[j] && (I_S_DEST_RP[j] == I_S_DEST_RP[i])) O_S_AW1_OK[i] = 1'b0;
-                end
-            end
-        end
+        // A lane is left after the first AW's beat: the open bursts leave two, or there are
+        // none that can send. None of this depends on the first AW, so the request side can
+        // choose the second one in parallel with the arbitration of the first rather than
+        // after it.
+        assign O_S_AW1_OK   = w_new_ok & {AXI_SLV_NUM{~|w_open_cnt[AXI_SLV_NUM:TX_LANES-1]}};
         assign O_S_AW1READY = w_aw_hs & |I_S_AW1_SEL;
         assign w_w_new1     = I_S_AW1_SEL & {AXI_SLV_NUM{w_aw_hs}};
     end else begin : g_no_aw1
@@ -449,9 +459,11 @@ if (TX_LANES > 1) begin : g_w_lanes
         assign O_M_W_X_WVALID[k]     = |w_w_x_grant[k];
     end
 
+    // A new burst's first beat always goes with its AW, whichever lane it is in (I_S_AW1_SEL
+    // is within O_S_AW1_OK).
     always_comb begin
-        w_w_x_pop = '0;
-        for (int unsigned k = 0; k < XL; k++) w_w_x_pop = w_w_x_pop | w_w_x_grant[k];
+        w_w_x_pop = w_w_new | w_w_new1;
+        for (int unsigned k = 0; k < XL; k++) w_w_x_pop = w_w_x_pop | w_open_lane[k];
     end
 end else begin : g_w_one_lane
     assign O_S_AW1_OK         = '0;

@@ -71,6 +71,7 @@ st_awtable [WR_MO_CNT-1:0]         awtable;
 
 
 logic [WR_MO_CNT-1:0]               w_awtable_r_onehot;     // not one hot (multi-hot), but work same as one hot
+logic [WR_MO_CNT-1:0]               w_awtable_r_above;      // an entry above this one matches
 logic [WR_MO_IDX_WD-1:0]            w_awtable_wptr_cur, w_awtable_rptr_cur;
 
 logic [WR_MO_CNT_WD-1:0]            r_awcnt, w_awcnt_next;
@@ -216,9 +217,15 @@ always_comb begin
         w_awtable_r_onehot[i] = awtable[i].pending & (awtable[i].id == I_AXI_M_BId) & (awtable[i].wid_numbering == 'd0);
     end
 
+    // The highest matching entry is used. It is the one with no match above it.
+    w_awtable_r_above = w_awtable_r_onehot >> 1;
+    for (integer s=1; s<WR_MO_CNT; s=s*2) begin
+        w_awtable_r_above = w_awtable_r_above | (w_awtable_r_above >> s);
+    end
+
     for (integer i=0; i<WR_MO_CNT; i=i+1) begin
-        if (w_awtable_r_onehot[i]) begin
-            w_awtable_rptr_cur = i;
+        if (w_awtable_r_onehot[i] & ~w_awtable_r_above[i]) begin
+            w_awtable_rptr_cur = w_awtable_rptr_cur | $bits(w_awtable_rptr_cur)'(i);
         end
     end
 end

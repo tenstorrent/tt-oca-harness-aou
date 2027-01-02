@@ -205,6 +205,7 @@ module AOU_AXI4MUX_3X1_512 #(
     input       [15: 0]                 I_M_RUSER,
     input                               I_M_RLAST,
     input       [ ADDR_WD-1: 0]         I_M_ADDR_CNT,
+    input       [ RD_MO_CNT-1: 0]       I_M_RD_SEL,
     input                               I_M_RVALID,
     output wire                         O_M_RREADY,
 
@@ -232,10 +233,7 @@ module AOU_AXI4MUX_3X1_512 #(
     input       [ 1: 0]                 I_M_BRESP,
     input       [15: 0]                 I_M_BUSER,
     input                               I_M_BVALID,
-    output wire                         O_M_BREADY,
-
-    output      [ ID_WD-1: 0]           O_DOWN1024_MISMATCH_RID,
-    output                              O_DOWN1024_RID_MISMATCH_ERROR
+    output wire                         O_M_BREADY
 );
 
 localparam W_WD = DATA_WD + STRB_WD + 1 + 16; // WLAST + WUSER
@@ -445,6 +443,32 @@ AOU_AXI_UP #(
 
 );
 
+wire [1023: 0]               merge_rdata;
+wire [ 1: 0]                 merge_rresp;
+wire [15: 0]                 merge_ruser;
+
+AOU_AXI_DOWN_RDATA_ORDER #(
+    .O_DATA_WD     ( DATA_WD         ),
+    .I_DATA_WD     ( 1024            ),
+    .RD_MO_CNT     ( RD_MO_CNT       )
+) u_axi_down_rdata_order
+(
+    .I_CLK         ( I_CLK           ),
+    .I_RESETN      ( I_RESETN        ),
+
+    .I_RD_SEL      ( I_M_RD_SEL      ),
+    .I_BEAT_IDX    ( I_M_ADDR_CNT[6] ),
+    .I_RDATA       ( dn_s_rdata_2    ),
+    .I_RRESP       ( dn_s_rresp_2    ),
+    .I_RUSER       ( dn_s_ruser_2    ),
+    .I_RLAST       ( dn_s_rlast_2    ),
+    .I_BEAT_EN     ( dn_s_rvalid_2 & dn_s_rready_2 ),
+
+    .O_RDATA       ( merge_rdata     ),
+    .O_RRESP       ( merge_rresp     ),
+    .O_RUSER       ( merge_ruser     )
+);
+
 AOU_AXI_DOWN #(
     .I_DATA_WD     ( 1024            ),
     .O_DATA_WD     ( DATA_WD         ),
@@ -452,7 +476,6 @@ AOU_AXI_DOWN #(
     .ID_WD         ( ID_WD           ),
     .LEN_WD        ( LEN_WD          ),
 
-    .RD_MO_CNT     ( RD_MO_CNT        ),
     .WR_MO_CNT     ( WR_MO_CNT        )
 ) u_axi_dn_1024_512 
 (
@@ -524,6 +547,7 @@ AOU_AXI_DOWN #(
     .I_M_RRESP     ( dn_s_rresp_2    ),
     .I_M_RUSER     ( dn_s_ruser_2    ),
     .I_M_RLAST     ( dn_s_rlast_2    ),
+    .I_M_ADDR_CNT  ( I_M_ADDR_CNT    ),
     .I_M_RVALID    ( dn_s_rvalid_2   ),
     .O_M_RREADY    ( dn_s_rready_2   ),
 
@@ -553,8 +577,9 @@ AOU_AXI_DOWN #(
     .I_M_BVALID    ( dn_s_bvalid_2   ),
     .O_M_BREADY    ( dn_s_bready_2   ),
 
-    .O_DOWN_MISMATCH_RID    (O_DOWN1024_MISMATCH_RID),
-    .O_DEST_TABLE_RID_ERR   (O_DOWN1024_RID_MISMATCH_ERROR)
+    .I_MERGE_RDATA (merge_rdata),
+    .I_MERGE_RRESP (merge_rresp),
+    .I_MERGE_RUSER (merge_ruser)
     
 );
 

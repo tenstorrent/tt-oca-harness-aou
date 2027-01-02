@@ -478,12 +478,6 @@ import packet_def_pkg::*;
 
     logic  [AXI_ID_WD-1:0]         w_error_info_aggre_rid_mismatch_info;
     logic                          w_error_info_aggre_rid_mismatch_err_set;
-
-    logic  [AXI_ID_WD-1:0]         w_error_info_down512_rid_mismatch_info;
-    logic                          w_error_info_down512_rid_mismatch_err_set;
-
-    logic  [AXI_ID_WD-1:0]         w_error_info_down1024_rid_mismatch_info;
-    logic                          w_error_info_down1024_rid_mismatch_err_set; 
 //----------------------------------------------------------------------------    
 
     assign w_aou_rx_axi_mm_arvalid_256  = (I_AOU_RX_AXI_MM_ARVALID & (I_AOU_RX_AXI_MM_ARSIZE < 3'b110)); 
@@ -1099,13 +1093,7 @@ import packet_def_pkg::*;
         .O_SPLIT_RID_MISMATCH_ERROR     (w_error_info_split_rid_mismatch_err_set    ),
                                        
         .O_AGGRE_MISMATCH_RID           (w_error_info_aggre_rid_mismatch_info       ), 
-        .O_AGGRE_RID_MISMATCH_ERROR     (w_error_info_aggre_rid_mismatch_err_set    ),
-                                       
-        .O_DOWN1024_MISMATCH_RID        (w_error_info_down1024_rid_mismatch_info    ), 
-        .O_DOWN1024_RID_MISMATCH_ERROR  (w_error_info_down1024_rid_mismatch_err_set ),
-                                       
-        .O_DOWN512_MISMATCH_RID         (w_error_info_down512_rid_mismatch_info     ), 
-        .O_DOWN512_RID_MISMATCH_ERROR   (w_error_info_down512_rid_mismatch_err_set  )
+        .O_AGGRE_RID_MISMATCH_ERROR     (w_error_info_aggre_rid_mismatch_err_set    )
 
     );
 
@@ -1120,14 +1108,6 @@ always_comb begin
     else if (w_error_info_aggre_rid_mismatch_err_set) begin
         O_ERROR_INFO_RID_MISMATCH_ERR_SET = 1'b1;
         O_ERROR_INFO_RID_MISMATCH_INFO    = w_error_info_aggre_rid_mismatch_info;
-    end
-    else if (w_error_info_down512_rid_mismatch_err_set) begin
-        O_ERROR_INFO_RID_MISMATCH_ERR_SET = 1'b1;
-        O_ERROR_INFO_RID_MISMATCH_INFO    = w_error_info_down512_rid_mismatch_info;
-    end
-    else if (w_error_info_down1024_rid_mismatch_err_set) begin
-        O_ERROR_INFO_RID_MISMATCH_ERR_SET = 1'b1;
-        O_ERROR_INFO_RID_MISMATCH_INFO    = w_error_info_down1024_rid_mismatch_info;
     end
     else if (w_error_info_stray_r_err) begin
         O_ERROR_INFO_RID_MISMATCH_ERR_SET = 1'b1;

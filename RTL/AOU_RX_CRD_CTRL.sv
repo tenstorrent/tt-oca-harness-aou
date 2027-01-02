@@ -262,44 +262,6 @@ for (genvar a = 0; a <RP_COUNT ; a++) begin : generate_rp_b_credit_next
     logic [CNT_RP_B_MAX_CREDIT[a]-1:0] w_cnt_b_credit_rx_next;
 end
 
-for (genvar a = 0; a <RP_COUNT ; a++) begin : generate_rp_aw_credit_available
-    logic [CNT_RP_AW_MAX_CREDIT[a]-1:0] w_cnt_aw_credit_rx_available;
-end
-
-for (genvar a = 0; a <RP_COUNT ; a++) begin : generate_rp_ar_credit_available
-    logic [CNT_RP_AR_MAX_CREDIT[a]-1:0] w_cnt_ar_credit_rx_available;
-end
-
-for (genvar a = 0; a <RP_COUNT ; a++) begin : generate_rp_w_credit_available
-    logic [CNT_RP_W_MAX_CREDIT[a]-1:0] w_cnt_w_credit_rx_available;
-end
-
-for (genvar a = 0; a <RP_COUNT ; a++) begin : generate_rp_r_credit_available
-    logic [CNT_RP_R_MAX_CREDIT[a]-1:0] w_cnt_r_credit_rx_available;
-end
-
-for (genvar a = 0; a <RP_COUNT ; a++) begin : generate_rp_b_credit_available
-    logic [CNT_RP_B_MAX_CREDIT[a]-1:0] w_cnt_b_credit_rx_available;
-end
-
-logic   [RP_COUNT-1:0] [8:0]          w_cnt_rp_aw_credit_return_rx;
-logic   [RP_COUNT-1:0] [8:0]          w_cnt_rp_ar_credit_return_rx;
-logic   [RP_COUNT-1:0] [8:0]          w_cnt_rp_w_credit_return_rx;
-logic   [RP_COUNT-1:0] [8:0]          w_cnt_rp_r_credit_return_rx;
-logic   [RP_COUNT-1:0] [4:0]          w_cnt_rp_b_credit_return_rx;
-
-logic   [RP_COUNT-1:0] [3:0]          o_aou_crdtgrant_wrespcred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_crdtgrant_rdatacred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_crdtgrant_wdatacred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_crdtgrant_rreqcred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_crdtgrant_wreqcred;
-
-logic   [RP_COUNT-1:0] [3:0]          o_aou_msgcrdt_wrespcred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_msgcrdt_rdatacred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_msgcrdt_wdatacred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_msgcrdt_rreqcred;
-logic   [RP_COUNT-1:0] [7:0]          o_aou_msgcrdt_wreqcred;
-
 logic   [3:0] [2:0]                   best_index_aw;
 logic   [3:0] [2:0]                   best_index_ar;
 logic   [3:0] [2:0]                   best_index_w;
@@ -307,6 +269,7 @@ logic   [3:0] [2:0]                   best_index_r;
 logic   [3:0] [1:0]                   best_index_b;
 
 logic   [3:0]                         w_credit_en;
+logic   [RP_COUNT-1:0]                w_any_aw, w_any_ar, w_any_w, w_any_r, w_any_b;
 logic   [3:0]                         w_rp_credit_grant;
 
 logic                                 w_msgcredit_cred_hs;
@@ -344,83 +307,128 @@ always_ff @ (posedge I_CLK or negedge I_RESETN) begin
 end
 
 //-------------------------------------------------------------
+// Grant and next count of each class (see AOU_RX_CRD_SEL). w_sel_* is the amount returned this
+// cycle, one-hot, in the order of RET_G; bit 0 is no return.
 genvar j;
 generate
     for(j = 0; j<RP_COUNT ; j=j+1) begin : GEN_BEST_SEL
+        logic [1:0] w_sel_aw;
         always_comb begin
-            best_index_aw[j] = 'd0;
-            o_aou_msgcrdt_wreqcred[j] = 'd0;
-            o_aou_crdtgrant_wreqcred[j]  = 'd0;
-            if(I_REQ_CRD_ADVERTISE_EN) begin
-                for(int unsigned i = 0; i<8 ; i=i+1) begin
-                    if((CREDIT_TABLE[i]) <= {1'b0, generate_rp_aw_credit_available[j].w_cnt_aw_credit_rx_available}) begin
-                        best_index_aw[j]            = i;
-                        o_aou_msgcrdt_wreqcred[j]   = CREDIT_TABLE[i];
-                        o_aou_crdtgrant_wreqcred[j] = CREDIT_TABLE[i];
-                    end
-                end
-            end
+            w_sel_aw[1] = I_AOU_RX_WREQVALID[j];
+            w_sel_aw[0] = ~w_sel_aw[1];
         end
+        AOU_RX_CRD_SEL #(
+            .CNT_WD     ( CNT_RP_AW_MAX_CREDIT[j] ),
+            .MAX_CREDIT ( RP_AW_MAX_CREDIT[j]     ),
+            .RET_CNT    ( 2 ),
+            .RET_G      ( {9'(AW_G), 9'd0} ),
+            .TBL_CNT    ( 8 )
+        ) u_crd_sel_aw (
+            .I_CNT      ( generate_rp_aw_credit[j].r_cnt_aw_credit_rx ),
+            .I_ADV_EN   ( I_REQ_CRD_ADVERTISE_EN ),
+            .I_RET_SEL  ( w_sel_aw ),
+            .I_GRANT_MSG( w_msgcredit_cred_hs & (w_aou_msgcredit_rp==j[1:0]) & r_aou_misc_crdgrant_done ),
+            .I_GRANT_CRD( w_crdtgrant_hs ),
+            .O_IDX      ( best_index_aw[j] ),
+            .O_ANY      ( w_any_aw[j] ),
+            .O_CNT_NEXT ( generate_rp_aw_credit_next[j].w_cnt_aw_credit_rx_next )
+        );
 
+        logic [1:0] w_sel_ar;
         always_comb begin
-            best_index_ar[j] = 'd0;
-            o_aou_msgcrdt_rreqcred[j] = 'd0;
-            o_aou_crdtgrant_rreqcred[j] = 'd0;
-            if(I_REQ_CRD_ADVERTISE_EN) begin
-                for(int unsigned i = 0; i<8 ; i=i+1) begin
-                    if((CREDIT_TABLE[i]) <= {1'b0, generate_rp_ar_credit_available[j].w_cnt_ar_credit_rx_available}) begin
-                        best_index_ar[j]            = i;
-                        o_aou_msgcrdt_rreqcred[j]   = CREDIT_TABLE[i];
-                        o_aou_crdtgrant_rreqcred[j] = CREDIT_TABLE[i];
-                    end
-                end
-            end
+            w_sel_ar[1] = I_AOU_RX_RREQVALID[j];
+            w_sel_ar[0] = ~w_sel_ar[1];
         end
+        AOU_RX_CRD_SEL #(
+            .CNT_WD     ( CNT_RP_AR_MAX_CREDIT[j] ),
+            .MAX_CREDIT ( RP_AR_MAX_CREDIT[j]     ),
+            .RET_CNT    ( 2 ),
+            .RET_G      ( {9'(AR_G), 9'd0} ),
+            .TBL_CNT    ( 8 )
+        ) u_crd_sel_ar (
+            .I_CNT      ( generate_rp_ar_credit[j].r_cnt_ar_credit_rx ),
+            .I_ADV_EN   ( I_REQ_CRD_ADVERTISE_EN ),
+            .I_RET_SEL  ( w_sel_ar ),
+            .I_GRANT_MSG( w_msgcredit_cred_hs & (w_aou_msgcredit_rp==j[1:0]) & r_aou_misc_crdgrant_done ),
+            .I_GRANT_CRD( w_crdtgrant_hs ),
+            .O_IDX      ( best_index_ar[j] ),
+            .O_ANY      ( w_any_ar[j] ),
+            .O_CNT_NEXT ( generate_rp_ar_credit_next[j].w_cnt_ar_credit_rx_next )
+        );
 
+        logic [6:0] w_sel_w;
         always_comb begin
-            best_index_w[j] = 'd0;
-            o_aou_msgcrdt_wdatacred[j] = 'd0;
-            o_aou_crdtgrant_wdatacred[j] = 'd0;
-            if(I_REQ_CRD_ADVERTISE_EN) begin
-                for(int unsigned i = 0; i<8 ; i=i+1) begin
-                    if({2'b0, (CREDIT_TABLE[i])} <= generate_rp_w_credit_available[j].w_cnt_w_credit_rx_available) begin
-                        best_index_w[j] =i;
-                        o_aou_msgcrdt_wdatacred[j]= CREDIT_TABLE[i];
-                        o_aou_crdtgrant_wdatacred[j] = CREDIT_TABLE[i];
-                    end
-                end
-            end
+            w_sel_w[1] = I_AOU_RX_WDATAVALID[j] & (I_AOU_RX_WDATA_DLENGTH[j] == 2'b00) & ~I_AOU_RX_WDATAF[j];
+            w_sel_w[2] = I_AOU_RX_WDATAVALID[j] & (I_AOU_RX_WDATA_DLENGTH[j] == 2'b00) & I_AOU_RX_WDATAF[j];
+            w_sel_w[3] = I_AOU_RX_WDATAVALID[j] & (I_AOU_RX_WDATA_DLENGTH[j] == 2'b01) & ~I_AOU_RX_WDATAF[j];
+            w_sel_w[4] = I_AOU_RX_WDATAVALID[j] & (I_AOU_RX_WDATA_DLENGTH[j] == 2'b01) & I_AOU_RX_WDATAF[j];
+            w_sel_w[5] = I_AOU_RX_WDATAVALID[j] & (I_AOU_RX_WDATA_DLENGTH[j] == 2'b10) & ~I_AOU_RX_WDATAF[j];
+            w_sel_w[6] = I_AOU_RX_WDATAVALID[j] & (I_AOU_RX_WDATA_DLENGTH[j] == 2'b10) & I_AOU_RX_WDATAF[j];
+            w_sel_w[0] = ~(|w_sel_w[6:1]);
         end
+        AOU_RX_CRD_SEL #(
+            .CNT_WD     ( CNT_RP_W_MAX_CREDIT[j] ),
+            .MAX_CREDIT ( RP_W_MAX_CREDIT[j]     ),
+            .RET_CNT    ( 7 ),
+            .RET_G      ( {9'(WF1024b_G), 9'(W1024b_G), 9'(WF512b_G), 9'(W512b_G), 9'(WF256b_G), 9'(W256b_G), 9'd0} ),
+            .TBL_CNT    ( 8 )
+        ) u_crd_sel_w (
+            .I_CNT      ( generate_rp_w_credit[j].r_cnt_w_credit_rx ),
+            .I_ADV_EN   ( I_REQ_CRD_ADVERTISE_EN ),
+            .I_RET_SEL  ( w_sel_w ),
+            .I_GRANT_MSG( w_msgcredit_cred_hs & (w_aou_msgcredit_rp==j[1:0]) & r_aou_misc_crdgrant_done ),
+            .I_GRANT_CRD( w_crdtgrant_hs ),
+            .O_IDX      ( best_index_w[j] ),
+            .O_ANY      ( w_any_w[j] ),
+            .O_CNT_NEXT ( generate_rp_w_credit_next[j].w_cnt_w_credit_rx_next )
+        );
 
+        logic [3:0] w_sel_r;
         always_comb begin
-            best_index_r[j] = 'd0;
-            o_aou_msgcrdt_rdatacred[j] = 'd0;
-            o_aou_crdtgrant_rdatacred[j] = 'd0;
-            if(I_RSP_CRD_ADVERTISE_EN) begin
-                for(int unsigned i = 0; i<8 ; i=i+1) begin
-                    if({2'b0, (CREDIT_TABLE[i])} <= generate_rp_r_credit_available[j].w_cnt_r_credit_rx_available) begin
-                        best_index_r[j] =i;
-                        o_aou_msgcrdt_rdatacred[j] = CREDIT_TABLE[i];
-                        o_aou_crdtgrant_rdatacred[j] = CREDIT_TABLE[i];
-                    end
-                end
-            end
+            w_sel_r[1] = I_AOU_RX_RDATAVALID[j] & (I_AOU_RX_RDATA_DLENGTH[j] == 2'b00);
+            w_sel_r[2] = I_AOU_RX_RDATAVALID[j] & (I_AOU_RX_RDATA_DLENGTH[j] == 2'b01);
+            w_sel_r[3] = I_AOU_RX_RDATAVALID[j] & (I_AOU_RX_RDATA_DLENGTH[j] == 2'b10);
+            w_sel_r[0] = ~(|w_sel_r[3:1]);
         end
+        AOU_RX_CRD_SEL #(
+            .CNT_WD     ( CNT_RP_R_MAX_CREDIT[j] ),
+            .MAX_CREDIT ( RP_R_MAX_CREDIT[j]     ),
+            .RET_CNT    ( 4 ),
+            .RET_G      ( {9'(R1024b_G), 9'(R512b_G), 9'(R256b_G), 9'd0} ),
+            .TBL_CNT    ( 8 )
+        ) u_crd_sel_r (
+            .I_CNT      ( generate_rp_r_credit[j].r_cnt_r_credit_rx ),
+            .I_ADV_EN   ( I_RSP_CRD_ADVERTISE_EN ),
+            .I_RET_SEL  ( w_sel_r ),
+            .I_GRANT_MSG( w_msgcredit_cred_hs & (w_aou_msgcredit_rp==j[1:0]) & r_aou_misc_crdgrant_done ),
+            .I_GRANT_CRD( w_crdtgrant_hs ),
+            .O_IDX      ( best_index_r[j] ),
+            .O_ANY      ( w_any_r[j] ),
+            .O_CNT_NEXT ( generate_rp_r_credit_next[j].w_cnt_r_credit_rx_next )
+        );
 
+        logic [1:0] w_sel_b;
         always_comb begin
-            best_index_b[j] = 'd0;
-            o_aou_msgcrdt_wrespcred[j] = 'd0;
-            o_aou_crdtgrant_wrespcred[j] = 'd0;
-            if(I_RSP_CRD_ADVERTISE_EN) begin
-                for(int unsigned i = 0; i<4 ; i=i+1) begin
-                    if((CREDIT_TABLE[i]) <= generate_rp_b_credit_available[j].w_cnt_b_credit_rx_available) begin
-                        best_index_b[j] =i;
-                        o_aou_msgcrdt_wrespcred[j]= CREDIT_TABLE[i];
-                        o_aou_crdtgrant_wrespcred[j] = CREDIT_TABLE[i];
-                    end
-                end
-            end
+            w_sel_b[1] = I_AOU_RX_WRESPVALID[j];
+            w_sel_b[0] = ~w_sel_b[1];
         end
+        AOU_RX_CRD_SEL #(
+            .CNT_WD     ( CNT_RP_B_MAX_CREDIT[j] ),
+            .MAX_CREDIT ( RP_B_MAX_CREDIT[j]     ),
+            .RET_CNT    ( 2 ),
+            .RET_G      ( {9'(B_G), 9'd0} ),
+            .TBL_CNT    ( 4 )
+        ) u_crd_sel_b (
+            .I_CNT      ( generate_rp_b_credit[j].r_cnt_b_credit_rx ),
+            .I_ADV_EN   ( I_RSP_CRD_ADVERTISE_EN ),
+            .I_RET_SEL  ( w_sel_b ),
+            .I_GRANT_MSG( w_msgcredit_cred_hs & (w_aou_msgcredit_rp==j[1:0]) & r_aou_misc_crdgrant_done ),
+            .I_GRANT_CRD( w_crdtgrant_hs ),
+            .O_IDX      ( best_index_b[j] ),
+            .O_ANY      ( w_any_b[j] ),
+            .O_CNT_NEXT ( generate_rp_b_credit_next[j].w_cnt_b_credit_rx_next )
+        );
+
     end
 
    if (RP_COUNT < 4) begin : GEN_UNUSED_ZERO
@@ -434,38 +442,6 @@ generate
     end
 
 endgenerate
-
-//-------------------------------------------------------------
-always_comb begin
-    for(int unsigned i = 0; i < RP_COUNT; i= i+1) begin
-        w_cnt_rp_aw_credit_return_rx[i] = I_AOU_RX_WREQVALID[i] ? AW_G : 'd0;
-        w_cnt_rp_ar_credit_return_rx[i] = I_AOU_RX_RREQVALID[i] ? AR_G : 'd0;
-
-        w_cnt_rp_w_credit_return_rx[i] = 'd0;
-        if(I_AOU_RX_WDATAVALID[i]) begin
-            if(I_AOU_RX_WDATA_DLENGTH[i]==2'b10) begin
-                w_cnt_rp_w_credit_return_rx[i] = I_AOU_RX_WDATAF[i] ? WF1024b_G : W1024b_G;
-            end else if (I_AOU_RX_WDATA_DLENGTH[i]==2'b01) begin
-                w_cnt_rp_w_credit_return_rx[i] = I_AOU_RX_WDATAF[i] ? WF512b_G  : W512b_G;
-            end else if (I_AOU_RX_WDATA_DLENGTH[i]==2'b00) begin
-                w_cnt_rp_w_credit_return_rx[i] = I_AOU_RX_WDATAF[i] ? WF256b_G  : W256b_G;
-            end
-        end
-
-        w_cnt_rp_r_credit_return_rx[i]  = 'd0;
-        if(I_AOU_RX_RDATAVALID[i]) begin
-            if(I_AOU_RX_RDATA_DLENGTH[i]==2'b10) begin
-                w_cnt_rp_r_credit_return_rx[i] = R1024b_G;
-            end else if (I_AOU_RX_RDATA_DLENGTH[i]==2'b01) begin
-                w_cnt_rp_r_credit_return_rx[i] = R512b_G;
-            end else if (I_AOU_RX_RDATA_DLENGTH[i]==2'b00) begin
-                w_cnt_rp_r_credit_return_rx[i] = R256b_G;
-            end
-        end
-
-        w_cnt_rp_b_credit_return_rx[i]  = I_AOU_RX_WRESPVALID[i] ? B_G : 'd0;
-    end
-end
 
 //-------------------------------------------------------------
 genvar b;
@@ -547,58 +523,9 @@ endgenerate
 
 
 //-------------------------------------------------------------
-genvar i;
-generate
-    for(i = 0; i < RP_COUNT ; i=i+1) begin : GEN_CREDIT_NEX_CAL
-        always_comb begin
-            generate_rp_aw_credit_next[i].w_cnt_aw_credit_rx_next =  generate_rp_aw_credit[i].r_cnt_aw_credit_rx - w_cnt_rp_aw_credit_return_rx[i];
-            if(w_msgcredit_cred_hs & (w_aou_msgcredit_rp==i[1:0]) & r_aou_misc_crdgrant_done) generate_rp_aw_credit_next[i].w_cnt_aw_credit_rx_next = CNT_RP_AW_MAX_CREDIT[i]'(generate_rp_aw_credit_next[i].w_cnt_aw_credit_rx_next + o_aou_msgcrdt_wreqcred[i]);
-            if(w_crdtgrant_hs)     generate_rp_aw_credit_next[i].w_cnt_aw_credit_rx_next  = CNT_RP_AW_MAX_CREDIT[i]'(generate_rp_aw_credit_next[i].w_cnt_aw_credit_rx_next + o_aou_crdtgrant_wreqcred[i]);
-        end
-
-        always_comb begin
-            generate_rp_ar_credit_next[i].w_cnt_ar_credit_rx_next =  generate_rp_ar_credit[i].r_cnt_ar_credit_rx - w_cnt_rp_ar_credit_return_rx[i];
-            if(w_msgcredit_cred_hs & (w_aou_msgcredit_rp==i[1:0]) & r_aou_misc_crdgrant_done) generate_rp_ar_credit_next[i].w_cnt_ar_credit_rx_next = CNT_RP_AR_MAX_CREDIT[i]'(generate_rp_ar_credit_next[i].w_cnt_ar_credit_rx_next + o_aou_msgcrdt_rreqcred[i]);
-            if(w_crdtgrant_hs)     generate_rp_ar_credit_next[i].w_cnt_ar_credit_rx_next  = CNT_RP_AR_MAX_CREDIT[i]'(generate_rp_ar_credit_next[i].w_cnt_ar_credit_rx_next + o_aou_crdtgrant_rreqcred[i]);
-        end
-
-        always_comb begin
-            generate_rp_w_credit_next[i].w_cnt_w_credit_rx_next =  generate_rp_w_credit[i].r_cnt_w_credit_rx - w_cnt_rp_w_credit_return_rx[i];
-            if(w_msgcredit_cred_hs & (w_aou_msgcredit_rp==i[1:0]) & r_aou_misc_crdgrant_done) generate_rp_w_credit_next[i].w_cnt_w_credit_rx_next = CNT_RP_W_MAX_CREDIT[i]'(generate_rp_w_credit_next[i].w_cnt_w_credit_rx_next + o_aou_msgcrdt_wdatacred[i]);
-            if(w_crdtgrant_hs)     generate_rp_w_credit_next[i].w_cnt_w_credit_rx_next  = CNT_RP_W_MAX_CREDIT[i]'(generate_rp_w_credit_next[i].w_cnt_w_credit_rx_next + o_aou_crdtgrant_wdatacred[i]);
-        end
-
-        always_comb begin
-            generate_rp_r_credit_next[i].w_cnt_r_credit_rx_next =  generate_rp_r_credit[i].r_cnt_r_credit_rx - w_cnt_rp_r_credit_return_rx[i];
-            if(w_msgcredit_cred_hs & (w_aou_msgcredit_rp==i[1:0]) & r_aou_misc_crdgrant_done) generate_rp_r_credit_next[i].w_cnt_r_credit_rx_next = CNT_RP_R_MAX_CREDIT[i]'(generate_rp_r_credit_next[i].w_cnt_r_credit_rx_next + o_aou_msgcrdt_rdatacred[i]);
-            if(w_crdtgrant_hs)     generate_rp_r_credit_next[i].w_cnt_r_credit_rx_next  = CNT_RP_R_MAX_CREDIT[i]'(generate_rp_r_credit_next[i].w_cnt_r_credit_rx_next + o_aou_crdtgrant_rdatacred[i]);
-        end
-
-        always_comb begin
-            generate_rp_b_credit_next[i].w_cnt_b_credit_rx_next =  generate_rp_b_credit[i].r_cnt_b_credit_rx - w_cnt_rp_b_credit_return_rx[i];
-            if(w_msgcredit_cred_hs & (w_aou_msgcredit_rp==i[1:0]) & r_aou_misc_crdgrant_done) generate_rp_b_credit_next[i].w_cnt_b_credit_rx_next = CNT_RP_B_MAX_CREDIT[i]'(generate_rp_b_credit_next[i].w_cnt_b_credit_rx_next + o_aou_msgcrdt_wrespcred[i][3:0]);
-            if(w_crdtgrant_hs)     generate_rp_b_credit_next[i].w_cnt_b_credit_rx_next  = CNT_RP_B_MAX_CREDIT[i]'(generate_rp_b_credit_next[i].w_cnt_b_credit_rx_next + o_aou_crdtgrant_wrespcred[i]);
-        end
-    end
-endgenerate
-//-------------------------------------------------------------
-genvar l;
-generate
-    for(l = 0; l < RP_COUNT ; l = l+1) begin : GEN_CREDIT_AVAILABLE
-        always_comb begin
-            generate_rp_aw_credit_available[l].w_cnt_aw_credit_rx_available = CNT_RP_AW_MAX_CREDIT[l]'(RP_AW_MAX_CREDIT[l] - (generate_rp_aw_credit[l].r_cnt_aw_credit_rx - w_cnt_rp_aw_credit_return_rx[l]));
-            generate_rp_ar_credit_available[l].w_cnt_ar_credit_rx_available = CNT_RP_AR_MAX_CREDIT[l]'(RP_AR_MAX_CREDIT[l] - (generate_rp_ar_credit[l].r_cnt_ar_credit_rx - w_cnt_rp_ar_credit_return_rx[l]));
-            generate_rp_w_credit_available[l].w_cnt_w_credit_rx_available = CNT_RP_W_MAX_CREDIT[l]'(RP_W_MAX_CREDIT[l] - (generate_rp_w_credit[l].r_cnt_w_credit_rx - w_cnt_rp_w_credit_return_rx[l]));
-            generate_rp_r_credit_available[l].w_cnt_r_credit_rx_available = CNT_RP_R_MAX_CREDIT[l]'(RP_R_MAX_CREDIT[l] - (generate_rp_r_credit[l].r_cnt_r_credit_rx - w_cnt_rp_r_credit_return_rx[l]));
-            generate_rp_b_credit_available[l].w_cnt_b_credit_rx_available = CNT_RP_B_MAX_CREDIT[l]'(RP_B_MAX_CREDIT[l] - (generate_rp_b_credit[l].r_cnt_b_credit_rx - w_cnt_rp_b_credit_return_rx[l]));
-        end
-    end
-endgenerate
-
-//-------------------------------------------------------------
 always_comb begin
     for(int unsigned i = 0; i < RP_COUNT ; i=i+1) begin
-        w_credit_en[i] = (|(best_index_aw[i])) | (|(best_index_ar[i])) | (|(best_index_w[i])) | (|(best_index_r[i])) | (|(best_index_b[i]));
+        w_credit_en[i] = w_any_aw[i] | w_any_ar[i] | w_any_w[i] | w_any_r[i] | w_any_b[i];
     end
     for(int unsigned i = RP_COUNT; i < 4 ; i=i+1) begin
         w_credit_en[i] = 'd0;

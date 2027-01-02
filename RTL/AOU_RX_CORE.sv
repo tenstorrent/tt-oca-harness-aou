@@ -102,13 +102,14 @@ import packet_def_pkg::*;
     input   [FDI_IF_WD-1: 0]                                        I_FDI_PL_DATA,
     input                                                           I_FDI_PL_FLIT_CANCEL,
 
-    output  [RP_COUNT-1:0][REQ_LANES-1:0][AW_AR_FIFO_DATA_WIDTH-1:0] O_RD_REQ_FIFO_SDATA,
+    // Each lane is decoded once. The data is the same for every RP, and for AW and AR; the
+    // valids say which FIFO takes the lane. Data of a lane with no valid has no meaning.
+    output  [REQ_LANES-1:0][AW_AR_FIFO_DATA_WIDTH-1:0]              O_REQ_FIFO_SDATA,
     output  [RP_COUNT-1:0][REQ_LANES-1:0]                           O_RD_REQ_FIFO_SVALID,
 
-    output  [RP_COUNT-1:0][REQ_LANES-1:0][AW_AR_FIFO_DATA_WIDTH-1:0] O_WR_REQ_FIFO_SDATA,
     output  [RP_COUNT-1:0][REQ_LANES-1:0]                           O_WR_REQ_FIFO_SVALID,
 
-    output  [RP_COUNT-1:0][B_LANES-1:0][B_FIFO_DATA_WIDTH-1:0]      O_WR_RESP_FIFO_SDATA,
+    output  [B_LANES-1:0][B_FIFO_DATA_WIDTH-1:0]                    O_WR_RESP_FIFO_SDATA,
     output  [RP_COUNT-1:0][B_LANES-1:0]                             O_WR_RESP_FIFO_SVALID,
 
     // granule stream to the W and R stores
@@ -503,8 +504,7 @@ import packet_def_pkg::*;
     logic   [REQ_LANES-1:0]                 w_ar_lane_valid;
     logic   [REQ_LANES-1:0][1:0]            w_aw_lane_rp;
     logic   [REQ_LANES-1:0][1:0]            w_ar_lane_rp;
-    logic   [REQ_LANES-1:0][2:0][G_WD-1:0]  w_aw_lane_g;
-    logic   [REQ_LANES-1:0][2:0][G_WD-1:0]  w_ar_lane_g;
+    logic   [REQ_LANES-1:0][2:0][G_WD-1:0]  w_req_lane_g;   // a window holds at most one request
     logic   [2:0][G_WD-1:0]                 w_nd_req_g;
 
     always_comb begin
@@ -518,28 +518,26 @@ import packet_def_pkg::*;
         w_ar_lane_valid[0] = r_valid & r_nd_valid & (r_nd_class == ND_AR);
         w_aw_lane_rp[0]    = r_nd_g[0][3:2];
         w_ar_lane_rp[0]    = r_nd_g[0][3:2];
-        w_aw_lane_g[0]     = w_nd_req_g;
-        w_ar_lane_g[0]     = w_nd_req_g;
+        w_req_lane_g[0]    = w_nd_req_g;
 
         for (int k = 0; k < REQ_WIN; k++) begin
             w_aw_lane_valid[k+1] = 1'b0;
             w_ar_lane_valid[k+1] = 1'b0;
             w_aw_lane_rp[k+1]    = '0;
             w_ar_lane_rp[k+1]    = '0;
-            w_aw_lane_g[k+1]     = '0;
-            w_ar_lane_g[k+1]     = '0;
+            w_req_lane_g[k+1]    = '0;
             for (int m = 0; m < 3; m++) begin
                 // a request starting in the last two granules is replayed next half flit
                 if ((3*k + m + 2) < G_CNT) begin
+                    if (b_start_aw[3*k + m] | b_start_ar[3*k + m])
+                        w_req_lane_g[k+1]    = {b_g[3*k + m + 2], b_g[3*k + m + 1], b_g[3*k + m]};
                     if (b_start_aw[3*k + m]) begin
                         w_aw_lane_valid[k+1] = 1'b1;
                         w_aw_lane_rp[k+1]    = b_rp[3*k + m];
-                        w_aw_lane_g[k+1]     = {b_g[3*k + m + 2], b_g[3*k + m + 1], b_g[3*k + m]};
                     end
                     if (b_start_ar[3*k + m]) begin
                         w_ar_lane_valid[k+1] = 1'b1;
                         w_ar_lane_rp[k+1]    = b_rp[3*k + m];
-                        w_ar_lane_g[k+1]     = {b_g[3*k + m + 2], b_g[3*k + m + 1], b_g[3*k + m]};
                     end
                 end
             end
@@ -549,8 +547,11 @@ import packet_def_pkg::*;
     // misc lanes: lane 0 replays a straddled CrdtGrant, lanes 2h+1 and 2h+2 the
     // first and second Misc message of half flit h (h = 1 only on a 2048-bit
     // FDI). Lane 1 is also the Activation lane: an Activation is alone at G0.
-    // w_misc_pre[i] counts the Misc starts before granule i in its half flit.
+    // w_misc_pre[i] counts the Misc starts before granule i in its half flit, up
+    // to 2 (two or more). It is a parallel prefix of two flags: any, two or more.
     logic   [G_CNT-1:0][1:0]                w_misc_pre;
+    logic   [G_CNT-1:0]                     w_misc_any, w_misc_two;
+    logic   [G_CNT-1:0]                     w_misc_any_q, w_misc_two_q;     // the step before
     logic   [MISC_LANES-1:0]                w_misc_lane_valid;
     logic   [MISC_LANES-1:0][1:0][G_WD-1:0] w_misc_lane_g;
     st_misc_grantcredit_packet  [MISC_LANES-1:0]    w_misc_packet;
@@ -559,12 +560,25 @@ import packet_def_pkg::*;
     logic   [ACT_REQ_G-1:0][G_WD-1:0]       w_act_req_spec;     // byte-reversed: spec bit order
 
     always_comb begin
+        w_misc_any   = '0;
+        w_misc_two   = '0;
+        w_misc_any_q = '0;
+        w_misc_two_q = '0;
         for (int i = 0; i < G_CNT; i++)
-            if (i % 24 == 0)
-                w_misc_pre[i] = '0;
-            else
-                w_misc_pre[i] = (w_misc_pre[i-1] == 2'd3) ? 2'd3 :
-                                w_misc_pre[i-1] + 2'(b_start_misc[i-1]);
+            if (i % 24 != 0)
+                w_misc_any[i] = b_start_misc[i-1];
+        for (int s = 1; s < 24; s = s * 2) begin
+            w_misc_any_q = w_misc_any;
+            w_misc_two_q = w_misc_two;
+            for (int i = 0; i < G_CNT; i++)
+                if ((i % 24) >= s) begin
+                    w_misc_any[i] = w_misc_any_q[i] | w_misc_any_q[i-s];
+                    w_misc_two[i] = w_misc_two_q[i] | w_misc_two_q[i-s] |
+                                    (w_misc_any_q[i] & w_misc_any_q[i-s]);
+                end
+        end
+        for (int i = 0; i < G_CNT; i++)
+            w_misc_pre[i] = {w_misc_two[i], w_misc_any[i] & ~w_misc_two[i]};
 
         w_misc_lane_valid[0] = r_valid & r_nd_valid & (r_nd_class == ND_MISC);
         w_misc_lane_g[0]     = {r_g[0], r_nd_g[0]};
@@ -574,9 +588,10 @@ import packet_def_pkg::*;
             for (int i = 0; i < G_CNT; i++) begin
                 if (b_start_misc[i] && (i / 24 == (l-1) / 2) &&
                     (w_misc_pre[i] == 2'((l-1) % 2))) begin
+                    // at most one granule matches a lane, so the matches are ORed;
                     // a CrdtGrant starting in the last granule is replayed next half flit
-                    w_misc_lane_valid[l] = (i < G_CNT-1) || (r_g[i][3:1] != MISC_OP_CRDTGRANT);
-                    w_misc_lane_g[l]     = {b_g[i+1], b_g[i]};
+                    w_misc_lane_valid[l] = w_misc_lane_valid[l] | (i < G_CNT-1) | (r_g[i][3:1] != MISC_OP_CRDTGRANT);
+                    w_misc_lane_g[l]     = w_misc_lane_g[l] | {b_g[i+1], b_g[i]};
                 end
             end
         end
@@ -615,17 +630,17 @@ import packet_def_pkg::*;
         for (z = 0; z < RP_COUNT; z++) begin : gen_rp
             for (x = 0; x < REQ_LANES; x++) begin : gen_req
                 assign O_WR_REQ_FIFO_SVALID[z][x] = w_aw_lane_valid[x] & (w_aw_lane_rp[x] == 2'(z));
-                assign O_WR_REQ_FIFO_SDATA[z][x]  = (w_aw_lane_valid[x] & (w_aw_lane_rp[x] == 2'(z))) ?
-                                                    f_req_sdata(w_aw_lane_g[x]) : '0;
                 assign O_RD_REQ_FIFO_SVALID[z][x] = w_ar_lane_valid[x] & (w_ar_lane_rp[x] == 2'(z));
-                assign O_RD_REQ_FIFO_SDATA[z][x]  = (w_ar_lane_valid[x] & (w_ar_lane_rp[x] == 2'(z))) ?
-                                                    f_req_sdata(w_ar_lane_g[x]) : '0;
             end
             for (x = 0; x < B_LANES; x++) begin : gen_resp
                 assign O_WR_RESP_FIFO_SVALID[z][x] = b_start_b[x] & (b_rp[x] == 2'(z));
-                assign O_WR_RESP_FIFO_SDATA[z][x]  = (b_start_b[x] & (b_rp[x] == 2'(z))) ?
-                                                     f_resp_sdata(r_g[x]) : '0;
             end
+        end
+        for (x = 0; x < REQ_LANES; x++) begin : gen_req_data
+            assign O_REQ_FIFO_SDATA[x] = f_req_sdata(w_req_lane_g[x]);
+        end
+        for (x = 0; x < B_LANES; x++) begin : gen_resp_data
+            assign O_WR_RESP_FIFO_SDATA[x] = f_resp_sdata(r_g[x]);
         end
 
         for (x = 0; x < MISC_LANES; x++) begin : gen_misc

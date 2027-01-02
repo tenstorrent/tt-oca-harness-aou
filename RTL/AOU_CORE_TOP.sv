@@ -458,13 +458,12 @@ import packet_def_pkg::*;
     logic                                   w_aou_rp0_r_fifo_parity_error       ;
     logic                                   w_aou_rp0_b_fifo_parity_error       ;
 //----------------------------------------------------------------------------
-    logic [RP_COUNT-1:0][REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]   w_rd_req_fifo_sdata;
+    logic [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]                 w_req_fifo_sdata;
     logic [RP_COUNT-1:0][REQ_LANES-1:0]                         w_rd_req_fifo_svalid;
 
-    logic [RP_COUNT-1:0][REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]   w_wr_req_fifo_sdata;
     logic [RP_COUNT-1:0][REQ_LANES-1:0]                         w_wr_req_fifo_svalid;
 
-    logic [RP_COUNT-1:0][B_LANES-1:0][B_FIFO_WIDTH-1:0]         w_wr_resp_fifo_sdata;
+    logic [B_LANES-1:0][B_FIFO_WIDTH-1:0]                       w_wr_resp_fifo_sdata;
     logic [RP_COUNT-1:0][B_LANES-1:0]                           w_wr_resp_fifo_svalid;
 
     logic                                                       w_granule_valid;
@@ -848,10 +847,9 @@ import packet_def_pkg::*;
 
 `endif
 
-        .O_RD_REQ_FIFO_SDATA                ( w_rd_req_fifo_sdata               ),
+        .O_REQ_FIFO_SDATA                   ( w_req_fifo_sdata                  ),
         .O_RD_REQ_FIFO_SVALID               ( w_rd_req_fifo_svalid              ),
 
-        .O_WR_REQ_FIFO_SDATA                ( w_wr_req_fifo_sdata               ),
         .O_WR_REQ_FIFO_SVALID               ( w_wr_req_fifo_svalid              ),
 
         .O_WR_RESP_FIFO_SDATA               ( w_wr_resp_fifo_sdata              ),
@@ -889,6 +887,88 @@ import packet_def_pkg::*;
         .O_AOU_RX_AXI_S_RVALID_BLOCKED      ( O_AOU_RX_AXI_S_RVALID             )
     );
 //----------------------------------------------------------------------------
+    // Register between RX_CORE and the AW, AR and B FIFOs, enabled by RX_*_FIFO_RS_EN. The lane data
+    // is the same for all RPs, and for AW and AR, so it is registered once; the valids are per RP.
+    // The FIFOs are always ready (the credit holds the remote die), so the register never stalls.
+    logic [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]                 r_req_fifo_sdata;
+    logic [B_LANES-1:0][B_FIFO_WIDTH-1:0]                       r_wr_resp_fifo_sdata;
+
+    logic [RP_COUNT-1:0][REQ_LANES-1:0]                         w_wr_req_push_svalid;
+    logic [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]                 w_wr_req_push_sdata;
+    logic [RP_COUNT-1:0][REQ_LANES-1:0]                         w_rd_req_push_svalid;
+    logic [REQ_LANES-1:0][AW_AR_FIFO_WIDTH-1:0]                 w_rd_req_push_sdata;
+    logic [RP_COUNT-1:0][B_LANES-1:0]                           w_wr_resp_push_svalid;
+    logic [B_LANES-1:0][B_FIFO_WIDTH-1:0]                       w_wr_resp_push_sdata;
+
+    generate
+        if (RX_AW_FIFO_RS_EN || RX_AR_FIFO_RS_EN) begin : gen_req_data_rs
+            always_ff @(posedge I_CLK or negedge w_DFTED_sw_resetn) begin
+                if (!w_DFTED_sw_resetn)
+                    r_req_fifo_sdata <= '0;
+                else if ((|w_wr_req_fifo_svalid) | (|w_rd_req_fifo_svalid))
+                    r_req_fifo_sdata <= w_req_fifo_sdata;
+            end
+        end else begin : gen_no_req_data_rs
+            assign r_req_fifo_sdata = '0;
+        end
+
+        if (RX_B_FIFO_RS_EN) begin : gen_resp_data_rs
+            always_ff @(posedge I_CLK or negedge w_DFTED_sw_resetn) begin
+                if (!w_DFTED_sw_resetn)
+                    r_wr_resp_fifo_sdata <= '0;
+                else if (|w_wr_resp_fifo_svalid)
+                    r_wr_resp_fifo_sdata <= w_wr_resp_fifo_sdata;
+            end
+        end else begin : gen_no_resp_data_rs
+            assign r_wr_resp_fifo_sdata = '0;
+        end
+
+        if (RX_AW_FIFO_RS_EN) begin : gen_aw_rs
+            logic [RP_COUNT-1:0][REQ_LANES-1:0] r_svalid;
+            always_ff @(posedge I_CLK or negedge w_DFTED_sw_resetn) begin
+                if (!w_DFTED_sw_resetn)
+                    r_svalid <= '0;
+                else
+                    r_svalid <= w_wr_req_fifo_svalid;
+            end
+            assign w_wr_req_push_svalid = r_svalid;
+            assign w_wr_req_push_sdata  = r_req_fifo_sdata;
+        end else begin : gen_aw_direct
+            assign w_wr_req_push_svalid = w_wr_req_fifo_svalid;
+            assign w_wr_req_push_sdata  = w_req_fifo_sdata;
+        end
+
+        if (RX_AR_FIFO_RS_EN) begin : gen_ar_rs
+            logic [RP_COUNT-1:0][REQ_LANES-1:0] r_svalid;
+            always_ff @(posedge I_CLK or negedge w_DFTED_sw_resetn) begin
+                if (!w_DFTED_sw_resetn)
+                    r_svalid <= '0;
+                else
+                    r_svalid <= w_rd_req_fifo_svalid;
+            end
+            assign w_rd_req_push_svalid = r_svalid;
+            assign w_rd_req_push_sdata  = r_req_fifo_sdata;
+        end else begin : gen_ar_direct
+            assign w_rd_req_push_svalid = w_rd_req_fifo_svalid;
+            assign w_rd_req_push_sdata  = w_req_fifo_sdata;
+        end
+
+        if (RX_B_FIFO_RS_EN) begin : gen_b_rs
+            logic [RP_COUNT-1:0][B_LANES-1:0] r_svalid;
+            always_ff @(posedge I_CLK or negedge w_DFTED_sw_resetn) begin
+                if (!w_DFTED_sw_resetn)
+                    r_svalid <= '0;
+                else
+                    r_svalid <= w_wr_resp_fifo_svalid;
+            end
+            assign w_wr_resp_push_svalid = r_svalid;
+            assign w_wr_resp_push_sdata  = r_wr_resp_fifo_sdata;
+        end else begin : gen_b_direct
+            assign w_wr_resp_push_svalid = w_wr_resp_fifo_svalid;
+            assign w_wr_resp_push_sdata  = w_wr_resp_fifo_sdata;
+        end
+    endgenerate
+
     // The RX FIFOs share the core reset (I_RESETN and AOU_SW_RESET). Every
     // message they hold belongs to a transaction the core tracks, so a reset
     // that clears the core must clear them too: an entry kept across
@@ -912,19 +992,15 @@ import packet_def_pkg::*;
                 .R_FIFO_DEPTH                       ( RP_R_FIFO_DEPTH[i]                    ),
                 .B_FIFO_DEPTH                       ( RP_B_FIFO_DEPTH[i]                    ),
 
-                .G_CNT                              ( G_CNT                                 ),
-
-                .AW_FWD_RS_EN                       ( RX_AW_FIFO_RS_EN                      ),
-                .B_FWD_RS_EN                        ( RX_B_FIFO_RS_EN                       ),
-                .AR_FWD_RS_EN                       ( RX_AR_FIFO_RS_EN                      )
+                .G_CNT                              ( G_CNT                                 )
 
             ) u_aou_fifo_rp
             (
                 .I_CLK                              ( I_CLK                                 ),
                 .I_RESETN                           ( w_DFTED_sw_resetn                     ),
 
-                .I_WR_REQ_FIFO_SVALID               ( w_wr_req_fifo_svalid[i]               ),
-                .I_WR_REQ_FIFO_SDATA                ( w_wr_req_fifo_sdata[i]                ),
+                .I_WR_REQ_FIFO_SVALID               ( w_wr_req_push_svalid[i]               ),
+                .I_WR_REQ_FIFO_SDATA                ( w_wr_req_push_sdata                   ),
 
                 .I_WR_REQ_FIFO_MREADY               ( w_aou_rx_wlast_gen_awready[i]         ),
                 .O_WR_REQ_FIFO_MDATA                ( {w_aou_rx_wlast_gen_awid[i], w_aou_rx_wlast_gen_awaddr[i], w_aou_rx_wlast_gen_awlen[i], w_aou_rx_wlast_gen_awsize[i], w_aou_rx_wlast_gen_awlock[i], w_aou_rx_wlast_gen_awcache[i], w_aou_rx_wlast_gen_awprot[i], w_aou_rx_wlast_gen_awqos[i], w_aou_rx_wlast_gen_awuser[i]} ),
@@ -945,8 +1021,8 @@ import packet_def_pkg::*;
                 .O_WR_DATA_FIFO_MFLEX               ( w_aou_rx_wlast_gen_wuser[i]           ),
                 .O_WR_DATA_FIFO_MVALID              ( w_aou_rx_wlast_gen_wvalid[i]          ),
 
-                .I_RD_REQ_FIFO_SVALID               ( w_rd_req_fifo_svalid[i]               ),
-                .I_RD_REQ_FIFO_SDATA                ( w_rd_req_fifo_sdata[i]                ),
+                .I_RD_REQ_FIFO_SVALID               ( w_rd_req_push_svalid[i]               ),
+                .I_RD_REQ_FIFO_SDATA                ( w_rd_req_push_sdata                   ),
 
                 .I_RD_REQ_FIFO_MREADY               ( w_aou_rx_axi_mm_arready[i]            ),
                 .O_RD_REQ_FIFO_MDATA                ( {w_aou_rx_axi_mm_arid[i], w_aou_rx_axi_mm_araddr[i], w_aou_rx_axi_mm_arlen[i], w_aou_rx_axi_mm_arsize[i], w_aou_rx_axi_mm_arlock[i], w_aou_rx_axi_mm_arcache[i], w_aou_rx_axi_mm_arprot[i], w_aou_rx_axi_mm_arqos[i], w_aou_rx_axi_mm_aruser[i]} ),
@@ -959,8 +1035,8 @@ import packet_def_pkg::*;
                 .O_RD_DATA_FIFO_MFLEX               ( w_aou_rx_axi_s_ruser[i]               ),
                 .O_RD_DATA_FIFO_MVALID              ( w_aou_rx_axi_s_rvalid[i]              ),
 
-                .I_WR_RESP_FIFO_SVALID              ( w_wr_resp_fifo_svalid[i]              ),
-                .I_WR_RESP_FIFO_SDATA               ( w_wr_resp_fifo_sdata[i]               ),
+                .I_WR_RESP_FIFO_SVALID              ( w_wr_resp_push_svalid[i]              ),
+                .I_WR_RESP_FIFO_SDATA               ( w_wr_resp_push_sdata                  ),
 
                 .I_WR_RESP_FIFO_MREADY              ( w_early_bresp_ctrl_bready[i]          ),
                 .O_WR_RESP_FIFO_MDATA               ( {w_early_bresp_ctrl_bid[i], w_early_bresp_ctrl_bresp[i], w_early_bresp_ctrl_buser[i]}  ),
