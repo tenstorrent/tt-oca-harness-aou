@@ -507,6 +507,12 @@ logic                           w_misc_activation_is_req;   // the 4-granule Act
 logic                           w_misc_activation_valid;
 logic                           w_misc_activation_ready;
 
+// The request side may enter the flit buffer: its credit block is open and no Activation
+// message is in the flit being packed (assigned below, with r_act_in_flight). Everything
+// that places or counts the WriteReq, WriteData and ReadReq uses this in place of the
+// credit block alone, so a held request side is treated like a blocked one.
+logic                           w_tx_req_open;
+
 logic                           w_aou_tx_axi_hs;
 logic    [RP_CNT-1:0]           w_aou_tx_b_fifo_svalid;
 integer unsigned i, j;
@@ -799,7 +805,7 @@ if (BUF_ROOM_SIDES) begin : g_buf_room_sides
                       : BUF_CNT'(r_buf_fill - BUF_CNT'(FLIT_PACK_GRANULE_CNT));
     assign w_offer_q = 9'(g_side_tot.w_q_tot);
     assign w_offer_s = 9'(g_side_tot.w_s_tot);
-    assign w_need_q = I_TX_REQ_CREDIT_BLOCKn ? w_offer_q : 9'd0;
+    assign w_need_q = w_tx_req_open ? w_offer_q : 9'd0;
     assign w_need_s = I_TX_RSP_CREDIT_BLOCKn ? w_offer_s : 9'd0;
     assign w_need_c = w_misc_crdtgrant_fifo_valid ? 9'd2 : 9'd0;
 
@@ -948,10 +954,10 @@ end else begin : g_buf_admit
     logic       w_adm_r;            // the ReadData may enter
 
     assign w_left    = w_take ? f_left(w_fill_base) : f_left(w_fill_room);
-    assign w_sm_need = (I_TX_REQ_CREDIT_BLOCKn ? 8'(w_q_short) : 8'd0)
+    assign w_sm_need = (w_tx_req_open ? 8'(w_q_short) : 8'd0)
                      + (I_TX_RSP_CREDIT_BLOCKn ? 8'(w_s_short) : 8'd0)
                      + (w_misc_crdtgrant_fifo_valid ? 8'(CRDTGRANT_G) : 8'd0);
-    assign w_w_need  = I_TX_REQ_CREDIT_BLOCKn ? 8'(w_wl_g[0]) : 8'd0;
+    assign w_w_need  = w_tx_req_open ? 8'(w_wl_g[0]) : 8'd0;
     assign w_r_need  = I_TX_RSP_CREDIT_BLOCKn ? 8'(w_rl_g[0]) : 8'd0;
 
     assign w_adm_sm  = (w_left != 8'd0);
@@ -1076,14 +1082,14 @@ logic w_buf_take_bs;
 logic w_buf_take_r;
 
 if (BUF_ROOM_SIDES) begin : g_pop_sides
-    assign w_buf_take_qs                = g_buf_room_sides.w_buf_ready_q && (!w_misc_activation_valid) && w_pop_ok && I_TX_REQ_CREDIT_BLOCKn;
+    assign w_buf_take_qs                = g_buf_room_sides.w_buf_ready_q && (!w_misc_activation_valid) && w_pop_ok && w_tx_req_open;
     assign w_buf_take_w                 = w_buf_take_qs;
     assign w_buf_take_bs                = g_buf_room_sides.w_buf_ready_s && (!w_misc_activation_valid) && w_pop_ok && I_TX_RSP_CREDIT_BLOCKn;
     assign w_buf_take_r                 = w_buf_take_bs;
 
     assign w_misc_crdtgrant_fifo_ready  = g_buf_room_sides.w_buf_ready_c && (!w_misc_activation_valid) && w_pop_ok;
 end else if (!BUF_ADMIT) begin : g_pop
-    assign w_buf_take_qs                = w_buf_ready && (!w_misc_activation_valid) && w_pop_ok && I_TX_REQ_CREDIT_BLOCKn;
+    assign w_buf_take_qs                = w_buf_ready && (!w_misc_activation_valid) && w_pop_ok && w_tx_req_open;
     assign w_buf_take_w                 = w_buf_take_qs;
     assign w_buf_take_bs                = w_buf_ready && (!w_misc_activation_valid) && w_pop_ok && I_TX_RSP_CREDIT_BLOCKn;
     assign w_buf_take_r                 = w_buf_take_bs;
@@ -1093,8 +1099,8 @@ end else begin : g_pop_admit
     logic w_sm_go;      // the short messages on offer enter (those not held by a credit block)
 
     assign w_sm_go                      = g_buf_admit.w_adm_sm && (!w_misc_activation_valid) && w_pop_ok;
-    assign w_buf_take_qs                = w_sm_go && I_TX_REQ_CREDIT_BLOCKn;
-    assign w_buf_take_w                 = g_buf_admit.w_adm_w && (!w_misc_activation_valid) && w_pop_ok && I_TX_REQ_CREDIT_BLOCKn;
+    assign w_buf_take_qs                = w_sm_go && w_tx_req_open;
+    assign w_buf_take_w                 = g_buf_admit.w_adm_w && (!w_misc_activation_valid) && w_pop_ok && w_tx_req_open;
     assign w_buf_take_bs                = w_sm_go && I_TX_RSP_CREDIT_BLOCKn;
     assign w_buf_take_r                 = g_buf_admit.w_adm_r && (!w_misc_activation_valid) && w_pop_ok && I_TX_RSP_CREDIT_BLOCKn;
 
@@ -1550,7 +1556,7 @@ logic [BUF_CNT-1:0] w_s_ahead;      // granules of the request side that are dec
 logic [1:0]         w_s_sel;        // {those enter, the CrdtGrant enters}
 
 if (BUF_ADMIT) begin : g_s_start_admit
-    assign w_s_base  = w_wpos + (I_TX_REQ_CREDIT_BLOCKn ? w_q_short : '0);
+    assign w_s_base  = w_wpos + (w_tx_req_open ? w_q_short : '0);
     assign w_s_ahead = BUF_CNT'(w_wl_g[0]);
     assign w_s_sel   = {w_buf_take_w, w_misc_crdtgrant_fifo_valid};
 end else begin : g_s_start_side
@@ -2219,8 +2225,8 @@ if (BUF_ADMIT) begin : g_admit_assertions
                 @(posedge I_CLK) disable iff (!I_RESETN)
                 (w_aou_fifo_aw_hs || w_aou_fifo_w_hs || w_aou_fifo_ar_hs || w_aou_fifo_b_hs || w_aou_fifo_r_hs
                  || w_aou_fifo_misc_crd_hs)
-                |-> ((!(w_aou_fifo_awvalid && I_TX_REQ_CREDIT_BLOCKn) || w_aou_fifo_aw_hs)
-                     && (!(w_aou_fifo_arvalid && I_TX_REQ_CREDIT_BLOCKn) || w_aou_fifo_ar_hs)
+                |-> ((!(w_aou_fifo_awvalid && w_tx_req_open) || w_aou_fifo_aw_hs)
+                     && (!(w_aou_fifo_arvalid && w_tx_req_open) || w_aou_fifo_ar_hs)
                      && (!(w_aou_fifo_bvalid && I_TX_RSP_CREDIT_BLOCKn) || w_aou_fifo_b_hs)
                      && (!w_misc_crdtgrant_fifo_valid || w_aou_fifo_misc_crd_hs))
             )
@@ -2332,6 +2338,17 @@ always_ff @ (posedge I_CLK or negedge I_RESETN) begin
                                     , I_AOU_MSGCREDIT_RDATACRED, I_AOU_MSGCREDIT_WRESPCRED};
     end
 end
+
+// AoU 4.4 (as updated for the next revision): no request message shares a flit with an
+// Activation message. One CrdtGrant may follow an ActivateReq or ActivateAck, and
+// WriteResp and ReadData may follow a DeactivateReq, so only the request side is held.
+// The Activation message enters at granule 0 in a cycle of its own; from then until the
+// last chunk of its flit is taken, WriteReq, WriteData and ReadReq stay in their FIFOs.
+// A message popped in the cycle the last chunk is taken is written behind that chunk and
+// leaves in the next flit. Without the hold, requests kept back during DISABLED left in
+// the ActivateAck's flit, and requests still allowed after the remote die's
+// DeactivateReq left in the DeactivateAck's flit.
+assign w_tx_req_open = I_TX_REQ_CREDIT_BLOCKn && !(r_act_in_flight && !w_flit_pack_completed);
 
 assign w_lp_engaged = I_AOU_TX_LP_MODE && I_STATUS_ENABLED
                     && (!w_misc_activation_valid) && (!r_act_in_flight);
